@@ -121,7 +121,7 @@
 }
 
 .ra-restore:hover:not(:disabled) {
-  background: var(--color-oat-warm);
+  background: var(--surface-sunken);
   color: var(--ink-primary);
   border-color: var(--ink-primary);
 }
@@ -258,20 +258,20 @@
 }
 
 .ra-btn-outline:hover:not(:disabled) {
-  background: var(--color-oat-warm);
+  background: var(--surface-sunken);
   color: var(--ink-primary);
   border-color: var(--ink-primary);
 }
 
 /* 次级实心：墨色 + 签名圆角 */
 .ra-btn-solid {
-  border: 1px solid var(--color-slate-dark);
+  border: 1px solid var(--action-solid);
   border-radius: var(--radius-fill-btn);
-  background: var(--color-slate-dark);
+  background: var(--action-solid);
   color: var(--ink-inverted);
 }
 
 .ra-btn-solid:hover:not(:disabled) {
-  background: var(--color-slate-medium);
-  border-color: var(--color-slate-medium);
+  background: var(--action-solid-hover);
+  border-color: var(--action-solid-hover);
 }

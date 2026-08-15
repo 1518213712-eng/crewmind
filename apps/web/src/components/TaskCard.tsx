@@ -7,7 +7,8 @@ import { downloadFile } from '../api'
 import * as agentApi from '../agentApi'
 import { formatBytes, formatCost, formatDuration, truncate } from '../utils/format'
 import ThreadComposer from './ThreadComposer'
-import { ART, avatarUrlForId, BUTLER_AVATAR_URL } from '../avatars'
+import { artProps, avatarUrlForId, BUTLER_AVATAR_URL } from '../avatars'
+import { useResolvedTheme } from '../theme'
 import FileBadge from './FileBadge'
 import {
   IconAlert,
@@ -212,6 +213,7 @@ function resolveUserName(presence: User[], messages: ChatMessage[], userId: stri
 
 export default function TaskCard({ task }: { task: TaskGroup }): React.ReactElement {
   const { state, actions } = useApp()
+  const theme = useResolvedTheme()
   /**
    * null = 跟随状态自动决定（进行中展开、结束后安静收起为一行摘要）；
    * 一旦用户手动点过头部，就以他的选择为准。
@@ -386,7 +388,7 @@ export default function TaskCard({ task }: { task: TaskGroup }): React.ReactElem
   const settled = status === 'done' || status === 'cancelled'
   const expanded = expandOverride ?? !settled
   const agentName = summary?.agentName ?? butlerPlan?.agentName
-  const agentAvatar = summary?.agentMemberId ? avatarUrlForId(summary.agentMemberId) : BUTLER_AVATAR_URL
+  const agentAvatar = summary?.agentMemberId ? avatarUrlForId(summary.agentMemberId, theme) : BUTLER_AVATAR_URL
 
   function toggleRaw(key: string): void {
     setRawOpenKeys((prev) => {
@@ -590,13 +592,13 @@ export default function TaskCard({ task }: { task: TaskGroup }): React.ReactElem
 
             {status === 'queued' && steps.length === 0 && (
               <div className="task-card-waiting">
-                <img className="task-card-waiting-plate" src={ART.loadingHourglass} alt="" />
+                <img {...artProps('emptyTasks', theme, 'task-card-waiting-plate')} alt="" />
                 <span>{queuePosition ? `排队中 · 第 ${queuePosition} 位，等待有空闲的 agent` : '任务排队中，等待开始…'}</span>
               </div>
             )}
             {status === 'planning' && steps.length === 0 && (
               <div className="task-card-waiting">
-                <img className="task-card-waiting-plate" src={ART.loadingOrrery} alt="" />
+                <img {...artProps('emptyTasks', theme, 'task-card-waiting-plate')} alt="" />
                 <span>管家正在决定交给谁做…</span>
               </div>
             )}
@@ -709,7 +711,7 @@ export default function TaskCard({ task }: { task: TaskGroup }): React.ReactElem
                               role="menuitem"
                               onClick={() => handleHandoffPick(a.name, row.relPath)}
                             >
-                              <img className="task-step-handoff-avatar" src={avatarUrlForId(a.id)} alt="" />
+                              <img className="task-step-handoff-avatar" src={avatarUrlForId(a.id, theme)} alt="" />
                               {a.name}
                             </button>
                           ))}

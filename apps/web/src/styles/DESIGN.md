@@ -1,45 +1,76 @@
-# Crewmind 设计规范 v3「光与玻璃」
+# Crewmind 设计规范 v4「双主题：精密仪器 / 暗夜引擎」
 
 > **先读完这份，再动任何 CSS。**
 >
-> v3 是一次**气质转向**，不是又一层皮肤。
+> v4 不是又一次转向，是把 v3 的「光与玻璃」**分成两种性格**并定版。
+> 唯一权威的观感参照是 `design/style-preview.html` 的**方向 01 与方向 03**；
+> 这份文档负责把那两张样板翻译成能落地、能长期维护的令牌契约。
 >
-> v1/v2 的身份是"19 世纪科学考察笔记"：羊皮纸、衬线正文、博物版画、
-> 装饰花纹、纸纹理。它好看，但**不适合办公**——用户的原话是
-> "美术素材太文学化了"。一个每天要开八小时的团队工具，
-> 不该让人觉得自己在读一本书。
+> **v3 的一切纪律全部继承**：IM 拟真（§6.0）、中文文本纪律（§14）、
+> 性能纪律（§12）、Clay 单一强调色、仅下圆角的填充按钮、三档玻璃。
+> v4 只增加了三件事：
 >
-> v3 的身份是：**低调的办公科技感**。参照 Grok 的聊天界面（已实测其
-> computed style），但借的是**手法**不是色相——它是冷色暗夜，我们是暖中性浅色。
+> 1. **双主题令牌架构**（§2）—— 语义层按 `<html data-theme>` 整体重取值，
+>    组件零改动换肤；顺带还清了 v3 记在账上的命名债。
+> 2. **两个主题各自的光效 / 动效语言**（§2.9）与**两个共用的签名时刻**（§7.3）。
+> 3. **原生控件清剿**（§11.5）—— 指针、光标、选择器、勾选框、滚动条、
+>    autofill 一处不留系统默认外观。
 >
-> 三句话概括这次改了什么：
-> 1. **文学元素全部退场**（版画、花纹、纸纹理、衬线正文、火漆/墨水隐喻）；
-> 2. **质感来源从"纸"换成"光"**——环境光场、掠光、按压光斑、聚焦光环；
-> 3. **群聊回归群聊**（v3「IM 拟真」）——主流只剩四种形态，机器细节收进抽屉。
+> ---
 >
-> **保留不变的底盘**：三档玻璃、Beautiful UI 的 crisp 交互（1px ring / chip /
-> 100–150ms）、Clay 单一强调色、仅下圆角的填充按钮、性能纪律（同屏 blur ≤6）。
+> ### 两句话记住这两个主题
+>
+> **浅色「精密仪器」**：一台校准过的仪器。冷静、锋利、可信。
+> 几乎不发光，光只在你**碰它**的时候出现一次（按压激光线、发送迸发、完成光轨）。
+> 背景是静止的工程网格 + 左沿刻度尺。全站 90ms snap，圆角 4-6px，
+> 数字全部 tabular-nums，读起来像仪表读数。
+>
+> **深色「暗夜引擎」**：一台在暗处运转的引擎。沉稳、高级、专业感极强。
+> `#0b0b0d` 中性深底，**所有边界都是 white/8-18% 的光膜，没有一根灰色描边**。
+> hover 时边框"通电"，composer 是悬浮的发光玻璃胶囊，
+> 背景是 58 秒一循环的星云光场。Clay 在这里第一次成为真正会发光的强调。
 
 ---
 
 ## 0. 气质
 
-**一间光线很好的办公室，桌上摆着几块玻璃。**
+**同一台设备，白天在灯下，晚上在暗处。**
 
-暖中性的浅底、一套无衬线、唯一的陶土色只在"必须行动"时出现；
-可以点的东西是一层半透明的玻璃，被斜上方的一盏灯照着。
+两个主题**结构完全同构**：同样的三档表面层次、同样的 1px 边、同样的 chip 密度、
+同样的四形态主流、同样的两个签名时刻。差别只在语义层令牌的取值 ——
+这正是当初选「① / ③ 双主题」而不是"做两套设计"的全部理由。
 
-不是出版物，不是"工程师深色终端"，也不是营销落地页。
-判断一个设计对不对，问自己两句：
+判断一个设计对不对，问自己三句：
 **它像不像一个每天要用八小时的专业工具？**
 **它的高级感是来自"光"，还是来自"装饰"？**
+**它换到另一个主题还成立吗？**（不成立 = 你在组件里写死了颜色）
 
 ---
 
-## 0.5 文学元素退场清单（v3）
+## 0.5 v3 → v4 变更速查
 
-**这些一律不许再出现在新代码里。** 素材文件仍留在 `public/art/`（git 也留着），
-只是不再被引用——想回滚查这张表即可。
+| 变了什么 | v3 | v4 |
+|---|---|---|
+| 主题 | 只有浅色 | `<html data-theme="light\|dark">`，三档偏好（浅 / 深 / 跟随系统） |
+| 色板原语 | `ivory` / `oat` / `manilla` / `stone` / `cloud` / `slate`（名不副实） | `--color-n1…n9` 明度阶梯 + `--color-accent-*` + 深色的 `--color-d0…d5` |
+| 组件引用原语 | 约 30 个文件在直接引用原语 | **零**。组件只准引用语义层 |
+| 深色反转带 | 侧栏底部一条 `#141413` | **取消**。改成"下陷的工具托盘"`--surface-band`，两个主题各自成立 |
+| 背景动效 | 静态环境光场 | 浅色：静态网格 + 刻度尺（**工作画布零运动**）；深色：58s 星云光场 |
+| 签名时刻 | 发送 = 光点汇入；完成 = 光划对勾 | 发送 = **两段式**（蓄能 → 迸发 + 粒子）；完成 = 光轨入场 + 光划对勾 |
+| 后台题图 | 整个取消（"太文学化"） | 重新接回：双主题几何题图，深色缺的 4 个分区回落浅色 + 压暗 |
+| 原生控件 | 只自绘了指针 | 指针 / select / checkbox / radio / number / search / autofill / 滚动条全部自绘 |
+
+---
+
+## 0.6 文学元素退场清单（v3 立，v4 仍然有效）
+
+**这些一律不许再出现在新代码里。** 素材文件仍留在 `public/art/`
+（MANIFEST 里标着"已退役"，git 也留着），只是不再被引用——想回滚查这张表即可。
+
+> v4 有两处**回收**，都不是回滚身份、而是换了素材：
+> **后台分区题图**（换成双主题几何题图，见 §8）与**氛围视频**
+> （换成两族各一段、体积 ≤400KB，见 §8.3）。
+> 判据没变：进来的东西必须是"双主题几何语言"的一部分，不是一张画。
 
 | 退场的 | 原来在哪 | v3 换成了什么 |
 |---|---|---|
@@ -56,7 +87,7 @@
 
 ---
 
-## 1. 铁律（v3 修订版）
+## 1. 铁律（v4 修订版）
 
 违反其中任何一条都会破坏整套设计：
 
@@ -82,6 +113,11 @@
 4. **玻璃有三档，不许有第四档**，也不许在组件里手搓 rgba + blur。
    一律引用 `--glass-*` 令牌或 `.cm-glass-N` 工具类（见 §2.5）。
 5. **性能纪律是硬要求**，不是建议。见 §12。
+6. **（v4）组件里不许出现颜色字面量，也不许出现 `[data-theme]` 分支。**
+   前者等于把浅色写死进组件；后者说明你缺一个令牌，去 tokens.css 补。
+   全站合法的 `[data-theme]` 只有三处，都在 global.css，改的是**行为**不是取值
+   （星云的 animation、浅色的 tabular-nums、reduced-motion 下关掉星云）。
+7. **（v4）背景运动分级是硬要求。** 工作画布在浅色下**零持续运动**。见 §7.0。
 
 ### Clay 目前的合法用途（一期已用满，二期基本不该新增）
 
@@ -98,160 +134,172 @@
 
 ---
 
-## 2. 令牌用法（`tokens.css`）
+## 2. 令牌用法（`tokens.css`）—— 双主题契约
 
-### 2.1 色板原语 —— 唯一的颜色真值
+### 2.0 文件结构与**唯一**的契约
 
-v3 把 v1 的"羊皮纸奶油"整体压向**暖中性**：保留一点暖意（不是冷灰），
-但饱和度掉掉大半。目标是干净、利落、长时间看不累。
+`tokens.css` 分三段，顺序有意义：
 
-| 令牌 | 值 | 用途 |
+```
+§A  与主题无关   色板原语、字体、间距、层级、布局尺寸、chip 密度
+§B  :root / [data-theme='light']   浅色「精密仪器」的语义层取值
+§C  [data-theme='dark']            深色「暗夜引擎」的语义层取值
+§D  兼容别名（指向语义层，所以两个主题自动同时生效）
+```
+
+**双主题令牌契约（四条，违反其中任何一条都会在另一个主题里翻车）：**
+
+1. **组件只准引用语义层。**
+   `--surface-*` / `--ink-*` / `--rule-*` / `--action-*` / `--state-*` /
+   `--glass-*` / 光效层 / `--radius-*` / `--dur-*` / `--ease-*`。
+   引用 §A 的原语（`--color-n1…n9`、`--color-d0…d5`）等于把浅色写死进组件。
+2. **语义名说的是角色，不是颜色。**
+   `--surface-raised` 在浅色是"更亮的一档"，在深色是"加了一层白光膜的一档"——
+   角色一致，取值相反。想不出角色名就说明这个东西不该有自己的令牌。
+3. **新增语义令牌必须同时在 §B 与 §C 给值。**
+   只在一处定义的令牌会在另一个主题里静默继承上一档，是最难查的一类 bug。
+4. **主题只靠 `<html data-theme>` 一个属性。**
+   由 `index.html` 的内联脚本在首帧前置好（无 FOUC），运行时由 `src/theme.ts` 改。
+   **不许出现第二个 `[data-theme]` 分支**——如果你在组件 CSS 里写了
+   `[data-theme='dark'] .foo { … }`，那说明缺一个令牌，去 tokens.css 补。
+   （全站目前只有三处合法例外，都在 global.css：星云光场的 `animation`、
+   浅色的 tabular-nums、以及 reduced-motion 下关掉星云——它们改的是
+   **行为**不是取值，令牌表达不了。）
+
+### 2.1 色板原语 —— 唯一的颜色真值（v4 已还清命名债）
+
+v3 记在账上的命名债（`ivory` / `oat` / `manilla` 值已中性化但名字没改）
+在 v4 一次还清：改成**中性的明度阶梯**，全站约 30 个文件的引用同步替换掉了。
+
+| 令牌 | 值 | 角色（浅色） |
 |---|---|---|
-| `--color-slate-dark` | `#17171a` | 主文字 / 标题 / 深色反转面。**永不用纯黑** |
-| `--color-slate-medium` | `#38383d` | 深底之上的内部描边 |
-| `--color-ivory-medium` | `#f1f0ec` | 页面画布 |
-| `--color-ivory-light` | `#fbfbf9` | 卡片面 |
-| `--color-cloud-medium` | `#a3a19a` | 次要文字（更弱的一档） |
-| `--color-cloud-dark` | `#6f6d67` | 次要文字 / 描边按钮边框 |
-| `--color-stone` | `#dedcd6` | 发丝线边框、分隔线 |
-| `--color-oat-warm` | `#e8e6e0` | 次级面 |
-| `--color-manilla` | `#edebe5` | 特写面（v2 是奶油色 `#f5e3c7`，已中性化） |
-| `--color-clay` | `#d97757` | 唯一彩色强调 = 最重要 CTA |
-| `--color-clay-deep` | `#c6613f` | 其 hover |
+| `--color-n1` | `#fbfbf9` | 卡片面 |
+| `--color-n2` | `#f2f1ed` | 画布 |
+| `--color-n3` | `#edebe5` | 特写面 |
+| `--color-n4` | `#e8e6e0` | 次级面 / hover 底 / 工具托盘 |
+| `--color-n5` | `#dfddd7` | 发丝线 |
+| `--color-n6` | `#6f6d67` | 三级文字（**4.6:1，过 AA**） |
+| `--color-n6-faint` | `#a3a19a` | 只给非文字的淡记号（状态点） |
+| `--color-n7` | `#5c5a55` | 二级文字（6.1:1） |
+| `--color-n8` | `#38383d` | 实心控件 hover |
+| `--color-n9` | `#17171a` | 主文字。**永不用纯黑** |
+| `--color-accent` / `-deep` | `#d97757` / `#c6613f` | 唯一彩色强调 |
+| `--color-accent-lit` / `-lit-deep` | `#ff8a5f` / `#e5623a` | 同上，**暗底专用的一档** |
 
-> **命名债**：`ivory` / `oat` / `manilla` 这几个名字现在名不副实（值已中性）。
-> 重命名要动 30 个文件，收益抵不上风险，所以 v3 留着名字只换值。
-> 下一轮做深色模式时一并改成 `--surface-*` 语义名。
+> **样板值与 AA 的一处偏离，是有意的**：方向 01 的 `--ink3` 是 `#a3a19a`，
+> 但它在 `#f2f1ed` 上只有 **2.3:1**。时间戳、系统小字**是正文**，
+> 不是装饰，压到 AA 之下就不叫克制了。所以三级文字压深到 `#6f6d67`。
+> 同理深色的 `--ink3` 从样板的 `rgba(.38)`（3.2:1）抬到 `rgba(.52)`（4.9:1）。
 
-**深色模式预留**：所有组件一律只引用 §2.2 的语义层（`--surface-*` /
-`--ink-*` / `--rule-*`）与 §2.7 的光效令牌。只要这条守住，
-深色模式就是**重新定义一次这两层**的事，不用碰组件。
-下一轮独立做——这一轮浅色为主，已拍板。
+深色另有一组自己的原语（`#0b0b0d` 上叠白光膜的**预合成**值）：
+
+| 令牌 | 值 | = |
+|---|---|---|
+| `--color-d0` | `#0b0b0d` | 画布 |
+| `--color-d1` | `#121215` | 白 3%，下陷槽 |
+| `--color-d2` | `#16161a` | 白 4.5%，卡片面 / 工具托盘 |
+| `--color-d3` | `#1c1c20` | 白 7% |
+| `--color-d4` | `#232327` | 白 10%，特写面 / 反转浮层 |
+| `--color-d5` | `#2c2c31` | 白 14%，实心控件 |
+| `--color-dink` | `#f1efec` | 深色的"墨"（17:1，AAA） |
+
+> **为什么表面用预合成的不透明值、边却保留 alpha**：卡片摞卡片时，
+> 半透明的白膜会越叠越亮，三层之后就分不出层次了。真正需要"透"的是
+> **边与玻璃**（那正是"边界是光"的物理来源），表面只需要**看起来像**加了光。
 
 ### 2.2 语义层 —— **组件应该只引用这一层**
 
 ```
---surface-canvas    页面画布        （最底）
---surface-raised    卡片 / 面板面    （抬起）
---surface-feature   特写块（manilla）
---surface-sunken    输入槽 / 进度条底
---surface-inverted  深色反转带
-
---rule-hairline     1px 发丝线（默认分隔）
---rule-strong       描边按钮 / 聚焦态边框
---rule-inverted     深底上的分隔
-
---ink-primary / --ink-secondary / --ink-tertiary / --ink-inverted / --ink-on-clay
---action-primary / --action-primary-hover
---state-running / --state-done / --state-error / --state-idle （各带 -surface 变体）
+--surface-canvas / -raised / -feature / -sunken / -inverted / -band
+--rule-hairline / -strong / -inverted / -band
+--ink-primary / -secondary / -tertiary / -inverted / -on-clay / -on-band / -on-band-dim
+--action-primary / -primary-hover / -solid / -solid-hover
+--state-running / -done / -error / -idle （各带 -surface 变体）
+--scrollbar-thumb / -thumb-hover
 ```
 
-**三级表面色阶就是纸面的"高差"**：`#f0eee6 → #faf9f5 → #f5e3c7`，
-再加一条 `1px solid var(--rule-hairline)`。不要叠第四层，也不要加阴影。
-**纸上面还有一层玻璃，那是另一套系统 —— 见 §2.5。**
+两处 v4 新增，都值得单独说：
 
-### 2.5 玻璃层 —— v2 的核心
+- **`--surface-band`（工具托盘）取代了 v3 的"全站唯一深色反转面"。**
+  那块 `#141413` 是羊皮纸时代的遗产：当时全站是奶油色，需要一条深色收尾
+  把「工具」和「对话」劈开。放进「精密仪器」的层次语言里，它就是一块
+  脱离体系的死黑（用户原话："始终都是黑色的"）。v4 改成**下陷的工具托盘**：
+  比画布低一档的面 + 一条发丝线，和输入槽、进度条底同一种"陷下去"的语言。
+  深色下同理，只是"低一档"变成"亮一档的光膜"——暗底上没有比 `#0b0b0d` 更低的档。
+  用在：侧栏底部 `.sidebar-tools`、后台导航底部 `.ac-nav-foot`。
+- **`--surface-inverted` 的角色收窄成"小块反转浮层"**：错误横幅、热力图 tooltip。
+  这类小浮层在两个主题里都该是"和周围相反的一小块"，所以它保留。
 
-纸是**内容**的材质；玻璃是**交互**的材质。
-一个东西该不该是玻璃，判据只有一句：**它能被点吗？**
+### 2.3 ⚠️ 最容易踩的两个坑（都真实发生过）
 
-| | 用在哪 | 底 | blur | 阴影 |
-|---|---|---|---|---|
-| **1 档「贴纸」** | 行内控件：chip、页签、开关、行内按钮、hover 出现的小片 | `--glass-1-bg`（0.55） | `--glass-1-blur` 10px，**行内一般不开** | 只有内高光 |
-| **2 档「抬起」** | composer、输入框、卡片面、消息气泡、任务卡、侧贴面板 | `--glass-2-bg`（0.68） | `--glass-2-blur` 16px，**长列表里不开** | 内高光 + `--shadow-ambient-sm/md` |
-| **3 档「浮起」** | 弹窗、抽屉、下拉、搜索面板、确认框 —— 盖住内容的那些 | `--glass-3-bg`（0.80） | `--glass-3-blur` 24px，**开** | 内高光 + `--shadow-ambient-lg` |
+**坑一：把画布色当前景填充。**
+`background: var(--surface-canvas)` 在浅色下是"挖一个洞露出纸"，
+在深色下是**一块不透明的死黑**——因为它周围的区域都透着 `body::before`
+的星云光。用户报的"顶部显示时间的那一块是一坨黑黑的东西"就是这个：
+粘顶日期条用画布色做遮挡，在深色下变成浮在光场上的黑块。
+**规矩：下陷 / 遮挡一律用 `--surface-sunken`，需要半透明遮挡时用
+`rgba(var(--scrim-canvas-rgb), α)` 且 α 按主题取值**（`--scrim-sticky-alpha`）。
 
-完整令牌清单：
+**坑二：底色换了、字色没跟着换。**
+`.ac-segment-btn-active` 在 panelKit.css 里写着"墨色实心底 + 反白字"，
+而 glass.css 的选中组后加载、选择器更具体，把底色换成了 2 档玻璃 ——
+浅色下就变成**近白的字压在近白的底上**，看起来像"文字被遮掉了"
+（用户报的用量页 bug）。
+**规矩：一个状态的底色与描边只在 `glass.css` 里写一次，
+组件 CSS 不许再写第二套。** 组件 CSS 只管字色、字重、排版。
 
-```
---glass-tint-rgb          250,249,245  玻璃底色（= --color-ivory-light）
---glass-1-bg / -2-bg / -3-bg           三档半透明底
---glass-1-blur / -2-blur / -3-blur     blur + saturate（暖调提饱和，不提亮）
---glass-border            玻璃边（比发丝线更淡）
---glass-border-strong     聚焦 / hover 时的玻璃边
---glass-highlight         inset 0 1px 0 —— 玻璃"有厚度"的全部秘密
---glass-highlight-soft    同上，弱一档
---glass-clay-bg           Clay 主按钮玻璃化后的底
---glass-clay-bg-hover
---glass-focus-ring        聚焦时那一圈极淡的暖光（不是彩色发光）
---shadow-warm-rgb         122,96,66 —— 所有 ambient 阴影的唯一色源
---shadow-ambient-sm/md/lg 三档暖色 ambient
---shadow-ambient-hover    悬停微浮起专用（比静态高一点点，不要更多）
---shadow-clay-ambient     唯一带色相的阴影，只给 Clay 主按钮
---texture-parchment-light/-dark, --texture-tile-size   纸纹理
-```
+### 2.5 玻璃层
 
-三条使用规矩：
+三档不变（1 贴纸 / 2 抬起 / 3 浮起），判据不变（**它能被点吗？**）。
+v4 只是让每一档按主题取值：
 
-1. **组件优先用 `.cm-glass-1/2/3` 工具类**（global.css）。
-   要写进组件 CSS 时，直接引用上面的令牌，别自己调数值。
-2. **1px 内高光不能省。** 没有它玻璃就只是"半透明的块"，没有厚度。
-3. **玻璃背后要透出纸。** 2/3 档带一层 opacity .16 的纸纹理下衬
-   （`.cm-glass-2::before`），磨砂糊掉的应该是纸，不是一片没来历的雾。
+| | 浅色「精密仪器」 | 深色「暗夜引擎」 |
+|---|---|---|
+| 底 | `#fbfbf9` 的 0.62 / 0.78 / 0.90（**比 v3 更实**，样板里 composer 与弹层几乎是实心的） | white 5% / 6.5% / 深底 74% |
+| blur | 8 / 12 / 18px（收窄一档，玻璃磨得更平） | 10 / 18 / 28px |
+| 边 | 墨色 11% / 24% | **white 10% / 18%（这就是"边界是光"）** |
+| 内高光 | 暖白 0.75 / 0.55 | white 0.14 / 0.09 |
+| ambient | 暖褐 `122,96,66`，极低透明度 | **黑色**——暖褐阴影在 `#0b0b0d` 上是一团脏 |
+| Clay ambient | 一圈很淡的陶土影 | `0 0 18px rgba(255,138,95,.45)`——**真的在发光** |
+| Clay 底 | `rgba(217,119,87,.9)` 纯色 | `linear-gradient(150deg,#ff9a70,#e5623a)` |
 
-### 2.6 环境光场（v3 —— 替代纸纹理）
+> **深色主题里 Clay 主按钮允许一道 150° 双色渐变**，这是渐变禁令的
+> 第三处豁免（另两处是功能性遮罩与光）。理由：暗底上纯色 Clay 读起来是
+> 一块塑料，而不是会发光的强调。用量一点没放宽——仍然只给那唯一一个主行动。
 
-全站**只有一层**画布底，挂在 `body::before`：`--ambient-field`，
-`position: fixed`（光不跟着内容滚）、两团极大极淡的径向渐变——
-左上一团暖白（斜上方的一盏顶灯），右下角一点点陶土余温。
+### 2.6 环境场 —— 全站只有**一层**画布底
 
-**因此所有应用外壳必须保持背景透明**
-（`.app-shell` `.sidebar-wrap` `.room-view` `.timeline` `.composer`
-`.ac-shell` `.ac-nav` `.join-page` `.cr-rail` `.sidebar`）。
-谁在这些元素上又刷一次 `--surface-canvas`，谁就把光挡住了。
+挂在 `body::before`，`position: fixed`，**一个元素、多层 background-image
+= 一个合成层**，两个主题都是。
 
-第二层光只出现在玻璃内侧（`.cm-glass-2/3::before` 的 145° 暖白斜光），
-归 §2.5 管。**不要有第三层。**
+- 浅色：24px 细格 + 120px 粗格的**工程网格**，压在两团极淡的环境光之上。**静止不动。**
+- 深色：三团极大的**星云光场**，58 秒一个来回（`cm-nebula`）。
 
-### 2.7 光效层（v3 的核心）—— 科技感的唯一来源
+应用外壳必须保持背景透明（`.app-shell` `.sidebar-wrap` `.room-view`
+`.timeline` `.composer` `.ac-shell` `.ac-nav` `.join-page` `.cr-rail` `.sidebar`）。
+谁在这些元素上又刷一次画布色，谁就把它挡住了。
 
-v2 靠纸纹理和版画表达"质感"，v3 改为靠**光**。
+浅色另有一条**静态**的仪器边框：主区左沿 9px 的刻度尺（`.app-main::before`，
+`--instrument-ruler-opacity`）。它完全落在 `.app-main` 的盒子内，
+不需要任何祖先开 `overflow` 来裁，也不占合成层。深色下它退场
+（那边的边界语言是光膜，不是刻度）。
 
-**手法来自 Grok（实测其 computed style），色相是我们自己的。**
-Grok 的关键不是它暗，而是：**边和 hover 不是画出来的灰线，而是低透明度的光**
-（`--border-l1: oklch(99.24% 0 none / .08)` = 白 8%；ghost hover = 白 8% 的光膜；
-composer 是 `blur(24px)` + **inset 1px 白 8%** 的环 + `0 1px 2px 黑 5%`；
-过渡一律 `0.1s cubic-bezier(.4,0,.2,1)`）。
-我们把同一套翻译到浅色：光源是**暖白**，强调是**陶土**，绝不冷色。
+### 2.9 两个主题的语言表 —— 抄样板抄到位
 
-| 令牌 | 值 / 时长 | 用在哪 | 禁止 |
-|---|---|---|---|
-| `--glow-warm-rgb` | `255,250,240` | 一切环境光的唯一光源色 | 别用纯白 |
-| `--glow-accent-rgb` | `217,119,87` | 强调光（= Clay） | 用量随 Clay 纪律 |
-| `--ambient-field` | 两团径向渐变 | `body::before` 画布底 | 只此一层 |
-| `--sheen-line` / `--sheen-dur` | 暖白 0.9 / 620ms | `.cm-sheen` 掠光 | **绝不循环**、绝不进长列表 |
-| `--press-spot` / `--press-dur` | 陶土 0.26 / 130ms | `.cm-pressable` 按压光斑 | 只给可点元素 |
-| `--press-scale` | `0.97` | 按压缩放 | 与位移**二选一**，不叠加 |
-| `--focus-halo` | 陶土 0.13 3px | 输入框 / composer 聚焦 | 不是彩色描边 |
-| `--scrim-height` | 48px | 内容滚进 composer 的渐隐带 | 功能性遮罩 |
+| | 浅色「精密仪器」（方向 01） | 深色「暗夜引擎」（方向 03） |
+|---|---|---|
+| **光效语言** | 几乎不发光。光只在**你碰它**时出现一次 | 边 = 光；hover = 边框"通电"；composer = 悬浮发光胶囊 |
+| hover | ring 加深 + 底色微变，边被"描清楚了一点"（`--edge-charge` 极淡墨色斜光，0.5） | **一道 120° 斜白光滑过那 1px 边**（`--edge-charge`，0.9） |
+| 按压 | ★ **激光线**：底边一线陶土光 90ms 拉满，控件不缩不沉 | 光斑 + `scale(.97)` 微沉（暗底上 1px 的线看不清） |
+| 聚焦 | 2px 极淡陶土环 | 4px 光晕 + 40px 外发光，"整圈泛起陶土光" |
+| **动效语言** | 毫秒级 snap：90ms / `cubic-bezier(.2,0,0,1)`，无回弹无位移 | 110ms crisp / `cubic-bezier(.4,0,.2,1)` |
+| 消息入场 | 120ms / 3px，"落位" | 340ms / 9px，"浮上来" |
+| 背景 | **零运动**（静态网格 + 刻度尺） | 星云光场 58s（幅度 ≤1.6% 位移、5% 缩放） |
+| **形状** | 卡片 6 / composer 8 / 输入 6 / chip 4 / 发送键 **4（方键）** | 卡片 12 / composer **22（胶囊）** / 输入 10 / chip 8 / 发送键 **999** |
+| **数字** | 全站 `tabular-nums`，像仪表读数 | 只给等宽元素（气质是流动的，不需要整页对格） |
+| **指针** | 空心细线箭头 + 陶土**方**点 | 实心浅色箭头 + **发光**陶土圆点 |
 
-**四条纪律：**
-
-1. **光只有两种颜色**——暖白（环境）与陶土（强调）。没有第三种。
-2. **循环光效尊重 `prefers-reduced-motion`**；hover 掠光**只播一次**。
-   一直在闪的光是廉价感的头号来源。
-3. **光效只用 `transform` / `opacity` / 背景渐变实现**，
-   **不许为了光新增常驻 `backdrop-filter` 层**——同屏 blur 预算仍是 ≤6（§12）。
-4. **冷色霓虹、彩虹渐变、发光描边一律禁止。**
-
-按压光斑的落点由 `main.tsx` 里**一个**全局委托监听器写入
-（`--press-x` / `--press-y`，capture + passive，命中不了 `.cm-pressable` 立刻返回）。
-形态写在 `global.css` 的 `.cm-pressable`，**铺到谁身上**写在 `glass.css` 第二点五节。
-光斑用 `::before` + `z-index:-1` + `isolation:isolate`——
-`-1` 让它压在底色之上、文字之下（裸文本也盖不住），
-`isolation` 防止它穿到整块面板背后去。两者缺一都会出错。
-
----
-
-### 2.8 兼容别名（`tokens.css` 第 10 节）
-
-旧变量名（`--color-accent`、`--color-bg-elevated`、`--color-text-primary`…）
-全部保留，只是重新映射到了新色板。**目的是让还没重做的二期面板立刻变暖。**
-
-> **二期施工要求**：重做某个面板时，把它 CSS 里的旧别名换成 2.2 的语义令牌，
-> 并在 `tokens.css` 里删掉只剩它一个引用者的别名。别名区应该随着二期推进逐渐清空。
-
----
+一一对应的令牌在 tokens.css 的 §B / §C，值就是样板里的值。
 
 ## 3. 字体 —— 一套无衬线（v3）
 
@@ -282,21 +330,28 @@ v1/v2 的衬线正文是"科学考察笔记"那套身份的核心。那套身份
 
 ---
 
-## 4. 形状
+## 4. 形状（v4：**圆角是主题的一部分**）
 
-| 元素 | 圆角 | 令牌 |
-|---|---|---|
-| 卡片、面板、弹窗 | 24px | `--radius-card` |
-| **填充按钮** | **`0 0 8px 8px`（仅下方两角）** | `--radius-fill-btn` |
-| 描边按钮 | 12px | `--radius-outline-btn` |
-| 输入框 | 12px | `--radius-field` |
-| 徽标 | 0px（直角） | `--radius-badge` |
-| 头像等真圆形 | 999px | `--radius-pill` |
-| 下拉项等小内嵌块 | 6px | `--radius-sm` |
+| 元素 | 令牌 | 浅色「精密仪器」 | 深色「暗夜引擎」 |
+|---|---|---|---|
+| 卡片 / 面板 / 弹窗 | `--radius-card` | **6px** | **12px** |
+| composer | `--radius-composer` | 8px | **22px（胶囊）** |
+| 描边按钮 | `--radius-outline-btn` | 5px | 10px |
+| 输入框 | `--radius-field` | 6px | 10px |
+| 发送键 | `--radius-send` | **4px（方键）** | **999px（圆胶囊）** |
+| chip | `--radius-chip` / `-sm` | 4 / 3px | 8 / 6px |
+| 小内嵌块 | `--radius-sm` | 4px | 6px |
+| 填充按钮 | `--radius-fill-btn` | `0 0 5px 5px` | `0 0 8px 8px` |
+| 徽标 | `--radius-badge` | 0px（直角） | 0px |
+| 头像等真圆形 | `--radius-pill` | 999px | 999px |
 
-**填充按钮的签名圆角是整套设计辨识度最高的一处细节** ——
-像从纸堆里抽出来的一张标签。所有实心按钮（Clay 的和墨色的）都必须用
-`border-radius: var(--radius-fill-btn)`，**不要**写成四角全圆。
+浅色整体收到 4-6px 是方向 01 的核心之一：**每一条线都量过**，
+圆角一大就变回"app"。深色宽一倍是方向 03 的核心：胶囊 + 光边才浮得起来。
+
+**填充按钮的签名圆角（仅下方两角）在两个主题里都保留** ——
+它是整套设计辨识度最高的一处细节，像从纸堆里抽出来的一张标签。
+所有实心按钮都必须用 `border-radius: var(--radius-fill-btn)`，
+**不要**写成四角全圆。
 
 ### 按钮三档（v2 材质）
 
@@ -551,12 +606,24 @@ store、协议、事件流一个字节都没动——`Timeline.tsx` 只是决定
 
 实际类名清单见 `styles/glass.css` 第一节 —— 新面板加进那个选择器组即可。
 
-### 6.4 深色反转面
+### 6.4 工具托盘（v4：取代了 v3 的"深色反转面"）
 
-全站**只有一处**：侧栏底部的工具带（`.sidebar-tools`）。
-如果二期确实需要第二处（例如开发者后台的顶栏），必须是"收尾性"的一条带，
-不能是大面积深色区。深色带内部：文字 `--color-cloud-medium`，
-hover 变 `--ink-inverted`，分隔用 `--rule-inverted`。
+v3 说"全站只有一处深色反转面：侧栏底部的工具带 `.sidebar-tools`"。
+**v4 取消了这个概念。** 那块 `#141413` 是羊皮纸时代的遗产，
+在「精密仪器」的层次语言里就是一块脱离体系的死黑。
+
+改成 `--surface-band`：**下陷的工具托盘**（比画布低一档 + 一条发丝线），
+和输入槽、进度条底同一种"陷下去"的语言。深色下"低一档"变成"亮一档的光膜"。
+全站两处：侧栏底部 `.sidebar-tools`、后台导航底部 `.ac-nav-foot`。
+带内文字用 `--ink-on-band` / `--ink-on-band-dim`，分隔用 `--rule-band`。
+
+真正"反转"的东西只剩**小块浮层**（错误横幅、热力图 tooltip），
+它们用 `--surface-inverted` + `--ink-inverted`，两个主题下都成立。
+
+**验收清单里的一条**：换到深色逐屏扫一遍，
+**不许有黑块浮在黑底上，也不许有白块浮在白底上**。
+凡是"浅色下用深色表达"的元素（日期分隔 pill、tooltip、深色徽章、
+实心按钮），在深色下都必须翻成光膜语言。
 
 ### 6.5 空状态
 
@@ -575,6 +642,35 @@ hover 变 `--ink-inverted`，分隔用 `--rule-inverted`。
 ---
 
 ## 7. 动效清单
+
+### 7.0 背景运动强度分级（v4，**硬规矩**）
+
+用户的原话：**"浅色主题下背景的动效晃眼睛，要柔和、不干扰视线。"**
+判断标准写死成一句话：**盯着聊天读 30 秒，余光不应被任何背景运动吸走。**
+
+| 区域 | 浅色 | 深色 |
+|---|---|---|
+| **工作画布**（聊天区、后台内容区、任何要读字的地方） | **零持续运动**。网格与刻度尺静态存在 | 星云光场，58s 一个来回，位移 ≤1.6%、缩放 5% |
+| **装饰区**（登录页图版） | 两团光晕慢呼吸 16s / 22s，幅度 2.5% | 同左 + 主视觉循环视频 |
+| **状态指示**（运行中竖条、打字三点、重连点、骨架屏） | 不受此表约束——它们是**状态**，不是背景 | 同左 |
+| **事件反馈**（按压 / 发送 / 完成 / 掠光 / 页签闪动） | 不受约束——**一次性**，几百毫秒 | 同左 |
+
+三条推论：
+
+1. **v3 那条 9 秒的"通电"扫描线整条撤掉了，不是调淡。**
+   在 648px 的样板小舞台上它成立，铺满整屏之后就是一条持续吸眼的横带。
+   「精密仪器」的"通电"感改由**事件光**独家承担（按压激光线、发送迸发、
+   完成光轨、聚焦光环）——你不碰它，界面就是完全静止的。
+2. **深色的氛围感可以比浅色略强**，但也就一档：暗底上任何运动都比浅底显眼。
+3. **新增任何循环动效之前**，先问它属于上表哪一行。答不上来 = 不该加。
+
+`prefers-reduced-motion` 下的处理见 §12.3：全局把动画压到 0.001ms 之外，
+星云光场、掠光、光轨这类"只有动起来才成立"的**直接关掉**
+（静止时它们是脏的，不是安静的），粒子由 `sendBurst.ts` 在 JS 层直接不生成。
+
+### 7.0.1 动效表
+
+
 
 全部定义在 `global.css`，**组件不要各自再造 keyframes**。
 页面级动效 130–260ms、`--ease-out`；交互反馈 100–150ms、`--ease-crisp`（§4.5.3）；
@@ -627,146 +723,128 @@ v2 的两阶段（思考中墨点 / 处理中扫光）与实时计秒**从主流
 与服务端「接活即回」的分工不变：服务端会发一条**真实的群消息**
 「收到，我打算…」；打字指示只是"还没说完"的尾巴。两者共存，谁也不许替对方说话。
 
-### 7.2 视频规则（v3：全部退场）
+### 7.2 视频规则（v4：重新启用，见 §8.3）
 
-**v3 不再使用任何氛围视频。** 登录页、空态、后台概览三段循环全部下线，
-理由和版画一样：办公工具里，一段循环播放的画面是持续的注意力税。
-氛围改由**纯 CSS 光场**承担（登录页 `.join-plate`，零素材、零解码、零请求）。
+v3 把三段氛围视频全部下线。v4 重新接回**两处**（登录页图版、后台概览题图），
+因为新素材是双主题几何语言的一部分，且体积从 1.5MB 降到 ≤400KB。
+四条老规矩一条不少，加第五条"缺那一族就只铺静态图"——完整表见 §8.3。
 
-`<AmbientVideo>`（`components/AmbientMedia.tsx`）与 `MOTION.*` 保留但**零引用**。
-将来真要用视频，四条老规矩仍然有效：muted/autoplay/loop/playsInline、
-必须带 poster、`prefers-reduced-motion` 下不渲染 `<video>`、同屏最多一段。
-
-### 7.3 签名时刻（v3）—— 别家没有的两个记忆点
+### 7.3 签名时刻（v4）—— 两个主题**共用**的两个记忆点
 
 只做两个，做精。**宁缺毋滥**：记忆点多了就不是记忆点，是噪音。
+两个主题共用同一套实现（混搭卡「只取 ④ 的粒子，只给完成」的落地），
+因为"发出去了"和"干完了"在哪个主题下都是同两件最值得被看见的事。
 
-**其一：发送 = 光点汇入。**（`cm-send-converge`，`.composer-send-btn::after`）
-发出消息的瞬间，一圈陶土光从发送键外面迅速**收拢**到中心再消失，
-像刚打的那段字被吸进了消息流。
-**方向是关键**：全站所有别的光效都在扩散，只有这一处在收，
-所以它一眼就和"按了个按钮"区分得开。
-触发沿用已有机制：Composer 改按钮的 React `key` → 节点重建 → 动画重播，
-不需要任何状态、定时器或类名切换。
-注意它用 `::after` 且需要 `overflow: visible`，
-所以 `.composer-send-btn` **不进** glass.css 的按压组（那组会裁掉这圈光）。
+**其一：发送 = 两段式「蓄能 → 迸发」。**
 
-**其二：任务完成 = 一道光划出的对勾。**（`cm-check-draw` + `cm-check-glow`，
-`<IconLightCheck>` + `.cm-light-check-path`）
-对勾不是"出现"的，是被一支光笔**划**出来的：`stroke-dashoffset` 从整条长度
-收到 0，同时一层陶土光跟着笔尖走，划完就散。
+| 段 | 触发 | 表现 | 实现 |
+|---|---|---|---|
+| 蓄能 | `pointerdown` / `keydown Enter` | 按钮缩到 `scale(.93)`，一圈光从外**收拢**（`cm-send-charge`，220ms） | `.composer-send-btn-charging` 类 |
+| 迸发 | 松开 / 真正发出 | 按钮弹到 1.14 再回位（`cm-send-kick`）；冲击波向外炸开（`cm-send-burst`）；**12 颗粒子**朝随机方向飞出 | 改 React `key` 重播 CSS + `fireSendBurst()` |
+
+**方向是关键**：蓄能在**收**，迸发在**放**。全站别的光效都只会扩散，
+所以"按住"和"发出去"一眼分得开。
+
+粒子的三条纪律（`src/sendBurst.ts`）：
+1. **只在发送那一刻存在**——生成 → 1 秒后整层 DOM 移除。没有常驻粒子系统，
+   没有 rAF 循环，动画由 CSS 跑，JS 只负责生和死。
+2. **12 颗**。方向 04 的原型是 14 颗且绑在每次点击上；这里只绑发送一个动作，
+   所以宁可再少两颗。
+3. `prefers-reduced-motion` 下**一个节点都不生成**（不是"生成了再停"）。
+
+粒子层挂在 `document.body` 而不是按钮里：composer 是 `overflow: hidden`
+的一块玻璃，粒子在里面会被裁成一个方块。
+
+**其二：任务完成 = 光轨划过 + 一支光笔划出的对勾。**
+
+触发点是**汇报到达群里的那一刻**：带 `taskId` 的 agent 消息第一次出现在主流里
+——任务卡早在 v3 就退出主流了，这是"干完了"在界面上唯一的样子。
+
+- 正文被一道暖光斜着扫过一次（`cm-trail-sweep`，760ms，`.cm-trail`）
+- 名字那行划出一枚对勾：`stroke-dashoffset` 从整条长度收到 0，
+  一层陶土光跟着笔尖走完就散（`cm-check-draw` + `cm-check-glow`，
+  `<IconLightCheck>` + `.cm-light-check-path`）
+
+判定必须**幂等**（`isFreshReport` in `ChatMessageBubble.tsx`），否则会翻车两次：
+StrictMode 在开发下渲染两遍；消息流里任何一条变化都会让整列重渲染。
+只要判定不幂等，**老消息会在你每次说话时集体闪一遍光**。
+所以缓存的是**判定结果**而不是"见过没有"，而且只缓存 `true`
+（`false` 的结论不随时间改变），按 30 秒懒清理。
+
 `--check-len` 必须和 path 实际长度对得上，否则起手会露出半截笔画。
 
-这两处是 **Clay 纪律的两处明确豁免**（另加 §caret）。理由一致：
-它们都不是装饰，也不是常驻状态——是**一次性的、几百毫秒的事件反馈**，
-而"发出去了"和"干完了"正是这个产品里最值得被看见的两个瞬间。
-
-> v2 提案里的"火漆印章落下""墨水笔迹划过"随博物志身份一起作废，
-> 换成了同样结构、但材质是**光**的两个动作。
+> 这两处是 **Clay 纪律的两处明确豁免**（另加 `caret-color`）。理由一致：
+> 它们不是装饰，也不是常驻状态——是**一次性的、几百毫秒的事件反馈**。
+> `--ease-spring` 的两处豁免也在这里（另一处是未读徽章弹入）。
 
 ---
 
-## 8. 素材（v3 全面重做）
+## 8. 素材（v4：双族目录）
 
-### 目录
+### 8.1 目录与命名约定
 
 ```
 apps/web/public/art/
-├── avatars/            agent 头像池，18 张，512×512 JPEG
-│   （文件名一个没变 —— 哈希映射必须稳定，见下）
-├── empty-room / -folder / -search / -newroom / -colleagues
-│   / -tasks / -archived / -budget / -connectors .jpg    极简几何空态图
-└── loading-compass.jpg  管家头像（抽象同心弧「调度」标记）
+├── <base>-light.jpg / <base>-dark.jpg     成对的双主题插画
+├── avatars/       <name>.jpg   ×18        浅色头像池
+├── avatars-dark/  <name>.jpg   ×18        深色头像池（**文件名完全一致**）
+├── motion/<base>-light.mp4 / -dark.mp4    6 秒可循环、无音轨、≤400KB
+└── MANIFEST.md                            权威清单（风格词、尺寸、体积、缺口）
 ```
 
-**已退场、但文件仍留在目录里**（git 也留着，见 §0.5 对照表）：
-`texture-parchment-*` `admin-*` × 8 `ornament-*` `badge-*` × 5
-`hero-login*` `loading-orrery/-hourglass` `motion/*.mp4` × 3。
-**不要再引用它们。**
+**取素材永远只是一次字符串拼接**，不需要为每个文件写分支。
+全部逻辑集中在 `src/avatars.ts`，调用点只给一个**场景名**：
 
-### v3 风格词（逐字沿用，否则新素材和现有的对不上）
-
-**头像 / 图标类：**
-
-> minimalist flat vector logo mark, bold geometric line art with uniform stroke
-> weight, the subject fills about 85% of the frame and is tightly cropped,
-> flat solid warm-neutral background #e9e5dd, charcoal #2b2a27 linework,
-> exactly one small terracotta #d97757 accent detail, balanced negative space,
-> centered composition, modern corporate app iconography, absolutely no circular
-> frame, no ring, no border, no text, no lettering, no captions, no gradients,
-> no drop shadows, square 1:1 aspect ratio
-
-**空态插画类：**
-
-> minimal geometric line illustration, thin uniform charcoal #2b2a27 strokes of
-> even weight, abstract and diagrammatic rather than pictorial, lots of empty
-> space, flat solid warm-neutral background #f1f0ec, exactly one small terracotta
-> #d97757 accent element, calm modern software illustration, understated and
-> professional, no text, no lettering, no captions, no gradients, no shadows,
-> no people, wide 16:9 landscape composition
-
-三条纪律：
-1. **画面里只允许一处 Clay。** 多了就变成插画作品，不是办公工具的配图。
-2. **不要画圆框。** 头像的圆形是 CSS 裁的，素材自己再画一圈就会双环。
-3. **主体填满画幅。** v2 素材四周留了 15% 空白，在 32–36px 上什么也看不清。
-
-### 再生成
-
-本机 grok，统一用其 image 模型：
-
-```bash
-cd <目标目录> && ~/.grok/bin/grok -p "Generate an image: <英文描述>. Style: <上面的风格词>. Save it as ./<名字>.png" --always-approve
+```tsx
+const theme = useResolvedTheme()
+<img {...artProps('emptyRoom', theme, 'timeline-empty-plate')} alt="" />
 ```
 
-约 60 秒/张，可多开后台并行（实测 7 张并行没问题）。产出后必须压缩；
-头像要先缩小再**补边**，让圆形裁切不会切到笔画：
+`artProps` 一并处理了"某一族缺图"：回落到另一族并挂上 `.cm-art-dim`
+（`brightness(.7) saturate(.8)`）。**二十个调用点谁也不用知道哪些图缺。**
 
-```bash
-# 头像：缩到 440 → 补成 512 方图（底色同背景）→ JPEG
-sips -Z 440 in.png --out t.png
-sips -p 512 512 --padColor E9E5DD t.png --out p.png
-sips -s format jpeg -s formatOptions 82 p.png --out avatars/name.jpg
-# 插画：≤1280 边长 → JPEG
-sips -Z 1280 -s format jpeg -s formatOptions 84 in.png --out name.jpg
-```
+### 8.2 头像 —— 主题只换目录，不换文件名
 
-生成后**逐张用 Read 工具看图检查**，不合格重生成。
+`avatarUrlForId(id, theme)` 按 agent id 做 FNV-1a 哈希选一张，
+深色只是把前缀从 `/art/avatars` 换成 `/art/avatars-dark`。
+两族是**同一套动物、同样的构图**，深色版换成深炭黑底 + 发光陶土线稿。
 
-### agent 头像分配 —— 零协议改动（不变）
+所以换主题时同一个 agent 还是同一只动物，只是"在灯下"变成了"在暗处"。
+**池子仍然是 18 张，不要扩容**——加进池子会改变取模结果，全体 agent 的脸会重排。
 
-`avatarUrlForId()` 按 agent id 做 FNV-1a 哈希从池子里**确定性**选一张。
-v3 重做素材时**文件名一个都没改**（fox.jpg 还是 fox.jpg），
-所以哈希映射完全稳定，已有 agent 的脸不会换人 —— 只是同一个"人"换了张画法。
+### 8.3 视频规则（v4：重新启用，规矩不变）
 
-**池子仍然是 18 张，不要扩容**：加进池子会改变取模结果，全体 agent 的脸会重排。
+v3 把三段氛围视频全部下线（"循环播放的画面是持续的注意力税"）。
+v4 重新接回两处，因为新素材是双主题几何语言的一部分、而且体积从 1.5MB 降到 ≤400KB：
 
-- **人类 vs agent 一眼可分**：agent 是几何动物标记，人类是姓名首字的字母牌。
+| 位置 | 浅色 | 深色 |
+|---|---|---|
+| 登录页图版 | `login-ambient-light` | `login-ambient-dark`（螺旋星云，本轮视觉冲击最强的一段，给整幅半屏） |
+| 后台概览题图 | 无（只铺静态图） | `admin-ambient-dark` |
 
-### 头像 CSS 约定
+四条老规矩一条不少，由 `<AmbientVideo>` 统一保证：
+**muted / autoPlay / loop / playsInline、必须带 poster、
+`prefers-reduced-motion` 下根本不渲染 `<video>`、同屏最多一段。**
 
-```css
-border-radius: var(--radius-pill);
-object-fit: cover;
-border: 1px solid var(--rule-hairline);
-background: var(--color-oat-warm);   /* 图没加载出来时的底 */
-```
+第五条是 v4 新增：**某个主题没有那一族视频时 `motionUrl()` 返回 `null`，
+调用点只铺 poster 静态图，绝不拿另一个主题的视频顶上**——
+深色页面上放一段浅底的循环，比没有视频难看得多。
 
-> v2 的 `transform: scale(1.04)` 已去掉 —— 那是为了补版画素材外圈的羊皮纸留白，
-> v3 的素材在生成时就补好边了，再放大反而会切到笔画。
+### 8.4 生成新素材
 
-### 文件类型徽章（v3：内联 SVG，不再是素材）
+两族风格词逐字写在 `public/art/MANIFEST.md`（浅族"precision engineering
+aesthetic…"、深族"deep charcoal #0b0b0d… luminous soft gradients…"）。
+**照抄，不要改写**，否则新素材和现有的对不上。
+生成后逐张用 Read 工具看图检查，压缩规格见 MANIFEST。
 
-`<FileBadge>` 现在画的是**内联几何 SVG**，五枚字形写在组件里：
-三条横线 = 文档、网格 = 表格、播放三角 = 幻灯、折角 + 实心条 = PDF、
-空白折角页 = 通用。映射规则（`fileBadgeKind`）不变，
-认不出的扩展名一律落到 generic，**永远有图，不会开天窗**。
+### 8.5 文件类型徽章 —— 全站唯一天生双主题的素材
 
-为什么不用素材：徽章只有 32px。在这个尺寸上，一张有笔触、有纸底、
-有留白的光栅图什么也说不清；能被一眼认出来的只有**形状**。
-换成 SVG 顺带解决三件事：Retina 永远锐利、颜色跟 `currentColor`
-（深色模式零改动）、五张素材约 150KB 从包里消失。
+`<FileBadge>` 画的是**内联几何 SVG**，五枚字形写在组件里，颜色走
+`currentColor`。所以它在 v4 里**一行都不用改**。
+这也是判断"该用素材还是该用 SVG"的标准答案：
+32px 上能被一眼认出来的只有**形状**，而形状不需要两套。
 
-**每枚徽章只有一处 Clay**（`.cm-badge-accent` / `-fill`），用量标准同 Clay 纪律。
+---
 
 ## 9. 响应式
 
@@ -789,20 +867,34 @@ document.documentElement.scrollWidth === document.documentElement.clientWidth
 
 ---
 
-## 10. 一期文件清单
+## 10. v4 文件地图
 
-**已重做**：`tokens.css` `global.css` `layout.css` `sidebar.css` `message.css`
-`composer.css` `taskCard.css` `room.css` `join.css` `searchPanel.css` `conflictDialog.css`
-+ `src/avatars.ts`（新）`src/components/Icons.tsx`（新）
+**v4 新增**：
+`src/theme.ts`（三档主题偏好 + `useResolvedTheme()`，模块级 store，无 Provider）
+`src/sendBurst.ts`（发送迸发的粒子，只有生和死，动画归 CSS）
+`src/components/Dropdown.tsx` + `src/styles/dropdown.css`（替掉全部 11 个原生 `<select>`）
+`index.html` 的**内联主题脚本**（首帧前置 `data-theme`，无 FOUC）
 
-**未重做，二期负责**：`filesPanel.css` `filePreview.css` `officeEditor.css`
-`memberPanel.css` `agentRoster.css` `roomMemory.css` `schedulePanel.css`
-`usageDashboard.css` `providerSettings.css` `developerConsole.css` `habitsPanel.css`
-`backupPanel.css` `accountPanel.css` `modelPicker.css`
+**v4 重写**：
+`tokens.css`（三段结构：主题无关 / 浅色 / 深色 + 别名）
+`avatars.ts`（`ART` 常量表 → `artProps` / `motionUrl` 的场景名 + 双族拼接）
 
-> `modelPicker.css` 的**独立形态**（`variant="header"`）还是旧样式，
-> 但一期用的**内嵌形态**（`variant="inline"`）的样式写在 `composer.css` 里，
-> 是完整的新设计。二期重做 `modelPicker.css` 时不要动 composer.css 里那段。
+**v4 改过**：
+`global.css`（环境场按主题、按压激光线、边框通电、粒子层、光轨、原生控件清剿、双主题指针）
+`glass.css`（按压组同构化、边框通电铺设组）
+`layout.css`（工具托盘、刻度尺）`join.css`（双主题主视觉 + 护底）
+`composer.css`（胶囊化 + 两段式发送）`message.css`（日期 chip、完成对勾）
+`panelKit.css` `accountPanel.css` `usage.css` `admin.css` `searchPanel.css` 等
+（原语引用替换 + 下陷槽语义化）
+`MainLayout.tsx`（侧栏快捷钮）`AccountPanel.tsx`（三档分段控件）
+`Composer.tsx` `ChatMessageBubble.tsx` `JoinPage.tsx` `panelKit.tsx`
+`Icons.tsx`（+`IconSun` / `IconMoon` / `IconThemeAuto`）
++ 全部素材调用点（`artProps` 化）与全部头像调用点（`avatarUrlForId(id, theme)`）
+
+> **加新东西时的落点（v4 版）**：
+> 数值只准来自 `tokens.css`（且必须两个主题都给值）；
+> 材质进 `glass.css` 的对应分组；形态用 `global.css` 的 `.cm-*` 工具类；
+> 需要选择器就用 `<Dropdown>`。**四个地方之外不要再有颜色、玻璃或弹层。**
 
 ## 11. 图标（v1，未变）
 
@@ -814,6 +906,51 @@ document.documentElement.scrollWidth === document.documentElement.clientWidth
 
 ---
 
+## 11.5 原生控件禁用清单（v4「原生控件清剿」）
+
+用户的原话：**"鼠标、文字光标、选择框、搜索文本框等全部输入控件都要变成
+定制的、符合主题的高科技简约感，彻底告别系统自带样式。"**
+
+一个把指针、滚动条、复选框全都自绘过的界面，点开一个下拉却弹出系统原生列表
+——那一下就把"这是台仪器"的错觉全打碎了。所以这是**全有或全无**的一件事。
+
+| 原生控件 | 处理 | 落点 |
+|---|---|---|
+| `<select>` | **禁用**。收起态能救、**弹层救不回来**（那是操作系统画的） | `<Dropdown>`（`components/Dropdown.tsx`） |
+| `<input type=checkbox\|radio>` | `appearance:none` 重绘：勾是一个转 45° 的直角，点是一个实心圆 | global.css「原生控件清剿」节 |
+| `<input type=number>` 的上下箭头 | `-webkit-*-spin-button { appearance:none }` | 同上 |
+| `<input type=search>` 的清除叉 | `-webkit-search-*` 全部 `appearance:none` | 同上 |
+| **autofill 的黄底** | `box-shadow: 0 0 0 1000px var(--surface-sunken) inset` + `-webkit-text-fill-color` + `transition 100000s` | 同上 |
+| `::placeholder` | `--ink-tertiary`，且 `opacity: 1`（Firefox 默认会再叠一层淡） | 同上 |
+| 滚动条 | 两套主题各一版；**hover 变粗靠收窄透明内边距**，不改 `::-webkit-scrollbar` 的 width（改 width 会让整页文字重排） | 同上 |
+| 鼠标指针 | 两套 SVG data-uri，`--cursor-arrow` / `--cursor-hand` | tokens.css §B.5 / §C |
+| 文本光标 | `caret-color: var(--action-primary)` | global.css |
+| 选区 | `::selection` = `rgba(var(--glow-accent-rgb), .22)` | global.css |
+
+### `<Dropdown>` 的规矩
+
+形态提炼自 composer 里那个内嵌 ModelPicker（已经是这套语言了）：
+chip 式触发器 + 3 档浮起玻璃弹层 + 选中项打勾。
+**ModelPicker 自己不动**——它有搜索、分组徽章、供应商状态这些额外形态，
+硬塞进通用组件只会两头都不好用。
+
+可访问性照抄原生 `<select>`，一条不少：`combobox`/`listbox`/`option` 角色、
+↑↓ 移动（跳过 disabled）、Enter/Space 选中、Esc 关闭并把焦点还回触发器、
+Home/End 跳首尾、直接输字符首字母跳转、点击外部关闭。
+空间不够时在 `useLayoutEffect` 里量完再决定向上开——**不许先在下面闪一帧再跳上去**。
+
+高亮跟着 `data-active` 走而不是 `:hover`：否则用方向键移到第三项时，
+鼠标停在第一项上会同时亮两行。
+
+### 例外（唯一两处）
+
+1. **文本输入区保留系统 I-beam**：文本选择的精度比一致性重要。
+   差异化交给 Clay 的 `caret-color`。
+2. **浏览器 chrome 与页面外区域保留系统指针**：自绘指针只在
+   `.app-shell` / `.ac-shell` / `.join-page` 内生效，不去抢用户的操作系统。
+
+---
+
 ## 12. 性能纪律（v2 的硬要求）
 
 玻璃是**有代价的**。`backdrop-filter` 每出现一次，浏览器就要把它底下那块区域
@@ -822,9 +959,12 @@ document.documentElement.scrollWidth === document.documentElement.clientWidth
 ### 12.1 三条硬规矩
 
 1. **同屏 `backdrop-filter` 层数 ≤ 6。**
-   典型一屏的开销：房间页眉 1 + composer 1 + 发送键 1 = **3**；
-   打开一个弹层再 +2（遮罩 + 面板）= **5**。留一格余量给下拉。
-   要加第七层，先去掉一层。
+   v4 实测的典型一屏：房间页眉 1 + composer 1 = **2**
+   （发送键从来不开 blur —— 88% 不透明的底后面磨砂什么也做不了）；
+   打开一个弹层再 +2（遮罩 + 面板）= **4**；再开一个 `<Dropdown>` = **5**。
+   留一格余量。要加第七层，先去掉一层。
+   **背景层不算在内也不该算**：两个主题的画布底都是
+   *一个元素、多层 background-image*，没有一处 `backdrop-filter`。
 
 2. **长列表的行内绝不开 blur。**
    消息气泡、任务卡、文件行、任务步骤、成员行、搜索结果、热力图格子 ——
@@ -847,7 +987,11 @@ document.documentElement.scrollWidth === document.documentElement.clientWidth
   `--surface-raised`，内高光与 ambient 保留（那部分不是透明度，是"厚度"）。
 - `@media (prefers-reduced-transparency: reduce)`：玻璃退实心，遮罩去 blur。
 - `@media (prefers-reduced-motion: reduce)`：动画/过渡压到 0.001ms（global.css
-  全局兜底）；视频直接换静态图（§7.2 第 3 条）。
+  全局兜底）；视频直接不渲染 `<video>`（§8.3）。
+  **v4 补充**：全局兜底只是"跑得极快"，不是"消失"——星云光场、掠光、
+  完成光轨这类"只有动起来才成立"的东西静止时是脏的，所以额外
+  `display:none` / `animation:none` 关掉；发送粒子由 `sendBurst.ts`
+  在 JS 层直接不生成节点（不下载、不布局，比"生成了再停"更诚实）。
 
 ### 12.4 自查
 

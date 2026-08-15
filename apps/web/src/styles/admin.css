@@ -133,7 +133,7 @@
 }
 
 .ac-nav-item-active {
-  background: var(--color-oat-warm);
+  background: var(--surface-sunken);
   color: var(--ink-primary);
 }
 
@@ -173,11 +173,12 @@
   color: var(--ink-tertiary);
 }
 
-/* ---- 深色收尾带：本界面唯一一处 ---- */
+/* ---- 导航底部的工具托盘（v4：不再是深色反转带，见 tokens.css --surface-band） ---- */
 
 .ac-nav-foot {
   flex-shrink: 0;
-  background: var(--surface-inverted);
+  background: var(--surface-band);
+  border-top: 1px solid var(--rule-band);
   padding: var(--space-2);
   display: flex;
   flex-direction: column;
@@ -194,14 +195,14 @@
   font-family: var(--font-sans);
   font-size: var(--ui-md);
   letter-spacing: var(--ui-tracking);
-  color: var(--color-cloud-medium);
+  color: var(--ink-on-band);
   text-align: left;
   transition: background var(--transition-fast), color var(--transition-fast);
 }
 
 .ac-foot-btn:hover {
-  background: var(--rule-inverted);
-  color: var(--ink-inverted);
+  background: var(--surface-band-hover);
+  color: var(--ink-primary);
 }
 
 /* ==========================================================================

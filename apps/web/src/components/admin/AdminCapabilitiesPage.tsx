@@ -16,9 +16,9 @@
 import React, { useCallback, useEffect, useState } from 'react'
 import type { McpServer, SkillPack } from '@shared/protocol'
 import { useApp } from '../../store/AppContext'
+import Dropdown from '../Dropdown'
 import * as adminApi from '../../adminApi'
 import { AdminCard, AdminPageHeader, Badge, EmptyState, Field, Note, SkeletonRows, Toggle } from '../panelKit'
-import { ART } from '../../avatars'
 
 // ===========================================================================
 // Skills
@@ -163,7 +163,7 @@ function SkillsCard(): React.ReactElement {
         <EmptyState
           title="还没有登记任何技能包"
           body="把服务器上装好的技能包路径登记进来，管家就能按任务需要给 agent 挂上。"
-          art={ART.emptyFolder}
+          art='emptyFolder'
         />
       )}
 
@@ -469,7 +469,7 @@ function McpCard(): React.ReactElement {
         <EmptyState
           title="还没有接入任何 MCP 服务器"
           body="接一个进来，agent 就能直接读写你自己的系统，而不只是聊天和写文件。"
-          art={ART.emptyConnectors}
+          art='emptyConnectors'
         />
       )}
 
@@ -571,16 +571,16 @@ function McpCard(): React.ReactElement {
             htmlFor="ac-mcp-transport"
             hint={form.mode === 'edit' ? '传输方式建好之后不能改；要换的话删掉重建。' : 'stdio = 服务器上的本地进程；http = 远端地址。'}
           >
-            <select
+            <Dropdown
               id="ac-mcp-transport"
-              className="ac-select"
               value={form.transport}
               disabled={form.mode === 'edit'}
-              onChange={(e) => setForm((f) => ({ ...f, transport: e.target.value as 'stdio' | 'http' }))}
-            >
-              <option value="stdio">stdio</option>
-              <option value="http">http</option>
-            </select>
+              onChange={(v) => setForm((f) => ({ ...f, transport: v as 'stdio' | 'http' }))}
+              options={[
+                { value: 'stdio', label: 'stdio' },
+                { value: 'http', label: 'http' },
+              ]}
+            />
           </Field>
 
           {form.transport === 'stdio' ? (
@@ -664,7 +664,7 @@ export default function AdminCapabilitiesPage(): React.ReactElement {
   return (
     <>
       <AdminPageHeader
-        art={ART.adminSkills}
+        art='adminSkills'
         title="技能与 MCP"
         lede="管家在派单时会从这两份清单里挑东西挂给 agent —— 按任务挑，不是全都挂上。停用的条目管家不会考虑。"
       />

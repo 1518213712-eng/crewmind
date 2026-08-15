@@ -15,7 +15,8 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import type { AgentMember, TaskSummary } from '@shared/protocol'
 import { useApp, useRoomData, useRoomTasks } from '../store/AppContext'
 import * as agentApi from '../agentApi'
-import { ART, avatarUrlForId } from '../avatars'
+import { artProps, avatarUrlForId } from '../avatars'
+import { useResolvedTheme } from '../theme'
 import { truncate } from '../utils/format'
 import { IconPanelRight } from './CollabIcons'
 import ColleagueProfile from './ColleagueProfile'
@@ -54,6 +55,7 @@ interface ColleagueRailProps {
 
 export default function ColleagueRail({ roomId, collapsed, onToggleCollapsed }: ColleagueRailProps): React.ReactElement {
   const { state } = useApp()
+  const theme = useResolvedTheme()
   const token = state.token
   const tasks = useRoomTasks(roomId)
   const roomData = useRoomData(roomId)
@@ -175,7 +177,7 @@ export default function ColleagueRail({ roomId, collapsed, onToggleCollapsed }: 
 
         {loaded && !unavailable && !error && sorted.length === 0 && (
           <div className="cr-empty">
-            <img className="cr-empty-plate" src={ART.emptyColleagues} alt="" />
+            <img {...artProps('emptyColleagues', theme, 'cr-empty-plate')} alt="" />
             <div className="cr-empty-title">还没有同事</div>
             <div className="cr-empty-body">
               在聊天里 <code>@agent</code> 派活，管家会自动招一位；也可以自己招。
@@ -195,7 +197,7 @@ export default function ColleagueRail({ roomId, collapsed, onToggleCollapsed }: 
               title={collapsed ? `${agent.name} · ${label}` : undefined}
             >
               <span className="cr-avatar-wrap">
-                <img className="cr-avatar" src={avatarUrlForId(agent.id)} alt="" draggable={false} />
+                <img className="cr-avatar" src={avatarUrlForId(agent.id, theme)} alt="" draggable={false} />
                 {activity.kind === 'running' && <span className="cr-avatar-busy" aria-hidden />}
               </span>
               <span className="cr-item-main">

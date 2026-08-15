@@ -109,7 +109,7 @@
 }
 
 .ac-preset:hover {
-  background: var(--color-oat-warm);
+  background: var(--surface-sunken);
   border-color: var(--rule-strong);
 }
 
@@ -144,7 +144,7 @@
   resize: vertical;
   border: 1px solid var(--rule-hairline);
   border-radius: var(--radius-field);
-  background: var(--surface-canvas);
+  background: var(--surface-sunken);
   padding: var(--space-4);
   /* 这是要读的正文，不是一段配置 —— 用衬线 */
   font-family: var(--font-sans);

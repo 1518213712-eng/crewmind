@@ -2,6 +2,12 @@ import React from 'react'
 import ReactDOM from 'react-dom/client'
 import App from './App'
 import { AppProvider } from './store/AppContext'
+/*
+ * 主题（v4「双主题」）。import 本身就是初始化：
+ * 模块加载时与 index.html 的内联脚本对齐一次，并挂上 prefers-color-scheme
+ * 的监听器。放在样式表之前，因为它只碰 <html data-theme>，不碰任何 CSS。
+ */
+import './theme'
 import './styles/tokens.css'
 import './styles/global.css'
 /*

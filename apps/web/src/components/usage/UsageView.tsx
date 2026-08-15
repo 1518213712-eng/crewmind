@@ -28,7 +28,6 @@ import UsageHeatmap from './UsageHeatmap'
 import ProviderQuotaCard, { type QuotaFallback } from './ProviderQuotaCard'
 import BudgetsCard from './BudgetsCard'
 import { AdminCard, CostValue, EmptyState, Note, SkeletonRows, formatTokens } from '../panelKit'
-import { ART } from '../../avatars'
 import '../../styles/usage.css'
 
 export type RangeKey = '7d' | '30d' | 'all'
@@ -239,7 +238,7 @@ export default function UsageView({
           <EmptyState
             title="还没有任何用量记录"
             body="等群里跑过第一个任务，这张日历就会亮起来。"
-            art={ART.emptySearch}
+            art='emptySearch'
           />
         )}
         {!heatmapLoading && heatmap && heatmap.rowCount > 0 && (
@@ -258,7 +257,7 @@ export default function UsageView({
           <EmptyState
             title="这段时间没有任何用量"
             body="换一个时间范围，或者去群里让 agent 干点活。"
-            art={ART.emptySearch}
+            art='emptySearch'
           />
         )}
         {!loading && total && total.taskCount > 0 && summary && (

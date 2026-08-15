@@ -1,16 +1,25 @@
 /*
- * Agent 头像池 —— 19 世纪博物学版画风格的动物肖像。
+ * 素材接线层（v4「双主题」）—— 头像池 + 插画 + 视频，全部按主题取用。
+ *
+ * ---------------------------------------------------------------------------
+ * 双族目录约定（与 public/art/MANIFEST.md 第二轮一致）
+ * ---------------------------------------------------------------------------
+ *   静态插画   `/art/<base>-light.jpg` 与 `/art/<base>-dark.jpg`
+ *   头像       `/art/avatars/<name>.jpg` 与 `/art/avatars-dark/<name>.jpg`
+ *              —— **文件名完全一致**，只换目录前缀，哈希→动物的映射不动
+ *   视频       `/art/motion/<base>-light.mp4` 与 `-dark.mp4`
+ *
+ * 所以取素材永远只是一次字符串拼接，不需要为每个文件写一条分支。
+ * 深色缺图的分区（后台 8 个里有 4 个没做深色）走**回落**：用浅色图 +
+ * `.cm-art-dim` 压暗滤镜，见 `artProps()` 与 global.css。
  *
  * 协议里的 `AgentMember.avatar` 是 emoji / 短文本，这里**不改协议**：
- * 头像文件是按 agent id 做确定性哈希从池子里选的，零协议改动、零服务端改动，
- * 同一个 agent 在任何设备、任何时候看到的都是同一张脸。
- *
- * 素材来源与再生成方式见 styles/DESIGN.md。
+ * 头像文件是按 agent id 做确定性哈希从池子里选的，零协议改动、零服务端改动。
  */
 
-const ART_BASE = '/art/avatars'
+import type { ResolvedTheme } from './theme'
 
-/** 池子里每张头像的文件名（不含扩展名）。新增素材直接往这里加即可。 */
+/** 池子里每张头像的文件名（不含扩展名）。 */
 export const AGENT_AVATAR_POOL = [
   'fox',
   'owl',
@@ -53,14 +62,21 @@ export function avatarKeyForId(id: string): AgentAvatarKey {
   return AGENT_AVATAR_POOL[index] as AgentAvatarKey
 }
 
-/** 头像图片的 URL。 */
-export function avatarUrlForId(id: string): string {
-  return `${ART_BASE}/${avatarKeyForId(id)}.jpg`
+/**
+ * 头像图片的 URL。
+ *
+ * **主题只换目录，不换文件名** —— 两族是同一套动物、同样的构图，
+ * 深色版只是换成深炭黑底 + 发光陶土线稿。哈希映射因此完全稳定：
+ * 换主题时同一个 agent 还是同一只动物，只是"在灯下"变成了"在暗处"。
+ */
+export function avatarUrlForId(id: string, theme: ResolvedTheme = 'light'): string {
+  const dir = theme === 'dark' ? '/art/avatars-dark' : '/art/avatars'
+  return `${dir}/${avatarKeyForId(id)}.jpg`
 }
 
 /**
- * 人类成员没有版画头像 —— 他们用姓名首字的字母牌（暖色底 + 墨字），
- * 和 agent 的动物肖像形成"人 / 非人"的一眼区分。
+ * 人类成员没有动物标记 —— 他们用姓名首字的字母牌，
+ * 和 agent 的几何动物形成"人 / 非人"的一眼区分。
  */
 export function humanInitial(name: string): string {
   const trimmed = name.trim()
@@ -69,68 +85,109 @@ export function humanInitial(name: string): string {
 }
 
 /**
- * 管家不是某一位 agent，而是入口本身，所以它固定用一张图（罗盘），
- * 不参与随机分配。
+ * 管家不是某一位 agent，而是入口本身，所以它固定用一张图，不参与随机分配。
+ * 双主题下沿用头像池的同一套目录规则（`loading-compass` 没有第二轮双族版本，
+ * 深色下由 `.cm-art-dim` 压暗兜住 —— 见 MANIFEST 的缺口清单）。
  */
 export const BUTLER_AVATAR_URL = '/art/loading-compass.jpg'
 
-/** 空状态与主视觉插画。组件从这里取路径，不要在各处硬编码。 */
-export const ART = {
-  heroLogin: '/art/hero-login.jpg',
-  /** 登录页横幅构图（16:9）—— 与 login-ambient.mp4 同画幅，做它的 poster / 静态替身。 */
-  heroLoginBanner: '/art/hero-login-alt-banner.jpg',
-  /** 登录页竖幅备选构图。 */
-  heroLoginPortrait: '/art/hero-login-alt-portrait.jpg',
-  emptyRoom: '/art/empty-room.jpg',
-  emptyFolder: '/art/empty-folder.jpg',
-  emptySearch: '/art/empty-search.jpg',
-  emptyNewRoom: '/art/empty-newroom.jpg',
-  /** 空态：还没接入 MCP 服务器（黄铜接头与线缆图版） */
-  emptyConnectors: '/art/empty-connectors.jpg',
-  /** 空态：同事栏里还没有 agent（空着的栖木与未刻字的铭牌）。 */
-  emptyColleagues: '/art/empty-colleagues.jpg',
-  /** 空态：任务中心没有任务（悬空摆动的怀表）。 */
-  emptyTasks: '/art/empty-tasks.jpg',
-  /** 空态：没有已归档的群（火漆封缄的木箱）。 */
-  emptyArchived: '/art/empty-archived.jpg',
-  /** 空态：额度 / 预算页无数据（敞口空钱袋）。 */
-  emptyBudget: '/art/empty-budget.jpg',
-  loadingOrrery: '/art/loading-orrery.jpg',
-  loadingHourglass: '/art/loading-hourglass.jpg',
-  loadingCompass: '/art/loading-compass.jpg',
-
-  /* --- 管理后台 8 个分区的题图（横幅，约 3:1）。低调用，别当主角。 --- */
-  adminOverview: '/art/admin-overview.jpg',
-  adminModelSupply: '/art/admin-model-supply.jpg',
-  adminBudget: '/art/admin-budget.jpg',
-  adminSkills: '/art/admin-skills.jpg',
-  adminGuidelines: '/art/admin-guidelines.jpg',
-  adminHabits: '/art/admin-habits.jpg',
-  adminMembers: '/art/admin-members.jpg',
-  adminBackup: '/art/admin-backup.jpg',
-
-  /* --- 装饰花纹。克制点缀：标题、分隔、空态，一屏最多一处。 --- */
-  ornamentDivider: '/art/ornament-divider.jpg',
-  ornamentCorner: '/art/ornament-corner.jpg',
-  ornamentSeal: '/art/ornament-seal.jpg',
-} as const
+/* ==========================================================================
+ * 插画：base 名 + 每族的可用性
+ * ========================================================================== */
 
 /**
- * 文件类型徽章 —— 按扩展名映射到一张方形小版画。
- *
- * 只有五张：文档 / 表格 / 幻灯 / PDF / 通用。刻意不给每种扩展名画一张 ——
- * 人在文件列表里要分辨的本来就只有这几类，多了反而认不出。
- * 认不出的扩展名一律落到 generic（卷角空白纸），永远有图，不会开天窗。
+ * `light` / `dark` 分别标记该 base 是否有对应主题的素材。
+ * 缺的那一族由 `artProps()` 回落到另一族并加压暗滤镜，
+ * **调用点因此不需要知道哪些图缺**。
  */
-const FILE_BADGE = {
-  doc: '/art/badge-doc.jpg',
-  sheet: '/art/badge-sheet.jpg',
-  slides: '/art/badge-slides.jpg',
-  pdf: '/art/badge-pdf.jpg',
-  generic: '/art/badge-generic.jpg',
-} as const
+interface ArtEntry {
+  base: string
+  light: boolean
+  dark: boolean
+}
 
-export type FileBadgeKind = keyof typeof FILE_BADGE
+const ART_TABLE = {
+  /* --- 登录页主视觉（16:9 横幅，双族齐全） --- */
+  heroLogin: { base: 'hero-login', light: true, dark: true },
+
+  /* --- 空状态。名字是**场景**，不是画的内容 —— 换素材时不用改调用点。 --- */
+  /** 还没选群聊：空画框 + 中心微光点 */
+  emptyRoom: { base: 'empty-noroom', light: true, dark: true },
+  /** 群里还没有人说话：极简对话气泡轮廓 */
+  emptyNewRoom: { base: 'empty-nomessages', light: true, dark: true },
+  /** 文件夹为空 */
+  emptyFolder: { base: 'empty-folder', light: true, dark: true },
+  /** 搜索无结果 */
+  emptySearch: { base: 'empty-search', light: true, dark: true },
+  /** 没有任务 */
+  emptyTasks: { base: 'empty-tasks', light: true, dark: true },
+  /** 额度 / 预算无数据 */
+  emptyBudget: { base: 'empty-quota', light: true, dark: true },
+  /*
+   * 下面三个场景第二轮没有专属素材（见 MANIFEST 缺口）。
+   * 不新造名字、也不留空 —— 复用语义最近的一张，双族都在，视觉不掉队。
+   */
+  /** 没有已归档的群 */
+  emptyArchived: { base: 'empty-folder', light: true, dark: true },
+  /** 同事栏里还没有 agent */
+  emptyColleagues: { base: 'empty-noroom', light: true, dark: true },
+  /** 还没接入 MCP 服务器 */
+  emptyConnectors: { base: 'empty-folder', light: true, dark: true },
+
+  /* --- 管理后台 8 个分区的题图（3:1 横幅）。深色只做了 4 张高频分区。 --- */
+  adminOverview: { base: 'admin-overview', light: true, dark: true },
+  adminModelSupply: { base: 'admin-model-supply', light: true, dark: true },
+  adminBudget: { base: 'admin-budget', light: true, dark: true },
+  adminMembers: { base: 'admin-members', light: true, dark: true },
+  adminSkills: { base: 'admin-skills', light: true, dark: false },
+  adminGuidelines: { base: 'admin-guidelines', light: true, dark: false },
+  adminHabits: { base: 'admin-habits', light: true, dark: false },
+  adminBackup: { base: 'admin-backup', light: true, dark: false },
+} as const satisfies Record<string, ArtEntry>
+
+export type ArtKey = keyof typeof ART_TABLE
+
+/** 这张图在这个主题下的 URL（缺图时回落到另一族）。 */
+export function artUrl(key: ArtKey, theme: ResolvedTheme): string {
+  const entry: ArtEntry = ART_TABLE[key]
+  const variant = entry[theme] ? theme : theme === 'dark' ? 'light' : 'dark'
+  return `/art/${entry.base}-${variant}.jpg`
+}
+
+/** 这张图在这个主题下是**回落**来的吗？是的话调用点要压暗。 */
+export function artIsFallback(key: ArtKey, theme: ResolvedTheme): boolean {
+  return !ART_TABLE[key][theme]
+}
+
+/**
+ * `<img>` 的一整套 props。调用点写成：
+ *
+ *   <img {...artProps('emptyRoom', theme, 'timeline-empty-plate')} alt="" />
+ *
+ * 这样"深色缺图要压暗"这件事只活在这一个函数里，二十个调用点谁也不用知道。
+ */
+export function artProps(
+  key: ArtKey,
+  theme: ResolvedTheme,
+  className?: string,
+): { src: string; className: string } {
+  const dim = artIsFallback(key, theme)
+  return {
+    src: artUrl(key, theme),
+    className: [className, dim ? 'cm-art-dim' : null].filter(Boolean).join(' '),
+  }
+}
+
+/* ==========================================================================
+ * 文件类型徽章 —— v3 起是内联几何 SVG，不再是素材
+ * ==========================================================================
+ * `<FileBadge>` 画的是 5 枚内联字形，颜色走 currentColor，
+ * **所以它是全站唯一一处天生双主题、一行都不用改的素材**。
+ * 这里只保留扩展名 → 字形的映射。
+ */
+
+const BADGE_KINDS = ['doc', 'sheet', 'slides', 'pdf', 'generic'] as const
+export type FileBadgeKind = (typeof BADGE_KINDS)[number]
 
 const BADGE_BY_EXT: Record<string, FileBadgeKind> = {
   doc: 'doc',
@@ -155,7 +212,7 @@ const BADGE_BY_EXT: Record<string, FileBadgeKind> = {
   pdf: 'pdf',
 }
 
-/** 这个文件名该配哪一类徽章。 */
+/** 这个文件名该配哪一类徽章。认不出的一律落到 generic，永远有图。 */
 export function fileBadgeKind(nameOrPath: string): FileBadgeKind {
   const base = nameOrPath.split(/[\\/]/).pop() ?? nameOrPath
   const dot = base.lastIndexOf('.')
@@ -163,23 +220,50 @@ export function fileBadgeKind(nameOrPath: string): FileBadgeKind {
   return BADGE_BY_EXT[base.slice(dot + 1).toLowerCase()] ?? 'generic'
 }
 
-/** 这个文件名该配哪张徽章图。 */
-export function fileBadgeUrl(nameOrPath: string): string {
-  return FILE_BADGE[fileBadgeKind(nameOrPath)]
+/* ==========================================================================
+ * 动态素材（6 秒可循环、无音轨的 H.264，每段 ≤400KB）
+ * ==========================================================================
+ * 用法固定，四条规矩一条都不许省（DESIGN.md §7.2）：
+ *   muted + autoPlay + loop + playsInline、必须带 poster、
+ *   `prefers-reduced-motion` 下**根本不渲染 <video>**、同屏最多一段。
+ * 组件用 <AmbientVideo>，它已经把四条都实现好了。
+ */
+
+interface MotionEntry {
+  base: string
+  light: boolean
+  dark: boolean
+  /** 这段视频的 poster / reduced-motion 替身。 */
+  poster: ArtKey
 }
 
+const MOTION_TABLE = {
+  /** 登录页环境背景。深色那支是螺旋星云，本轮视觉冲击最强的一段。 */
+  login: { base: 'login-ambient', light: true, dark: true, poster: 'heroLogin' },
+  /**
+   * 空状态环境循环。素材已生成（浅色一族），但**目前刻意没有接线** ——
+   * 空状态位于工作画布内，而 DESIGN.md §7.0「背景运动强度分级」规定
+   * 工作画布在浅色下零持续运动。空态现在只铺静态图。
+   * 将来若把空态判定为装饰区，接上这一条即可（调用点见 MainLayout）。
+   */
+  empty: { base: 'empty-ambient', light: true, dark: false, poster: 'emptyRoom' },
+  /** 后台概览页横幅（只有深色一族）。 */
+  adminOverview: { base: 'admin-ambient', light: false, dark: true, poster: 'adminOverview' },
+} as const satisfies Record<string, MotionEntry>
+
+export type MotionKey = keyof typeof MOTION_TABLE
+
 /**
- * 动态素材（6 秒可循环、无音轨的 H.264）。
- *
- * 用法固定：`<video autoPlay loop muted playsInline poster={对应静态图}>`，
- * 并且**必须**在 prefers-reduced-motion 下退化成那张 poster 静态图
- * （见 DESIGN.md §7「视频规则」）。
+ * 这个主题下该放哪段视频；这一族没有视频就返回 null ——
+ * 调用点据此只渲染 poster 静态图，**不要**去放另一个主题的视频
+ * （深色页面上放一段浅底的循环，比没有视频难看得多）。
  */
-export const MOTION = {
-  /** 登录页环境背景（羊皮纸上的标本拼贴，光影浮动）。poster: heroLogin */
-  login: '/art/motion/login-ambient.mp4',
-  /** 空状态环境循环（放大镜下浮尘）。poster: emptyRoom */
-  empty: '/art/motion/empty-ambient.mp4',
-  /** 后台概览页横幅（黄铜仪表盘齿轮转动，左侧留白可压标题）。poster: adminOverview */
-  adminOverview: '/art/motion/admin-overview-ambient.mp4',
-} as const
+export function motionUrl(key: MotionKey, theme: ResolvedTheme): string | null {
+  const entry: MotionEntry = MOTION_TABLE[key]
+  if (!entry[theme]) return null
+  return `/art/motion/${entry.base}-${theme}.mp4`
+}
+
+export function motionPosterKey(key: MotionKey): ArtKey {
+  return MOTION_TABLE[key].poster
+}

@@ -36,7 +36,8 @@
 
 .sidebar-tools {
   flex-shrink: 0;
-  background: var(--surface-inverted);
+  background: var(--surface-band);
+  border-top: 1px solid var(--rule-band);
   padding: var(--space-2);
   display: flex;
   flex-direction: column;
@@ -53,22 +54,41 @@
   font-family: var(--font-sans);
   font-size: var(--ui-md);
   letter-spacing: var(--ui-tracking);
-  color: var(--color-cloud-medium);
+  color: var(--ink-on-band);
   text-align: left;
   transition: background var(--transition-fast), color var(--transition-fast);
 }
 
 .sidebar-tool-btn:hover {
-  background: var(--rule-inverted);
-  color: var(--ink-inverted);
+  background: var(--surface-band-hover);
+  color: var(--ink-primary);
+}
+
+/*
+ * 快捷钮右侧那一小段当前档位（「跟随系统」等）。
+ * §14.2 第一条 + 第二条：它自己 nowrap 且不许被挤扁，
+ * 左边那句按钮文案本身是定长的，所以这里挤压式就够。
+ */
+.sidebar-tool-value {
+  margin-left: auto;
+  flex-shrink: 0;
+  white-space: nowrap;
+  font-family: var(--font-sans);
+  font-size: var(--ui-xs);
+  letter-spacing: var(--ui-tracking);
+  color: var(--ink-on-band-dim);
+}
+
+.sidebar-tool-btn:hover .sidebar-tool-value {
+  color: var(--ink-on-band);
 }
 
 .sidebar-tool-kbd {
   margin-left: auto;
   font-family: var(--font-sans);
   font-size: var(--ui-xs);
-  color: var(--color-cloud-dark);
-  border: 1px solid var(--rule-inverted);
+  color: var(--ink-on-band-dim);
+  border: 1px solid var(--rule-band);
   border-radius: var(--radius-sm);
   padding: 0 4px;
 }
@@ -76,11 +96,52 @@
 /* ---- 主区 ---- */
 
 .app-main {
+  position: relative;
   flex: 1;
   min-width: 0;
   display: flex;
   flex-direction: column;
   height: 100%;
+}
+
+/*
+ * ★ 浅色的签名 —— 主区左沿的刻度尺（方向 01）。
+ *
+ * 一条 9px 宽的竖直刻度带：一根实线 + 每 12px 一道短刻度。
+ * 它是"仪器的边框"——把聊天区框成一台设备的读数窗，而不是一张网页。
+ * 从页眉下方起算（top: --layout-header-height），因为页眉是设备的面板，
+ * 不是读数区。
+ *
+ * 完全落在 .app-main 的盒子内，所以不需要任何祖先开 overflow 来裁它；
+ * 静止不动，不占合成层。深色主题下 --instrument-ruler-opacity 是 0，
+ * 整条隐形（「暗夜引擎」的边界语言是光膜，不是刻度）。
+ */
+.app-main::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: var(--layout-header-height);
+  bottom: 0;
+  width: 9px;
+  z-index: 0;
+  pointer-events: none;
+  opacity: var(--instrument-ruler-opacity);
+  background-image:
+    linear-gradient(90deg, rgba(var(--grid-line-rgb), 0.2) 1px, transparent 1px),
+    repeating-linear-gradient(
+      to bottom,
+      rgba(var(--grid-line-rgb), 0.24) 0 1px,
+      transparent 1px 12px
+    );
+  background-size:
+    100% 100%,
+    100% 12px;
+}
+
+/* 内容压在刻度尺之上 —— 刻度是背景板，不是遮罩 */
+.app-main > * {
+  position: relative;
+  z-index: 1;
 }
 
 /* ---- 空态：一张博物插画 + 衬线大标题 ---- */
@@ -114,7 +175,7 @@
   border-radius: var(--radius-card);
   border: 1px solid var(--glass-border-strong);
   box-shadow: var(--glass-highlight), var(--shadow-ambient-lg);
-  background: var(--color-oat-warm);
+  background: var(--surface-sunken);
 }
 
 .app-empty-media {
@@ -141,7 +202,7 @@
 
 .app-empty-subtitle code {
   font-size: 0.9em;
-  background: var(--color-oat-warm);
+  background: var(--surface-sunken);
   padding: 1px 5px;
   border-radius: var(--radius-sm);
 }
@@ -171,7 +232,7 @@
 .error-banner-close {
   display: flex;
   align-items: center;
-  color: var(--color-cloud-medium);
+  color: var(--ink-tertiary);
   transition: color var(--transition-fast);
 }
 

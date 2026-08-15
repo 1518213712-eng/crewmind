@@ -8,12 +8,12 @@
  * member, `PUT` is the admin console's business.
  */
 
+import Dropdown from '../Dropdown'
 import React, { useEffect, useState } from 'react'
 import type { Budget, UsageBucket } from '@shared/protocol'
 import { useApp } from '../../store/AppContext'
 import * as api from '../../api'
 import { AdminCard, Badge, EmptyState, Field, Note, SkeletonRows, formatUsd } from '../panelKit'
-import { ART } from '../../avatars'
 
 interface BudgetFormState {
   scope: Budget['scope']
@@ -146,7 +146,7 @@ export default function BudgetsCard({
         <EmptyState
           title="还没有设置预算"
           body={editable ? '不设上限也能跑，只是没人拦着花超。' : '管理员还没有给这台服务器设花费上限。'}
-          art={ART.emptyBudget}
+          art='emptyBudget'
         />
       )}
 
@@ -196,16 +196,16 @@ export default function BudgetsCard({
       {editable && formOpen && (
         <form className="ac-form ac-form-inset" onSubmit={handleSubmit}>
           <Field label="范围" htmlFor="ac-b-scope">
-            <select
+            <Dropdown
               id="ac-b-scope"
-              className="ac-select"
               value={form.scope}
-              onChange={(e) => setForm((f) => ({ ...f, scope: e.target.value as Budget['scope'], scopeId: '' }))}
-            >
-              <option value="global">全局</option>
-              <option value="user">成员</option>
-              <option value="room">群聊</option>
-            </select>
+              onChange={(v) => setForm((f) => ({ ...f, scope: v as Budget['scope'], scopeId: '' }))}
+              options={[
+                { value: 'global', label: '全局' },
+                { value: 'user', label: '成员' },
+                { value: 'room', label: '群聊' },
+              ]}
+            />
           </Field>
 
           {form.scope === 'user' && (
@@ -214,38 +214,26 @@ export default function BudgetsCard({
               htmlFor="ac-b-user"
               hint={memberOptions.length === 0 ? '当前时间范围内还没有成员用量记录，先把范围切到「全部」。' : undefined}
             >
-              <select
+              <Dropdown
                 id="ac-b-user"
-                className="ac-select"
                 value={form.scopeId}
                 disabled={memberOptions.length === 0}
-                onChange={(e) => setForm((f) => ({ ...f, scopeId: e.target.value }))}
-              >
-                <option value="">请选择成员</option>
-                {memberOptions.map((m) => (
-                  <option key={m.key} value={m.key}>
-                    {m.label}
-                  </option>
-                ))}
-              </select>
+                onChange={(v) => setForm((f) => ({ ...f, scopeId: v }))}
+                placeholder="请选择成员"
+                options={memberOptions.map((m) => ({ value: m.key, label: m.label }))}
+              />
             </Field>
           )}
 
           {form.scope === 'room' && (
             <Field label="群聊" htmlFor="ac-b-room">
-              <select
+              <Dropdown
                 id="ac-b-room"
-                className="ac-select"
                 value={form.scopeId}
-                onChange={(e) => setForm((f) => ({ ...f, scopeId: e.target.value }))}
-              >
-                <option value="">请选择群聊</option>
-                {state.rooms.map((r) => (
-                  <option key={r.id} value={r.id}>
-                    {r.name}
-                  </option>
-                ))}
-              </select>
+                onChange={(v) => setForm((f) => ({ ...f, scopeId: v }))}
+                placeholder="请选择群聊"
+                options={state.rooms.map((r) => ({ value: r.id, label: r.name }))}
+              />
             </Field>
           )}
 

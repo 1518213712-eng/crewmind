@@ -74,7 +74,7 @@
 }
 
 .sp-close:hover {
-  background: var(--color-oat-warm);
+  background: var(--surface-sunken);
   color: var(--ink-primary);
 }
 
@@ -121,13 +121,13 @@
 }
 
 .sp-filter-btn-active {
-  background: var(--color-slate-dark);
-  box-shadow: var(--ring-ink), inset 0 1px 0 rgba(255, 253, 246, 0.14);
+  background: var(--action-solid);
+  box-shadow: var(--ring-ink), var(--glass-highlight-soft);
   color: var(--ink-inverted);
 }
 
 .sp-filter-btn-active:hover {
-  background: var(--color-slate-medium);
+  background: var(--action-solid-hover);
   color: var(--ink-inverted);
 }
 
@@ -159,7 +159,7 @@
 }
 
 .sp-result-active {
-  background: var(--color-oat-warm);
+  background: var(--surface-sunken);
   border-left-color: var(--ink-primary);
 }
 
@@ -186,14 +186,14 @@
   object-fit: cover;
 
   border: 1px solid var(--rule-hairline);
-  background: var(--color-oat-warm);
+  background: var(--surface-sunken);
 }
 
 .sp-result-initial {
   width: 26px;
   height: 26px;
   border-radius: var(--radius-pill);
-  background: var(--color-oat-warm);
+  background: var(--surface-sunken);
   border: 1px solid var(--rule-hairline);
   color: var(--ink-primary);
   display: flex;
@@ -281,7 +281,7 @@
 
 /* 命中高亮：manilla 底纸，不是荧光笔 */
 .sp-mark {
-  background: var(--color-manilla);
+  background: var(--surface-feature);
   color: var(--ink-primary);
   border-radius: 2px;
   padding: 0 1px;
@@ -357,13 +357,13 @@
   color: var(--state-error);
 }
 
-/* 侧栏那颗 ⌘K 键帽（历史类名，深色带里仍在用） */
+/* 侧栏那颗 ⌘K 键帽（历史类名；v4 起那条带子不再是深色，见 tokens.css --surface-band） */
 .sidebar-search-kbd {
   margin-left: auto;
   font-family: var(--font-sans);
   font-size: var(--ui-xs);
-  color: var(--color-cloud-dark);
-  border: 1px solid var(--rule-inverted);
+  color: var(--ink-on-band-dim);
+  border: 1px solid var(--rule-band);
   border-radius: var(--radius-sm);
   padding: 0 4px;
 }

@@ -14,7 +14,6 @@ import * as api from '../../api'
 import { ApiError } from '../../api'
 import type { ServerConfig } from '../../api'
 import { adminHref } from './adminRoute'
-import { ART } from '../../avatars'
 import {
   AdminCard,
   AdminPageHeader,
@@ -152,7 +151,8 @@ export default function AdminSystemPage(): React.ReactElement {
   return (
     <>
       <AdminPageHeader
-        art={ART.adminOverview}
+        art="adminOverview"
+        video="adminOverview"
         title="概览"
         lede="服务器当前跑在什么参数上、模型供给通不通、累计用掉了多少。运行参数来自服务端环境变量，改动需要在 .env 里调整后重启。"
       />

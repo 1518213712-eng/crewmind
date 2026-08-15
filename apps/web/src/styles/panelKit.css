@@ -54,7 +54,7 @@
   overflow: hidden;
   border-radius: var(--radius-chip);
   box-shadow: var(--ring-hairline), var(--glass-highlight-soft);
-  background: var(--color-oat-warm);
+  background: var(--surface-sunken);
 }
 
 .ac-page-banner-media {
@@ -64,7 +64,7 @@
   object-fit: cover;
   /* 题图多为居中构图，偏上取景能留住器物本身而不是底部留白 */
   object-position: center 42%;
-  opacity: 0.82;
+  opacity: var(--banner-media-opacity);
   animation: cm-media-in var(--dur-slow) var(--ease-out) both;
 }
 
@@ -76,8 +76,8 @@
   background: linear-gradient(
     100deg,
     var(--surface-canvas) 0%,
-    rgba(240, 238, 230, 0.42) 42%,
-    rgba(240, 238, 230, 0) 78%
+    rgba(var(--scrim-canvas-rgb), 0.38) 30%,
+    rgba(var(--scrim-canvas-rgb), 0) 62%
   );
 }
 
@@ -208,12 +208,12 @@
 /* 次级实心：重要但不是主角（删除确认、返回） */
 .ac-btn-solid {
   border-radius: var(--radius-fill-btn);
-  background: var(--color-slate-dark);
+  background: var(--action-solid);
   color: var(--ink-inverted);
 }
 
 .ac-btn-solid:hover:not(:disabled) {
-  background: var(--color-slate-medium);
+  background: var(--action-solid-hover);
 }
 
 /* 描边：绝大多数按钮 */
@@ -225,7 +225,7 @@
 }
 
 .ac-btn-outline:hover:not(:disabled) {
-  background: var(--color-oat-warm);
+  background: var(--surface-sunken);
   border-color: var(--ink-primary);
   color: var(--ink-primary);
 }
@@ -266,15 +266,29 @@
 }
 
 .ac-segment-btn:hover {
-  background: var(--color-oat-warm);
+  background: var(--surface-sunken);
   color: var(--ink-primary);
 }
 
+/*
+ * 选中态的**材质**归 glass.css 管（2 档玻璃 + --ring-ink），
+ * 这里只管"选中的字长什么样"。
+ *
+ * v3 这里写的是「墨色实心底 + --ink-inverted 反白字」，但 glass.css 的
+ * 选中组后加载、且选择器更具体（.ac-segment-btn.ac-segment-btn-active），
+ * 底色被换成了 2 档玻璃 —— 于是浅色主题下变成**近白的字压在近白的底上**，
+ * 只剩一圈黑框，看起来就像"文字被遮掉了"（用户报的用量页 bug）。
+ * 两处各说各的时，就会漏出这种"底换了、字没跟着换"的组合。
+ *
+ * 规矩定死：**底色与描边只在 glass.css 里写一次**，
+ * 组件 CSS 不许再给同一个状态写第二套底色。
+ */
 .ac-segment-btn-active,
 .ac-segment-btn-active:hover {
-  background: var(--color-slate-dark);
-  border-color: var(--color-slate-dark);
-  color: var(--ink-inverted);
+  /* 描边交给 glass.css 的 --ring-ink；border 留在原位但透明化，尺寸不动 */
+  border-color: transparent;
+  color: var(--ink-primary);
+  font-weight: var(--font-weight-medium);
 }
 
 /* ==========================================================================
@@ -398,7 +412,7 @@
 }
 
 .ac-dot-idle {
-  background: var(--color-cloud-medium);
+  background: var(--ink-tertiary);
 }
 
 /* ==========================================================================
@@ -467,7 +481,7 @@
 }
 
 .ac-list-meta-quiet {
-  color: var(--color-cloud-medium);
+  color: var(--ink-tertiary);
 }
 
 .ac-list-actions {
@@ -510,7 +524,7 @@
 }
 
 .ac-badge-neutral {
-  background: var(--color-oat-warm);
+  background: var(--surface-sunken);
   color: var(--ink-secondary);
 }
 
@@ -544,7 +558,7 @@
 }
 
 .ac-chip-model {
-  background: var(--color-oat-warm);
+  background: var(--surface-sunken);
   color: var(--ink-primary);
 }
 
@@ -561,7 +575,7 @@
   width: 26px;
   height: 26px;
   border-radius: var(--radius-pill);
-  background: var(--color-oat-warm);
+  background: var(--surface-sunken);
   border: 1px solid var(--rule-hairline);
   font-family: var(--font-sans);
   font-size: var(--ui-sm);
@@ -652,7 +666,7 @@
 .ac-bar-fill {
   height: 100%;
   border-radius: var(--radius-pill);
-  background: var(--color-cloud-dark);
+  background: var(--ink-secondary);
   transition: width var(--transition-normal);
 }
 
@@ -661,7 +675,7 @@
 }
 
 .ac-bar-fill-warning {
-  background: var(--color-clay);
+  background: var(--action-primary);
 }
 
 .ac-bar-track-danger {
@@ -745,7 +759,7 @@
   min-width: 0;
   border: 1px solid var(--rule-hairline);
   border-radius: var(--radius-field);
-  background: var(--surface-canvas);
+  background: var(--surface-sunken);
   padding: var(--space-2) var(--space-3);
   font-family: var(--font-sans);
   font-size: var(--ui-md);
@@ -802,7 +816,7 @@
 }
 
 .ac-checkbox input {
-  accent-color: var(--color-slate-dark);
+  accent-color: var(--ink-primary);
 }
 
 /* ---- Tag field (model ids, etc.) ---- */
@@ -814,7 +828,7 @@
   gap: var(--space-2);
   border: 1px solid var(--rule-hairline);
   border-radius: var(--radius-field);
-  background: var(--surface-canvas);
+  background: var(--surface-sunken);
   padding: var(--space-2);
   transition: border-color var(--transition-normal);
 }
@@ -827,7 +841,7 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-1);
-  background: var(--color-oat-warm);
+  background: var(--surface-sunken);
   border-radius: var(--radius-sm);
   padding: 1px var(--space-2);
   color: var(--ink-primary);
@@ -879,7 +893,7 @@
   width: 34px;
   height: 19px;
   border-radius: var(--radius-pill);
-  background: var(--color-cloud-medium);
+  background: var(--ink-tertiary);
   transition: background var(--transition-fast);
 }
 
@@ -891,7 +905,7 @@
   width: 15px;
   height: 15px;
   border-radius: var(--radius-pill);
-  background: var(--color-ivory-light);
+  background: var(--surface-raised);
   transition: transform var(--transition-fast);
 }
 
@@ -900,7 +914,7 @@
  * Clay 只属于那唯一一个"必须行动"的按钮。
  */
 .ac-toggle input:checked + .ac-toggle-track {
-  background: var(--color-slate-dark);
+  background: var(--action-solid);
 }
 
 .ac-toggle input:checked + .ac-toggle-track::after {
@@ -928,7 +942,7 @@
   font-size: var(--text-body-sm);
   line-height: var(--line-height-normal);
   color: var(--ink-secondary);
-  background: var(--surface-canvas);
+  background: var(--surface-sunken);
 }
 
 .ac-note-error {
@@ -939,7 +953,7 @@
 
 .ac-note-success {
   background: var(--surface-feature);
-  border-color: var(--color-oat-warm);
+  border-color: var(--surface-sunken);
   color: var(--ink-primary);
 }
 
@@ -970,7 +984,7 @@
   font-size: var(--ui-lg);
   letter-spacing: 0.04em;
   color: var(--ink-primary);
-  background: var(--color-oat-warm);
+  background: var(--surface-sunken);
   border-radius: var(--radius-sm);
   padding: 2px var(--space-2);
   user-select: all;

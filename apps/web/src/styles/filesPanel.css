@@ -45,7 +45,7 @@
 }
 
 .files-panel-close:hover {
-  background: var(--color-oat-warm);
+  background: var(--surface-sunken);
   color: var(--ink-primary);
 }
 
@@ -90,7 +90,7 @@
   min-width: 18px;
   padding: 0 5px;
   border-radius: var(--radius-pill);
-  background: var(--color-oat-warm);
+  background: var(--surface-sunken);
   font-family: var(--font-sans);
   font-size: var(--ui-xs);
   color: var(--ink-tertiary);
@@ -369,7 +369,7 @@
   padding: 1px var(--space-2);
   border-radius: var(--radius-pill);
   background: var(--surface-feature);
-  border: 1px solid var(--color-oat-warm);
+  border: 1px solid var(--surface-sunken);
   color: var(--ink-secondary);
   white-space: nowrap;
 }
@@ -397,7 +397,7 @@
 }
 
 .files-panel-item-primary:hover:not(:disabled) {
-  background: var(--color-oat-warm);
+  background: var(--surface-sunken);
   color: var(--ink-primary);
   border-color: var(--ink-primary);
 }
@@ -428,7 +428,7 @@
 }
 
 .files-panel-item-more:hover:not(:disabled) {
-  background: var(--color-oat-warm);
+  background: var(--surface-sunken);
   color: var(--ink-primary);
 }
 
@@ -466,7 +466,7 @@
 }
 
 .files-panel-item-menu-item:hover {
-  background: var(--color-oat-warm);
+  background: var(--surface-sunken);
 }
 
 .files-panel-item-menu-item-danger {
@@ -534,7 +534,7 @@
 }
 
 .files-panel-delete-cancel:hover:not(:disabled) {
-  background: var(--color-oat-warm);
+  background: var(--surface-sunken);
   color: var(--ink-primary);
 }
 
@@ -542,7 +542,7 @@
   border: none;
   border-radius: var(--radius-fill-btn);
   padding: var(--space-2) var(--space-4);
-  background: var(--color-slate-dark);
+  background: var(--action-solid);
   color: var(--ink-inverted);
   font-family: var(--font-sans);
   font-size: var(--ui-md);

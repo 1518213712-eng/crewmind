@@ -14,7 +14,7 @@ import * as api from '../../api'
 import type { AdminUser, Invite } from '../../api'
 import { errorText } from '../../adminApi'
 import { AdminCard, AdminPageHeader, Badge, EmptyState, Field, Note, SkeletonRows, formatDateTime } from '../panelKit'
-import { humanInitial, ART } from '../../avatars'
+import { humanInitial } from '../../avatars'
 
 function CopyableSecret({ label, value }: { label: string; value: string }): React.ReactElement {
   const [copied, setCopied] = useState(false)
@@ -99,7 +99,7 @@ function InvitesCard(): React.ReactElement {
 
       {loading && <SkeletonRows rows={2} />}
       {!loading && !error && invites.length === 0 && (
-        <EmptyState title="没有待用的邀请码" body="需要加人的时候签一个，用完即弃。" art={ART.emptyNewRoom} />
+        <EmptyState title="没有待用的邀请码" body="需要加人的时候签一个，用完即弃。" art='emptyNewRoom' />
       )}
       {!loading && invites.length > 0 && (
         <ul className="ac-list">
@@ -270,7 +270,7 @@ export default function AdminMembersPage(): React.ReactElement {
   return (
     <>
       <AdminPageHeader
-        art={ART.adminMembers}
+        art='adminMembers'
         title="成员与邀请"
         lede="谁能进这台服务器，由邀请码决定；谁进不去了，由你在这里救。两样东西都得你自己送到人手里 —— 自建部署不会替你发邮件。"
       />

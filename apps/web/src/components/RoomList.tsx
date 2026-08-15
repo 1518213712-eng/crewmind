@@ -6,7 +6,8 @@ import type { ArchivedRoom } from '../api'
 import * as agentApi from '../agentApi'
 import { IconChevronRight, IconMore, IconTrash, IconUsers } from './Icons'
 import { IconArchiveBox, IconRestore } from './CollabIcons'
-import { ART, humanInitial } from '../avatars'
+import { artProps, humanInitial } from '../avatars'
+import { useResolvedTheme } from '../theme'
 import { formatClock } from '../utils/format'
 import '../styles/sidebar.css'
 import '../styles/roomArchive.css'
@@ -19,6 +20,7 @@ interface RoomListProps {
 
 export default function RoomList({ hiddenRoomIds, onManageMembers }: RoomListProps): React.ReactElement {
   const { state, actions } = useApp()
+  const theme = useResolvedTheme()
   const [creating, setCreating] = useState(false)
   const [newName, setNewName] = useState('')
   const [busy, setBusy] = useState(false)
@@ -336,7 +338,7 @@ export default function RoomList({ hiddenRoomIds, onManageMembers }: RoomListPro
             {archivedLoaded && !archivedError && archivedRooms.length === 0 && (
               <div className="ra-empty">
                 {/* 火漆封缄的木箱 —— 归档不是删除，箱子还在，随时能撬开 */}
-                <img className="ra-empty-plate" src={ART.emptyArchived} alt="" />
+                <img {...artProps('emptyArchived', theme, 'ra-empty-plate')} alt="" />
                 <span>没有已归档的群聊。删除掉的群会出现在这里，随时可以恢复。</span>
               </div>
             )}

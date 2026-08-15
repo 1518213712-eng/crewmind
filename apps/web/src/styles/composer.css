@@ -19,6 +19,14 @@
   margin: 0 auto;
 }
 
+/*
+ * composer 的形状是两个主题差得最开的一处（也是最该差开的一处）：
+ *   浅色「精密仪器」 8px 圆角、几乎实心、一圈 1px 实线 —— 一块仪器面板。
+ *   深色「暗夜引擎」 22px 圆角的**悬浮发光玻璃胶囊**，上沿一线白光，
+ *                    聚焦时整圈泛陶土光。
+ * 差别全部由 --radius-composer / --glass-* / --glass-focus-ring 承担，
+ * 这里一条 [data-theme] 分支都没有。
+ */
 .composer-box {
   position: relative;
   isolation: isolate;
@@ -27,7 +35,7 @@
   backdrop-filter: var(--glass-2-blur);
   border: 1px solid var(--glass-border);
   box-shadow: var(--glass-highlight), var(--shadow-ambient-md);
-  border-radius: var(--radius-card);
+  border-radius: var(--radius-composer);
   padding: var(--space-4) var(--space-4) var(--space-2);
   transition:
     border-color var(--transition-normal),
@@ -36,13 +44,34 @@
 }
 
 /*
- * 聚焦光感：边框加深 + ambient 抬高一档 + 一圈极淡的暖光环。
- * 不是彩色发光 —— 光环颜色取自阴影用的暖褐，只是"被照到"的感觉。
+ * 聚焦光感：边框加深 + ambient 抬高一档 + 一圈光。
+ * 浅色下是 2px 极淡的陶土环（"被照到了"），
+ * 深色下 --glass-focus-ring 换成 4px 光晕 + 40px 外发光（"整圈泛起陶土光"）。
  */
 .composer-box-focused {
   border-color: var(--glass-border-strong);
   box-shadow: var(--glass-highlight), var(--shadow-ambient-md), var(--glass-focus-ring);
   transform: translateY(-1px);
+}
+
+/*
+ * 胶囊上沿的那一线光（方向 03）。浅色主题下 --glow-warm-rgb 的这一档
+ * 在暖白底上几乎看不见，正好 —— 这道光是深色的语言，不是浅色的。
+ */
+.composer-box::after {
+  content: '';
+  position: absolute;
+  left: 14%;
+  right: 14%;
+  top: -1px;
+  height: 1px;
+  pointer-events: none;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    rgba(var(--glow-warm-rgb), 0.55),
+    transparent
+  );
 }
 
 /* 玻璃内侧的光：磨砂后面透出的是斜上方那盏灯，不是一片没来历的雾 */
@@ -166,7 +195,8 @@
   justify-content: center;
   width: 32px;
   height: 32px;
-  border-radius: var(--radius-pill);
+  /* 浅色是 4px 的方键（仪器上的行程键），深色是发光的圆胶囊 */
+  border-radius: var(--radius-send);
   /*
    * 只用半透明，**不开 blur**：底色已经 88% 不透明，磨砂在这后面什么也做不了，
    * 却要白占一个 backdrop-filter 层。透出来的那一点纸色才是它温润的原因。
@@ -180,8 +210,12 @@
     box-shadow var(--transition-fast),
     transform var(--transition-fast),
     opacity var(--transition-fast);
-  /* key 变化时重播一次点击确认动画 */
-  animation: cm-send-confirm var(--dur-slow) var(--ease-out);
+  /*
+   * key 变化时重播一次「迸发」：弹到 1.14 再回位。
+   * --ease-spring 在全站只有两处豁免，这是第二处（另一处是未读徽章）——
+   * "发出去了"值得一点点回弹，别的地方不值得。
+   */
+  animation: cm-send-kick 380ms var(--ease-spring);
 }
 
 /* 图标跟着按钮"往发送方向推一下"—— 动的是箭头，不是整个圆 */
@@ -211,9 +245,27 @@
   inset: -6px;
   z-index: 0;
   pointer-events: none;
-  border-radius: var(--radius-pill);
-  box-shadow: 0 0 0 2px rgba(var(--glow-accent-rgb), 0.55);
-  animation: cm-send-converge var(--dur-slow) var(--ease-out) both;
+  border-radius: inherit;
+  box-shadow:
+    0 0 0 2px rgba(var(--glow-accent-rgb), 0.7),
+    0 0 26px 8px rgba(var(--glow-accent-rgb), 0.32);
+  /* 第二段：迸发 —— 冲击波向外炸开 */
+  animation: cm-send-burst 620ms var(--ease-out) both;
+}
+
+/*
+ * 第一段：蓄能 —— 按住时按钮缩到 0.93，一圈光反过来从外**收拢**。
+ * 方向是关键：全站所有别的光效都在扩散，只有蓄能这一下在收，
+ * 所以"按住"和"发出去"一眼分得开。
+ */
+.composer-send-btn-charging {
+  transform: scale(0.93);
+  box-shadow: var(--glass-highlight), var(--shadow-clay-ambient), var(--glass-clay-ring);
+  animation: none;
+}
+
+.composer-send-btn-charging::after {
+  animation: cm-send-charge 220ms var(--ease-crisp) forwards;
 }
 
 /* 没得发的时候不该有光 */
@@ -224,17 +276,17 @@
 
 .composer-send-btn:hover:not(:disabled) {
   background: var(--glass-clay-bg-hover);
-  box-shadow: var(--glass-highlight), var(--shadow-clay-ambient), 0 0 0 4px rgba(217, 119, 87, 0.1);
+  box-shadow: var(--glass-highlight), var(--shadow-clay-ambient), var(--glass-clay-ring);
   transform: translateY(-1px);
 }
 
+/* :active 的位移交给「蓄能」那一档，这里只收阴影 */
 .composer-send-btn:active:not(:disabled) {
-  transform: translateY(1px);
-  box-shadow: var(--glass-highlight-soft), 0 1px 2px rgba(166, 82, 55, 0.2);
+  box-shadow: var(--glass-highlight-soft), var(--shadow-ambient-sm);
 }
 
 .composer-send-btn:disabled {
-  background: rgba(var(--glass-tint-rgb), 0.5);
+  background: var(--glass-disabled-bg);
   color: var(--ink-tertiary);
   box-shadow: var(--glass-highlight-soft);
   opacity: 1;
@@ -376,7 +428,7 @@
 
 .composer-mention-item:hover,
 .composer-mention-item-active {
-  background: var(--color-oat-warm);
+  background: var(--surface-sunken);
 }
 
 .composer-mention-avatar {
@@ -386,7 +438,7 @@
   border-radius: var(--radius-pill);
   object-fit: cover;
   border: 1px solid var(--rule-hairline);
-  background: var(--color-oat-warm);
+  background: var(--surface-sunken);
 }
 
 .composer-mention-text {

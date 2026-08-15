@@ -47,7 +47,7 @@
   width: 38px;
   height: 38px;
   border-radius: var(--radius-pill);
-  background: var(--color-oat-warm);
+  background: var(--surface-sunken);
   border: 1px solid var(--rule-hairline);
   font-family: var(--font-sans);
   font-size: var(--ui-lg);
@@ -91,8 +91,71 @@
 }
 
 .ap-close:hover {
-  background: var(--color-oat-warm);
+  background: var(--surface-sunken);
   color: var(--ink-primary);
+}
+
+/* ---- 外观：三档主题（v4「双主题」）---- */
+
+.ap-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding-bottom: var(--space-4);
+  border-bottom: 1px solid var(--rule-hairline);
+}
+
+/*
+ * 分段控件：三档并排、等宽。用 1px ring 描边 + 一层 1 档玻璃，
+ * 和全站页签 / 分段的语言一致（DESIGN.md §4.5）。
+ */
+.ap-theme-segment {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: var(--space-1);
+  padding: 3px;
+  border-radius: var(--radius-outline-btn);
+  background: var(--surface-sunken);
+  box-shadow: var(--shadow-inset-slot);
+}
+
+.ap-theme-option {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-width: 0;
+  /* §14.2 第一条：短标签一律 nowrap，旁边的兄弟再长也不许它自己折行 */
+  white-space: nowrap;
+  padding: var(--space-2) var(--space-1);
+  border-radius: var(--radius-sm);
+  font-family: var(--font-sans);
+  font-size: var(--ui-sm);
+  letter-spacing: var(--ui-tracking);
+  color: var(--ink-secondary);
+  transition:
+    background var(--transition-crisp),
+    color var(--transition-crisp),
+    box-shadow var(--transition-crisp);
+}
+
+.ap-theme-option:hover {
+  color: var(--ink-primary);
+  box-shadow: var(--ring-hairline);
+}
+
+.ap-theme-option-on,
+.ap-theme-option-on:hover {
+  background: var(--surface-raised);
+  box-shadow: var(--ring-ink), var(--glass-highlight-soft);
+  color: var(--ink-primary);
+}
+
+.ap-theme-hint {
+  font-family: var(--font-sans);
+  font-size: var(--ui-sm);
+  line-height: 1.5;
+  color: var(--ink-tertiary);
 }
 
 /* ---- 表单 ---- */
@@ -113,7 +176,7 @@
 }
 
 .ap-success {
-  border: 1px solid var(--color-oat-warm);
+  border: 1px solid var(--surface-sunken);
   border-radius: var(--radius-outline-btn);
   background: var(--surface-feature);
   padding: var(--space-3) var(--space-4);
@@ -139,7 +202,7 @@
   width: 100%;
   border: 1px solid var(--rule-hairline);
   border-radius: var(--radius-field);
-  background: var(--surface-canvas);
+  background: var(--surface-sunken);
   padding: var(--space-2) var(--space-3);
   font-family: var(--font-sans);
   font-size: var(--ui-md);

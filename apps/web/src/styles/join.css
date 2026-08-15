@@ -31,7 +31,7 @@
   justify-content: center;
   gap: var(--space-3);
   overflow: hidden;
-  background: var(--surface-raised);
+  background: var(--surface-canvas);
   border-right: 1px solid var(--rule-hairline);
   animation: cm-fade-in var(--dur-slow) var(--ease-out) both;
 }
@@ -44,19 +44,23 @@
 .join-plate-field {
   position: absolute;
   inset: 0;
+  z-index: 1;
   pointer-events: none;
   background-image:
-    linear-gradient(to right, rgba(23, 23, 26, 0.055) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(23, 23, 26, 0.055) 1px, transparent 1px);
+    linear-gradient(to right, rgba(var(--grid-line-rgb), var(--grid-line-alpha)) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(var(--grid-line-rgb), var(--grid-line-alpha)) 1px, transparent 1px);
   background-size: 44px 44px;
   -webkit-mask-image: radial-gradient(75% 65% at 50% 45%, #000 30%, transparent 100%);
   mask-image: radial-gradient(75% 65% at 50% 45%, #000 30%, transparent 100%);
 }
 
 /*
- * 两团光晕。慢呼吸（8s / 11s，刻意不同周期 —— 错开才不像在闪）
- * 是这一页唯一的动效；reduced-motion 由 global.css 全局停掉。
- * 只动 transform 与 opacity，不触发重排重绘。
+ * 两团光晕。慢呼吸（16s / 22s，刻意不同周期 —— 错开才不像在闪）。
+ *
+ * 登录页是**装饰性区域**（没有要读 30 秒的正文），所以它是全站唯一
+ * 允许保留背景运动的地方；但周期比 v3 拉长了一倍，跟主视觉那段
+ * 6 秒循环视频错开，两者叠起来也不会形成看得出的节拍。
+ * 见 global.css 顶部的「背景运动强度分级」。
  */
 .join-plate-halo {
   position: absolute;
@@ -68,10 +72,10 @@
   pointer-events: none;
   background: radial-gradient(
     circle,
-    rgba(var(--glow-warm-rgb), 0.95) 0%,
+    rgba(var(--glow-warm-rgb), var(--join-halo-warm)) 0%,
     rgba(var(--glow-warm-rgb), 0) 68%
   );
-  animation: cm-halo-breathe 8s var(--ease-out) infinite;
+  animation: cm-halo-breathe 16s var(--ease-out) infinite;
 }
 
 .join-plate-halo-b {
@@ -82,16 +86,57 @@
   width: 48%;
   background: radial-gradient(
     circle,
-    rgba(var(--glow-accent-rgb), 0.16) 0%,
+    rgba(var(--glow-accent-rgb), var(--join-halo-accent)) 0%,
     rgba(var(--glow-accent-rgb), 0) 66%
   );
-  animation-duration: 11s;
-  animation-delay: -3s;
+  animation-duration: 22s;
+  animation-delay: -7s;
+}
+
+/*
+ * 主视觉（v4）：双主题的静态图或循环视频，铺满整个左半幅。
+ * 它在最底下（z-index 由 DOM 顺序决定，网格与光晕在它之上）——
+ * 素材负责"第一眼是什么"，那三层 CSS 的光负责"它是活的"。
+ *
+ * object-fit: cover 因为 16:9 的素材要塞进一个接近竖幅的半屏；
+ * 两张主视觉都是**偏一侧构图 + 大留白**，怎么裁中心都成立。
+ * 透明度压到 .92 并配一层同色渐隐，让下面的产品名永远读得清。
+ */
+.join-plate-media {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0.92;
+  pointer-events: none;
+  animation: cm-media-in var(--dur-slow) var(--ease-out) both;
+}
+
+/*
+ * 产品名的护底。主视觉是一段**会动**的画面，亮度每一帧都在变 ——
+ * 星云的光核飘到字底下时，白字压白光就读不出来了。
+ * 一层从下往上的画布色渐隐把下半幅压住，字永远站得稳，
+ * 而画面上半部分（构图的主体）一点没被挡。功能性遮罩，不是装饰。
+ */
+.join-plate::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background: linear-gradient(
+    to top,
+    rgba(var(--scrim-canvas-rgb), 0.86) 0%,
+    rgba(var(--scrim-canvas-rgb), 0.5) 34%,
+    rgba(var(--scrim-canvas-rgb), 0) 62%
+  );
 }
 
 /* 产品名压在光上 —— 这一屏唯一的"主视觉" */
 .join-plate-mark {
   position: relative;
+  z-index: 2;
   font-size: var(--text-display);
   font-weight: var(--font-weight-semibold);
   letter-spacing: -0.015em;
@@ -100,6 +145,7 @@
 
 .join-plate-caption {
   position: relative;
+  z-index: 2;
   font-size: var(--ui-md);
   letter-spacing: var(--ui-tracking);
   color: var(--ink-secondary);
@@ -269,17 +315,17 @@
 
 .join-submit:hover:not(:disabled) {
   background: var(--glass-clay-bg-hover);
-  box-shadow: var(--glass-highlight), var(--shadow-clay-ambient), 0 0 0 4px rgba(217, 119, 87, 0.1);
+  box-shadow: var(--glass-highlight), var(--shadow-clay-ambient), var(--glass-clay-ring);
   transform: translateY(-1px);
 }
 
 .join-submit:active:not(:disabled) {
   transform: translateY(1px);
-  box-shadow: var(--glass-highlight-soft), 0 1px 2px rgba(166, 82, 55, 0.2);
+  box-shadow: var(--glass-highlight-soft), var(--shadow-ambient-sm);
 }
 
 .join-submit:disabled {
-  background: rgba(var(--glass-tint-rgb), 0.5);
+  background: var(--glass-disabled-bg);
   color: var(--ink-tertiary);
   box-shadow: var(--glass-highlight-soft);
   opacity: 1;
@@ -306,7 +352,7 @@
   color: var(--ink-primary);
   text-decoration: underline;
   text-underline-offset: 0.18em;
-  text-decoration-color: var(--color-cloud-medium);
+  text-decoration-color: var(--ink-tertiary);
   transition: text-decoration-color var(--transition-fast);
 }
 

@@ -62,7 +62,7 @@
   width: 10px;
   height: 10px;
   flex-shrink: 0;
-  border: 1.5px solid var(--color-oat-warm);
+  border: 1.5px solid var(--surface-sunken);
   border-top-color: var(--ink-tertiary);
   border-radius: var(--radius-pill);
   animation: cm-spin 0.8s linear infinite;
@@ -90,7 +90,7 @@
 }
 
 .office-editor-close:hover {
-  background: var(--color-oat-warm);
+  background: var(--surface-sunken);
   color: var(--ink-primary);
   border-color: var(--ink-primary);
 }

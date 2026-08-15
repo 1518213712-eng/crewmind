@@ -28,7 +28,8 @@ import AdminPrinciplesPage from './AdminPrinciplesPage'
 import AdminHabitsPage from './AdminHabitsPage'
 import AdminMembersPage from './AdminMembersPage'
 import AdminBackupPage from './AdminBackupPage'
-import { ART } from '../../avatars'
+import { artProps } from '../../avatars'
+import { useResolvedTheme } from '../../theme'
 import '../../styles/admin.css'
 import '../../styles/adminPages.css'
 
@@ -86,10 +87,11 @@ function renderSection(section: AdminSection): React.ReactElement {
 
 /** Shown when a non-admin reaches `#/admin` by URL. */
 function NoPermission(): React.ReactElement {
+  const theme = useResolvedTheme()
   return (
     <div className="ac-denied">
       <figure className="ac-denied-figure">
-        <img className="ac-denied-plate" src={ART.emptyRoom} alt="" />
+        <img {...artProps('emptyRoom', theme, 'ac-denied-plate')} alt="" />
       </figure>
       <h1 className="ac-denied-title">
         <IconShield size={22} /> 你没有管理员权限

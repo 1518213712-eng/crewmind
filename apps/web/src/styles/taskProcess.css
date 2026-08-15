@@ -56,7 +56,7 @@
 }
 
 .tp-close:hover {
-  background: var(--color-oat-warm);
+  background: var(--surface-sunken);
   color: var(--ink-primary);
 }
 

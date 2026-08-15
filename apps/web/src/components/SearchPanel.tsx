@@ -6,7 +6,8 @@ import { SEARCH_HL_END, SEARCH_HL_START } from '../searchApi'
 import { formatClock } from '../utils/format'
 import { IconBook, IconClose, IconDocument, IconMessage, IconSearch, IconTask, IconUsers } from './Icons'
 import { IconRooms } from './CollabIcons'
-import { ART, avatarUrlForId, humanInitial } from '../avatars'
+import { artProps, avatarUrlForId, humanInitial } from '../avatars'
+import { useResolvedTheme } from '../theme'
 import '../styles/searchPanel.css'
 
 interface SearchPanelProps {
@@ -73,6 +74,7 @@ function HighlightedSnippet({ text }: { text: string }): React.ReactElement {
 
 export default function SearchPanel({ onClose }: SearchPanelProps): React.ReactElement {
   const { state, actions } = useApp()
+  const theme = useResolvedTheme()
   const token = state.token
 
   const [query, setQuery] = useState('')
@@ -244,7 +246,7 @@ export default function SearchPanel({ onClose }: SearchPanelProps): React.ReactE
           {error && <div className="sp-error">搜索失败：{error}</div>}
           {showEmpty && (
             <div className="sp-empty">
-              <img className="sp-empty-plate" src={ART.emptySearch} alt="" />
+              <img {...artProps('emptySearch', theme, 'sp-empty-plate')} alt="" />
               <div className="sp-empty-title">没有找到匹配的内容</div>
               <div className="sp-empty-body">换个说法，或用上面的分类缩小范围。</div>
             </div>
@@ -272,7 +274,7 @@ export default function SearchPanel({ onClose }: SearchPanelProps): React.ReactE
                       <span className="sp-result-icon" title={KIND_LABEL[hit.kind]}>
                         {isAgent ? (
                           // agent 同事用它自己的博物版画头像 —— 和聊天里、同事栏里是同一张脸
-                          <img className="sp-result-avatar" src={avatarUrlForId(hit.refId)} alt="" />
+                          <img className="sp-result-avatar" src={avatarUrlForId(hit.refId, theme)} alt="" />
                         ) : isMember ? (
                           <span className="sp-result-initial">{humanInitial(hit.title)}</span>
                         ) : (

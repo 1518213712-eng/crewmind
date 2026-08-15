@@ -297,17 +297,21 @@
 .join-submit::before {
   content: '';
   position: absolute;
-  inset: 0;
+  left: 0;
+  right: 0;
+  /* 形态与 global.css 的 .cm-pressable::before 完全同构，见那里的说明：
+     浅色是底边一条激光线，深色是一团光斑，切换只靠 --press-* 令牌。 */
+  top: var(--press-top);
+  bottom: var(--press-bottom);
+  height: var(--press-height);
   /* 负一层 = 压在控件底色之上、文字与图标之下（见 global.css 的说明） */
   z-index: -1;
   pointer-events: none;
   border-radius: inherit;
+  transform-origin: center;
   opacity: 0;
-  background: radial-gradient(
-    circle 44px at var(--press-x, 50%) var(--press-y, 50%),
-    var(--press-spot) 0%,
-    rgba(var(--glow-accent-rgb), 0) 68%
-  );
+  background: var(--press-visual);
+  box-shadow: var(--press-visual-glow);
 }
 
 .cp-btn-outline:active:not(:disabled)::before,
@@ -343,7 +347,7 @@
 .sidebar-delete-confirm:active:not(:disabled)::before,
 .task-thread-send:active:not(:disabled)::before,
 .join-submit:active:not(:disabled)::before {
-  animation: cm-press-bloom var(--press-dur) var(--ease-crisp) both;
+  animation: var(--press-anim) var(--press-dur) var(--ease-crisp) both;
 }
 
 /*
@@ -385,6 +389,141 @@ button.cm-chip:active:not(:disabled),
 }
 
 /* ============================================================================
+ * 二点七、边框「通电」（v4）—— 深色主题的签名 hover
+ * ----------------------------------------------------------------------------
+ * hover 时一道 120° 的斜光滑过控件那 1px 的边。形态写在 global.css 的
+ * `.cm-edge-charge`（mask-composite 挖空中间，只给边打光，不是又描一圈）；
+ * 这里只负责**把它铺到谁身上**，规矩和上面的玻璃分组一致。
+ *
+ * 浅色主题下 --edge-charge 是一道极淡的墨色斜光、透明度 0.5，
+ * 读起来是"边被描清楚了一点"；深色下才是真正的"通电"。
+ * 同一份 CSS，两种性格 —— 差别全在 tokens.css 的取值。
+ *
+ * 两条纪律：
+ *   · **绝不进长列表**（消息、文件行、成员行、搜索结果、任务步骤）——
+ *     几十个 mask 层同时算既贵又乱。这里全是"一屏最多十几个"的控件。
+ *   · 只铺 ::after 空着的元素。`.composer-box` 的 ::before / ::after 分别
+ *     被内侧光与胶囊上沿的光线占了，所以它**不在**这一组
+ *     —— 它的聚焦光感由 --glass-focus-ring 承担，比扫边更合适。
+ * ==========================================================================*/
+
+.cp-btn-outline,
+.cr-hire,
+.conflict-dialog-btn,
+.file-preview-edit,
+.file-preview-download-btn,
+.mp-btn-outline,
+.office-editor-close,
+.ac-btn-outline,
+.room-header-btn,
+.ra-restore,
+.ra-btn-outline,
+.sch-btn-ghost,
+.sidebar-logout,
+.task-card-cancel-btn,
+.task-card-retry-btn,
+.task-thread-toggle,
+.fe-download,
+.ap-submit,
+.cp-btn-solid,
+.mp-btn-solid,
+.ac-btn-primary,
+.ac-btn-solid,
+.ra-btn-solid,
+.sch-btn-solid,
+.sidebar-new-room-submit,
+.task-thread-send,
+.join-submit,
+.ac-card,
+.ac-bucket-card,
+.fe-card {
+  position: relative;
+}
+
+.cp-btn-outline::after,
+.cr-hire::after,
+.conflict-dialog-btn::after,
+.file-preview-edit::after,
+.file-preview-download-btn::after,
+.mp-btn-outline::after,
+.office-editor-close::after,
+.ac-btn-outline::after,
+.room-header-btn::after,
+.ra-restore::after,
+.ra-btn-outline::after,
+.sch-btn-ghost::after,
+.sidebar-logout::after,
+.task-card-cancel-btn::after,
+.task-card-retry-btn::after,
+.task-thread-toggle::after,
+.fe-download::after,
+.ap-submit::after,
+.cp-btn-solid::after,
+.mp-btn-solid::after,
+.ac-btn-primary::after,
+.ac-btn-solid::after,
+.ra-btn-solid::after,
+.sch-btn-solid::after,
+.sidebar-new-room-submit::after,
+.task-thread-send::after,
+.join-submit::after,
+.ac-card::after,
+.ac-bucket-card::after,
+.fe-card::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  padding: 1px;
+  border-radius: inherit;
+  pointer-events: none;
+  background: var(--edge-charge);
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  opacity: 0;
+  transition: opacity var(--transition-normal);
+}
+
+.cp-btn-outline:hover:not(:disabled)::after,
+.cr-hire:hover:not(:disabled)::after,
+.conflict-dialog-btn:hover:not(:disabled)::after,
+.file-preview-edit:hover:not(:disabled)::after,
+.file-preview-download-btn:hover:not(:disabled)::after,
+.mp-btn-outline:hover:not(:disabled)::after,
+.office-editor-close:hover:not(:disabled)::after,
+.ac-btn-outline:hover:not(:disabled)::after,
+.room-header-btn:hover:not(:disabled)::after,
+.ra-restore:hover:not(:disabled)::after,
+.ra-btn-outline:hover:not(:disabled)::after,
+.sch-btn-ghost:hover:not(:disabled)::after,
+.sidebar-logout:hover:not(:disabled)::after,
+.task-card-cancel-btn:hover:not(:disabled)::after,
+.task-card-retry-btn:hover:not(:disabled)::after,
+.task-thread-toggle:hover:not(:disabled)::after,
+.fe-download:hover:not(:disabled)::after,
+.ap-submit:hover:not(:disabled)::after,
+.cp-btn-solid:hover:not(:disabled)::after,
+.mp-btn-solid:hover:not(:disabled)::after,
+.ac-btn-primary:hover:not(:disabled)::after,
+.ac-btn-solid:hover:not(:disabled)::after,
+.ra-btn-solid:hover:not(:disabled)::after,
+.sch-btn-solid:hover:not(:disabled)::after,
+.sidebar-new-room-submit:hover:not(:disabled)::after,
+.task-thread-send:hover:not(:disabled)::after,
+.join-submit:hover:not(:disabled)::after,
+.ac-card:hover::after,
+.ac-bucket-card:hover::after,
+.fe-card:hover::after {
+  opacity: var(--edge-charge-opacity);
+}
+
+/* ============================================================================
  * 三、填充按钮（墨色实心 / Clay 主行动）
  * 签名圆角（仅下两角）不变，只加内高光与 ambient —— 实心按钮也该有厚度。
  * ==========================================================================*/
@@ -400,7 +539,7 @@ button.cm-chip:active:not(:disabled),
 .sidebar-new-room-submit,
 .sidebar-delete-confirm,
 .task-thread-send {
-  box-shadow: inset 0 1px 0 rgba(255, 253, 246, 0.14), var(--shadow-ambient-sm);
+  box-shadow: var(--glass-highlight-soft), var(--shadow-ambient-sm);
   transition:
     background var(--transition-fast),
     color var(--transition-fast),
@@ -420,7 +559,7 @@ button.cm-chip:active:not(:disabled),
 .sidebar-new-room-submit:hover:not(:disabled),
 .sidebar-delete-confirm:hover:not(:disabled),
 .task-thread-send:hover:not(:disabled) {
-  box-shadow: inset 0 1px 0 rgba(255, 253, 246, 0.2), var(--shadow-ambient-hover);
+  box-shadow: var(--glass-highlight), var(--shadow-ambient-hover);
   transform: translateY(-1px);
 }
 
@@ -436,7 +575,7 @@ button.cm-chip:active:not(:disabled),
 .sidebar-delete-confirm:active:not(:disabled),
 .task-thread-send:active:not(:disabled) {
   transform: translateY(1px);
-  box-shadow: inset 0 1px 0 rgba(255, 253, 246, 0.12);
+  box-shadow: var(--glass-highlight-soft);
 }
 
 /* Clay 主行动玻璃化。全站的 Clay 用量一点没变 —— 变的只是材质。 */
@@ -447,7 +586,7 @@ button.cm-chip:active:not(:disabled),
 
 .ac-btn-primary:hover:not(:disabled) {
   background: var(--glass-clay-bg-hover);
-  box-shadow: var(--glass-highlight), var(--shadow-clay-ambient), 0 0 0 4px rgba(217, 119, 87, 0.1);
+  box-shadow: var(--glass-highlight), var(--shadow-clay-ambient), var(--glass-clay-ring);
 }
 
 /* ============================================================================
@@ -469,7 +608,7 @@ button.cm-chip:active:not(:disabled),
 .sp-input {
   background: var(--glass-2-bg);
   border-color: var(--glass-border);
-  box-shadow: inset 0 1px 2px rgba(var(--shadow-warm-rgb), 0.06);
+  box-shadow: var(--shadow-inset-slot);
   transition:
     border-color var(--transition-normal),
     box-shadow var(--transition-normal),
@@ -486,7 +625,7 @@ button.cm-chip:active:not(:disabled),
 .sidebar-new-room-input:focus,
 .sp-input:focus {
   border-color: var(--glass-border-strong);
-  box-shadow: inset 0 1px 2px rgba(var(--shadow-warm-rgb), 0.05), var(--glass-focus-ring);
+  box-shadow: var(--shadow-inset-slot), var(--glass-focus-ring);
 }
 
 /* ============================================================================
@@ -545,7 +684,7 @@ button.cm-chip:active:not(:disabled),
 /* 开关轨道：玻璃槽 + 内阴影，滑块是一小片浮起的玻璃 */
 .ac-toggle-track,
 .sch-toggle-track {
-  box-shadow: inset 0 1px 2px rgba(var(--shadow-warm-rgb), 0.12);
+  box-shadow: var(--shadow-inset-slot);
 }
 
 .ac-toggle-track::after,

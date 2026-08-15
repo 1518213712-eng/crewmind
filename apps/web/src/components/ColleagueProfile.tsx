@@ -18,6 +18,8 @@ import * as api from '../api'
 import * as agentApi from '../agentApi'
 import { groupModelChoices } from '../agentApi'
 import { avatarUrlForId } from '../avatars'
+import Dropdown from './Dropdown'
+import { useResolvedTheme } from '../theme'
 import { formatClock, formatDuration, truncate } from '../utils/format'
 import { IconClose, IconTrash } from './Icons'
 import { IconCompress } from './CollabIcons'
@@ -69,6 +71,7 @@ export default function ColleagueProfile({
   onArchived,
 }: ColleagueProfileProps): React.ReactElement {
   const { state, actions } = useApp()
+  const theme = useResolvedTheme()
   const token = state.token
   const liveTasks = useRoomTasks(roomId)
   const roomData = useRoomData(roomId)
@@ -209,7 +212,7 @@ export default function ColleagueProfile({
     <div className="cp-overlay" onClick={handleOverlayClick}>
       <div className="cp-drawer" role="dialog" aria-modal="true" aria-label={`同事档案 · ${agent.name}`}>
         <header className="cp-header">
-          <img className="cp-avatar" src={avatarUrlForId(agent.id)} alt="" draggable={false} />
+          <img className="cp-avatar" src={avatarUrlForId(agent.id, theme)} alt="" draggable={false} />
           <div className="cp-header-main">
             <h2 className="cp-name">{agent.name}</h2>
             <div className={`cp-activity cp-activity-${activity.kind}`}>{activityLabel(activity)}</div>
@@ -236,21 +239,19 @@ export default function ColleagueProfile({
                 </label>
                 <label className="cp-field">
                   <span className="cp-field-label">模型</span>
-                  <select className="cp-select" value={modelDraft} onChange={(e) => setModelDraft(e.target.value)}>
-                    <option value="">不修改（当前 {agent.model}）</option>
-                    {modelGroups.map((group) => (
-                      <optgroup
-                        key={group.providerId}
-                        label={`${group.providerName}${group.kind === 'subscription' ? '（订阅）' : ''}`}
-                      >
-                        {group.items.map((m) => (
-                          <option key={`${m.providerId}::${m.model}`} value={`${m.providerId}::${m.model}`}>
-                            {m.model}
-                          </option>
-                        ))}
-                      </optgroup>
-                    ))}
-                  </select>
+                  <Dropdown
+                    value={modelDraft}
+                    onChange={setModelDraft}
+                    placeholder={`不修改（当前 ${agent.model}）`}
+                    options={[{ value: '', label: `不修改（当前 ${agent.model}）` }]}
+                    groups={modelGroups.map((group) => ({
+                      label: `${group.providerName}${group.kind === 'subscription' ? '（订阅）' : ''}`,
+                      options: group.items.map((m) => ({
+                        value: `${m.providerId}::${m.model}`,
+                        label: m.model,
+                      })),
+                    }))}
+                  />
                 </label>
                 {editError && <div className="cp-error">{editError}</div>}
                 <div className="cp-edit-actions">
@@ -476,17 +477,12 @@ function RetireDialog({ roomId, agent, otherActiveAgents, onClose, onArchived }:
                   <span className="cp-option-title">{opt.title}</span>
                   <span className="cp-option-desc">{opt.desc}</span>
                   {opt.key === 'existing' && mode === 'existing' && otherActiveAgents.length > 0 && (
-                    <select
-                      className="cp-select"
+                    <Dropdown
                       value={successorId}
-                      onChange={(e) => setSuccessorId(e.target.value)}
-                    >
-                      {otherActiveAgents.map((a) => (
-                        <option key={a.id} value={a.id}>
-                          {a.name}
-                        </option>
-                      ))}
-                    </select>
+                      onChange={setSuccessorId}
+                      aria-label="选择继任的同事"
+                      options={otherActiveAgents.map((a) => ({ value: a.id, label: a.name }))}
+                    />
                   )}
                   {opt.key === 'existing' && opt.disabled && <span className="cp-option-desc">群里暂无其他在岗同事</span>}
                 </span>

@@ -8,15 +8,42 @@ import UsageDashboard from './UsageDashboard'
 import MemberPanel from './MemberPanel'
 import AccountPanel from './AccountPanel'
 import SearchPanel from './SearchPanel'
-import { IconGauge, IconSearch, IconUsers } from './Icons'
+import { IconGauge, IconMoon, IconSearch, IconSun, IconThemeAuto, IconUsers } from './Icons'
 import { IconAdmin } from './admin/icons'
 import { goToAdmin } from './admin/adminRoute'
-import { ART } from '../avatars'
+import { artProps } from '../avatars'
+import { cycleThemePref, themeLabel, useThemePref } from '../theme'
+import { useResolvedTheme } from '../theme'
 import '../styles/layout.css'
 import '../styles/searchPanel.css'
 
+/**
+ * 侧栏深色带上的主题快捷钮（v4）。
+ *
+ * 点一下**循环**三档 浅色 → 深色 → 跟随系统，而不是开一个菜单：
+ * 这是"现在就想换一下"的场景，多一次点击就不叫快捷了。
+ * 完整的三档选择在账号设置里，两处改的是同一个偏好。
+ * 按钮上写着当前档位的名字，所以循环到哪儿了永远看得见。
+ */
+function ThemeQuickToggle(): React.ReactElement {
+  const pref = useThemePref()
+  const Icon = pref === 'light' ? IconSun : pref === 'dark' ? IconMoon : IconThemeAuto
+  return (
+    <button
+      className="sidebar-tool-btn"
+      onClick={() => cycleThemePref()}
+      title="切换外观（浅色 / 深色 / 跟随系统）"
+    >
+      <Icon size={15} />
+      外观
+      <span className="sidebar-tool-value">{themeLabel(pref)}</span>
+    </button>
+  )
+}
+
 export default function MainLayout(): React.ReactElement {
   const { state } = useApp()
+  const theme = useResolvedTheme()
   const [usageOpen, setUsageOpen] = useState(false)
   const [accountOpen, setAccountOpen] = useState(false)
   const [searchOpen, setSearchOpen] = useState(false)
@@ -80,6 +107,7 @@ export default function MainLayout(): React.ReactElement {
             <IconUsers size={15} />
             账号设置
           </button>
+          <ThemeQuickToggle />
           {state.isAdmin && (
             <button className="sidebar-tool-btn sidebar-tool-btn-admin" onClick={() => goToAdmin()}>
               <IconAdmin size={15} />
@@ -102,7 +130,7 @@ export default function MainLayout(): React.ReactElement {
             */}
             <figure className="app-empty-figure">
               <div className="app-empty-plate">
-                <img className="app-empty-media" src={ART.emptyRoom} alt="" draggable={false} />
+                <img {...artProps('emptyRoom', theme, 'app-empty-media')} alt="" draggable={false} />
               </div>
             </figure>
             {/* 装饰花纹：这一屏唯一的一处点缀，在图版与标题之间当分隔 */}

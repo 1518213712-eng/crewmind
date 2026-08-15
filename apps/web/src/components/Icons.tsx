@@ -267,3 +267,37 @@ export function IconLightCheck({ size = 14, className }: IconProps): React.React
     </svg>
   )
 }
+
+/*
+ * 主题图标（v4「双主题」）—— 三档各一枚，形态本身就说明了它是哪一档：
+ *   浅色 = 太阳（中心圆 + 八道短射线）
+ *   深色 = 月牙
+ *   跟随系统 = 一半太阳一半月亮的对分圆
+ * 一律细笔画、currentColor，图标纪律不变（永远不用 Clay）。
+ */
+export function IconSun({ size = 16, className }: IconProps): React.ReactElement {
+  return (
+    <svg {...svgProps(size, className)}>
+      <circle cx="12" cy="12" r="4" />
+      <path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M18.4 5.6L17 7M7 17l-1.4 1.4" />
+    </svg>
+  )
+}
+
+export function IconMoon({ size = 16, className }: IconProps): React.ReactElement {
+  return (
+    <svg {...svgProps(size, className)}>
+      <path d="M20 14.2A8.4 8.4 0 0 1 9.8 4a8.4 8.4 0 1 0 10.2 10.2Z" />
+    </svg>
+  )
+}
+
+export function IconThemeAuto({ size = 16, className }: IconProps): React.ReactElement {
+  return (
+    <svg {...svgProps(size, className)}>
+      <circle cx="12" cy="12" r="8" />
+      {/* 右半边填实：一个圆被昼夜劈成两半，就是"跟着外面走" */}
+      <path d="M12 4a8 8 0 0 1 0 16Z" fill="currentColor" stroke="none" />
+    </svg>
+  )
+}

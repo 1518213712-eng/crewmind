@@ -117,7 +117,7 @@
 }
 
 .fe-download:hover:not(:disabled) {
-  background: var(--color-oat-warm);
+  background: var(--surface-sunken);
   color: var(--ink-primary);
   border-color: var(--ink-primary);
 }

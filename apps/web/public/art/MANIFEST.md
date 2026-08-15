@@ -1,9 +1,149 @@
-# 素材清单（本轮新增）
+# 素材清单
 
-风格统一沿用 `DESIGN.md` §8：19th-century naturalist field-guide engraving style，
-暖羊皮纸底 `#f0eee6`，褪色墨水 + 陶土点缀 `#d97757`，无文字无边框。
-全部素材已逐张 Read 检查、按规范压缩（插画 JPEG q82 ≤1600px 长边，纹理 ≤1200px 长边，
-未放大任何原图），不改动任何代码/协议。
+> **2026-08-15 更新**：产品方向已确定为**双主题**（浅色「精密仪器」/ 深色「暗夜引擎」，
+> 参见 `design/style-preview.html` 方向 01 / 03）。下方「第二轮：双主题美术」为最新素材，
+> 供双主题实施 agent 直接接线。**第一轮（19th-century naturalist 版画风）标记为已退役**：
+> 文件仍保留在仓库中未删除，但不建议新代码引用，逐步会被下方新素材替换。
+
+---
+
+## 第二轮：双主题美术（精密仪器 / 暗夜引擎）
+
+两族风格词（英文，逐字用于每次生成，未改写）：
+
+**浅族 · 精密仪器**
+```
+precision engineering aesthetic, fine line geometry, warm neutral palette #f0eee6 background,
+terracotta #d97757 accent color, minimal abstract composition, generous negative space,
+subtle technical grid or tick marks, crisp vector-like linework, no text, no letters, no logos,
+no realistic plants or animals, no literal illustration
+```
+
+**深族 · 暗夜引擎**
+```
+deep charcoal #0b0b0d background, luminous soft gradients, glowing terracotta #ff8a5f light accents,
+abstract nebula-like geometry, cinematic minimal composition, slow atmospheric light field,
+subtle glowing edges, no text, no letters, no logos, no realistic plants or animals,
+no literal illustration
+```
+
+深色头像用了深族的一个图标专用变体（同一家族，收紧为线稿场景）：
+```
+deep charcoal #0b0b0d background, glowing terracotta #ff8a5f linework, luminous soft edge glow,
+abstract faceted geometry, cinematic minimal, no text, no letters, no logos, no photorealistic detail
+```
+
+全部素材已逐张 Read 检查（无文字/无写实物体/风格统一），46 张图片一次生成全部合格、无需重生成。
+压缩：题图/主视觉 JPEG，浅色 q82、深色 q88（避免暗部色带），≤1600px 长边；空状态 ≤1024px；
+纹理 ≤1200px；头像 ≤512px。
+
+### 一、登录页主视觉（横幅 16:9）
+
+| 文件 | 尺寸 | 体积 | 内容 | 主题族 |
+|---|---|---|---|---|
+| `hero-login-light.jpg` | 1600×900 | 256 KB | 精密辐射线阵 + 同心弧，右侧单点陶土光核，左侧大留白 | 浅·精密仪器 |
+| `hero-login-dark.jpg` | 1600×900 | 164 KB | 深底斜向透光带缓缓交叠，陶土光核，星云质感 | 深·暗夜引擎 |
+
+（这是 `hero-login.jpg` / `hero-login-alt-*.jpg` 的双主题替代候选，不是自动替换，由实施 agent 决定切换时机。）
+
+### 二、管理后台 8 分区题图（横幅 3:1，约 1600×532）
+
+| 文件 | 体积 | 母题 | 分区 | 主题族 |
+|---|---|---|---|---|
+| `admin-overview-light.jpg` | 92 KB | 仪表环：同心弧 + 刻度 | 概览 | 浅 |
+| `admin-model-supply-light.jpg` | 80 KB | 节点网络：点线格 | 模型供给 | 浅 |
+| `admin-budget-light.jpg` | 52 KB | 流量光柱：竖向刻度柱群 | 用量预算 | 浅 |
+| `admin-skills-light.jpg` | 76 KB | 模块拼接：几何拼图板块 | 技能与 MCP | 浅 |
+| `admin-guidelines-light.jpg` | 140 KB | 对齐线束：汇聚透视线 | 工作准则 | 浅 |
+| `admin-habits-light.jpg` | 96 KB | 重复轨迹：环形重复曲线 | 工作习惯 | 浅 |
+| `admin-members-light.jpg` | 76 KB | 连接光点：星点连线网络 | 成员邀请 | 浅 |
+| `admin-backup-light.jpg` | 140 KB | 同心环：多层嵌套圆环 | 备份 | 浅 |
+| `admin-overview-dark.jpg` | 152 KB | 仪表环，发光刻度 | 概览 | 深 |
+| `admin-model-supply-dark.jpg` | 104 KB | 节点网络，发光节点 | 模型供给 | 深 |
+| `admin-budget-dark.jpg` | 88 KB | 流量光柱，发光数据柱 | 用量预算 | 深 |
+| `admin-members-dark.jpg` | 84 KB | 连接光点，星座式连线 | 成员邀请 | 深 |
+
+（深色套按指示只做 4 张最常用分区；技能/准则/习惯/备份的深色版留待后续按需补齐。）
+
+### 三、空状态（方图 1024×1024）
+
+| 文件 | 体积 | 场景 | 主题族 |
+|---|---|---|---|
+| `empty-noroom-light.jpg` | 64 KB | 未选群聊：空画框轮廓 + 中心微光点 | 浅 |
+| `empty-nomessages-light.jpg` | 84 KB | 群内无消息：极简对话气泡轮廓 | 浅 |
+| `empty-folder-light.jpg` | 68 KB | 文件夹空：打开的文件夹轮廓 | 浅 |
+| `empty-search-light.jpg` | 100 KB | 搜索无结果：放大镜 + 点阵 | 浅 |
+| `empty-tasks-light.jpg` | 80 KB | 任务空：空进度环 | 浅 |
+| `empty-quota-light.jpg` | 100 KB | 额度空：仪表指针 | 浅 |
+| `empty-noroom-dark.jpg` | 132 KB | 未选群聊，发光画框 + 星云底 | 深 |
+| `empty-nomessages-dark.jpg` | 108 KB | 群内无消息，发光气泡轮廓 | 深 |
+| `empty-folder-dark.jpg` | 108 KB | 文件夹空，发光轮廓 | 深 |
+| `empty-search-dark.jpg` | 104 KB | 搜索无结果，发光放大镜 + 星尘 | 深 |
+| `empty-tasks-dark.jpg` | 124 KB | 任务空，发光进度环 | 深 |
+| `empty-quota-dark.jpg` | 96 KB | 额度空，发光半圆仪表 | 深 |
+
+（与既有 `empty-room.jpg` / `empty-newroom.jpg` / `empty-search.jpg` / `empty-tasks.jpg` /
+`empty-folder.jpg`（第一轮版画风）功能对应，是双主题替代候选，非自动替换。）
+
+### 四、纹理（可平铺，极低对比）
+
+| 文件 | 尺寸 | 体积 | 内容 | 主题族 |
+|---|---|---|---|---|
+| `texture-grid-light.jpg` | 1200×1200 | 288 KB | 极细技术网格，极低对比，暖中性底 | 浅 |
+| `texture-nebula-dark.jpg` | 1200×1200 | 92 KB | 极低对比星云噪点渐变，深炭黑底 | 深 |
+
+（对应第一轮 `texture-parchment-light.jpg` / `texture-parchment-dark.jpg`，是双主题替代候选。）
+
+### 五、头像深色适配（`avatars-dark/`，与 `avatars/` 同文件名，供哈希映射直接复用）
+
+| 文件 | 尺寸 | 体积 |
+|---|---|---|
+| `avatars-dark/badger.jpg` | 512×512 | 40 KB |
+| `avatars-dark/bee.jpg` | 512×512 | 44 KB |
+| `avatars-dark/beetle.jpg` | 512×512 | 48 KB |
+| `avatars-dark/crane.jpg` | 512×512 | 28 KB |
+| `avatars-dark/deer.jpg` | 512×512 | 44 KB |
+| `avatars-dark/fox.jpg` | 512×512 | 32 KB |
+| `avatars-dark/hare.jpg` | 512×512 | 32 KB |
+| `avatars-dark/hummingbird.jpg` | 512×512 | 36 KB |
+| `avatars-dark/lynx.jpg` | 512×512 | 40 KB |
+| `avatars-dark/moth.jpg` | 512×512 | 44 KB |
+| `avatars-dark/narwhal.jpg` | 512×512 | 32 KB |
+| `avatars-dark/octopus.jpg` | 512×512 | 44 KB |
+| `avatars-dark/otter.jpg` | 512×512 | 36 KB |
+| `avatars-dark/owl.jpg` | 512×512 | 52 KB |
+| `avatars-dark/pangolin.jpg` | 512×512 | 44 KB |
+| `avatars-dark/raven.jpg` | 512×512 | 32 KB |
+| `avatars-dark/seahorse.jpg` | 512×512 | 40 KB |
+| `avatars-dark/tortoise.jpg` | 512×512 | 36 KB |
+
+全部 18 张与 `avatars/*.jpg` 同一套动物、同样的几何构图逻辑（同一根线走向、同一处强调笔画），
+只是换成深炭黑底 + 发光陶土线稿，可与浅色头像按当前主题 1:1 切换，哈希→文件名映射无需改动。
+
+### 六、动态素材（视频循环，双主题）
+
+Chrome 中用户已登录账号的 grok.com Imagine 视频生成（720p，16:9，6s，逐条已授权），
+下载后本机 ffmpeg 二次压缩（H.264 libx264 CRF 28、去音轨、faststart、yuv420p）。
+
+| 文件 | 尺寸 | 时长 | 体积 | 内容 | 主题族 |
+|---|---|---|---|---|---|
+| `motion/login-ambient-light.mp4` | 1280×720 (16:9) | 6s，可循环 | 281 KB | 暖中性底，精密辐射线阵缓慢漂移，一枚陶土光核 | 浅·精密仪器 |
+| `motion/login-ambient-dark.mp4` | 1280×720 (16:9) | 6s，可循环 | 246 KB | **震撼担当**：深黑底缓慢流动的螺旋星云，陶土/琥珀光核，电影质感 | 深·暗夜引擎 |
+| `motion/empty-ambient-light.mp4` | 1280×720 (16:9) | 6s，可循环 | 268 KB | 暖中性底，陶土色光粒子缓慢飘浮 | 浅·精密仪器 |
+| `motion/admin-ambient-dark.mp4` | 1280×720 (16:9) | 6s，可循环 | 374 KB | 深黑底，发光陶土数据流线缓慢起伏，星云底衬 | 深·暗夜引擎 |
+
+（对应第一轮 `motion/login-ambient.mp4` / `motion/empty-ambient.mp4` /
+`motion/admin-overview-ambient.mp4`，是双主题替代候选，非自动替换；旧视频体积更大是因为未做本轮的
+二次压缩验证但仍可用。）
+
+
+---
+
+## 第一轮：19th-century naturalist 版画风（已退役）
+
+> **状态：已退役（文学风）**。以下第一轮素材因整体过于文学化、与产品「双主题科技感」方向不符，
+> 已被上方第二轮素材在功能上取代。文件全部保留、未删除，仍可临时使用，但新代码不建议引用，
+> 排版/命名与第二轮无关联，请勿混用同一页面。
 
 ## 一、管理后台分区题图（横幅，约 3:1，用于 8 个后台分区页头）
 
@@ -75,10 +215,22 @@ Chrome 中使用用户已登录的 grok.com Imagine 视频生成功能产出，�
 
 ---
 
-**接线提醒（给设计 agent）**：
-- 所有路径均相对 `apps/web/public/art/`。
-- 头像池、空状态、登录页主视觉等既有素材的引用方式见 `src/avatars.ts` 与 `DESIGN.md` §8；
-  本轮新增的管理后台题图、徽章、纹理、装饰花纹目前均无代码引用，需要新增 `ART` 常量条目。
-- `hero-login-alt-*` 是现有 `hero-login.jpg` 的**备选**，不是替换——是否切换由设计 agent 定夺。
-- 动态素材建议作为 `<video autoplay loop muted playsinline>` 的 `poster` 用对应的静态插画兜底
-  （例如 `admin-overview.jpg` 可作 `admin-overview-ambient.mp4` 的 poster）。
+**接线提醒（给双主题实施 agent）**：
+- 所有路径均相对 `apps/web/public/art/`。本文件只新增了素材与清单，**未修改任何代码**——
+  `ART` 常量表、主题切换逻辑、`<video>` 引用等接线均待实施 agent 完成。
+- 双主题命名约定：新素材一律 `<用途>-light.jpg` / `<用途>-dark.jpg` 后缀，可按当前主题
+  用一次字符串拼接（`${base}-${theme}.jpg`）统一取用，无需按文件单独枚举分支逻辑。
+- 头像：浅色沿用既有 `avatars/*.jpg`；深色主题下把同一哈希映射的路径前缀换成 `avatars-dark/`
+  即可，文件名完全一致，不需要改动哈希→动物的映射表。
+- 管理后台深色题图目前只有 4 张（概览/模型供给/用量/成员）；技能/准则/习惯/备份分区在深色主题下
+  暂时可 fallback 用浅色版加一层暗化滤镜（`filter: brightness(.7) saturate(.8)`）过渡，或后续再补生成。
+- 动态素材建议作为 `<video autoplay loop muted playsinline>` 的 `poster`，用同名 `-light`/`-dark`
+  静态题图兜底首帧与加载失败态（例如 `admin-overview-dark.jpg` 作
+  `admin-ambient-dark.mp4` 的 poster）。
+- `login-ambient-dark.mp4`（星云螺旋）是本轮视觉冲击力最强的一支，建议登录页深色主题优先使用、
+  给足画面尺寸（不要压缩到小尺寸背景块里，否则动态感会被埋没）。
+- 纹理 `texture-grid-light.jpg` / `texture-nebula-dark.jpg` 建议以 `background-image` 低透明度
+  （8-16%）叠加在页面底层，而非直接铺满高对比展示，与精密仪器/暗夜引擎两版设计稿中「网格/星云是
+  氛围层而非主体」的定位一致。
+- 第一轮素材的接线提醒仍保留在下方对应章节末尾（如 `hero-login-alt-*` 备选关系），供仍需临时
+  引用旧素材时参考；新页面请优先从第二轮取材。

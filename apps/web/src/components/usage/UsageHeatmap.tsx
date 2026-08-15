@@ -17,6 +17,7 @@
  * information. No cool hues, no gradients, no per-square animation.
  */
 
+import Dropdown from '../Dropdown'
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { HeatDay, HeatSeries, UsageHeatmap as HeatmapData } from '../../adminApi'
 import { HEATMAP_WEEKS, dayKey } from '../../adminApi'
@@ -225,18 +226,13 @@ export default function UsageHeatmap({
     <div className="ac-heatmap">
       <div className="ac-heatmap-controls">
         {useSelect ? (
-          <select
-            className="ac-select ac-heatmap-select"
+          <Dropdown
+            className="ac-heatmap-select"
             value={seriesKey}
-            onChange={(e) => setSeriesKey(e.target.value)}
+            onChange={setSeriesKey}
             aria-label="选择供应商与模型"
-          >
-            {data.series.map((s) => (
-              <option key={s.key} value={s.key}>
-                {s.label}
-              </option>
-            ))}
-          </select>
+            options={data.series.map((s) => ({ value: s.key, label: s.label }))}
+          />
         ) : (
           <div className="ac-segment ac-heatmap-tabs" role="group" aria-label="选择供应商与模型">
             {data.series.map((s) => (

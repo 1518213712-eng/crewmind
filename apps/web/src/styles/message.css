@@ -38,8 +38,16 @@
   align-items: center;
   justify-content: center;
   padding: var(--space-2) 0;
-  /* 粘顶时下面的消息要能从它底下穿过而不透出来 */
-  background: linear-gradient(var(--surface-canvas) 60%, transparent);
+  /*
+   * 粘顶时下面的消息要能从它底下穿过而不透出来。
+   * 强度是主题的一部分：浅色近乎不透明（挡板），深色降到 0.72 让
+   * 星云光场透得过来 —— 不然它就是一坨浮在光上的死黑。
+   */
+  background: linear-gradient(
+    to bottom,
+    rgba(var(--scrim-canvas-rgb), var(--scrim-sticky-alpha)) 60%,
+    rgba(var(--scrim-canvas-rgb), 0) 100%
+  );
   pointer-events: none;
 }
 
@@ -48,8 +56,15 @@
   font-size: var(--ui-sm);
   letter-spacing: var(--ui-tracking-wide);
   color: var(--ink-tertiary);
-  background: var(--surface-canvas);
-  padding: 0 var(--space-3);
+  /*
+   * 浅色下它就是一小块画布色，用来把两侧那两条发丝线断开；
+   * 深色下翻成 white/6% 的光膜胶囊 + 一圈光边 —— 同一个角色，
+   * "在底色里挖一个洞" 换成 "在暗底上点一盏小灯"。
+   */
+  background: var(--stamp-chip-bg);
+  box-shadow: var(--stamp-chip-ring);
+  border-radius: var(--radius-pill);
+  padding: 1px var(--space-3);
   position: relative;
 }
 
@@ -105,7 +120,7 @@
 
 .timeline-empty-body code {
   font-size: 0.9em;
-  background: var(--color-oat-warm);
+  background: var(--surface-sunken);
   padding: 1px 5px;
   border-radius: var(--radius-sm);
 }
@@ -141,7 +156,7 @@
   border-radius: var(--radius-pill);
   object-fit: cover;
   border: 1px solid var(--rule-hairline);
-  background: var(--color-oat-warm);
+  background: var(--surface-sunken);
   user-select: none;
 }
 
@@ -155,7 +170,7 @@
   font-size: var(--ui-md);
   font-weight: var(--font-weight-semibold);
   color: var(--ink-secondary);
-  background: var(--color-oat-warm);
+  background: var(--surface-sunken);
 }
 
 .msg-agent-main {
@@ -197,7 +212,7 @@
   letter-spacing: var(--ui-tracking-wide);
   text-transform: uppercase;
   color: var(--ink-secondary);
-  background: var(--color-oat-warm);
+  background: var(--surface-sunken);
   border-radius: var(--radius-badge);
   padding: 1px 5px;
 }
@@ -214,6 +229,24 @@
  * 一小片 1 档玻璃 + 直角徽标圆角，像盖在纸上的一枚印，不是一个按钮。
  * 静止时几乎隐形，hover 才浮起来。
  */
+/*
+ * ★ 签名时刻其二 —— 任务完成的对勾（v4）。
+ *
+ * 对勾不是"出现"的，是被一支光笔**划**出来的：stroke-dashoffset 从整条
+ * 长度收到 0，同时一层陶土光跟着笔尖走，划完就散（.cm-light-check-path，
+ * 定义在 global.css）。只播一次 —— 完成是个瞬间，不是一个状态灯。
+ *
+ * 两条中文文本纪律（DESIGN.md §14.2 第一条）照旧：nowrap + flex-shrink: 0。
+ * 它旁边就是长度不可控的同事名字，不写这两行迟早被挤成竖排。
+ */
+.msg-done-check {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  white-space: nowrap;
+  color: var(--action-primary);
+}
+
 .msg-task-stamp {
   display: inline-flex;
   align-items: center;
@@ -345,7 +378,7 @@
   border-radius: var(--radius-card);
   background: var(--glass-2-bg);
   box-shadow: var(--ring-hairline), var(--glass-highlight-soft);
-  color: var(--color-clay);
+  color: var(--action-primary);
 }
 
 .timeline-typing-label {

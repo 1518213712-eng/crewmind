@@ -4,6 +4,12 @@
 export interface User {
   id: string
   name: string
+  /**
+   * Profile picture. Either `preset:<id>` (client maps to a built-in art
+   * asset) or a server URL (`/api/users/:id/avatar?v=<n>`) for an uploaded
+   * image. Absent = render the initial-letter tile.
+   */
+  avatar?: string
 }
 
 export interface Room {
@@ -40,6 +46,54 @@ export interface ChatMessage {
    * chat flow (no threadId) is where new tasks begin.
    */
   threadId?: string
+  /**
+   * Present when this message is a forwarded chat-record bundle (微信式合并转发).
+   * The bundle renders as a collapsed card; readers open it to see the records.
+   */
+  forward?: ForwardBundle
+  /**
+   * Present when this message IS a file (IM file-message semantics: "sending
+   * a file" is a message like any other). Uploads create one of these; it is
+   * what makes a human-sent file selectable, quotable and forwardable. The
+   * legacy `file_uploaded` EVENT remains for history replay, but new uploads
+   * are message-first.
+   */
+  file?: MessageFile
+}
+
+// ---------------------------------------------------------------------------
+// Forwarded chat records — cross-room sharing without breaking room isolation
+// ---------------------------------------------------------------------------
+//
+// Records are COPIED into the bundle at forward time (denormalized snapshot):
+// the target room must never need read access to the source room's history.
+// Files referenced by forwarded records are likewise COPIED into the target
+// room's workspace — a member who can see the bundle can always open its
+// files, and later changes/deletion in the source room don't reach into it.
+
+/** A file payload carried by a chat message — the IM "file message". */
+export interface MessageFile {
+  name: string
+  relPath: string
+  size: number
+}
+
+export interface ForwardedRecordItem {
+  senderName: string
+  kind: MessageKind
+  text: string
+  /** Original send time of the record, not the forward time. */
+  sentAt: number
+  /** A file the record carried; relPath points at the COPY in the target room. */
+  file?: MessageFile
+}
+
+export interface ForwardBundle {
+  /** e.g. 「产品调研项目」的聊天记录. */
+  title: string
+  sourceRoomName: string
+  /** Chronological. Capped server-side at 100 records per bundle. */
+  records: ForwardedRecordItem[]
 }
 
 /**
@@ -713,6 +767,27 @@ export interface FileVersion {
 // DELETE /api/rooms/:id/schedules/:scheduleId                 -> { ok: true }
 // POST   /api/rooms/:id/schedules/:scheduleId/run             -> { taskId }  (fire now)
 //
+// -- own profile (name + avatar) --
+// PATCH /api/me                 { name?, avatar? }        -> { user: User }
+//       Renaming keeps the account (login name = display name, uniqueness
+//       enforced, case-insensitive); existing sessions stay valid. `avatar`
+//       accepts only `preset:<id>` here — uploads go through the endpoint
+//       below. Old messages keep the name they were sent under (IM snapshot
+//       semantics); presence/member lists pick the new name up live.
+// POST  /api/me/avatar          (multipart "file")        -> { user: User }
+//       Image ≤2MB (png/jpeg/webp), stored server-side, served back at
+//       GET /api/users/:id/avatar (any authenticated member; cache-busted
+//       via the `?v=` stamp embedded in `user.avatar`).
+//
+// -- forwarding chat records (微信式合并转发) --
+// POST /api/rooms/:id/forward   { targetRoomId, messageIds: string[] }  -> { message: ChatMessage }
+//      Caller must be a member of BOTH rooms. `:id` is the SOURCE room and
+//      messageIds must belong to it (≤100; order normalized to chronological).
+//      Files carried by the selected messages (their file_uploaded events /
+//      workspace refs) are copied into the target room's uploads/ partition;
+//      the created message carries the ForwardBundle and is broadcast to the
+//      target room like any other message.
+//
 // -- room lifecycle --
 // DELETE /api/rooms/:id                                       -> { ok: true }
 //        Members only. Archives the room rather than deleting it: the workspace
@@ -801,4 +876,11 @@ export const AGENT_MENTION = '@agent'
 export const BUTLER_MENTION = '@butler'
 
 export const AGENT_SENDER_ID = 'agent'
-export const AGENT_SENDER_NAME = 'Agent'
+/**
+ * The butler's fixed, product-wide display name (brand decision 2026-08-15:
+ * 「小柯」, a transliteration of "Crew"). The SAME name in every room — the
+ * butler is one persona, not a per-room hire. `@小柯` addresses it exactly
+ * like `@butler` / `@agent`.
+ */
+export const AGENT_SENDER_NAME = '小柯'
+export const BUTLER_DISPLAY_NAME = AGENT_SENDER_NAME

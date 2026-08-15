@@ -10,7 +10,9 @@
  */
 
 import React from 'react'
-import { ART } from '../avatars'
+import { artProps, motionPosterKey, motionUrl, type ArtKey, type MotionKey } from '../avatars'
+import { useResolvedTheme } from '../theme'
+import AmbientVideo from './AmbientMedia'
 import '../styles/panelKit.css'
 
 // ===========================================================================
@@ -20,35 +22,55 @@ import '../styles/panelKit.css'
 /**
  * 后台每个分区的页头。
  *
- * `art` 是这个分区的题图（横幅，约 3:1）。它是**低调的横幅**，不是主视觉：
- * 高度压到 ~104px、透明度 .82，标题压在它上面的一层暖色渐隐里 ——
- * 目的是让八个分区一眼可辨（齿轮 / 信鸽 / 天平 / 工具箱 / 账册 / 蜂巢 /
- * 肖像徽章 / 保险箱），而不是让人先看图再找标题。
+ * `art` 是这个分区的题图（横幅，约 3:1），v4 起**按主题切换**：
+ * 浅色是精密仪器族（仪表环 / 节点网络 / 流量光柱…），深色是暗夜引擎族的
+ * 发光版本。深色只做了 4 个高频分区，其余分区回落浅色图 + `.cm-art-dim`
+ * 压暗 —— 这条回落规则活在 avatars.ts 的 `artProps` 里，这里不用知道。
  *
- * `video` 只给概览页一段（DESIGN.md §7「视频规则」：同屏最多一段）；
- * 它一定和 `art` 同画幅，reduced-motion 下直接换回 `art`，版面纹丝不动。
+ * 它是**低调的横幅**，不是主视觉：高度 104px、透明度 .82，标题压在
+ * 一层同画布色的渐隐里。目的是让八个分区一眼可辨，而不是让人先看图再找标题。
+ *
+ * > v3 曾把八张题图整个撤掉，理由是第一轮那批博物版画"太文学化"。
+ * > v4 换了素材而不是换了主意：新题图是同一套双主题几何语言的一部分，
+ * > 它现在和界面说同一种话，所以重新接回来。
+ *
+ * `video` 只给一个分区（DESIGN.md §7.2：同屏最多一段）；
+ * 它和 `art` 同画幅，某个主题没有那一族视频时只铺静态图，
+ * reduced-motion 下 <AmbientVideo> 根本不渲染 <video>。
  */
 export function AdminPageHeader({
   title,
   lede,
   actions,
+  art,
+  video,
 }: {
   title: string
   lede?: React.ReactNode
   actions?: React.ReactNode
-  /**
-   * v3 起**不再渲染**。八张博物版画题图与那段齿轮视频随"去文学化"一起退场
-   * （见 DESIGN.md v3「文学元素退场清单」）：后台分区靠标题和内容辨认，
-   * 一条横幅插画在办公工具里除了占掉 104px 高度之外不提供任何信息。
-   *
-   * 两个 prop 保留只是为了不动八个调用点的签名；素材文件仍在 art/ 里，
-   * git 也留着。下一轮清理调用点时可以一并删掉。
-   */
-  art?: string
-  video?: string
+  art?: ArtKey
+  video?: MotionKey
 }): React.ReactElement {
+  const theme = useResolvedTheme()
+  const videoSrc = video ? motionUrl(video, theme) : null
+  const posterKey = video ? motionPosterKey(video) : art
+
   return (
     <header className="ac-page-header">
+      {posterKey && (
+        <figure className="ac-page-banner" aria-hidden>
+          {videoSrc ? (
+            <AmbientVideo
+              className="ac-page-banner-media"
+              src={videoSrc}
+              poster={artProps(posterKey, theme).src}
+            />
+          ) : (
+            <img {...artProps(posterKey, theme, 'ac-page-banner-media')} alt="" draggable={false} />
+          )}
+          <span className="ac-page-banner-scrim" />
+        </figure>
+      )}
       <div className="ac-page-header-row">
         <div className="ac-page-heading">
           <h1 className="ac-page-title">{title}</h1>
@@ -140,15 +162,17 @@ export function Badge({
 export function EmptyState({
   title,
   body,
-  art = ART.emptyFolder,
+  art = 'emptyFolder',
 }: {
   title: string
   body?: React.ReactNode
-  art?: string
+  /** 场景名，不是路径 —— 主题与缺图回落由 avatars.ts 的 artProps 决定。 */
+  art?: ArtKey
 }): React.ReactElement {
+  const theme = useResolvedTheme()
   return (
     <div className="ac-empty">
-      <img className="ac-empty-plate" src={art} alt="" />
+      <img {...artProps(art, theme, 'ac-empty-plate')} alt="" />
       <div className="ac-empty-title">{title}</div>
       {body && <p className="ac-empty-body">{body}</p>}
     </div>

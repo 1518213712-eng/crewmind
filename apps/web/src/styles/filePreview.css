@@ -65,7 +65,7 @@
 }
 
 .file-preview-edit:hover {
-  background: var(--color-oat-warm);
+  background: var(--surface-sunken);
   color: var(--ink-primary);
   border-color: var(--ink-primary);
 }
@@ -83,7 +83,7 @@
 }
 
 .file-preview-close:hover {
-  background: var(--color-oat-warm);
+  background: var(--surface-sunken);
   color: var(--ink-primary);
 }
 
@@ -185,7 +185,7 @@
 }
 
 .file-preview-download-btn:hover {
-  background: var(--color-oat-warm);
+  background: var(--surface-sunken);
   color: var(--ink-primary);
   border-color: var(--ink-primary);
 }
@@ -225,7 +225,7 @@
   min-width: 18px;
   padding: 0 5px;
   border-radius: var(--radius-pill);
-  background: var(--color-oat-warm);
+  background: var(--surface-sunken);
   font-size: var(--ui-xs);
   color: var(--ink-tertiary);
 }
@@ -251,7 +251,7 @@
 }
 
 .file-preview-history-row:hover {
-  background: var(--color-oat-warm);
+  background: var(--surface-sunken);
 }
 
 .file-preview-history-row-active {

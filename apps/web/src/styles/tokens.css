@@ -1,339 +1,134 @@
 /*
- * Crewmind 设计令牌 —— "科学考察笔记 / 研究出版物"
- * ------------------------------------------------------------------
+ * Crewmind 设计令牌 v4 —— 双主题「精密仪器 / 暗夜引擎」
+ * ============================================================================
  * 全站唯一的可调外观入口：所有颜色 / 圆角 / 间距 / 字体 / 动效都在这里。
  * 组件 CSS 一律通过 var(--xxx) 引用，不允许写死颜色或尺寸字面量。
  *
- * 三条铁律（详见 DESIGN.md）：
- *   1. 没有 box-shadow —— 层次靠"表面色阶 + 1px 发丝线"表达。
- *   2. 没有渐变 / 光晕 / 彩色水洗背景 / 纯白 / 冷灰 / 蓝色系。
- *   3. Clay(#d97757) 是全站唯一的彩色强调，只给"必须行动"的主按钮，
- *      图标、hover、装饰一律不许用。
+ * 文件分三段，顺序有意义：
  *
- * 下半部分保留了大量旧变量名（--color-accent、--color-bg-elevated…），
- * 它们现在只是新色板的别名 —— 目的是让还没重做的二期面板自动继承新皮肤，
- * 而不是散落一地的冷灰。新写的组件请直接用上半部分的原语与语义令牌。
- * ------------------------------------------------------------------
+ *   §A  与主题无关的东西 —— 色板原语、字体、间距、层级、布局尺寸。
+ *       原语是**固定的真值表**，两个主题都从这里取色，谁也不改它的值。
+ *   §B  浅色主题「精密仪器」的语义层取值（`:root` 与 `[data-theme='light']`）。
+ *   §C  深色主题「暗夜引擎」的语义层取值（`[data-theme='dark']`）。
+ *
+ * ---------------------------------------------------------------------------
+ * 双主题令牌契约（新组件遵守这一条就免费拿到两个主题）
+ * ---------------------------------------------------------------------------
+ *   1. **组件只准引用语义层**：--surface-* / --ink-* / --rule-* / --action-* /
+ *      --state-* / --glass-* / 光效层 / --radius-* / --dur-* 。
+ *      引用 §A 的原语（--color-n1…n9）等于把浅色写死进组件，深色一定翻车。
+ *   2. **语义名说的是角色，不是颜色**。`--surface-raised` 在浅色是更亮的一档，
+ *      在深色是**加了一层白光膜**的一档 —— 角色一致，取值相反。
+ *   3. 新增一个语义令牌时，必须**同时**在 §B 与 §C 给出取值。
+ *      只在一处定义的令牌在另一个主题里会静默继承上一档，是最难查的一类 bug。
+ *   4. 主题切换靠 `<html data-theme="light|dark">` 一个属性，
+ *      由 index.html 的内联脚本在首帧前置好（无 FOUC），运行时由 src/theme.ts 改。
+ *
+ * v3 的三条铁律在 v4 里的状态：
+ *   · 「没有 box-shadow」→ 仍然只有玻璃层配有影；**深色主题的 ambient 是黑的**
+ *     （暖褐色阴影在 #0b0b0d 上是看不见的脏色）。
+ *   · 「没有渐变 / 光晕」→ 仍然只许"功能性遮罩"与"光"两种身份。
+ *     深色主题里 Clay 主按钮允许一道 150° 的双色渐变（方向 03 的原值），
+ *     因为在暗底上纯色 Clay 读起来是块塑料，而不是会发光的强调。
+ *   · 「Clay 是唯一彩色强调」→ **不变**，用量一点没放宽；
+ *     只是深色主题下它换成更亮的 #ff8a5f（#d97757 在 #0b0b0d 上闷得发脏）。
+ * ============================================================================
  */
 
+/* ==========================================================================
+ * §A  与主题无关
+ * ========================================================================== */
+
 :root {
-  /* ==================================================================
-   * 1. 色板原语 —— 唯一的颜色真值来源
-   * ================================================================== */
-
-  /*
-   * v3 调色：从「羊皮纸奶油」转向「暖中性办公」。
-   * 色相全部保留一点暖意（不是冷灰），但饱和度压掉大半 ——
-   * 目标是干净、利落、长时间看不累，而不是"像一张旧纸"。
-   * 名字沿用 v1（ivory / oat / manilla），只是值变中性了；
-   * 重命名要动 30 个文件，收益抵不上风险，见 DESIGN.md v3 §遗留。
-   */
-
-  /* 墨色：主文字 / 标题 / 深色反转面。永远不用纯黑。 */
-  --color-slate-dark: #17171a;
-  /* 深底之上的内部描边 */
-  --color-slate-medium: #38383d;
-
-  /* 画布 → 卡片面：暖中性的两级浅底 */
-  --color-ivory-medium: #f1f0ec;
-  --color-ivory-light: #fbfbf9;
-
-  /* 次要文字（暖中性灰，不是冷灰） */
-  --color-cloud-medium: #a3a19a;
-  --color-cloud-dark: #6f6d67;
-
-  /* 发丝线边框与分隔线 */
-  --color-stone: #dedcd6;
-
-  /* 次级面 / 特写面：改为中性台阶，不再是奶油色 */
-  --color-oat-warm: #e8e6e0;
-  --color-manilla: #edebe5;
-
-  /* 陶土：全站唯一彩色强调 = 最重要的 CTA */
-  --color-clay: #d97757;
-  --color-clay-deep: #c6613f;
-
-  /* ==================================================================
-   * 2. 语义层 —— 组件应该优先引用这一层
-   * ================================================================== */
-
-  /* --- 表面色阶：三级台阶，代替阴影 --- */
-  --surface-canvas: var(--color-ivory-medium);   /* 最底：页面画布 */
-  --surface-raised: var(--color-ivory-light);    /* 抬起：卡片、composer、面板 */
-  --surface-feature: var(--color-manilla);       /* 特写：需要被单独看见的一小块 */
-  --surface-sunken: var(--color-oat-warm);       /* 下陷：输入槽、进度条底 */
-  --surface-inverted: var(--color-slate-dark);   /* 反转：收尾性深色带 */
-
-  /* --- 线 --- */
-  --rule-hairline: var(--color-stone);           /* 1px 发丝线，全站分隔的默认 */
-  --rule-strong: var(--color-cloud-dark);        /* 描边按钮 / 聚焦态边框 */
-  --rule-inverted: var(--color-slate-medium);    /* 深底之上的分隔 */
-
-  /* --- 文字 --- */
-  --ink-primary: var(--color-slate-dark);
-  --ink-secondary: var(--color-cloud-dark);
-  --ink-tertiary: var(--color-cloud-medium);
-  --ink-inverted: var(--color-ivory-light);
-  --ink-on-clay: var(--color-ivory-light);
-
-  /* --- 行动 --- */
-  --action-primary: var(--color-clay);
-  --action-primary-hover: var(--color-clay-deep);
-
-  /* --- 状态：不引入新色相，全部落在墨/陶土/中性灰里 --- */
-  --state-running: var(--color-clay);            /* 运行中 = 唯一需要盯着的状态 */
-  /*
-   * v3：特写面中性化之后，"运行中"不能再靠奶油底表达了 ——
-   * 换成一层极淡的陶土光。它仍然是 Clay，只是用量小到不算"彩色块"。
-   */
-  --state-running-surface: rgba(217, 119, 87, 0.12);
-  --state-done: var(--color-cloud-dark);
-  --state-done-surface: var(--color-oat-warm);
-  --state-error: var(--color-clay-deep);
-  --state-error-surface: rgba(198, 97, 63, 0.14);
-  --state-idle: var(--color-cloud-medium);
-  --state-idle-surface: var(--color-oat-warm);
-
-  /* ==================================================================
-   * 2.5 玻璃层（v2「纸上玻璃」）—— 交互控件的材质
-   * ------------------------------------------------------------------
-   * 画布仍是羊皮纸；**浮在纸上的那一层**（按钮、输入框、composer、下拉、
-   * 弹层、开关、页签）改用暖色调磨砂玻璃：半透明暖白 + backdrop-filter
-   * + 1px 内高光 + 柔和暖色 ambient 阴影。
-   *
-   * 三档写死在这里，组件只准引用 `--glass-N-*` 或 global.css 的
-   * `.cm-glass-N` 工具类，不要自己调 rgba/blur 数值。
-   *
-   *   1 档「贴纸」  行内控件：页签、chip、开关、行内按钮。最轻，几乎只是雾。
-   *   2 档「抬起」  composer、描边/实心按钮、下拉菜单、面板头。
-   *   3 档「浮起」  弹窗、抽屉、搜索面板、确认框 —— 盖住内容的那些。
-   *
-   * 底色一律是 --color-ivory-light (#faf9f5) 的不同透明档，绝不引入白/冷灰。
-   * ================================================================== */
-
-  --glass-tint-rgb: 250, 249, 245;   /* #faf9f5 */
-  --glass-warm-rgb: 227, 218, 204;   /* oat，用于玻璃下沿的暖色收边 */
-
-  --glass-1-bg: rgba(var(--glass-tint-rgb), 0.55);
-  --glass-2-bg: rgba(var(--glass-tint-rgb), 0.68);
-  --glass-3-bg: rgba(var(--glass-tint-rgb), 0.8);
-
-  --glass-1-blur: blur(10px) saturate(125%);
-  --glass-2-blur: blur(16px) saturate(140%);
-  --glass-3-blur: blur(24px) saturate(150%);
-
-  /* 玻璃边：比发丝线更淡，靠内高光而不是描边表达厚度 */
-  --glass-border: rgba(120, 108, 88, 0.16);
-  --glass-border-strong: rgba(120, 108, 88, 0.26);
-  /* 1px 内高光 —— 玻璃"有厚度"的全部秘密 */
-  --glass-highlight: inset 0 1px 0 rgba(255, 253, 246, 0.75);
-  --glass-highlight-soft: inset 0 1px 0 rgba(255, 253, 246, 0.55);
-
-  /* --- 暖色 ambient 阴影 -------------------------------------------
-   * v2 对**浮起的玻璃层**解除了 v1 的阴影禁令，但只许这一种：
-   * 暖褐色、极低透明度、大扩散、零/极小偏移。
-   * 禁止冷灰硬投影（rgba(0,0,0,.2) 4px 之类）—— 那会立刻变回 SaaS。
-   * 纸面上的普通卡片仍然靠色阶 + 发丝线，不加阴影。
-   * ----------------------------------------------------------------- */
-  --shadow-warm-rgb: 122, 96, 66;
-
-  --shadow-ambient-sm:
-    0 1px 2px rgba(var(--shadow-warm-rgb), 0.05),
-    0 2px 8px rgba(var(--shadow-warm-rgb), 0.06);
-  --shadow-ambient-md:
-    0 2px 6px rgba(var(--shadow-warm-rgb), 0.06),
-    0 10px 24px rgba(var(--shadow-warm-rgb), 0.09);
-  --shadow-ambient-lg:
-    0 4px 12px rgba(var(--shadow-warm-rgb), 0.07),
-    0 24px 56px rgba(var(--shadow-warm-rgb), 0.13);
-  /* 悬停微浮起用这一档：比静态高一点点，不要更多 */
-  --shadow-ambient-hover:
-    0 3px 8px rgba(var(--shadow-warm-rgb), 0.08),
-    0 14px 32px rgba(var(--shadow-warm-rgb), 0.11);
-  /* Clay 主按钮的玻璃 ambient —— 唯一带色相的阴影 */
-  --shadow-clay-ambient:
-    0 1px 2px rgba(166, 82, 55, 0.16),
-    0 8px 20px rgba(166, 82, 55, 0.18);
-
-  /* Clay 玻璃：主按钮玻璃化后的底色，仍是全站唯一的彩色 */
-  --glass-clay-bg: rgba(217, 119, 87, 0.88);
-  --glass-clay-bg-hover: rgba(198, 97, 63, 0.94);
-
-  /*
-   * 聚焦光感：v2 是一圈暖褐色的"影"，v3 换成一圈陶土色的**光**。
-   * 强度只有 0.13 —— 是"被照亮了"，不是"描了一圈彩色边"。
-   * 定义在光效层之前，所以这里直接写 rgb 字面量而不是引用 --glow-accent-rgb。
-   */
-  --glass-focus-ring: 0 0 0 3px rgba(217, 119, 87, 0.13);
-
   /* ------------------------------------------------------------------
-   * 交互质感（v2.1）—— chip 语言与"脆"的手感
+   * A.1 色板原语 —— 唯一的颜色真值来源
    * ------------------------------------------------------------------
-   * 参考 beautifului.dev 的交互 DNA（已实测其 computed style：chip 圆角
-   * 5-8px、筛选器胶囊、内距 2-6px / 4-10px、过渡 100-150ms
-   * cubic-bezier(.4,0,.2,1)、描边一律是 1px ring 而不是 border）。
-   * 借的是**密度与手感**，不是皮肤 —— 颜色、字体、纸感全部还是我们自己的。
+   * v3 的名字（ivory / oat / manilla / stone / cloud / slate）在值中性化之后
+   * 已经名不副实，v4 一并还清这笔命名债：改成**中性的明度阶梯**
+   * `--color-n1`（最亮）→ `--color-n9`（最暗），加一族 `--color-accent-*`。
+   * 阶梯是**绝对的**（n1 永远最亮），不随主题翻转 —— 翻转发生在语义层。
    *
-   * ring vs border：ring 画在盒子外沿、不占布局、不参与 border-radius 的
-   * 内外圈计算，所以能和玻璃的 1px 内高光叠在一起而不打架，边缘也更利落。
-   * 行内 chip **只用 ring，不用阴影**（性能 + 干净）。
+   * 深色主题另有一组自己的原语（n0 与 white/black 光膜），见 A.2。
    * ------------------------------------------------------------------ */
 
-  /* 快一档的曲线：按下要有"啪"的即时感。入场/展开仍用 --ease-out。 */
-  --ease-crisp: cubic-bezier(0.4, 0, 0.2, 1);
-  --dur-crisp: 100ms;   /* 颜色 / ring 的即时反馈 */
-  --dur-crisp-md: 150ms; /* 底色 + 位移 */
+  --color-n1: #fbfbf9; /* 最亮：浅色的卡片面 */
+  --color-n2: #f2f1ed; /* 浅色画布 */
+  --color-n3: #edebe5; /* 浅色特写面 */
+  --color-n4: #e8e6e0; /* 浅色次级面 / hover 底 */
+  --color-n5: #dfddd7; /* 发丝线 */
+  /*
+   * 三级文字。方向 01 的样板用的是 #a3a19a，但它在 #f2f1ed 上只有 2.3:1 ——
+   * 时间戳、系统小字这些**是正文**，不是装饰，压到 AA 之下就不叫克制了。
+   * 压深到 #6f6d67（4.6:1，过 AA），和二级 #5c5a55（6.1:1）仍拉得开一档。
+   * 需要"更淡但不承载文字"的地方（状态点、分隔）用 --color-n6-faint。
+   */
+  --color-n6: #6f6d67;
+  --color-n6-faint: #a3a19a;
+  --color-n7: #5c5a55; /* 二级文字（方向 01 把它压深了一档，顺带过 AA） */
+  --color-n8: #38383d; /* 深底上的内部描边 / 实心按钮 hover */
+  --color-n9: #17171a; /* 主文字。永远不用纯黑 */
 
-  --transition-crisp: var(--dur-crisp) var(--ease-crisp);
-  --transition-crisp-md: var(--dur-crisp-md) var(--ease-crisp);
+  /* 陶土：全站唯一的彩色强调 = 最重要的 CTA */
+  --color-accent: #d97757;
+  --color-accent-deep: #c6613f;
+  /* 暗底专用的一档：#d97757 在 #0b0b0d 上闷得发脏，提亮到会发光的程度 */
+  --color-accent-lit: #ff8a5f;
+  --color-accent-lit-deep: #e5623a;
 
-  /* 1px 描边环。三档轻重，配玻璃边色。 */
-  --ring-hairline: 0 0 0 1px var(--glass-border);
-  --ring: 0 0 0 1px var(--glass-border-strong);
-  --ring-ink: 0 0 0 1px rgba(20, 20, 19, 0.28);
-  --ring-clay: 0 0 0 1px rgba(166, 82, 55, 0.35);
-
-  /* chip 形状：紧凑小圆角；筛选 / 切换类用胶囊 */
-  --radius-chip: 8px;
-  --radius-chip-sm: 6px;
-
-  /* chip 内距与字号（比常规控件再紧一档） */
-  --chip-pad-y: 3px;
-  --chip-pad-x: 8px;
-  --chip-pad-y-sm: 2px;
-  --chip-pad-x-sm: 6px;
-  --chip-font: var(--ui-sm);
-
-  /* ==================================================================
-   * 2.7 光效层（v3「光与玻璃」）—— 科技感的唯一来源
+  /* ------------------------------------------------------------------
+   * A.2 深色主题的原语：中性深阶 + 光膜
    * ------------------------------------------------------------------
-   * v2 靠纸纹理和版画表达"质感"，v3 改为靠**光**。
-   * 手法取自 Grok（已实测其 computed style）：**边和 hover 不是画出来的
-   * 灰线，而是低透明度的光** —— 它的 --border-l1 就是 white/8%，
-   * ghost hover 就是 white/8% 的一层光膜，过渡一律 0.1s。
-   * 我们把同一套手法翻译到浅色：光源是暖白，不是冷白，更不是霓虹。
-   *
-   * 四条纪律：
-   *   1. 光只有两种颜色 —— 暖白（--glow-warm-rgb）与陶土（--glow-accent-rgb）。
-   *      前者是环境光，后者只跟着"必须行动"走，用量与 Clay 纪律一致。
-   *   2. 循环光效一律尊重 prefers-reduced-motion；hover 的扫光**只播一次**。
-   *   3. 光效只用 transform / opacity / 背景渐变实现，
-   *      **不许为了光再加一层常驻 backdrop-filter**（同屏 blur 预算仍是 ≤6）。
-   *   4. 冷色霓虹、彩虹渐变、发光描边一律禁止 —— 那是游戏 UI，不是办公。
-   * ================================================================== */
+   * 方向 03 的核心是「**边界一律是光，不是颜料**」：
+   * 层次不靠灰色描边，靠 white/4-18% 的一层层光膜叠出来。
+   * 表面用**预合成好的不透明值**（= #0b0b0d 上叠对应百分比的白），
+   * 这样卡片摞卡片时不会越叠越亮；真正保留 alpha 的是**边与玻璃**。
+   * ------------------------------------------------------------------ */
 
-  /* 光源色：暖白。整套光效唯一的中性光。 */
-  --glow-warm-rgb: 255, 250, 240;
-  /* 强调光：陶土。只给主行动与"必须盯着"的状态。 */
-  --glow-accent-rgb: 217, 119, 87;
+  --color-d0: #0b0b0d; /* 画布：中性深阶，不是纯黑也不是蓝黑 */
+  --color-d1: #121215; /* 白 3%：下陷槽 */
+  --color-d2: #16161a; /* 白 4.5%：卡片面 */
+  --color-d3: #1c1c20; /* 白 7%：反转带 / 抬起一档 */
+  --color-d4: #232327; /* 白 10%：特写面 */
+  --color-d5: #2c2c31; /* 白 14%：实心控件 */
 
-  /* 扫过玻璃边缘的那道光（hover 一次性扫光 / 卡片入场掠光） */
-  --sheen-line: rgba(var(--glow-warm-rgb), 0.9);
-  --sheen-dur: 620ms;
+  /* 深色的墨（= 浅色的纸）。对比度按 AA 校过，见 §C 顶部注释。 */
+  --color-dink: #f1efec;
 
-  /* 按压光斑：从点击点晕开的一小团陶土光 */
-  --press-spot: rgba(var(--glow-accent-rgb), 0.26);
-  --press-spot-neutral: rgba(var(--glow-warm-rgb), 0.9);
-  --press-scale: 0.97;
-  --press-dur: 130ms;
+  /* ------------------------------------------------------------------
+   * A.3 字体 —— 一套无衬线（v3 起不变）
+   * ------------------------------------------------------------------ */
 
-  /* 聚焦光环：输入框 / composer 被"照亮"，不是描一圈彩色边 */
-  --focus-halo: 0 0 0 3px rgba(var(--glow-accent-rgb), 0.13);
-  --focus-halo-soft: 0 0 0 3px rgba(var(--glow-accent-rgb), 0.08);
-
-  /*
-   * 环境光场 —— 替代 v2 的纸纹理，挂在 body::before。
-   * 两团极大、极淡的光晕：顶部偏左一团暖白（像顶灯），
-   * 右下一团更淡的陶土（品牌色的一点余温）。
-   * 一层 fixed 合成层，零滚动开销，和它替换掉的纸纹理开销相同。
-   */
-  --ambient-field:
-    radial-gradient(
-      120% 80% at 18% -10%,
-      rgba(var(--glow-warm-rgb), 0.95) 0%,
-      rgba(var(--glow-warm-rgb), 0) 60%
-    ),
-    radial-gradient(
-      90% 70% at 92% 108%,
-      rgba(var(--glow-accent-rgb), 0.07) 0%,
-      rgba(var(--glow-accent-rgb), 0) 55%
-    );
-
-  /* 内容滚进 composer / 页眉时的渐隐带（Grok 的手法，功能性遮罩） */
-  --scrim-height: 48px;
-
-  /* ==================================================================
-   * 3. 字体 —— 衬线正文是整套设计的灵魂
-   * ================================================================== */
-
-  /*
-   * v3：衬线正文退场。
-   *
-   * v1/v2 的衬线是"科学考察笔记"那套身份的核心，但那套身份整体作废了 ——
-   * 办公场景里，衬线正文读起来像在读一篇文章，不像在用一个工具。
-   * 全站因此收敛到**一套无衬线**：系统栈、中性、密度高、长时间看不累，
-   * 这也是 Grok / Linear / Notion 这类产品共同的底色。
-   *
-   * 没有保留"登录页大标题用衬线"这个例外：孤零零一处衬线不会被读成
-   * 精心保留的辨识度，只会被读成没改干净。辨识度由光效与 Clay 承担。
-   *
-   * --font-serif 已无任何引用，作为 v3 的退场记录保留在这里，
-   * 想回滚衬线时改一处即可；新代码**不要引用它**。
-   */
+  /* v3 起零引用，只作为衬线退场的记录保留。新代码不要引用它。 */
   --font-serif: 'Source Serif 4', 'Source Serif Pro', Georgia, 'Songti SC', serif;
 
-  /* 全站正文与 UI 的唯一字体 */
   --font-sans: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC',
     'Hiragino Sans GB', 'Microsoft YaHei', Arial, sans-serif;
-  /* 只给代码与命令 */
+  /* 只给代码、命令、以及一切**机器读数**（时间 / 体积 / 计数） */
   --font-mono: 'SF Mono', 'JetBrains Mono', Menlo, Consolas, 'Courier New', monospace;
 
-  /*
-   * 尺度整体收一档 —— 无衬线在同样字号下比衬线"占地方"，
-   * 而且办公工具的信息密度本来就该比出版物高。
-   */
   --text-body: 15px;
   --text-body-sm: 14px;
-  --text-display: 28px;   /* 登录页 / 空状态大标题 */
-  --text-title: 19px;     /* 房间名 */
+  --text-display: 28px; /* 登录页 / 空状态大标题 */
+  --text-title: 19px; /* 房间名 */
   --text-subtitle: 16px;
 
-  /* UI chrome 尺度（无衬线，微收字距） */
   --ui-lg: 14px;
   --ui-md: 13px;
   --ui-sm: 12px;
   --ui-xs: 11px;
   --ui-tracking: 0.01em;
-  --ui-tracking-wide: 0.06em;  /* 徽标 / 全大写小标签 */
+  --ui-tracking-wide: 0.06em;
 
   --font-weight-normal: 400;
   --font-weight-medium: 500;
   --font-weight-semibold: 600;
 
-  /* 无衬线不需要衬线那么宽的行距；1.55 在密度与可读之间 */
   --line-height-normal: 1.55;
   --line-height-tight: 1.25;
 
-  /* ==================================================================
-   * 4. 形状 —— 签名细节都在这里
-   * ================================================================== */
-
-  --radius-card: 24px;        /* 卡片 */
-  --radius-outline-btn: 12px; /* 描边按钮 */
-  --radius-field: 12px;       /* 输入框 */
-  --radius-badge: 0px;        /* 徽标：直角 */
-  --radius-sm: 6px;           /* 极小的内嵌元素（下拉项等） */
-  --radius-pill: 999px;       /* 只给头像等真圆形，不给按钮 */
-
-  /*
-   * 填充按钮的签名圆角：只有下方两角是圆的，像从纸堆里抽出来的一张标签。
-   * 用法： border-radius: var(--radius-fill-btn);
-   */
-  --radius-fill-btn: 0 0 8px 8px;
-
-  /* ==================================================================
-   * 5. 间距刻度
-   * ================================================================== */
+  /* ------------------------------------------------------------------
+   * A.4 间距刻度
+   * ------------------------------------------------------------------ */
 
   --space-1: 4px;
   --space-2: 8px;
@@ -345,12 +140,16 @@
   --space-8: 40px;
   --space-9: 56px;
 
-  /* ==================================================================
-   * 6. 动效 —— 一律 130-220ms、ease-out，克制到几乎察觉不到
-   * ================================================================== */
+  /* ------------------------------------------------------------------
+   * A.5 动效曲线与页面级时长（**主题无关**的那部分）
+   * ------------------------------------------------------------------
+   * 交互档（--dur-crisp / --ease-crisp / 入场档）是主题的一部分，
+   * 在 §B / §C 里各自取值 —— 「毫秒级 snap」与「110ms crisp」正是两个
+   * 主题最能被手感到的区别之一。
+   * ------------------------------------------------------------------ */
 
   --ease-out: cubic-bezier(0.22, 0.61, 0.36, 1);
-  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);  /* 只给未读徽章弹入 */
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1); /* 只给未读徽章与发送迸发 */
 
   --dur-fast: 130ms;
   --dur-normal: 170ms;
@@ -360,11 +159,10 @@
   --transition-normal: var(--dur-normal) var(--ease-out);
   --transition-slow: var(--dur-slow) var(--ease-out);
 
-  /* ==================================================================
-   * 7. 布局尺寸
-   * ================================================================== */
+  /* ------------------------------------------------------------------
+   * A.6 布局尺寸
+   * ------------------------------------------------------------------ */
 
-  /* claude.ai 式居中内容列：消息流限宽，两侧留白呼吸 */
   --layout-reading-column: 47rem;
   --layout-sidebar-width: 264px;
   --layout-files-panel-width: 300px;
@@ -378,39 +176,553 @@
   --layout-search-panel-width: 640px;
   --layout-principles-textarea-height: 320px;
 
-  /* ==================================================================
-   * 8. 层级
-   * ================================================================== */
+  /* ------------------------------------------------------------------
+   * A.7 层级
+   * ------------------------------------------------------------------ */
 
   --z-dropdown: 30;
-  /*
-   * 页眉上挂下来的弹层（任务中心）。要压过整个 `.room-body`（同事栏、
-   * 消息流、文件面板），所以比 dropdown 高一档；但仍在模态之下 ——
-   * 它不是模态框，任何真正的对话框都该盖住它。
-   */
   --z-popover: 60;
   --z-modal: 100;
   --z-toast: 110;
 
-  /* ==================================================================
-   * 9. 素材目录
-   * ================================================================== */
+  /* ------------------------------------------------------------------
+   * A.8 chip 密度（两个主题共用；只有圆角随主题走）
+   * ------------------------------------------------------------------ */
 
+  --chip-pad-y: 3px;
+  --chip-pad-x: 8px;
+  --chip-pad-y-sm: 2px;
+  --chip-pad-x-sm: 6px;
+  --chip-font: var(--ui-sm);
+
+  /* 素材目录 */
   --art-path: '/art';
 
-  /* ==================================================================
-   * 10. 兼容别名
-   * ------------------------------------------------------------------
-   * 以下全部是旧名字到新色板的映射。二期面板（FilesPanel、MemberPanel、
-   * UsageDashboard…）还在引用它们，保留别名让那些界面立刻
-   * 变暖，而不用等重做。重做时请改用上面的语义令牌，并删掉对应别名。
-   * ================================================================== */
+  /* 内容滚进 composer / 页眉时的渐隐带（功能性遮罩） */
+  --scrim-height: 48px;
+}
 
-  --color-accent: var(--color-clay);
-  --color-accent-soft: var(--color-manilla);
+/* ==========================================================================
+ * §B  浅色主题「精密仪器」（DIRECTION 01）
+ * --------------------------------------------------------------------------
+ * 气质：冷静、锋利、可信。像一台校准过的仪器，而不是一个 app。
+ *
+ * 光效语言：**几乎不发光**。光只做两件事 ——
+ *   · 一条 9 秒扫过主区的极淡扫描线（提示"仪器通电了"）；
+ *   · 按压时从控件底边一线拉出的**激光**（`.cm-pressable` 在浅色下的形态）。
+ *   其余全部是 1px 实线、24/120px 双层工程网格、和左沿的刻度尺。
+ *
+ * 动效语言：**毫秒级 snap** —— 90ms、cubic-bezier(.2,0,0,1)，
+ *   没有回弹、没有位移。消息入场只有 120ms / 3px。
+ *   一切数字（时间、体积、计数、耗时）走等宽 + tabular-nums，读起来像仪表读数。
+ *
+ * 形状：圆角全线收到 4-6px（卡片 6 / 输入 6 / chip 4 / 发送键 4）。
+ * ========================================================================== */
+
+:root,
+:root[data-theme='light'] {
+  color-scheme: light;
+
+  /* --- 表面色阶：三级台阶，代替阴影 --- */
+  --surface-canvas: var(--color-n2);
+  --surface-raised: var(--color-n1);
+  --surface-feature: var(--color-n3);
+  --surface-sunken: var(--color-n4);
+  /* 反转面只剩"小块浮层"这一种用法：错误横幅、热力图 tooltip。
+     整条侧栏工具带已改用 --surface-band（见下）。 */
+  --surface-inverted: var(--color-n9);
+
+  /* --- 线 --- */
+  --rule-hairline: var(--color-n5);
+  --rule-strong: #b8b4aa; /* 方向 01 的 chip-ring-h：比发丝线明确一档 */
+  --rule-inverted: var(--color-n8);
+
+  /* --- 文字 --- */
+  --ink-primary: var(--color-n9);
+  --ink-secondary: var(--color-n7);
+  --ink-tertiary: var(--color-n6);
+  --ink-inverted: var(--color-n1);
+  --ink-on-clay: #f6f5f2;
+  /* 深色反转带（侧栏工具带）上的文字。深色主题里这条带子会翻成浅色膜。 */
+  /*
+   * 工具带（侧栏底部 / 后台导航底部）—— v4 取消了「全站唯一一处深色反转面」。
+   *
+   * 那块 #141413 是羊皮纸时代的遗产：当时全站是奶油色，需要一条深色收尾把
+   * 「工具」和「对话」劈开。放进「精密仪器」的层次语言里，它就是一块脱离
+   * 体系的死黑 —— 用户的原话是"始终都是黑色的"。
+   *
+   * v4 改成**下陷的工具托盘**：比画布低一档的面 + 一条发丝线，
+   * 和输入槽、进度条底用的是同一种"陷下去"的语言。深色主题下同理，
+   * 只是"低一档"变成"亮一档的光膜"（暗底上没有比 #0b0b0d 更低的档）。
+   */
+  --surface-band: var(--color-n4);
+  --surface-band-hover: var(--surface-raised);
+  --rule-band: var(--rule-hairline);
+  --ink-on-band: var(--ink-secondary);
+  --ink-on-band-dim: var(--ink-tertiary);
+
+  /* --- 行动 --- */
+  --action-primary: var(--color-accent);
+  --action-primary-hover: var(--color-accent-deep);
+  /* 次级实心（删除确认、线程发送这类"重要但不是主角"）*/
+  --action-solid: var(--color-n9);
+  --action-solid-hover: var(--color-n8);
+
+  /* --- 状态：不引入新色相，全部落在墨 / 陶土 / 中性灰里 --- */
+  --state-running: var(--color-accent);
+  --state-running-surface: rgba(217, 119, 87, 0.12);
+  --state-done: var(--color-n7);
+  --state-done-surface: var(--color-n4);
+  --state-error: var(--color-accent-deep);
+  --state-error-surface: rgba(198, 97, 63, 0.14);
+  --state-idle: var(--color-n6-faint); /* 状态点是图形不是文字，可以更淡 */
+  --state-idle-surface: var(--color-n4);
+
+  --scrollbar-thumb: var(--color-n5);
+  --scrollbar-thumb-hover: var(--color-n6);
+
+  /* ------------------------------------------------------------------
+   * B.1 玻璃层
+   * ------------------------------------------------------------------
+   * 方向 01 的面几乎是实心的（预览里 composer / 弹层 blur 都是 none），
+   * 所以浅色主题把三档玻璃的不透明度整体**抬高**、blur 收窄一档：
+   * 材质还是玻璃，但读起来是"磨得很平的一块光学玻璃"，不是雾。
+   * ------------------------------------------------------------------ */
+
+  --glass-tint-rgb: 251, 251, 249; /* = --color-n1 */
+
+  --glass-1-bg: rgba(var(--glass-tint-rgb), 0.62);
+  --glass-2-bg: rgba(var(--glass-tint-rgb), 0.78);
+  --glass-3-bg: rgba(var(--glass-tint-rgb), 0.9);
+  /* 控件"没得按"时的底：一块蒙住的玻璃，不是半透明的主色 */
+  --glass-disabled-bg: rgba(var(--glass-tint-rgb), 0.5);
+
+  --glass-1-blur: blur(8px) saturate(118%);
+  --glass-2-blur: blur(12px) saturate(126%);
+  --glass-3-blur: blur(18px) saturate(134%);
+
+  --glass-border: rgba(23, 23, 26, 0.11);
+  --glass-border-strong: rgba(23, 23, 26, 0.24);
+  --glass-highlight: inset 0 1px 0 rgba(255, 253, 246, 0.75);
+  --glass-highlight-soft: inset 0 1px 0 rgba(255, 253, 246, 0.55);
+
+  /* 暖色 ambient：唯一允许的阴影。极低透明度、大扩散、零/极小偏移。 */
+  --shadow-warm-rgb: 122, 96, 66;
+  --shadow-ambient-sm:
+    0 1px 2px rgba(var(--shadow-warm-rgb), 0.05),
+    0 2px 8px rgba(var(--shadow-warm-rgb), 0.06);
+  --shadow-ambient-md:
+    0 2px 6px rgba(var(--shadow-warm-rgb), 0.06),
+    0 10px 24px rgba(var(--shadow-warm-rgb), 0.09);
+  --shadow-ambient-lg:
+    0 4px 12px rgba(var(--shadow-warm-rgb), 0.07),
+    0 24px 56px rgba(var(--shadow-warm-rgb), 0.13);
+  --shadow-ambient-hover:
+    0 3px 8px rgba(var(--shadow-warm-rgb), 0.08),
+    0 14px 32px rgba(var(--shadow-warm-rgb), 0.11);
+  --shadow-clay-ambient:
+    0 1px 2px rgba(166, 82, 55, 0.16),
+    0 8px 20px rgba(166, 82, 55, 0.18);
+  --shadow-inset-slot: inset 0 1px 2px rgba(var(--shadow-warm-rgb), 0.06);
+
+  --glass-clay-bg: rgba(217, 119, 87, 0.9);
+  --glass-clay-bg-hover: rgba(198, 97, 63, 0.96);
+  /* Clay 控件 hover 时的外圈。浅色是"描了一圈很淡的陶土"，深色会换成真发光。 */
+  --glass-clay-ring: 0 0 0 1px rgba(217, 119, 87, 0.4);
+
+  --glass-focus-ring: 0 0 0 2px rgba(217, 119, 87, 0.3);
+
+  /* 1px 描边环。ring 画在盒子外沿，不占布局。 */
+  --ring-hairline: 0 0 0 1px var(--glass-border);
+  --ring: 0 0 0 1px var(--glass-border-strong);
+  --ring-ink: 0 0 0 1px rgba(20, 20, 19, 0.5);
+  --ring-clay: 0 0 0 1px rgba(166, 82, 55, 0.35);
+
+  --color-overlay: rgba(20, 20, 19, 0.36);
+
+  /* ------------------------------------------------------------------
+   * B.2 形状 —— 收到 4-6px
+   * ------------------------------------------------------------------ */
+
+  --radius-card: 6px;
+  --radius-composer: 8px;
+  --radius-outline-btn: 5px;
+  --radius-field: 6px;
+  --radius-badge: 0px;
+  --radius-sm: 4px;
+  --radius-pill: 999px;
+  --radius-send: 4px;
+  --radius-chip: 4px;
+  --radius-chip-sm: 3px;
+  /* 填充按钮的签名圆角：只有下方两角是圆的 */
+  --radius-fill-btn: 0 0 5px 5px;
+
+  /* ------------------------------------------------------------------
+   * B.3 交互档 —— 毫秒级 snap
+   * ------------------------------------------------------------------ */
+
+  --ease-crisp: cubic-bezier(0.2, 0, 0, 1);
+  --dur-crisp: 90ms;
+  --dur-crisp-md: 120ms;
+  --transition-crisp: var(--dur-crisp) var(--ease-crisp);
+  --transition-crisp-md: var(--dur-crisp-md) var(--ease-crisp);
+
+  /* 入场：120ms / 3px —— 消息"落位"，不"飘进来" */
+  --dur-enter: 120ms;
+  --dist-enter: 3px;
+  --ease-enter: cubic-bezier(0.2, 0, 0, 1);
+
+  /* ------------------------------------------------------------------
+   * B.4 光效层
+   * ------------------------------------------------------------------ */
+
+  --glow-warm-rgb: 255, 250, 240; /* 环境光：暖白 */
+  --glow-accent-rgb: 217, 119, 87; /* 强调光：陶土 */
+
+  --sheen-line: rgba(var(--glow-warm-rgb), 0.9);
+  --sheen-dur: 620ms;
+
+  /*
+   * 按压 = **激光线**（方向 01 的签名）。控件不缩、不沉，
+   * 底边一线陶土光在 90ms 内从中间拉满 —— 像仪器上的一次触发。
+   * 形态见 global.css 的 `.cm-pressable`；这里只给参数。
+   */
+  --press-spot: rgba(var(--glow-accent-rgb), 0.16);
+  --press-scale: 1; /* 浅色不缩放：snap 是"线"，不是"沉" */
+  --press-dur: 90ms;
+  /* ::before 的几何与形态。见 global.css 的 .cm-pressable::before。 */
+  --press-top: auto;
+  --press-bottom: 0;
+  --press-height: 1px;
+  --press-visual: var(--color-accent);
+  --press-visual-glow: 0 0 4px rgba(var(--glow-accent-rgb), 0.8);
+  --press-anim: cm-press-laser;
+
+  --focus-halo: 0 0 0 2px rgba(var(--glow-accent-rgb), 0.3);
+  --focus-halo-soft: 0 0 0 2px rgba(var(--glow-accent-rgb), 0.16);
+
+  /* hover 时边框"通电"的那道斜光（深色主题的签名，浅色只留极淡一档） */
+  --edge-charge: linear-gradient(
+    120deg,
+    transparent 24%,
+    rgba(23, 23, 26, 0.3) 50%,
+    transparent 78%
+  );
+  --edge-charge-opacity: 0.5;
+
+  /*
+   * 环境场 —— 挂在 body::before 的**唯一**一层画布底。
+   * 浅色是「工程网格」：24px 细格 + 120px 粗格，压在两团极淡的环境光之上。
+   * 一个元素、多层 background-image = 一个合成层，零滚动开销。
+   */
+  --ambient-field:
+    linear-gradient(rgba(23, 23, 26, 0.032) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(23, 23, 26, 0.032) 1px, transparent 1px),
+    linear-gradient(rgba(23, 23, 26, 0.055) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(23, 23, 26, 0.055) 1px, transparent 1px),
+    radial-gradient(
+      120% 80% at 18% -10%,
+      rgba(var(--glow-warm-rgb), 0.9) 0%,
+      rgba(var(--glow-warm-rgb), 0) 60%
+    ),
+    radial-gradient(
+      90% 70% at 92% 108%,
+      rgba(var(--glow-accent-rgb), 0.06) 0%,
+      rgba(var(--glow-accent-rgb), 0) 55%
+    );
+  --ambient-size: 24px 24px, 24px 24px, 120px 120px, 120px 120px, 100% 100%, 100% 100%;
+
+  /*
+   * 主区左沿的刻度尺（见 layout.css）。**静态**，不动 ——
+   * 工作画布在浅色下没有任何持续运动的背景，见 global.css 顶部的
+   * 「背景运动强度分级」。深色主题下它退场（那边的边界语言是光膜）。
+   */
+  --instrument-ruler-opacity: 0.7;
+
+  /* 功能性遮罩与数据色阶（两个主题各自取值） */
+  --scrim-canvas-rgb: 242, 241, 237;   /* 题图左侧渐隐带的底色 = 画布色 */
+  --grid-line-rgb: 23, 23, 26;         /* 局部网格（登录页图版）的线色 */
+  --grid-line-alpha: 0.055;
+  /*
+   * 登录页那两团呼吸光晕的强度。
+   * 浅色下它们**就是**主视觉的一部分（暖白顶灯 + 一点陶土余温）；
+   * 深色下主视觉换成了星云视频，光晕退成极淡的一层收边 ——
+   * 再叠一团 0.95 的白就把整段星云洗白了。
+   */
+  --join-halo-warm: 0.95;
+  --join-halo-accent: 0.16;
+
+  /*
+   * 粘顶日期分隔条的遮罩强度，以及那枚日期 chip 的材质。
+   *
+   * 浅色下它是一块**画布色的挡板**：消息从底下滚过去时要被彻底挡住，
+   * 所以近乎不透明。深色下同一块挡板会变成一坨浮在星云光场上的死黑
+   * （用户的原话是"一坨黑黑的东西"）—— 因为画布色 #0b0b0d 是不透明的，
+   * 而它周围的区域都透着 body::before 的光。
+   * 所以深色下遮罩降到 0.72（光透得过来），日期本身翻成
+   * **white/6% 的光膜胶囊 + 一圈光边** —— 深色的层次语言是加光，不是加黑。
+   */
+  --scrim-sticky-alpha: 0.94;
+  /*
+   * 后台题图的通透度。浅族题图是**低对比的细线几何**，再压 0.82 就快没了；
+   * 深族是发光图形，反而要压一档才不抢标题。同一条规则，两个取值。
+   */
+  --banner-media-opacity: 1;
+  --stamp-chip-bg: var(--surface-canvas);
+  --stamp-chip-ring: none;
+  --heat-mid: #dea891;                 /* 热力图 oat→clay 的中点，无原语可取 */
+
+  /* ------------------------------------------------------------------
+   * B.5 自绘指针 —— 「原生控件清剿」的第一件（见 DESIGN.md §11.5）
+   * ------------------------------------------------------------------
+   * 浅色是**细线风**：空心的几何箭头，炭灰 1.5px 描边 + 纸白填充，
+   * 像制图仪器上的一个游标。可点时尾部多一枚陶土**方**点（方形而不是
+   * 圆点 —— 方向 01 的形状语言里没有圆）。
+   * 热点校准到箭尖 (2,1)，和系统箭头一致，点击落点不会漂。
+   * ------------------------------------------------------------------ */
+  --cursor-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Cpath d='M2.6 1.6 L2.6 16.4 L6.5 12.9 L9.1 18.7 L11.7 17.6 L9.1 12 L14 11.8 Z' fill='%23fbfbf9' stroke='%2317171a' stroke-width='1.5' stroke-linejoin='round'/%3E%3C/svg%3E")
+    2 1;
+  --cursor-hand: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Cpath d='M2.6 1.6 L2.6 16.4 L6.5 12.9 L9.1 18.7 L11.7 17.6 L9.1 12 L14 11.8 Z' fill='%23fbfbf9' stroke='%2317171a' stroke-width='1.5' stroke-linejoin='round'/%3E%3Crect x='14.6' y='15.6' width='5.6' height='5.6' fill='%23d97757' stroke='%2317171a' stroke-width='1.2'/%3E%3C/svg%3E")
+    2 1;
+
+  /* 头像 / 素材的主题目录后缀。见 avatars.ts。 */
+  --art-variant: 'light';
+}
+
+/* ==========================================================================
+ * §C  深色主题「暗夜引擎」（DIRECTION 03）
+ * --------------------------------------------------------------------------
+ * 气质：沉稳、高级、专业感极强。深中性底 #0b0b0d，层次靠 white/4-18% 的
+ *   光膜叠出来，**没有一根灰色描边**。Clay 在暗底上第一次成为真正会发光的强调。
+ *
+ * 光效语言：
+ *   · 边 = white/8-16% 的光（--rule-* / --glass-border 全部是 rgba(255,255,255,·)）；
+ *   · hover = 边框「通电」：一道 120° 的白光斜着滑过那 1px 边（--edge-charge）；
+ *   · composer 是**悬浮的发光玻璃胶囊**（22px 圆角 + 上沿一线光 + 聚焦时整圈泛陶土光）；
+ *   · 背景是 58 秒一循环的星云级光场（纯 CSS，一个合成层）。
+ *
+ * 动效语言：110ms crisp 不变。入场 340ms / 9px，新消息的边先亮一下再暗下去。
+ *
+ * 对比度（按 AA 校，底 #0b0b0d L*≈4.3）：
+ *   正文 #f1efec        → 对比度 ≈ 16.9:1  （AAA）
+ *   次级 rgba(.66) ≈ #a2a09e → ≈ 8.3:1   （AAA 正文档）
+ *   三级 rgba(.38) ≈ #63625f → ≈ 3.4:1   （只给非文本的元信息与图标，不承载正文）
+ *   Clay #ff8a5f 上的字 #1a0d07 → ≈ 9.4:1
+ * ========================================================================== */
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+
+  --surface-canvas: var(--color-d0);
+  --surface-raised: var(--color-d2);
+  --surface-feature: var(--color-d4);
+  --surface-sunken: var(--color-d1);
+  /* 深色下的反转浮层：比画布亮两档的一块，配 --ink-inverted 的浅字 */
+  --surface-inverted: var(--color-d4);
+
+  /* 线一律是光，不是颜料 */
+  --rule-hairline: rgba(255, 255, 255, 0.09);
+  --rule-strong: rgba(255, 255, 255, 0.2);
+  --rule-inverted: rgba(255, 255, 255, 0.12);
+
+  --ink-primary: var(--color-dink);
+  --ink-secondary: rgba(241, 239, 236, 0.66);
+  /*
+   * 0.38 是方向 03 样板里 --ink3 的值，但它在 #0b0b0d 上只有 3.2:1。
+   * 时间戳与系统小字是正文，抬到 0.52（≈4.9:1，过 AA）；
+   * 二级 0.66 是 7.8:1，两档仍然分得开。
+   */
+  --ink-tertiary: rgba(241, 239, 236, 0.52);
+  /* 深色里"反转"= 落在浅色块上的字（唯一的浅底块是 Clay 与选区） */
+  --ink-inverted: var(--color-dink);
+  --ink-on-clay: #1a0d07;
+  --surface-band: var(--color-d2);
+  --surface-band-hover: rgba(255, 255, 255, 0.07);
+  --rule-band: rgba(255, 255, 255, 0.09);
+  --ink-on-band: rgba(241, 239, 236, 0.66);
+  --ink-on-band-dim: rgba(241, 239, 236, 0.5);
+
+  --action-primary: var(--color-accent-lit);
+  --action-primary-hover: #ffab86;
+  --action-solid: var(--color-d5);
+  --action-solid-hover: #3a3a40;
+
+  --state-running: var(--color-accent-lit);
+  --state-running-surface: rgba(255, 138, 95, 0.16);
+  --state-done: rgba(241, 239, 236, 0.5);
+  --state-done-surface: rgba(255, 255, 255, 0.06);
+  --state-error: #ff9d7d;
+  --state-error-surface: rgba(255, 138, 95, 0.16);
+  --state-idle: rgba(241, 239, 236, 0.38); /* 状态点是图形不是文字，可以更淡 */
+  --state-idle-surface: rgba(255, 255, 255, 0.05);
+
+  --scrollbar-thumb: rgba(255, 255, 255, 0.14);
+  --scrollbar-thumb-hover: rgba(255, 255, 255, 0.26);
+
+  /* ------------------------------------------------------------------
+   * C.1 玻璃层 —— 底色换成白光膜，边全部是光
+   * ------------------------------------------------------------------ */
+
+  --glass-tint-rgb: 255, 255, 255;
+
+  --glass-1-bg: rgba(255, 255, 255, 0.05);
+  --glass-2-bg: rgba(255, 255, 255, 0.065);
+  /* 3 档要盖住底下的东西，所以用带一点点色的深底 + 高 blur，而不是白膜 */
+  --glass-3-bg: rgba(26, 26, 30, 0.74);
+  --glass-disabled-bg: rgba(255, 255, 255, 0.04);
+
+  --glass-1-blur: blur(10px) saturate(120%);
+  --glass-2-blur: blur(18px) saturate(125%);
+  --glass-3-blur: blur(28px) saturate(130%);
+
+  --glass-border: rgba(255, 255, 255, 0.1);
+  --glass-border-strong: rgba(255, 255, 255, 0.18);
+  --glass-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  --glass-highlight-soft: inset 0 1px 0 rgba(255, 255, 255, 0.09);
+
+  /*
+   * ambient 换成**黑色**。暖褐色阴影在 #0b0b0d 上只会是一团脏 ——
+   * 深色里"浮起来"的证据是它把底下压暗了，加上一线内高光。
+   */
+  --shadow-warm-rgb: 0, 0, 0;
+  --shadow-ambient-sm: 0 1px 2px rgba(0, 0, 0, 0.4), 0 2px 8px rgba(0, 0, 0, 0.3);
+  --shadow-ambient-md: 0 2px 6px rgba(0, 0, 0, 0.4), 0 10px 26px rgba(0, 0, 0, 0.45);
+  --shadow-ambient-lg: 0 4px 12px rgba(0, 0, 0, 0.45), 0 22px 60px rgba(0, 0, 0, 0.65);
+  --shadow-ambient-hover: 0 3px 8px rgba(0, 0, 0, 0.45), 0 14px 36px rgba(0, 0, 0, 0.5);
+  /* Clay 的 ambient 在暗底上是**真的在发光**，不是投影 */
+  --shadow-clay-ambient: 0 0 18px rgba(255, 138, 95, 0.45);
+  --shadow-inset-slot: inset 0 1px 2px rgba(0, 0, 0, 0.35);
+
+  /* 主行动：方向 03 的 150° 双色渐变。暗底上纯色 Clay 读起来是塑料。 */
+  --glass-clay-bg: linear-gradient(150deg, #ff9a70, #e5623a);
+  --glass-clay-bg-hover: linear-gradient(150deg, #ffab86, #ee6b41);
+  --glass-clay-ring: 0 0 30px rgba(255, 138, 95, 0.65);
+
+  --glass-focus-ring: 0 0 0 4px rgba(255, 138, 95, 0.12), 0 0 40px rgba(255, 138, 95, 0.16);
+
+  --ring-hairline: 0 0 0 1px var(--glass-border);
+  --ring: 0 0 0 1px var(--glass-border-strong);
+  /* 深色里"选中"不能是更黑的一圈，只能是更亮的一圈 */
+  --ring-ink: 0 0 0 1px rgba(255, 255, 255, 0.32);
+  --ring-clay: 0 0 0 1px rgba(255, 138, 95, 0.45);
+
+  --color-overlay: rgba(0, 0, 0, 0.58);
+
+  /* ------------------------------------------------------------------
+   * C.2 形状 —— 方向 03 的圆角（比浅色宽一倍，胶囊化的 composer 与发送键）
+   * ------------------------------------------------------------------ */
+
+  --radius-card: 12px;
+  --radius-composer: 22px;
+  --radius-outline-btn: 10px;
+  --radius-field: 10px;
+  --radius-badge: 0px;
+  --radius-sm: 6px;
+  --radius-pill: 999px;
+  --radius-send: 999px;
+  --radius-chip: 8px;
+  --radius-chip-sm: 6px;
+  --radius-fill-btn: 0 0 8px 8px;
+
+  /* ------------------------------------------------------------------
+   * C.3 交互档 —— 110ms crisp
+   * ------------------------------------------------------------------ */
+
+  --ease-crisp: cubic-bezier(0.4, 0, 0.2, 1);
+  --dur-crisp: 110ms;
+  --dur-crisp-md: 150ms;
+  --transition-crisp: var(--dur-crisp) var(--ease-crisp);
+  --transition-crisp-md: var(--dur-crisp-md) var(--ease-crisp);
+
+  --dur-enter: 340ms;
+  --dist-enter: 9px;
+  --ease-enter: cubic-bezier(0.22, 0.61, 0.36, 1);
+
+  /* ------------------------------------------------------------------
+   * C.4 光效层 —— 这一档才是深色主题的主角
+   * ------------------------------------------------------------------ */
+
+  --glow-warm-rgb: 255, 255, 255; /* 暗底上的环境光就是白光 */
+  --glow-accent-rgb: 255, 138, 95;
+
+  --sheen-line: rgba(var(--glow-warm-rgb), 0.6);
+  --sheen-dur: 620ms;
+
+  /* 深色的按压回到"光斑 + 微沉"，激光线关掉（暗底上一根线看不清） */
+  --press-spot: rgba(255, 255, 255, 0.16);
+  --press-scale: 0.97;
+  --press-dur: 130ms;
+  --press-top: 0;
+  --press-bottom: 0;
+  --press-height: auto;
+  --press-visual: radial-gradient(
+    circle 44px at var(--press-x, 50%) var(--press-y, 50%),
+    var(--press-spot) 0%,
+    rgba(var(--glow-warm-rgb), 0) 68%
+  );
+  --press-visual-glow: none;
+  --press-anim: cm-press-bloom;
+
+  --focus-halo: 0 0 0 4px rgba(var(--glow-accent-rgb), 0.12);
+  --focus-halo-soft: 0 0 0 3px rgba(var(--glow-accent-rgb), 0.08);
+
+  /* ★ hover 边框「通电」：一道斜向白光滑过 1px 边 */
+  --edge-charge: linear-gradient(
+    120deg,
+    transparent 20%,
+    rgba(255, 255, 255, 0.6) 48%,
+    rgba(255, 138, 95, 0.7) 56%,
+    transparent 82%
+  );
+  --edge-charge-opacity: 0.9;
+
+  /* ★ 星云级光场：三团极大的光，58 秒一个来回。动画在 global.css。 */
+  --ambient-field:
+    radial-gradient(48% 40% at 22% 6%, rgba(255, 138, 95, 0.15), transparent 70%),
+    radial-gradient(56% 46% at 88% 30%, rgba(120, 132, 176, 0.13), transparent 72%),
+    radial-gradient(60% 50% at 50% 108%, rgba(255, 138, 95, 0.09), transparent 70%);
+  --ambient-size: 100% 100%, 100% 100%, 100% 100%;
+
+  --instrument-ruler-opacity: 0;
+
+  --scrim-canvas-rgb: 11, 11, 13;
+  --grid-line-rgb: 255, 255, 255;
+  --grid-line-alpha: 0.03;
+  --join-halo-warm: 0.1;
+  --join-halo-accent: 0.1;
+
+  --scrim-sticky-alpha: 0.72;
+  --banner-media-opacity: 0.85;
+  --stamp-chip-bg: rgba(255, 255, 255, 0.06);
+  --stamp-chip-ring: var(--ring-hairline);
+  --heat-mid: #b4562f;
+
+  /*
+   * 深色是**发光点风**：实心的浅色箭头（暗底上空心箭头会消失），
+   * 描边换成画布色好让它在任何亮度的星云上都切得出来；
+   * 可点时尾部一枚会发光的陶土圆点 —— 深色的形状语言是圆和光。
+   */
+  --cursor-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Cpath d='M2.6 1.6 L2.6 16.4 L6.5 12.9 L9.1 18.7 L11.7 17.6 L9.1 12 L14 11.8 Z' fill='%23f1efec' stroke='%230b0b0d' stroke-width='1.4' stroke-linejoin='round'/%3E%3C/svg%3E")
+    2 1;
+  --cursor-hand: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Cdefs%3E%3CradialGradient id='g'%3E%3Cstop offset='40%25' stop-color='%23ff8a5f'/%3E%3Cstop offset='100%25' stop-color='%23ff8a5f' stop-opacity='0'/%3E%3C/radialGradient%3E%3C/defs%3E%3Ccircle cx='17.6' cy='18.4' r='5.4' fill='url(%23g)'/%3E%3Cpath d='M2.6 1.6 L2.6 16.4 L6.5 12.9 L9.1 18.7 L11.7 17.6 L9.1 12 L14 11.8 Z' fill='%23f1efec' stroke='%230b0b0d' stroke-width='1.4' stroke-linejoin='round'/%3E%3Ccircle cx='17.6' cy='18.4' r='2.6' fill='%23ff8a5f'/%3E%3C/svg%3E")
+    2 1;
+
+  --art-variant: 'dark';
+}
+
+/* ==========================================================================
+ * §D  兼容别名
+ * --------------------------------------------------------------------------
+ * 以下是旧名字到语义层的映射，**两个主题自动同时生效**（它们指向语义令牌，
+ * 不指向原语）。新代码不要引用这一节；重做某个面板时顺手把它的旧别名换掉，
+ * 别名区应该随着施工推进逐渐清空。
+ * ========================================================================== */
+
+:root {
+  --color-accent-soft: var(--surface-feature);
 
   --color-bg-elevated: var(--surface-raised);
-  --color-bg-hover: #e9e6dc;
+  --color-bg-hover: var(--surface-sunken);
 
   --color-border: var(--rule-hairline);
   --color-border-strong: var(--rule-strong);
@@ -429,23 +741,9 @@
 
   --radius-md: var(--radius-outline-btn);
 
-
   --color-status-error: var(--state-error);
-
-  --color-overlay: rgba(20, 20, 19, 0.36);
-  --color-badge-subscription-bg: var(--color-oat-warm);
+  --color-badge-subscription-bg: var(--surface-sunken);
   --color-badge-subscription-text: var(--ink-secondary);
-
-
-
-
-
-
-
-
-  --color-badge-unread-bg: var(--color-slate-dark);
+  --color-badge-unread-bg: var(--action-solid);
   --color-badge-unread-text: var(--ink-inverted);
-
-
-
 }

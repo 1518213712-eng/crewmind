@@ -93,7 +93,7 @@
 }
 
 .sch-btn-ghost:hover:not(:disabled) {
-  background: var(--color-oat-warm);
+  background: var(--surface-sunken);
   color: var(--ink-primary);
   border-color: var(--ink-primary);
 }
@@ -110,7 +110,7 @@
   border: none;
   border-radius: var(--radius-fill-btn);
   padding: var(--space-2) var(--space-4);
-  background: var(--color-slate-dark);
+  background: var(--action-solid);
   color: var(--ink-inverted);
   display: inline-flex;
   align-items: center;
@@ -216,7 +216,7 @@
   text-decoration: underline;
   text-decoration-thickness: 1px;
   text-underline-offset: 0.18em;
-  text-decoration-color: var(--color-cloud-medium);
+  text-decoration-color: var(--ink-tertiary);
 }
 
 .sch-row-last-run-link:hover {
@@ -254,13 +254,13 @@
   width: 32px;
   height: 18px;
   border-radius: var(--radius-pill);
-  background: var(--color-cloud-medium);
+  background: var(--ink-tertiary);
   padding: 2px;
   transition: background var(--transition-fast);
 }
 
 .sch-toggle input:checked + .sch-toggle-track {
-  background: var(--color-slate-dark);
+  background: var(--action-solid);
 }
 
 .sch-toggle input:disabled + .sch-toggle-track {
@@ -271,7 +271,7 @@
   width: 14px;
   height: 14px;
   border-radius: var(--radius-pill);
-  background: var(--color-ivory-light);
+  background: var(--surface-raised);
   transition: transform var(--transition-fast);
 }
 
@@ -334,7 +334,7 @@
 }
 
 .sch-form-close:hover {
-  background: var(--color-oat-warm);
+  background: var(--surface-sunken);
   color: var(--ink-primary);
 }
 

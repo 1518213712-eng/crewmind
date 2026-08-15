@@ -10,6 +10,7 @@ import ColleagueRail from './ColleagueRail'
 import TaskProcessPanel, { OPEN_TASK_PROCESS_EVENT } from './TaskProcessPanel'
 import { IconFolder } from './Icons'
 import { avatarUrlForId, BUTLER_AVATAR_URL } from '../avatars'
+import { useResolvedTheme } from '../theme'
 import '../styles/room.css'
 import '../styles/modelPicker.css'
 
@@ -29,6 +30,7 @@ function readRailCollapsed(): boolean {
 
 export default function RoomView({ roomId }: { roomId: string }): React.ReactElement {
   const { state } = useApp()
+  const theme = useResolvedTheme()
   const roomData = useRoomData(roomId)
   const roomTasks = useRoomTasks(roomId)
   const knownRoom = state.rooms.find((r) => r.id === roomId)
@@ -128,7 +130,7 @@ export default function RoomView({ roomId }: { roomId: string }): React.ReactEle
       const task = roomTasks.find((t) => t.taskId === taskId)
       return {
         name: task?.agentName ?? '管家',
-        avatarUrl: task?.agentMemberId ? avatarUrlForId(task.agentMemberId) : BUTLER_AVATAR_URL,
+        avatarUrl: task?.agentMemberId ? avatarUrlForId(task.agentMemberId, theme) : BUTLER_AVATAR_URL,
       }
     },
     [roomTasks],

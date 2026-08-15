@@ -73,7 +73,7 @@
 }
 
 .cr-toggle:hover {
-  background: var(--color-oat-warm);
+  background: var(--surface-sunken);
   color: var(--ink-primary);
 }
 
@@ -127,7 +127,7 @@
   border-radius: var(--radius-pill);
   object-fit: cover;
   border: 1px solid var(--rule-hairline);
-  background: var(--color-oat-warm);
+  background: var(--surface-sunken);
   display: block;
 }
 
@@ -206,7 +206,7 @@
 }
 
 .cr-hire:hover:not(:disabled) {
-  background: var(--color-oat-warm);
+  background: var(--surface-sunken);
   color: var(--ink-primary);
   border-color: var(--ink-primary);
 }
@@ -243,7 +243,7 @@
   border-radius: var(--radius-pill);
   object-fit: cover;
   border: 1px solid var(--rule-hairline);
-  background: var(--color-oat-warm);
+  background: var(--surface-sunken);
 }
 
 .cr-empty-title {
@@ -262,7 +262,7 @@
 .cr-empty-body code {
   font-family: var(--font-mono);
   font-size: var(--ui-sm);
-  background: var(--color-oat-warm);
+  background: var(--surface-sunken);
   border-radius: var(--radius-sm);
   padding: 1px 4px;
 }

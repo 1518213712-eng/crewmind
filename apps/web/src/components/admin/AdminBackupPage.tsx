@@ -18,7 +18,6 @@ import * as backupApi from '../../backupApi'
 import { BackupApiError } from '../../backupApi'
 import type { BackupEntry, RestoreResult } from '../../backupApi'
 import { AdminCard, AdminPageHeader, EmptyState, Note, SkeletonRows, formatBytes, formatDateTime } from '../panelKit'
-import { ART } from '../../avatars'
 
 const FORBIDDEN_HINT = '备份接口只对管理员开放，当前账号没有权限。'
 
@@ -112,7 +111,7 @@ export default function AdminBackupPage(): React.ReactElement {
   return (
     <>
       <AdminPageHeader
-        art={ART.adminBackup}
+        art='adminBackup'
         title="备份与恢复"
         lede="备份含数据库、全部群工作区（uploads / outputs / archive）与版本历史；不含预览缓存 —— 那个能从原文件重新生成，没必要占空间。"
         actions={
@@ -140,7 +139,7 @@ export default function AdminBackupPage(): React.ReactElement {
           <EmptyState
             title="还没有任何备份"
             body="点右上角「立即备份」，会在服务器上打一份完整快照。"
-            art={ART.emptyFolder}
+            art='emptyFolder'
           />
         )}
         {!loading && backups.length > 0 && (

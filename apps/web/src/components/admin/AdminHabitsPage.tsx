@@ -16,9 +16,9 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import type { McpServer, RoutingHabit, SkillPack, TaskPlan } from '@shared/protocol'
 import { useApp } from '../../store/AppContext'
+import Dropdown from '../Dropdown'
 import * as adminApi from '../../adminApi'
 import { AdminCard, AdminPageHeader, Badge, EmptyState, Field, Note, SkeletonRows } from '../panelKit'
-import { ART } from '../../avatars'
 
 interface EditFormState {
   pattern: string
@@ -185,23 +185,18 @@ export default function AdminHabitsPage(): React.ReactElement {
   return (
     <>
       <AdminPageHeader
-        art={ART.adminHabits}
+        art='adminHabits'
         title="工作习惯"
         lede="管家派单前先查这里，命中就直接沿用，不再重新判断。你改过的条目会被锁定，管家不会自动覆盖 —— 这是这套快捷方式不至于变成黑箱的原因。"
         actions={
           rooms.length > 0 && (
-            <select
-              className="ac-select ac-header-select"
+            <Dropdown
+              className="ac-header-select"
               value={roomId}
-              onChange={(e) => setRoomId(e.target.value)}
+              onChange={setRoomId}
               aria-label="选择群聊"
-            >
-              {rooms.map((room) => (
-                <option key={room.id} value={room.id}>
-                  {room.name}
-                </option>
-              ))}
-            </select>
+              options={rooms.map((room) => ({ value: room.id, label: room.name }))}
+            />
           )
         }
       />
@@ -211,7 +206,7 @@ export default function AdminHabitsPage(): React.ReactElement {
           <EmptyState
             title="你还没有加入任何群聊"
             body="工作习惯是按群积累的，服务端只把你所在群的记忆给你。先加入一个群，再回来看。"
-            art={ART.emptyNewRoom}
+            art='emptyNewRoom'
           />
         </AdminCard>
       )}
@@ -227,7 +222,7 @@ export default function AdminHabitsPage(): React.ReactElement {
             <EmptyState
               title="这个群还没有积累任何习惯"
               body="管家每处理一类新任务就会记下一条。跑几个任务之后再回来看。"
-              art={ART.emptyFolder}
+              art='emptyFolder'
             />
           )}
 
@@ -253,24 +248,18 @@ export default function AdminHabitsPage(): React.ReactElement {
                           />
                         </Field>
                         <Field label="模型">
-                          <select
-                            className="ac-select"
+                          <Dropdown
                             value={editForm.modelChoice}
-                            onChange={(e) => setEditForm({ ...editForm, modelChoice: e.target.value })}
-                          >
-                            {modelGroups.map((group) => (
-                              <optgroup
-                                key={group.providerId}
-                                label={`${group.providerName}${group.kind === 'subscription' ? '（订阅）' : ''}`}
-                              >
-                                {group.items.map((m) => (
-                                  <option key={m.model} value={`${m.providerId}::${m.model}`}>
-                                    {m.model}
-                                  </option>
-                                ))}
-                              </optgroup>
-                            ))}
-                          </select>
+                            onChange={(v) => setEditForm({ ...editForm, modelChoice: v })}
+                            aria-label="选择模型"
+                            groups={modelGroups.map((group) => ({
+                              label: `${group.providerName}${group.kind === 'subscription' ? '（订阅）' : ''}`,
+                              options: group.items.map((m) => ({
+                                value: `${m.providerId}::${m.model}`,
+                                label: m.model,
+                              })),
+                            }))}
+                          />
                         </Field>
                         <label className="ac-checkbox">
                           <input

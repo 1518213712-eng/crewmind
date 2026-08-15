@@ -1,0 +1,189 @@
+/*
+ * <Dropdown> —— 全站唯一的选择器（v4「原生控件清剿」）。
+ *
+ * 材质完全走令牌，所以它天生就是双主题的：
+ *   收起态 = 下陷的玻璃槽（和 input 同一档，两者并排时看起来是一家的）
+ *   弹层   = 3 档浮起玻璃（和搜索面板、模型菜单同一档）
+ *
+ * 弹层是**同屏 blur 预算里的一层**（见 DESIGN.md §12）：一次只会开一个，
+ * 且它内部的选项一律不再开 blur。
+ */
+
+.cm-dd {
+  position: relative;
+  min-width: 0;
+}
+
+/* ---- 收起态：和 .ac-input / .ap-input 长得一模一样的一条槽 ---- */
+
+.cm-dd-trigger {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  min-width: 0;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-field);
+  background: var(--glass-2-bg);
+  box-shadow: var(--shadow-inset-slot);
+  font-family: var(--font-sans);
+  font-size: var(--ui-md);
+  letter-spacing: var(--ui-tracking);
+  color: var(--ink-primary);
+  text-align: left;
+  transition:
+    border-color var(--transition-normal),
+    box-shadow var(--transition-normal),
+    background var(--transition-normal);
+}
+
+.cm-dd-trigger:hover:not(:disabled) {
+  border-color: var(--glass-border-strong);
+}
+
+.cm-dd-trigger:focus-visible,
+.cm-dd-trigger-open {
+  outline: none;
+  border-color: var(--glass-border-strong);
+  box-shadow: var(--shadow-inset-slot), var(--glass-focus-ring);
+}
+
+.cm-dd-trigger:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/*
+ * 值本身。§14.2 第二条：长度不可控（模型名、群名、成员名都可能很长），
+ * 所以裁切 + 省略号，且 min-width:0 显式写在元素自己身上。
+ */
+.cm-dd-value {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cm-dd-value-placeholder {
+  color: var(--ink-tertiary);
+}
+
+.cm-dd-caret {
+  flex-shrink: 0;
+  color: var(--ink-tertiary);
+  transition: transform var(--transition-normal);
+}
+
+.cm-dd-trigger-open .cm-dd-caret {
+  transform: rotate(180deg);
+}
+
+/* ---- 弹层 ---- */
+
+.cm-dd-menu {
+  position: absolute;
+  top: calc(100% + var(--space-1));
+  left: 0;
+  right: 0;
+  z-index: var(--z-dropdown);
+  max-height: 17rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: var(--space-1);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-outline-btn);
+  background: var(--glass-3-bg);
+  -webkit-backdrop-filter: var(--glass-3-blur);
+  backdrop-filter: var(--glass-3-blur);
+  box-shadow: var(--glass-highlight), var(--shadow-ambient-lg);
+  transform-origin: top center;
+  animation: cm-pop-in var(--dur-fast) var(--ease-out) both;
+}
+
+/* 空间不够时向上开（组件在 useLayoutEffect 里量好再定，不会先闪一帧） */
+.cm-dd-menu-up {
+  top: auto;
+  bottom: calc(100% + var(--space-1));
+  transform-origin: bottom center;
+}
+
+.cm-dd-group + .cm-dd-group,
+.cm-dd-option + .cm-dd-group {
+  margin-top: var(--space-1);
+  padding-top: var(--space-1);
+  border-top: 1px solid var(--rule-hairline);
+}
+
+.cm-dd-group-label {
+  padding: var(--space-1) var(--space-2) 2px;
+  font-family: var(--font-sans);
+  font-size: var(--ui-xs);
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: var(--ui-tracking-wide);
+  color: var(--ink-tertiary);
+  /* §14.2 第一条：分组标题是短标签，绝不允许自己逐字折行 */
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cm-dd-option {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: var(--space-2);
+  border-radius: var(--radius-sm);
+  font-family: var(--font-sans);
+  font-size: var(--ui-md);
+  color: var(--ink-secondary);
+  transition:
+    background var(--transition-crisp),
+    color var(--transition-crisp);
+}
+
+/*
+ * 高亮跟着**键盘与指针同一个状态**走（data-active），而不是 :hover ——
+ * 否则用方向键移到第三项时，鼠标停在第一项上会同时亮两行。
+ */
+.cm-dd-option[data-active='true'] {
+  background: var(--glass-1-bg);
+  box-shadow: var(--ring-hairline);
+  color: var(--ink-primary);
+}
+
+.cm-dd-option-on {
+  color: var(--ink-primary);
+}
+
+.cm-dd-option-disabled {
+  opacity: 0.45;
+  pointer-events: none;
+}
+
+/* 勾位常驻占位，选中与否宽度都一样，列表不会在切换时抖一下 */
+.cm-dd-check {
+  flex-shrink: 0;
+  width: 12px;
+  font-size: var(--ui-sm);
+  line-height: 1;
+  color: var(--action-primary);
+}
+
+.cm-dd-option-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cm-dd-empty {
+  padding: var(--space-3);
+  text-align: center;
+  font-family: var(--font-sans);
+  font-size: var(--ui-sm);
+  color: var(--ink-tertiary);
+}

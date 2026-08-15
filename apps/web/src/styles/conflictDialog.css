@@ -52,7 +52,7 @@
   padding: var(--space-3) var(--space-4);
   border-radius: var(--radius-outline-btn);
   border: 1px solid var(--rule-hairline);
-  background: var(--color-oat-warm);
+  background: var(--surface-sunken);
 }
 
 .conflict-dialog-row-label {
@@ -110,7 +110,7 @@
 /* 进度条的槽：用下陷暖面 */
 .conflict-dialog-countdown-bar,
 .conflict-dialog-countdown > div:has(> .conflict-dialog-countdown-bar) {
-  background-color: var(--color-oat-warm);
+  background-color: var(--surface-sunken);
 }
 
 .conflict-dialog-countdown-bar {
@@ -124,7 +124,7 @@
 }
 
 .conflict-dialog-timer-status-paused {
-  color: var(--color-clay-deep);
+  color: var(--state-error);
 }
 
 .conflict-dialog-expired {
@@ -159,7 +159,7 @@
 
 .conflict-dialog-choice:hover:not(:disabled),
 .conflict-dialog-btn:hover:not(:disabled) {
-  background: var(--color-oat-warm);
+  background: var(--surface-sunken);
   border-color: var(--ink-primary);
 }
 

@@ -4,7 +4,8 @@ import { useApp } from '../store/AppContext'
 import { downloadFile } from '../api'
 import * as sharedFolderApi from '../sharedFolderApi'
 import { formatBytes, formatClock } from '../utils/format'
-import { ART } from '../avatars'
+import { artProps } from '../avatars'
+import { useResolvedTheme } from '../theme'
 import FileBadge from './FileBadge'
 import { IconClose, IconDownload, IconMore, IconPaperclip, IconTrash } from './Icons'
 import FilePreviewPane from './FilePreviewPane'
@@ -33,6 +34,7 @@ function isLocked(file: WorkspaceFile): boolean {
 
 export default function FilesPanel({ roomId, onClose }: { roomId: string; onClose: () => void }): React.ReactElement {
   const { state, actions } = useApp()
+  const theme = useResolvedTheme()
   const token = state.token
 
   const [files, setFiles] = useState<WorkspaceFile[]>([])
@@ -317,7 +319,7 @@ export default function FilesPanel({ roomId, onClose }: { roomId: string; onClos
           {!loading && error && <div className="files-panel-hint files-panel-error">{error}</div>}
           {!loading && !error && activeFiles.length === 0 && (
             <div className="files-panel-empty">
-              <img className="files-panel-empty-plate" src={ART.emptyFolder} alt="" />
+              <img {...artProps('emptyFolder', theme, 'files-panel-empty-plate')} alt="" />
               <div className="files-panel-empty-title">{activeMeta.emptyTitle}</div>
               <div className="files-panel-empty-body">{activeMeta.emptyBody}</div>
             </div>

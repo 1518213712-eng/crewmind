@@ -48,7 +48,7 @@
   bottom: 0;
   width: 3px;
   overflow: hidden;
-  background: var(--color-clay);
+  background: var(--action-primary);
   animation: cm-breathe 1.9s var(--ease-out) infinite;
 }
 
@@ -60,9 +60,9 @@
   height: 40%;
   background: linear-gradient(
     to bottom,
-    rgba(250, 249, 245, 0) 0%,
-    rgba(250, 249, 245, 0.85) 50%,
-    rgba(250, 249, 245, 0) 100%
+    rgba(var(--glow-warm-rgb), 0) 0%,
+    rgba(var(--glow-warm-rgb), 0.85) 50%,
+    rgba(var(--glow-warm-rgb), 0) 100%
   );
   animation: cm-pulse-travel 3.2s var(--ease-out) infinite;
 }
@@ -89,7 +89,7 @@
   border-radius: var(--radius-pill);
   object-fit: cover;
   border: 1px solid var(--rule-hairline);
-  background: var(--color-oat-warm);
+  background: var(--surface-sunken);
 }
 
 .task-card-header-main {
@@ -146,14 +146,14 @@
   text-transform: uppercase;
   border-radius: var(--radius-badge);
   padding: 2px var(--space-2);
-  background: var(--color-oat-warm);
+  background: var(--surface-sunken);
   color: var(--ink-secondary);
 }
 
 .task-status-badge-running,
 .task-status-badge-planning {
   background: var(--state-running-surface);
-  color: var(--color-clay-deep);
+  color: var(--state-error);
 }
 
 .task-status-badge-error {
@@ -162,7 +162,7 @@
 }
 
 .task-status-badge-done {
-  background: var(--color-oat-warm);
+  background: var(--surface-sunken);
   color: var(--ink-secondary);
 }
 
@@ -217,7 +217,7 @@
 }
 
 .task-card-retry-btn:hover:not(:disabled) {
-  background: var(--color-oat-warm);
+  background: var(--surface-sunken);
   color: var(--ink-primary);
   border-color: var(--ink-primary);
 }
@@ -329,7 +329,7 @@
 
 /* 墨点用 Clay —— 沿用"运行中"这个既有语义，没有新增 Clay 用途 */
 .task-phase-ink {
-  color: var(--color-clay);
+  color: var(--action-primary);
 }
 
 /* 处理中：一条 44px 的细轨，一道暖光在上面缓慢扫过 */
@@ -340,7 +340,7 @@
   height: 3px;
   border-radius: var(--radius-pill);
   overflow: hidden;
-  background: var(--color-oat-warm);
+  background: var(--surface-sunken);
 }
 
 .task-phase-sweep > i {
@@ -349,7 +349,7 @@
   bottom: 0;
   width: 40%;
   border-radius: var(--radius-pill);
-  background: var(--color-clay);
+  background: var(--action-primary);
   animation: cm-sweep 2.2s var(--ease-out) infinite;
 }
 
@@ -395,7 +395,7 @@
   letter-spacing: var(--ui-tracking);
   border-radius: var(--radius-badge);
   padding: 1px var(--space-2);
-  background: var(--color-oat-warm);
+  background: var(--surface-sunken);
   color: var(--ink-secondary);
   border: 1px solid var(--rule-hairline);
 }
@@ -528,7 +528,7 @@
 .task-step-raw {
   margin: var(--space-1) 0 var(--space-2) var(--space-5);
   padding: var(--space-3);
-  background: var(--color-oat-warm);
+  background: var(--surface-sunken);
   border: 1px solid var(--rule-hairline);
   border-radius: var(--radius-sm);
   font-family: var(--font-mono);
@@ -703,7 +703,7 @@
 
 .task-step-file-download:hover,
 .task-step-file-handoff-btn:hover {
-  background: var(--color-oat-warm);
+  background: var(--surface-sunken);
   color: var(--ink-primary);
   border-color: var(--ink-primary);
 }
@@ -768,7 +768,7 @@
 }
 
 .task-step-handoff-item:hover {
-  background: var(--color-oat-warm);
+  background: var(--surface-sunken);
 }
 
 .task-step-handoff-avatar {
@@ -777,7 +777,7 @@
   border-radius: var(--radius-pill);
   object-fit: cover;
   border: 1px solid var(--rule-hairline);
-  background: var(--color-oat-warm);
+  background: var(--surface-sunken);
 }
 
 .task-step-handoff-hint {
@@ -841,7 +841,7 @@
 }
 
 .task-alert-banner-info {
-  background: var(--color-oat-warm);
+  background: var(--surface-sunken);
   color: var(--ink-secondary);
 }
 
@@ -864,12 +864,12 @@
 }
 
 .task-conflict-hint {
-  background: var(--color-oat-warm);
+  background: var(--surface-sunken);
   color: var(--ink-secondary);
 }
 
 .task-cancelled-banner {
-  background: var(--color-oat-warm);
+  background: var(--surface-sunken);
   color: var(--ink-secondary);
 }
 
@@ -910,7 +910,7 @@
   gap: var(--space-2);
   flex-wrap: wrap;
   padding: var(--space-2) var(--space-3);
-  background: var(--color-oat-warm);
+  background: var(--surface-sunken);
   border-radius: var(--radius-outline-btn);
 }
 
@@ -990,7 +990,7 @@
   border: none;
   border-radius: var(--radius-fill-btn);
   padding: var(--space-2) var(--space-4);
-  background: var(--color-slate-dark);
+  background: var(--action-solid);
   color: var(--ink-inverted);
   font-family: var(--font-sans);
   font-size: var(--ui-md);
@@ -1006,7 +1006,7 @@
 }
 
 .task-thread-send:disabled {
-  background: var(--color-cloud-medium);
+  background: var(--ink-tertiary);
   opacity: 0.6;
 }
 
@@ -1022,7 +1022,7 @@
 }
 
 .task-thread-toggle:hover {
-  background: var(--color-oat-warm);
+  background: var(--surface-sunken);
   color: var(--ink-primary);
   border-color: var(--ink-primary);
 }

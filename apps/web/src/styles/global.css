@@ -32,15 +32,16 @@ body {
 }
 
 /*
- * 环境光场 —— v3 的画布底，替代 v2 的纸纹理。
+ * 环境场 —— 全站**唯一**的一层画布底，两个主题各说各的（v4）。
  *
- * 两团极大、极淡的光：左上一团暖白（像斜上方的一盏顶灯），
- * 右下角一点点陶土余温。它是整套"科技感"的地基 ——
- * 界面不再"印在纸上"，而是"被光照着"。
+ *   浅色「精密仪器」：24px 细格 + 120px 粗格的工程网格，压在两团极淡的
+ *     环境光之上。静止的，不动 —— 仪器的底板不该飘。
+ *   深色「暗夜引擎」：58 秒一个来回的星云级光场。慢到你说不出它在动，
+ *     但截图和实物明显不是一回事。
  *
- * 仍然挂在 body::before 且 fixed（光不跟着内容滚），
- * 一层合成层，与它替换掉的纸纹理开销相同，不新增预算。
- * 应用外壳因此必须保持背景透明 —— 谁把画布色刷回去，谁就把光挡住了。
+ * 两者都是**一个元素、多层 background-image**，所以无论哪个主题，
+ * 画布底都只占**一个合成层**（性能纪律：光场与网格各 ≤1 层）。
+ * 应用外壳因此必须保持背景透明 —— 谁把画布色刷回去，谁就把它挡住了。
  */
 body::before {
   content: '';
@@ -49,11 +50,62 @@ body::before {
   z-index: 0;
   pointer-events: none;
   background-image: var(--ambient-field);
+  background-size: var(--ambient-size);
 }
+
+/*
+ * ★ 深色的签名：星云光场。只动 transform，58s 一个来回。
+ * 幅度刻意小（位移 ≤1.6%、缩放 5%）——暗底上光的运动比浅底显眼得多，
+ * 目标是"截图和实物明显不是一回事"，不是"看得出它在动"。
+ */
+:root[data-theme='dark'] body::before {
+  will-change: transform;
+  animation: cm-nebula 58s var(--ease-out) infinite alternate;
+}
+
+@keyframes cm-nebula {
+  from {
+    transform: translate3d(-1.4%, -0.8%, 0) scale(1.04);
+  }
+  to {
+    transform: translate3d(1.6%, 1%, 0) scale(1.09);
+  }
+}
+
+/*
+ * 【背景运动强度分级 —— v4 的动效纪律，见 DESIGN.md §7.0】
+ *
+ * 工作画布（聊天区、后台内容区、任何要读字的地方）在**浅色主题下
+ * 一律没有持续运动的背景**。方向 01 原本有一条 9 秒扫过全场的"通电"
+ * 扫描线，实测下来在整屏尺度上会持续把余光吸走 —— 用户的原话是
+ * "背景的动效晃眼睛"。于是整条撤掉，不是调淡。
+ *
+ * 「精密仪器」的"通电"感因此改由**事件光**独家承担：按压激光线、
+ * 发送迸发、完成光轨、聚焦光环 —— 全都是几百毫秒的一次性反馈，
+ * 你不碰它，界面就是完全静止的。网格与刻度尺仍在，但它们不动。
+ *
+ * 唯一保留背景运动的地方是**装饰性区域**（登录页），且强度砍半、
+ * 周期拉到 16-22 秒 —— 那一屏没有要读的正文。
+ *
+ * 深色的星云光场留着（58 秒一个来回，暗底上的慢光是"暗夜引擎"的地基），
+ * 但幅度也收了一档：暗底上任何运动都比浅底显眼。
+ */
 
 #root {
   position: relative;
   z-index: 1;
+}
+
+/*
+ * 换肤的那一瞬间：全站过渡一律停掉（见 theme.ts 的 withoutTransitions）。
+ * 没有这一句，一次换肤会让几百个元素同时跑一遍颜色过渡 ——
+ * 掉帧不说，颜色是"洇"过去的。换肤应该像啪一下拉了个闸。
+ */
+.cm-theme-swapping,
+.cm-theme-swapping *,
+.cm-theme-swapping *::before,
+.cm-theme-swapping *::after {
+  transition: none !important;
 }
 
 h1,
@@ -108,7 +160,7 @@ a {
   text-decoration: underline;
   text-decoration-thickness: 1px;
   text-underline-offset: 0.18em;
-  text-decoration-color: var(--color-cloud-medium);
+  text-decoration-color: var(--ink-tertiary);
   transition: text-decoration-color var(--transition-fast);
 }
 
@@ -130,7 +182,7 @@ a:hover {
  * 每次只有一个、只有几个像素宽，不会跟主行动按钮抢注意力。
  */
 html {
-  caret-color: var(--color-clay);
+  caret-color: var(--action-primary);
 }
 
 /* 选区：一层陶土光 + 墨字，而不是 v2 的奶油纸色（中性化后它几乎看不见了） */
@@ -139,21 +191,34 @@ html {
   color: var(--ink-primary);
 }
 
+/*
+ * 滚动条（v4）：细、贴主题、hover 才变宽。
+ *
+ * 变宽是靠**收窄透明的内边距**做到的（border: 3px → 2px transparent），
+ * 而不是改 ::-webkit-scrollbar 的 width —— 后者会改变滚动容器的内容宽度，
+ * 一 hover 整页文字就重排一次。这样只有拇指自己变粗，布局纹丝不动。
+ */
 ::-webkit-scrollbar {
   width: 10px;
   height: 10px;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: var(--color-stone);
+  background: var(--scrollbar-thumb);
   border-radius: var(--radius-pill);
   border: 3px solid transparent;
   background-clip: content-box;
+  transition: background var(--transition-normal);
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: var(--color-cloud-medium);
+  background: var(--scrollbar-thumb-hover);
+  border-width: 2px;
   background-clip: content-box;
+}
+
+::-webkit-scrollbar-corner {
+  background: transparent;
 }
 
 ::-webkit-scrollbar-track {
@@ -173,6 +238,162 @@ html {
 input:focus-visible,
 textarea:focus-visible {
   outline: none;
+}
+
+/* ====================================================================
+ * 原生控件清剿（v4）—— 全站不许出现一处系统默认外观
+ * --------------------------------------------------------------------
+ * 用户的原话："鼠标、文字光标、选择框、搜索文本框等全部输入控件都要
+ * 变成定制的、符合主题的"。这一节 + tokens.css 的 --cursor-* 就是答案。
+ *
+ * 禁用清单（DESIGN.md §11.5 有完整版）：
+ *   · 原生 <select> 的下拉弹层 —— **无法样式化**，一律换成 <Dropdown>；
+ *     这里只兜底残留的 <select>（把收起态画对，弹层交给平台）。
+ *   · checkbox / radio —— appearance:none 重绘成令牌版。
+ *   · number 的上下箭头、search 的清除叉、autofill 的黄底 —— 全部压掉。
+ *   · 滚动条 —— 两套主题各一版（见下）。
+ *
+ * 规矩：这一节只碰**外观**，不碰任何控件的尺寸语义与可访问性
+ * （focus-visible、:disabled、键盘操作一律保留）。
+ * ==================================================================== */
+
+/* --- 文本输入：占位符、number 的 spinner、search 的清除叉 --- */
+
+input::placeholder,
+textarea::placeholder {
+  color: var(--ink-tertiary);
+  /* Firefox 默认给 placeholder 叠一层 opacity，会让它比令牌更淡 */
+  opacity: 1;
+}
+
+input[type='number'] {
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
+
+input[type='number']::-webkit-outer-spin-button,
+input[type='number']::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+input[type='search']::-webkit-search-decoration,
+input[type='search']::-webkit-search-cancel-button,
+input[type='search']::-webkit-search-results-button,
+input[type='search']::-webkit-search-results-decoration {
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+/*
+ * 自动填充的那块黄底（Chrome 的 -internal-light-dark 硬编码色）。
+ * 它无视 background 属性，唯一压得住的办法是用一个巨大的 inset 阴影
+ * 把整个盒子重新刷一遍，文字色则要用 -webkit-text-fill-color 覆盖
+ * （autofill 状态下 color 也是被无视的）。
+ * transition 那一句是社区通行的兜底：把黄底的过渡拖到天荒地老，
+ * 这样即便某些版本在首帧闪一下，用户也看不到它回来。
+ */
+input:-webkit-autofill,
+input:-webkit-autofill:hover,
+input:-webkit-autofill:focus,
+input:-webkit-autofill:active,
+textarea:-webkit-autofill {
+  -webkit-text-fill-color: var(--ink-primary);
+  caret-color: var(--action-primary);
+  -webkit-box-shadow: 0 0 0 1000px var(--surface-sunken) inset;
+  box-shadow: 0 0 0 1000px var(--surface-sunken) inset;
+  transition: background-color 100000s ease-in-out 0s;
+}
+
+/* --- 勾选与单选：appearance:none 重绘 --- */
+
+/*
+ * 已经被"视觉隐藏 + 自绘轨道"接管的那些开关（.ac-toggle / .sch-toggle 里的
+ * input）不受影响：它们自己声明了 opacity:0 与尺寸，组件 CSS 后加载会压过
+ * 这里。这一组管的是**裸露在表单里**的那几个（退休对话的单选、
+ * 工作习惯页的复选、备份恢复的确认框）。
+ */
+input[type='checkbox'],
+input[type='radio'] {
+  -webkit-appearance: none;
+  appearance: none;
+  flex-shrink: 0;
+  display: inline-grid;
+  place-content: center;
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: var(--surface-sunken);
+  box-shadow: var(--ring), var(--glass-highlight-soft);
+  transition:
+    background var(--transition-crisp),
+    box-shadow var(--transition-crisp);
+}
+
+input[type='radio'] {
+  border-radius: var(--radius-pill);
+}
+
+input[type='checkbox']::before,
+input[type='radio']::before {
+  content: '';
+  transform: scale(0);
+  transition: transform var(--transition-crisp);
+}
+
+/* 勾：一个转 45° 的直角，比任何字体里的 ✓ 都更"制图" */
+input[type='checkbox']::before {
+  width: 4px;
+  height: 8px;
+  margin-top: -2px;
+  border: solid var(--ink-inverted);
+  border-width: 0 1.6px 1.6px 0;
+  transform: rotate(45deg) scale(0);
+}
+
+input[type='radio']::before {
+  width: 7px;
+  height: 7px;
+  border-radius: var(--radius-pill);
+  background: var(--ink-inverted);
+}
+
+input[type='checkbox']:checked,
+input[type='radio']:checked {
+  background: var(--action-solid);
+  box-shadow: var(--ring-ink);
+}
+
+input[type='checkbox']:checked::before {
+  transform: rotate(45deg) scale(1);
+}
+
+input[type='radio']:checked::before {
+  transform: scale(1);
+}
+
+input[type='checkbox']:disabled,
+input[type='radio']:disabled {
+  opacity: 0.45;
+}
+
+/* --- 残留 <select> 的收起态兜底 ---
+ * 弹层部分是平台画的、样式化不了，所以**可见处一律用 <Dropdown> 替代**。
+ * 这一段只保证万一有漏网的，收起态不会露出系统的立体边框和箭头。 */
+select {
+  -webkit-appearance: none;
+  appearance: none;
+  background-image: none;
+}
+
+/* --- 滚动条：两套主题各一版 --- */
+
+/* Firefox：只有粗细与颜色两个旋钮，够用 */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) transparent;
 }
 
 /* ====================================================================
@@ -346,12 +567,12 @@ button.cm-chip-on:hover:not(:disabled) {
 
 /* 每枚徽章只有一处陶土色 —— 和 Clay 纪律同一个用量标准 */
 .cm-badge-accent {
-  stroke: var(--color-clay);
+  stroke: var(--action-primary);
 }
 
 .cm-badge-accent-fill {
-  fill: var(--color-clay);
-  stroke: var(--color-clay);
+  fill: var(--action-primary);
+  stroke: var(--action-primary);
 }
 
 /* 机器产物（路径、命令、大小）在 chip 里用等宽 —— §3 的判据不变 */
@@ -380,11 +601,15 @@ button.cm-chip-on:hover:not(:disabled) {
  * 新增动效请加在这里而不是组件文件里。
  * ==================================================================== */
 
-/* 消息 / 卡片入场：淡入 + 4px 上移 */
+/*
+ * 消息 / 卡片入场。位移与时长是**主题的一部分**（tokens.css §B.3 / §C.3）：
+ *   浅色 120ms / 3px —— 消息"落位"，像仪表跳了一格；
+ *   深色 340ms / 9px —— 消息"浮上来"，配合边框先亮一下再暗下去。
+ */
 @keyframes cm-enter-up {
   from {
     opacity: 0;
-    transform: translateY(4px);
+    transform: translateY(var(--dist-enter));
   }
   to {
     opacity: 1;
@@ -614,12 +839,12 @@ button.cm-chip-on:hover:not(:disabled) {
 @keyframes cm-halo-breathe {
   0%,
   100% {
-    opacity: 0.5;
+    opacity: 0.62;
     transform: scale(1);
   }
   50% {
-    opacity: 0.9;
-    transform: scale(1.045);
+    opacity: 0.85;
+    transform: scale(1.025);
   }
 }
 
@@ -670,16 +895,16 @@ button.cm-chip-on:hover:not(:disabled) {
 /* --- 可复用的动效工具类 --- */
 
 .cm-enter {
-  animation: cm-enter-up var(--dur-slow) var(--ease-out) both;
+  animation: cm-enter-up var(--dur-enter) var(--ease-enter) both;
 }
 
 /* 暖色骨架屏，替代"加载中…"文字 */
 .cm-skeleton {
   background: linear-gradient(
     90deg,
-    var(--color-oat-warm) 0%,
-    var(--color-ivory-light) 45%,
-    var(--color-oat-warm) 90%
+    var(--surface-sunken) 0%,
+    var(--surface-raised) 45%,
+    var(--surface-sunken) 90%
   );
   background-size: 200% 100%;
   animation: cm-shimmer 1.4s linear infinite;
@@ -751,44 +976,58 @@ button.cm-chip-on:hover:not(:disabled) {
 }
 
 /* ====================================================================
- * 自绘指针（v3）
+ * 自绘指针（v4：双主题各一套）
  * --------------------------------------------------------------------
  * 两枚 SVG data-uri 指针，**只在应用容器内生效**（.app-shell / .join-page），
  * 浏览器 chrome 与页面外区域保持系统指针，不去抢用户的操作系统。
  *
- *   默认   = 几何箭头，炭灰实心 + 1.4px 暖白描边（描边是为了在侧栏那条
- *            深色带上也看得见 —— 纯炭灰指针一进深色区就消失了）
- *   可点   = 同一支箭头，尾部多一枚 Clay 光点
+ *   浅色「精密仪器」 空心细线箭头（纸白填充 + 炭灰 1.5px 描边），
+ *                    可点时尾部一枚陶土**方**点 —— 方向 01 没有圆。
+ *   深色「暗夜引擎」 实心浅色箭头（空心的在暗底上会消失），
+ *                    可点时尾部一枚**发光**的陶土圆点。
  *
- * 热点坐标校准到箭尖 (2,1)，和系统箭头一致，所以点击落点不会漂。
- * 尺寸 24×24：Chrome 按 devicePixelRatio 栅格化 SVG 指针，Retina 下不发虚；
+ * 值写在 tokens.css 的 --cursor-arrow / --cursor-hand，这里只负责铺。
+ * 尺寸 24×24：Chrome 按 devicePixelRatio 栅格化，Retina 下不发虚；
  * 超过 32px 的指针在部分平台会被拒绝或缩放，所以刻意不做大。
- * 文本区不覆盖（保留系统 I-beam 的形状），差异化交给 Clay caret-color。
  * ==================================================================== */
 
 .app-shell,
+.ac-shell,
 .join-page {
-  cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Cpath d='M2 1 L2 17 L6.2 13.2 L9 19.5 L12 18.2 L9.2 12.2 L14.5 12 Z' fill='%2317171a' stroke='%23fffaf0' stroke-width='1.4' stroke-linejoin='round'/%3E%3C/svg%3E")
-      2 1,
-    default;
+  cursor: var(--cursor-arrow), default;
 }
 
 .app-shell button:not(:disabled),
 .app-shell a,
 .app-shell [role='button']:not([aria-disabled='true']),
+.app-shell [role='option'],
 .app-shell summary,
+.app-shell input[type='checkbox']:not(:disabled),
+.app-shell input[type='radio']:not(:disabled),
+.app-shell label:has(> input[type='checkbox']:not(:disabled)),
+.app-shell label:has(> input[type='radio']:not(:disabled)),
+.ac-shell button:not(:disabled),
+.ac-shell a,
+.ac-shell [role='button']:not([aria-disabled='true']),
+.ac-shell [role='option'],
+.ac-shell summary,
+.ac-shell input[type='checkbox']:not(:disabled),
+.ac-shell input[type='radio']:not(:disabled),
+.ac-shell label:has(> input[type='checkbox']:not(:disabled)),
+.ac-shell label:has(> input[type='radio']:not(:disabled)),
 .join-page button:not(:disabled),
 .join-page a,
 .join-page [role='button']:not([aria-disabled='true']) {
-  cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Cpath d='M2 1 L2 17 L6.2 13.2 L9 19.5 L12 18.2 L9.2 12.2 L14.5 12 Z' fill='%2317171a' stroke='%23fffaf0' stroke-width='1.4' stroke-linejoin='round'/%3E%3Ccircle cx='17.5' cy='18.5' r='3' fill='%23d97757' stroke='%23fffaf0' stroke-width='1.2'/%3E%3C/svg%3E")
-      2 1,
-    pointer;
+  cursor: var(--cursor-hand), pointer;
 }
 
 /* 输入区交还系统 I-beam —— 文本选择的精度比一致性重要 */
-.app-shell input,
+.app-shell input:not([type='checkbox']):not([type='radio']),
 .app-shell textarea,
 .app-shell [contenteditable='true'],
+.ac-shell input:not([type='checkbox']):not([type='radio']),
+.ac-shell textarea,
+.ac-shell [contenteditable='true'],
 .join-page input,
 .join-page textarea {
   cursor: text;
@@ -835,16 +1074,24 @@ button.cm-chip-on:hover:not(:disabled) {
 .cm-pressable::before {
   content: '';
   position: absolute;
-  inset: 0;
+  left: 0;
+  right: 0;
+  /*
+   * 位置 / 尺寸 / 形态全部由令牌给 —— 同一个伪元素，两个主题两种东西：
+   *   浅色 = 底边外沿一条 1px 的陶土**激光线**（--press-top:auto / height:1px）
+   *   深色 = 铺满控件的一团白**光斑**（top/bottom 都是 0）
+   * 这样"按压质感"只有一处实现，没有一条 [data-theme] 分支。
+   */
+  top: var(--press-top);
+  bottom: var(--press-bottom);
+  height: var(--press-height);
   z-index: -1;
   pointer-events: none;
   border-radius: inherit;
+  transform-origin: center;
   opacity: 0;
-  background: radial-gradient(
-    circle 44px at var(--press-x, 50%) var(--press-y, 50%),
-    var(--press-spot) 0%,
-    rgba(var(--glow-accent-rgb), 0) 68%
-  );
+  background: var(--press-visual);
+  box-shadow: var(--press-visual-glow);
 }
 
 .cm-pressable:active:not(:disabled) {
@@ -852,8 +1099,29 @@ button.cm-chip-on:hover:not(:disabled) {
 }
 
 .cm-pressable:active:not(:disabled)::before {
-  animation: cm-press-bloom var(--press-dur) var(--ease-crisp) both;
+  animation: var(--press-anim) var(--press-dur) var(--ease-crisp) both;
 }
+
+/*
+ * ★ 浅色的签名 —— 按压激光线（v4，方向 01）
+ *
+ * 「精密仪器」的按压不是"沉下去"，是**触发**：控件底边一线陶土光在 90ms 内
+ * 从中间拉满，像仪器上按下了一个有真实行程的键。所以浅色主题里
+ * `--press-scale` 是 1（不缩放），被看见的只有这条 1px 的线。
+ * 深色主题换回「光斑 + 微沉 scale(.97)」—— 暗底上一根 1px 的线看不清。
+ * 两者共用上面那一个 ::before，切换全靠 tokens.css 里的一组 --press-* 取值。
+ */
+@keyframes cm-press-laser {
+  from {
+    opacity: 1;
+    transform: scaleX(0);
+  }
+  to {
+    opacity: 1;
+    transform: scaleX(1);
+  }
+}
+
 
 /*
  * 位移型按压（页眉按钮这类已经有 translateY 手感的）与缩放型二选一，
@@ -913,7 +1181,7 @@ button.cm-chip-on:hover:not(:disabled) {
  */
 .cm-light-check-path {
   --check-len: 21;
-  stroke: var(--color-clay);
+  stroke: var(--action-primary);
   stroke-dasharray: var(--check-len);
   animation:
     cm-check-draw 420ms var(--ease-out) both,
@@ -953,6 +1221,214 @@ button.cm-chip-on:hover:not(:disabled) {
   text-transform: uppercase;
 }
 
+/* ====================================================================
+ * v4 双主题新增
+ * ==================================================================== */
+
+/*
+ * 深色缺图时的回落压暗（见 avatars.ts 的 artProps）。
+ * 浅色题图直接贴到 #0b0b0d 上会像一块开了灯的窗；压暗 + 降饱和之后
+ * 它退回"氛围"的位置，和真正的深色题图站在同一层。
+ */
+.cm-art-dim {
+  filter: brightness(0.7) saturate(0.8);
+}
+
+/*
+ * 数字 = 机器读数（方向 01「像仪表读数」）。
+ * 浅色主题全站开 tabular-nums：时间、体积、计数、耗时在列里对得齐，
+ * 数字跳动时不会把旁边的字推来推去。深色主题只给等宽元素开
+ * —— 「暗夜引擎」的气质是流动的，不需要整页都对格。
+ */
+:root[data-theme='light'] body {
+  font-variant-numeric: tabular-nums;
+}
+
+code,
+pre,
+kbd,
+.cm-num,
+.cm-chip-mono {
+  font-variant-numeric: tabular-nums;
+}
+
+/* ====================================================================
+ * ★ 深色的签名 —— hover 时边框「通电」
+ * --------------------------------------------------------------------
+ * 一道 120° 的斜光滑过那 1px 的边。做法是 mask-composite 挖空中间，
+ * 只留 1px 的环 —— 所以它**不是**又画了一圈描边，而是给已有的边打了道光。
+ *
+ * 浅色主题下 --edge-charge 换成一道极淡的墨色斜光、透明度 0.5，
+ * 读起来是"边被描清楚了一点"，而不是"通电"。同一份 CSS，两种性格。
+ *
+ * 只给数量少、值得被强调的面（composer、卡片、面板、空态图版）——
+ * **绝不进长列表**：几十个 mask 层同时算既贵又乱。
+ * ==================================================================== */
+
+.cm-edge-charge {
+  position: relative;
+}
+
+.cm-edge-charge::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  padding: 1px;
+  border-radius: inherit;
+  pointer-events: none;
+  background: var(--edge-charge);
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  opacity: 0;
+  transition: opacity var(--transition-normal);
+}
+
+.cm-edge-charge:hover::after,
+.cm-edge-charge:focus-within::after {
+  opacity: var(--edge-charge-opacity);
+}
+
+/* ====================================================================
+ * ★ 签名时刻其一 —— 两段式发送：蓄能 → 迸发
+ * --------------------------------------------------------------------
+ * 两个主题**共用**这一个时刻（混搭卡「只取 ④ 的粒子」）：
+ *
+ *   按下   → 按钮缩到 0.93，一圈光从外向内收拢（**蓄能**）
+ *   松开   → 弹到 1.14 再回位，冲击波向外炸开 + 迸出一小把粒子
+ *
+ * 纪律：
+ *   · 粒子**只在这一刻存在**。12 颗，1 秒后 DOM 全部回收，
+ *     其余时间页面上一个粒子都没有（性能纪律）。
+ *   · 全部走 transform / opacity，不触发重排，不新增常驻图层。
+ *   · prefers-reduced-motion 下 sendBurst.ts 直接不生成任何节点。
+ * ==================================================================== */
+
+/* 蓄能：光环从外收拢，按钮缩下去 */
+@keyframes cm-send-charge {
+  from {
+    opacity: 0;
+    transform: scale(2.8);
+  }
+  to {
+    opacity: 0.95;
+    transform: scale(1);
+  }
+}
+
+/* 迸发：冲击波向外炸开 */
+@keyframes cm-send-burst {
+  from {
+    opacity: 1;
+    transform: scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: scale(4.2);
+  }
+}
+
+/* 按钮本体的弹跳。--ease-spring 的第二处（也是最后一处）豁免。 */
+@keyframes cm-send-kick {
+  0% {
+    transform: scale(0.93);
+  }
+  45% {
+    transform: scale(1.14);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+/* 粒子：从发送键中心朝随机方向飞出去，一边缩一边淡掉 */
+@keyframes cm-particle-fly {
+  from {
+    opacity: 1;
+    transform: translate(0, 0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translate(var(--dx), var(--dy)) scale(0.2);
+  }
+}
+
+/*
+ * 粒子层。fixed 定位到发送键的中心，`pointer-events:none` +
+ * `contain: strict` —— 它绝不参与命中测试，也绝不影响页面布局。
+ */
+.cm-burst-layer {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 0;
+  z-index: var(--z-toast);
+  pointer-events: none;
+}
+
+.cm-burst-layer > i {
+  position: absolute;
+  width: var(--size, 4px);
+  height: var(--size, 4px);
+  margin: calc(var(--size, 4px) / -2) 0 0 calc(var(--size, 4px) / -2);
+  border-radius: var(--radius-pill);
+  background: radial-gradient(
+    circle,
+    rgba(var(--glow-warm-rgb), 1),
+    rgba(var(--glow-accent-rgb), 0.9) 40%,
+    transparent 70%
+  );
+  animation: cm-particle-fly var(--pd, 720ms) cubic-bezier(0.16, 0.7, 0.3, 1) forwards;
+}
+
+/* ====================================================================
+ * ★ 签名时刻其二 —— 任务完成：一道光轨划过的入场
+ * --------------------------------------------------------------------
+ * agent 的汇报到达群里的那一刻（= 这件事干完了），
+ * 消息本体正常入场，同时一道暖光斜着扫过它一次，
+ * 名字那行的对勾被一支光笔划出来（.cm-light-check-path，见下）。
+ *
+ * **只播一次**，只给带 taskId 的 agent 汇报 —— 每天几十条普通消息里
+ * 有那么两三条是"干完了"，被光扫一下的正是那几条。
+ * ==================================================================== */
+
+@keyframes cm-trail-sweep {
+  from {
+    transform: translateX(-110%);
+  }
+  to {
+    transform: translateX(110%);
+  }
+}
+
+.cm-trail {
+  position: relative;
+  overflow: hidden;
+}
+
+.cm-trail::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  border-radius: inherit;
+  background: linear-gradient(
+    100deg,
+    transparent 34%,
+    rgba(var(--glow-warm-rgb), 0.42) 50%,
+    transparent 66%
+  );
+  animation: cm-trail-sweep 760ms var(--ease-out) 80ms both;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -961,5 +1437,23 @@ button.cm-chip-on:hover:not(:disabled) {
     animation-iteration-count: 1 !important;
     transition-duration: 0.001ms !important;
     scroll-behavior: auto !important;
+  }
+
+  /*
+   * 上面那条全局兜底会把动画压到 0.001ms，但**不会**让它消失 ——
+   * 星云光场、掠光、光轨这类"只有动起来才成立"的东西在静止时是脏的，
+   * 所以这里直接把它们关掉，而不是让它们瞬间跑完。
+   * 粒子由 sendBurst.ts 在 JS 层直接不生成，不靠 CSS 兜。
+   */
+  :root[data-theme='dark'] body::before {
+    animation: none !important;
+    transform: none !important;
+  }
+
+
+  .cm-trail::after,
+  .cm-sheen::after,
+  .cm-sheen-once::after {
+    display: none !important;
   }
 }

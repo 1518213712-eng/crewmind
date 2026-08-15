@@ -37,7 +37,7 @@
   width: 34px;
   height: 34px;
   border-radius: var(--radius-pill);
-  background: var(--color-oat-warm);
+  background: var(--surface-sunken);
   border: 1px solid var(--rule-hairline);
   display: flex;
   align-items: center;
@@ -76,7 +76,7 @@
   width: 5px;
   height: 5px;
   border-radius: var(--radius-pill);
-  background: var(--color-cloud-medium);
+  background: var(--ink-tertiary);
 }
 
 /* 连上了才是墨色实心；连接中 / 重连中呼吸；断了是空心 */
@@ -86,14 +86,14 @@
 
 .sidebar-status-connecting .sidebar-status-dot,
 .sidebar-status-reconnecting .sidebar-status-dot {
-  background: var(--color-clay);
+  background: var(--action-primary);
   animation: cm-breathe 1.6s var(--ease-out) infinite;
 }
 
 /* 断开 = 空心点。用真边框，不用 inset box-shadow —— 全站禁止 box-shadow */
 .sidebar-status-closed .sidebar-status-dot {
   background: transparent;
-  border: 1px solid var(--color-cloud-medium);
+  border: 1px solid var(--ink-tertiary);
 }
 
 .sidebar-logout {
@@ -108,7 +108,7 @@
 }
 
 .sidebar-logout:hover {
-  background: var(--color-oat-warm);
+  background: var(--surface-sunken);
   color: var(--ink-primary);
   border-color: var(--ink-primary);
 }
@@ -143,7 +143,7 @@
 }
 
 .sidebar-new-room-btn:hover {
-  background: var(--color-oat-warm);
+  background: var(--surface-sunken);
   color: var(--ink-primary);
 }
 
@@ -180,7 +180,7 @@
   flex-shrink: 0;
   border-radius: var(--radius-fill-btn);
   padding: var(--space-2) var(--space-3);
-  background: var(--color-slate-dark);
+  background: var(--action-solid);
   color: var(--ink-inverted);
   font-family: var(--font-sans);
   font-size: var(--ui-sm);
@@ -196,7 +196,7 @@
 }
 
 .sidebar-new-room-submit:disabled {
-  background: var(--color-cloud-medium);
+  background: var(--ink-tertiary);
   opacity: 0.6;
 }
 
@@ -231,7 +231,7 @@
 
 /* 选中态：暖面 + 左侧墨色竖线。竖线用伪元素做，切换时高度从 0 长出来 */
 .sidebar-room-row-active {
-  background: var(--color-oat-warm);
+  background: var(--surface-sunken);
 }
 
 .sidebar-room-row::before {
@@ -300,7 +300,7 @@
 
 /* 有人 @ 你才配得上 Clay */
 .sidebar-room-badge-mention {
-  background: var(--color-clay);
+  background: var(--action-primary);
   color: var(--ink-on-clay);
 }
 
@@ -370,7 +370,7 @@
 }
 
 .sidebar-room-menu-item:hover {
-  background: var(--color-oat-warm);
+  background: var(--surface-sunken);
 }
 
 .sidebar-room-menu-item-danger {
@@ -444,7 +444,7 @@
 }
 
 .sidebar-delete-cancel:hover:not(:disabled) {
-  background: var(--color-oat-warm);
+  background: var(--surface-sunken);
   color: var(--ink-primary);
 }
 
@@ -452,7 +452,7 @@
 .sidebar-delete-confirm {
   border-radius: var(--radius-fill-btn);
   padding: var(--space-2) var(--space-4);
-  background: var(--color-slate-dark);
+  background: var(--action-solid);
   color: var(--ink-inverted);
   font-family: var(--font-sans);
   font-size: var(--ui-md);

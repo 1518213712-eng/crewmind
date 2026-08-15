@@ -15,9 +15,58 @@
 import React, { useEffect, useState } from 'react'
 import * as api from '../api'
 import { useApp } from '../store/AppContext'
-import { IconClose } from './Icons'
+import { IconClose, IconMoon, IconSun, IconThemeAuto } from './Icons'
 import { humanInitial } from '../avatars'
+import { setThemePref, THEME_OPTIONS, useThemePref, type ThemePref } from '../theme'
 import '../styles/accountPanel.css'
+
+const THEME_ICON: Record<ThemePref, (props: { size?: number }) => React.ReactElement> = {
+  light: IconSun,
+  dark: IconMoon,
+  system: IconThemeAuto,
+}
+
+/**
+ * 外观 —— 三档主题（浅色 / 深色 / 跟随系统）。
+ *
+ * 放在账号设置里而不是单独开一页：换主题和改密码是同一类事情 ——
+ * 关于**你自己**的设置，一眼看完就关掉。侧栏深色带上另有一枚快捷钮，
+ * 那是给"现在就想换一下"的场景，两个入口改的是同一个偏好。
+ *
+ * 偏好只存 localStorage，不进 store、不进协议：它是纯 UI 偏好，
+ * 换台设备重新选一次比同步过去更符合直觉（办公室的灯光本来就不一样）。
+ */
+function ThemeSetting(): React.ReactElement {
+  const pref = useThemePref()
+
+  return (
+    <section className="ap-section">
+      <span className="ap-label">外观</span>
+      <div className="ap-theme-segment" role="radiogroup" aria-label="外观主题">
+        {THEME_OPTIONS.map((opt) => {
+          const Icon = THEME_ICON[opt.value]
+          const on = pref === opt.value
+          return (
+            <button
+              key={opt.value}
+              type="button"
+              role="radio"
+              aria-checked={on}
+              className={`ap-theme-option${on ? ' ap-theme-option-on' : ''}`}
+              onClick={() => setThemePref(opt.value)}
+            >
+              <Icon size={15} />
+              {opt.label}
+            </button>
+          )
+        })}
+      </div>
+      <p className="ap-theme-hint">
+        「跟随系统」会跟着你电脑的深色模式实时切换，不用回来改第二次。
+      </p>
+    </section>
+  )
+}
 
 export default function AccountPanel({ onClose }: { onClose: () => void }): React.ReactElement {
   const { state } = useApp()
@@ -83,6 +132,7 @@ export default function AccountPanel({ onClose }: { onClose: () => void }): Reac
         {success ? (
           <div className="ap-body">
             <p className="ap-success">已修改密码。你在其他设备上的登录已经失效，需要重新登录。</p>
+            <ThemeSetting />
             <div className="ap-actions">
               <button type="button" className="ap-submit" onClick={onClose}>
                 完成
@@ -91,6 +141,8 @@ export default function AccountPanel({ onClose }: { onClose: () => void }): Reac
           </div>
         ) : (
           <form className="ap-body" onSubmit={handleSubmit}>
+            <ThemeSetting />
+
             <p className="ap-lede">
               改完之后，除了当前这台设备，其他地方的登录都会被踢掉。
             </p>

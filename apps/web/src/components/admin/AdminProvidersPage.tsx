@@ -13,6 +13,7 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import type { Provider, ProviderKind, SubscriptionRuntime, WireProtocol } from '@shared/protocol'
 import { useApp } from '../../store/AppContext'
+import Dropdown from '../Dropdown'
 import type { NewProviderInput, ProviderPatchInput, ProviderPreset } from '../../api'
 import { formatDuration } from '../../utils/format'
 import {
@@ -25,7 +26,6 @@ import {
   SkeletonRows,
   Toggle,
 } from '../panelKit'
-import { ART } from '../../avatars'
 
 const WIRE_LABELS: Record<WireProtocol, string> = {
   anthropic: 'Anthropic',
@@ -301,7 +301,7 @@ export default function AdminProvidersPage(): React.ReactElement {
   return (
     <>
       <AdminPageHeader
-        art={ART.adminModelSupply}
+        art='adminModelSupply'
         title="模型供给"
         lede="agent 能用哪些模型，由这里决定。API 供应商按 token 计费；订阅供应商用服务器本机上的 Claude Code / Codex 登录态，不需要 API key。"
         actions={
@@ -321,7 +321,7 @@ export default function AdminProvidersPage(): React.ReactElement {
           <EmptyState
             title="还没有配置任何供应商"
             body="先加一个供应商，群里的 agent 才有模型可跑。上面的「添加供应商」里有常见厂商的预设。"
-            art={ART.emptyFolder}
+            art='emptyFolder'
           />
         )}
         {!loading && providers.length > 0 && (
@@ -450,15 +450,15 @@ export default function AdminProvidersPage(): React.ReactElement {
             {form.kind === 'api' ? (
               <>
                 <Field label="协议（wire）" htmlFor="ac-p-wire" hint="决定 Base URL 怎么写，也决定请求体的格式。">
-                  <select
+                  <Dropdown
                     id="ac-p-wire"
-                    className="ac-select"
                     value={form.wire}
-                    onChange={(e) => setForm((f) => ({ ...f, wire: e.target.value as WireProtocol }))}
-                  >
-                    <option value="anthropic">Anthropic</option>
-                    <option value="openai">OpenAI</option>
-                  </select>
+                    onChange={(v) => setForm((f) => ({ ...f, wire: v as WireProtocol }))}
+                    options={[
+                      { value: 'anthropic', label: 'Anthropic' },
+                      { value: 'openai', label: 'OpenAI' },
+                    ]}
+                  />
                 </Field>
 
                 {/* 两种 wire 的 baseUrl 差异是最容易踩的坑，所以整块摊开讲，

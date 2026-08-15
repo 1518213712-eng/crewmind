@@ -75,7 +75,7 @@
 }
 
 .ud-close:hover {
-  background: var(--color-oat-warm);
+  background: var(--surface-sunken);
   color: var(--ink-primary);
 }
 
@@ -85,7 +85,7 @@
   overflow-y: auto;
   overflow-x: hidden;
   /* 画布色，让里面的卡片仍然是"抬起"的那一层 */
-  background: var(--surface-canvas);
+  background: var(--surface-sunken);
   padding: var(--space-5) var(--space-6) var(--space-7);
   display: flex;
   flex-direction: column;
@@ -237,10 +237,10 @@
  */
 
 .ac-heatmap {
-  --heat-1: var(--color-oat-warm);
-  --heat-2: #dea891;
-  --heat-3: var(--color-clay);
-  --heat-4: var(--color-clay-deep);
+  --heat-1: var(--surface-sunken);
+  --heat-2: var(--heat-mid);
+  --heat-3: var(--action-primary);
+  --heat-4: var(--action-primary-hover);
 
   display: flex;
   flex-direction: column;
@@ -365,7 +365,7 @@
 .ac-heat-tip-date {
   font-family: var(--font-sans);
   font-size: var(--ui-xs);
-  color: var(--color-cloud-medium);
+  color: var(--ink-tertiary);
   white-space: nowrap;
 }
 
@@ -380,7 +380,7 @@
 .ac-heat-tip-meta {
   font-family: var(--font-sans);
   font-size: var(--ui-xs);
-  color: var(--color-cloud-medium);
+  color: var(--ink-tertiary);
   white-space: nowrap;
 }
 
@@ -391,7 +391,7 @@
 }
 
 .ac-heat-tip .ac-cost-plan {
-  color: var(--color-cloud-medium);
+  color: var(--ink-tertiary);
   border-bottom-color: var(--rule-inverted);
 }
 

@@ -4,8 +4,9 @@ import { AGENT_SENDER_ID } from '@shared/protocol'
 import { useApp } from '../store/AppContext'
 import { formatTime } from '../utils/format'
 import { avatarUrlForId, BUTLER_AVATAR_URL, humanInitial } from '../avatars'
+import { useResolvedTheme } from '../theme'
 import { openTaskProcess } from './TaskProcessPanel'
-import { IconTask } from './Icons'
+import { IconLightCheck, IconTask } from './Icons'
 
 interface ChatMessageBubbleProps {
   message: ChatMessage
@@ -14,6 +15,38 @@ interface ChatMessageBubbleProps {
    * 头像与名字由该组的首条承担（Timeline 负责判断）。
    */
   startsGroup?: boolean
+}
+
+/*
+ * ★ 签名时刻其二 —— 任务完成 = 一道光轨划过 + 一支光笔划出的对勾（v4）。
+ *
+ * 触发点是**汇报到达群里的那一刻**：带 taskId 的 agent 消息第一次出现在
+ * 主流里，就是"这件事干完了"在界面上唯一的样子（任务卡早在 v3 就退出主流了）。
+ *
+ * 判定必须是**幂等**的，否则会翻车两次：
+ *   · React StrictMode 在开发下会把渲染跑两遍；
+ *   · 消息流里任何一条消息变化都会让整列重渲染。
+ * 只要判定不幂等，老消息会在你每次说话时集体闪一遍光。
+ * 所以这里缓存的是**判定结果**而不是"见过没有"，而且只缓存 true ——
+ * false 的结论不随时间改变（createdAt 固定，时间只会更晚），不用占内存。
+ * 缓存本身按 30 秒懒清理，条目数天然被"最近到达的汇报"这个量级限住。
+ */
+const FRESH_WINDOW_MS = 8000
+const FRESH_KEEP_MS = 30_000
+const freshReports = new Map<string, number>()
+
+function isFreshReport(id: string, taskId: string | undefined, createdAt: number): boolean {
+  if (!taskId) return false
+  const cached = freshReports.get(id)
+  if (cached !== undefined) return true
+  const now = Date.now()
+  if (now - createdAt >= FRESH_WINDOW_MS) return false
+  // 顺手清掉过期条目：没有定时器，也不会无限增长
+  for (const [key, at] of freshReports) {
+    if (now - at > FRESH_KEEP_MS) freshReports.delete(key)
+  }
+  freshReports.set(id, now)
+  return true
 }
 
 /**
@@ -52,6 +85,7 @@ function TaskStamp({ taskId }: { taskId: string }): React.ReactElement {
  */
 export default function ChatMessageBubble({ message, startsGroup = true }: ChatMessageBubbleProps): React.ReactElement {
   const { state } = useApp()
+  const theme = useResolvedTheme()
 
   if (message.kind === 'system') {
     return (
@@ -67,7 +101,9 @@ export default function ChatMessageBubble({ message, startsGroup = true }: ChatM
   // agent 消息：平铺，像 Claude 的回答
   if (isAgent) {
     const isButler = message.senderId === AGENT_SENDER_ID
-    const avatarSrc = isButler ? BUTLER_AVATAR_URL : avatarUrlForId(message.senderId)
+    const avatarSrc = isButler ? BUTLER_AVATAR_URL : avatarUrlForId(message.senderId, theme)
+    // ★ 刚到达的任务汇报：正文被一道光轨扫过一次，名字那行划出一枚对勾
+    const justDone = isFreshReport(message.id, message.taskId, message.createdAt)
     return (
       <div className={`msg-agent cm-enter${startsGroup ? '' : ' msg-agent-cont'}`}>
         <div className="msg-agent-gutter">
@@ -85,9 +121,14 @@ export default function ChatMessageBubble({ message, startsGroup = true }: ChatM
                 名字/时间那一行，而不是正文下面另起一块。
               */}
               {message.taskId && <TaskStamp taskId={message.taskId} />}
+              {justDone && (
+                <span className="msg-done-check" aria-label="任务完成" title="任务完成">
+                  <IconLightCheck size={12} />
+                </span>
+              )}
             </div>
           )}
-          <div className="msg-prose">{message.text}</div>
+          <div className={`msg-prose${justDone ? ' cm-trail' : ''}`}>{message.text}</div>
         </div>
       </div>
     )

@@ -4,6 +4,40 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Crewmind</title>
+    <!--
+      主题的首帧无闪变（v4「双主题」）。
+
+      这段脚本必须**同步**、必须在 <body> 之前、必须在任何样式表之后不依赖
+      任何模块 —— 它的唯一职责是在浏览器画第一帧之前就把 <html data-theme>
+      写好。少了它，页面会先按默认（浅色）画一帧再被 JS 改成深色，
+      深色用户每次刷新都要被闪一下白光。
+
+      键名 'crewmind:theme' 与 src/theme.ts 的 THEME_STORAGE_KEY 是同一个，
+      改一处要同时改另一处。逻辑也刻意和 theme.ts 的 resolveTheme 保持同构：
+      两边算出同一个结果，theme.ts 启动时的 paint() 才会是个空操作。
+    -->
+    <script>
+      ;(function () {
+        var t = 'light'
+        try {
+          var p = localStorage.getItem('crewmind:theme') || 'system'
+          if (p !== 'light' && p !== 'dark' && p !== 'system') p = 'system'
+          t =
+            p === 'system'
+              ? window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches
+                ? 'dark'
+                : 'light'
+              : p
+          document.documentElement.dataset.themePref = p
+        } catch (e) {
+          /* 存储被禁用：浅色兜底，不该因此白屏 */
+        }
+        document.documentElement.dataset.theme = t
+        /* 让浏览器的滚动条、表单控件、以及首帧的画布底色跟着一起对 */
+        document.documentElement.style.colorScheme = t
+        document.documentElement.style.background = t === 'dark' ? '#0b0b0d' : '#f2f1ed'
+      })()
+    </script>
   </head>
   <body>
     <div id="root"></div>

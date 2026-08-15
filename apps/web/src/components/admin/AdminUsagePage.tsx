@@ -12,7 +12,6 @@
 import React, { useState } from 'react'
 import { AdminPageHeader } from '../panelKit'
 import UsageView, { type RangeKey } from '../usage/UsageView'
-import { ART } from '../../avatars'
 
 export default function AdminUsagePage(): React.ReactElement {
   const [rangeKey, setRangeKey] = useState<RangeKey>('30d')
@@ -20,7 +19,7 @@ export default function AdminUsagePage(): React.ReactElement {
   return (
     <>
       <AdminPageHeader
-        art={ART.adminBudget}
+        art='adminBudget'
         title="用量与预算"
         lede="谁在花服务器的算力、什么时候花的、还剩多少额度。订阅供应商按套餐结算不进成本栏，所以这一页以 token 数为主。预算上限只有管理员能改。"
       />

@@ -5,7 +5,8 @@ import ChatMessageBubble from './ChatMessageBubble'
 import FileMessage, { type FileMessageSender } from './FileMessage'
 import { type RoomFileEvent } from './FileEventCard'
 import { WorkingDots } from './Icons'
-import { ART, BUTLER_AVATAR_URL } from '../avatars'
+import { artProps, BUTLER_AVATAR_URL } from '../avatars'
+import { useResolvedTheme } from '../theme'
 import '../styles/message.css'
 import '../styles/timelineEvents.css'
 
@@ -309,6 +310,7 @@ export default function Timeline({
   identityFor,
 }: TimelineProps): React.ReactElement {
   const scrollRef = useRef<HTMLDivElement>(null)
+  const theme = useResolvedTheme()
 
   const resolveIdentity = identityFor ?? (() => FALLBACK_IDENTITY)
   const rows = useMemo(() => buildRows(items, events, resolveIdentity), [items, events, resolveIdentity])
@@ -324,7 +326,7 @@ export default function Timeline({
       <div className="timeline-column">
         {rows.length === 0 && (
           <div className="timeline-empty">
-            <img className="timeline-empty-plate" src={ART.emptyNewRoom} alt="" />
+            <img {...artProps('emptyNewRoom', theme, 'timeline-empty-plate')} alt="" />
             <h2 className="timeline-empty-title">还没有人说话</h2>
             <p className="timeline-empty-body">
               发第一条消息开始吧。需要 agent 干活时，用 <code>@agent</code> 交给管家安排。

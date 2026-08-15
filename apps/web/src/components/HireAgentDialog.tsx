@@ -13,6 +13,7 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import type { AgentMember } from '@shared/protocol'
 import { useApp } from '../store/AppContext'
+import Dropdown from './Dropdown'
 import * as agentApi from '../agentApi'
 import { groupModelChoices } from '../agentApi'
 import { IconClose } from './Icons'
@@ -120,21 +121,19 @@ export default function HireAgentDialog({ roomId, onClose, onHired }: HireAgentD
 
           <label className="cp-field">
             <span className="cp-field-label">模型</span>
-            <select className="cp-select" value={modelChoice} onChange={(e) => setModelChoice(e.target.value)}>
-              <option value="">跟随管家决定</option>
-              {modelGroups.map((group) => (
-                <optgroup
-                  key={group.providerId}
-                  label={`${group.providerName}${group.kind === 'subscription' ? '（订阅）' : ''}`}
-                >
-                  {group.items.map((m) => (
-                    <option key={`${m.providerId}::${m.model}`} value={`${m.providerId}::${m.model}`}>
-                      {m.model}
-                    </option>
-                  ))}
-                </optgroup>
-              ))}
-            </select>
+            <Dropdown
+              value={modelChoice}
+              onChange={setModelChoice}
+              placeholder="跟随管家决定"
+              options={[{ value: '', label: '跟随管家决定' }]}
+              groups={modelGroups.map((group) => ({
+                label: `${group.providerName}${group.kind === 'subscription' ? '（订阅）' : ''}`,
+                options: group.items.map((m) => ({
+                  value: `${m.providerId}::${m.model}`,
+                  label: m.model,
+                })),
+              }))}
+            />
           </label>
 
           {formError && <div className="cp-error">{formError}</div>}
