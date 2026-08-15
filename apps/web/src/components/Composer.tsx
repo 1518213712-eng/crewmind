@@ -5,21 +5,13 @@ import { useApp } from '../store/AppContext'
 import * as agentApi from '../agentApi'
 import ModelPicker from './ModelPicker'
 import ImageAnnotator from './ImageAnnotator'
-import { IconArrowUp, IconAt, IconCapture, IconPaperclip } from './Icons'
+import { IconArrowUp, IconAt, IconPaperclip } from './Icons'
 import { avatarUrlForId, butlerAvatarUrl } from '../avatars'
 import { fireSendBurst } from '../sendBurst'
 import { useResolvedTheme } from '../theme'
 import '../styles/composer.css'
 
 const MAX_TEXTAREA_HEIGHT = 220
-
-/**
- * 抓屏能力检测。Safari 早期版本、http（非 localhost）页面、以及内嵌 webview
- * 里都没有 `getDisplayMedia` —— 按 DESIGN 的规矩，用不了的按钮不该出现在
- * 界面上灰着，直接不渲染。
- */
-const CAN_CAPTURE_SCREEN =
-  typeof navigator !== 'undefined' && typeof navigator.mediaDevices?.getDisplayMedia === 'function'
 
 interface MentionCandidate {
   /** Includes the leading '@' — this is exactly what gets inserted into the text. */
@@ -266,7 +258,6 @@ export default function Composer(): React.ReactElement {
    * 带 file 载荷的真消息广播回来 —— 这里不需要任何乐观渲染，图会自己出现。
    */
   const [pendingImage, setPendingImage] = useState<Blob | null>(null)
-  const [captureError, setCaptureError] = useState<string | null>(null)
 
   /** 剪贴板里有图就拦下来进标注器；纯文本粘贴照常走浏览器默认行为。 */
   function handlePaste(e: React.ClipboardEvent<HTMLTextAreaElement>): void {
@@ -277,47 +268,8 @@ export default function Composer(): React.ReactElement {
       const blob = item.getAsFile()
       if (!blob) continue
       e.preventDefault()
-      setCaptureError(null)
       setPendingImage(blob)
       return
-    }
-  }
-
-  /**
-   * 抓屏：由**浏览器**弹出窗口/区域选择器（我们既不该也不能替用户选），
-   * 取到流之后只留一帧就立刻停掉轨道 —— 不停的话标签页上会一直挂着
-   * "正在共享屏幕"的指示，而我们要的只是一张图。
-   */
-  async function handleCaptureScreen(): Promise<void> {
-    setCaptureError(null)
-    let stream: MediaStream | null = null
-    try {
-      stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false })
-      const video = document.createElement('video')
-      video.srcObject = stream
-      video.muted = true
-      await video.play()
-      // 第一帧有时还是黑的（合成器还没送上来），等一帧再抓。
-      await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
-      const canvas = document.createElement('canvas')
-      canvas.width = video.videoWidth
-      canvas.height = video.videoHeight
-      const ctx = canvas.getContext('2d')
-      if (!ctx || !canvas.width || !canvas.height) throw new Error('没有抓到画面')
-      ctx.drawImage(video, 0, 0)
-      video.pause()
-      video.srcObject = null
-      const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob((b) => resolve(b), 'image/png'))
-      if (!blob) throw new Error('截屏失败')
-      setPendingImage(blob)
-    } catch (err) {
-      // 用户点了"取消"也会走到这里，那不是错误，不该报出来。
-      const name = err instanceof Error ? err.name : ''
-      if (name !== 'NotAllowedError' && name !== 'AbortError') {
-        setCaptureError(err instanceof Error ? err.message : String(err))
-      }
-    } finally {
-      stream?.getTracks().forEach((t) => t.stop())
     }
   }
 
@@ -397,18 +349,9 @@ export default function Composer(): React.ReactElement {
               >
                 <IconPaperclip size={17} />
               </button>
-              {CAN_CAPTURE_SCREEN && (
-                <button
-                  type="button"
-                  className="composer-icon-btn"
-                  onClick={() => void handleCaptureScreen()}
-                  disabled={uploading}
-                  title="截屏并标注"
-                  aria-label="截屏并标注"
-                >
-                  <IconCapture size={17} />
-                </button>
-              )}
+              {/* 抓屏按钮已撤（2026-08-16 用户决定）：getDisplayMedia 必弹"共享屏幕"
+                * 选择器，对"随手截一张"来说太重。截图主路径 = 系统截图工具 + 粘贴
+                * （paste 监听→标注编辑器，保留在上面的 handlePaste）。 */}
               <button
                 type="button"
                 className="composer-icon-btn"
@@ -419,7 +362,6 @@ export default function Composer(): React.ReactElement {
                 <IconAt size={17} />
               </button>
               {uploading && <span className="composer-uploading">上传中…</span>}
-              {captureError && <span className="composer-uploading">截屏失败：{captureError}</span>}
               <input ref={fileInputRef} type="file" className="composer-file-input" onChange={handleFileChange} />
             </div>
 
