@@ -106,6 +106,20 @@
  * 2. Provider quota
  * ========================================================================== */
 
+/* The page's grand-total line, folded into this card's header instead of
+   getting its own stat-card row. */
+.ac-quota-totals {
+  font-family: var(--font-sans);
+  font-size: var(--ui-sm);
+  color: var(--ink-secondary);
+}
+
+.ac-quota-totals strong {
+  font-family: var(--font-mono);
+  font-weight: var(--font-weight-normal);
+  color: var(--ink-primary);
+}
+
 .ac-quota-list {
   display: flex;
   flex-direction: column;

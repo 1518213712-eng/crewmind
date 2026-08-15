@@ -10,32 +10,61 @@
   display: block;
 }
 
+/*
+ * v2：任务卡是"贴在纸上的一张装置"，不是浮起的弹层 —— 所以用**无 blur 的
+ * 半透明暖白**（让纸纹透上来）+ 内高光 + 最轻一档 ambient。
+ * 它可能在消息流里出现几十张，开 blur 是不划算的（见性能纪律）。
+ */
 .task-card {
   position: relative;
   overflow: hidden;
-  background: var(--surface-raised);
-  border: 1px solid var(--rule-hairline);
+  background: var(--glass-2-bg);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-highlight), var(--shadow-ambient-sm);
   border-radius: var(--radius-card);
-  transition: border-color var(--transition-normal);
+  transition:
+    border-color var(--transition-normal),
+    box-shadow var(--dur-slow) var(--ease-out);
 }
 
 .task-card-expanded {
-  background: var(--surface-raised);
+  border-color: var(--glass-border-strong);
+  box-shadow: var(--glass-highlight), var(--shadow-ambient-md);
 }
 
 .task-card-error {
   border-color: var(--state-error);
 }
 
-/* 运行中：左侧一条细竖条呼吸。整张卡唯一的动效，也是 Clay 的少数合法用途 */
+/*
+ * 运行中：左侧一条细竖条呼吸 —— Clay 的少数合法用途之一。
+ * v2 升级：竖条本体保留呼吸，再叠一道**沿竖条向下缓慢流过的暖光**，
+ * 让"在动"这件事有方向感（3.2s 一轮，比呼吸慢，两者不同步才像活的）。
+ */
 .task-card-pulse {
   position: absolute;
   left: 0;
   top: 0;
   bottom: 0;
   width: 3px;
+  overflow: hidden;
   background: var(--color-clay);
   animation: cm-breathe 1.9s var(--ease-out) infinite;
+}
+
+.task-card-pulse::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 40%;
+  background: linear-gradient(
+    to bottom,
+    rgba(250, 249, 245, 0) 0%,
+    rgba(250, 249, 245, 0.85) 50%,
+    rgba(250, 249, 245, 0) 100%
+  );
+  animation: cm-pulse-travel 3.2s var(--ease-out) infinite;
 }
 
 /* ---- 头部：折叠时它就是那一行摘要 ---- */
@@ -246,7 +275,7 @@
   opacity: 0.85;
 }
 
-/* 已开跑但还没有第一条工具调用 */
+/* 已开跑但还没有第一条工具调用（骨架屏形态，其它面板仍在用） */
 .task-card-skeletons {
   display: flex;
   flex-direction: column;
@@ -262,6 +291,58 @@
 
 .task-card-skeleton-line-short {
   width: 38%;
+}
+
+/* ====================================================================
+ * 等待期的阶段指示行（DESIGN.md §7「等待的两个阶段」）
+ *   thinking —— 墨点晕开，安静，无方向
+ *   working  —— 暖光沿细线扫过，有方向
+ * ==================================================================== */
+
+.task-phase {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-1);
+  font-family: var(--font-sans);
+  font-size: var(--ui-md);
+  letter-spacing: var(--ui-tracking);
+  animation: cm-fade-in var(--dur-slow) var(--ease-out) both;
+}
+
+.task-phase-label {
+  color: var(--ink-secondary);
+}
+
+/* 思考期整体更淡：还没有结论的时候不该抢注意力 */
+.task-phase-thinking .task-phase-label {
+  color: var(--ink-tertiary);
+}
+
+/* 墨点用 Clay —— 沿用"运行中"这个既有语义，没有新增 Clay 用途 */
+.task-phase-ink {
+  color: var(--color-clay);
+}
+
+/* 处理中：一条 44px 的细轨，一道暖光在上面缓慢扫过 */
+.task-phase-sweep {
+  position: relative;
+  flex-shrink: 0;
+  width: 44px;
+  height: 3px;
+  border-radius: var(--radius-pill);
+  overflow: hidden;
+  background: var(--color-oat-warm);
+}
+
+.task-phase-sweep > i {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 40%;
+  border-radius: var(--radius-pill);
+  background: var(--color-clay);
+  animation: cm-sweep 2.2s var(--ease-out) infinite;
 }
 
 /* ---- 管家派单区块：特写卡（manilla 暖面） ---- */
@@ -453,17 +534,117 @@
   animation: cm-expand var(--dur-fast) var(--ease-out) both;
 }
 
+/* ====================================================================
+ * 工具调用 chip 流（v2.1「交互质感」）
+ * --------------------------------------------------------------------
+ * 一串连续的工具调用并成一条流式排布的 chip，而不是一行一个。
+ * 跑了二十步的任务因此只占三四行 —— 人一眼看见的是"做了什么形状的事"，
+ * 而不是一屏命令行。点一枚 chip 就地展开它的原始命令。
+ * chip 本体的材质在 global.css 的 .cm-chip；这里只管排布与两段字的分工。
+ * ==================================================================== */
+
+.task-step-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) 6px;
+  padding: var(--space-1) 0;
+}
+
+.task-tool-chip {
+  max-width: 100%;
+  min-width: 0;
+}
+
+/* 动作是无衬线（UI 语汇），对象是等宽（机器的东西）—— §3 的判据没变 */
+.task-tool-chip-verb {
+  flex-shrink: 0;
+  color: var(--ink-primary);
+}
+
+.task-tool-chip-object {
+  font-family: var(--font-mono);
+  font-size: var(--ui-xs);
+  color: var(--ink-tertiary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.task-tool-chip:hover:not(:disabled) .task-tool-chip-object {
+  color: var(--ink-secondary);
+}
+
+/* 展开的原始命令占满整行（chip 流是 flex-wrap，100% 宽度自然换行独占一行） */
+.task-tool-chip-raw {
+  flex: 0 0 100%;
+  margin-left: 0;
+  margin-right: 0;
+}
+
+/* ====================================================================
+ * 思考痕迹：「思考了 N 秒」
+ * ==================================================================== */
+
+.task-thinking-trace {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+  padding: var(--space-1) 0;
+}
+
+.task-thinking-chip {
+  color: var(--ink-tertiary);
+}
+
+.task-thinking-body {
+  margin: 0;
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-chip);
+  background: var(--surface-feature);
+  box-shadow: var(--ring-hairline);
+  /* 分析依据是内容（有人在解释一件事），不是机器产物 —— 所以是衬线 */
+  font-family: var(--font-serif);
+  font-size: var(--text-body-sm);
+  line-height: var(--line-height-normal);
+  color: var(--ink-secondary);
+  animation: cm-expand var(--dur-fast) var(--ease-out) both;
+}
+
 /* ---- 产出文件行 ---- */
 
 .task-step-file {
   flex-wrap: wrap;
   padding: var(--space-2) var(--space-1);
   border-top: 1px solid var(--rule-hairline);
+  border-radius: var(--radius-chip);
+  transition:
+    background var(--transition-crisp-md),
+    box-shadow var(--transition-crisp-md),
+    transform var(--transition-crisp-md);
+}
+
+/* 微浮起：产出物是这张卡里最值钱的东西，值得对指针有反应 */
+.task-step-file:hover {
+  background: var(--glass-1-bg);
+  box-shadow: var(--glass-highlight-soft), var(--shadow-ambient-sm);
+  transform: translateY(-1px);
 }
 
 .task-step-file-icon {
   flex-shrink: 0;
   color: var(--ink-secondary);
+}
+
+/*
+ * 文件类型徽章：按扩展名映射的方形小版画（见 avatars.ts 的 fileBadgeUrl）。
+ * 只有五类（文档/表格/幻灯/PDF/通用）—— 人在列表里要分辨的本来就只有这几种。
+ */
+.task-step-file-badge {
+  width: 26px;
+  height: 26px;
 }
 
 .task-step-file-name {
@@ -477,21 +658,14 @@
   min-width: 0;
 }
 
+/* 体积与版本走 .cm-chip-sm 的 chip 语言（形态在 global.css），
+   这里只补它们各自的语义色。 */
 .task-step-file-size {
-  font-family: var(--font-mono);
-  font-size: var(--ui-sm);
   color: var(--ink-tertiary);
 }
 
 .task-step-file-version-badge {
-  font-family: var(--font-mono);
-  font-size: var(--ui-xs);
-  border-radius: var(--radius-badge);
-  border: 1px solid var(--rule-hairline);
-  background: var(--color-oat-warm);
   color: var(--ink-secondary);
-  padding: 1px var(--space-2);
-  transition: background var(--transition-fast), color var(--transition-fast);
 }
 
 .task-step-file-version-badge:hover {
@@ -529,6 +703,26 @@
 .task-step-file-download:active,
 .task-step-file-handoff-btn:active {
   transform: translateY(1px);
+}
+
+/*
+ * 下载完成的微反馈：一圈暖色涟漪从按钮中心扩散一次就消失（约 0.5s）。
+ * 不弹 toast、不换文案 —— 东西到手了是件小事，反馈也该是小事。
+ * 失败时不打这个标记：没反馈就是没成功，界面不说谎。
+ */
+.task-step-file-download {
+  position: relative;
+  overflow: visible;
+}
+
+.task-download-done::after {
+  content: '';
+  position: absolute;
+  inset: -2px;
+  border-radius: inherit;
+  box-shadow: var(--ring-clay);
+  pointer-events: none;
+  animation: cm-ripple-out 520ms var(--ease-out) both;
 }
 
 .task-step-file-handoff-wrap {

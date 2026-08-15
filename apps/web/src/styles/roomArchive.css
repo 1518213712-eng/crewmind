@@ -135,11 +135,24 @@
 }
 
 .ra-empty {
-  padding: var(--space-2);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-2) var(--space-4);
+  text-align: center;
   font-family: var(--font-serif);
   font-size: var(--text-body-sm);
   line-height: var(--line-height-normal);
   color: var(--ink-tertiary);
+}
+
+/* 侧栏很窄，图版只占一小块 —— 空态是提示，不是展览 */
+.ra-empty-plate {
+  width: min(7.5rem, 60%);
+  border-radius: var(--radius-chip);
+  box-shadow: var(--ring-hairline), var(--shadow-ambient-sm);
+  opacity: 0.9;
 }
 
 .ra-error {

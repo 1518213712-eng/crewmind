@@ -301,6 +301,7 @@ export default function AdminProvidersPage(): React.ReactElement {
   return (
     <>
       <AdminPageHeader
+        art={ART.adminModelSupply}
         title="模型供给"
         lede="agent 能用哪些模型，由这里决定。API 供应商按 token 计费；订阅供应商用服务器本机上的 Claude Code / Codex 登录态，不需要 API key。"
         actions={

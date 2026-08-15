@@ -5,7 +5,8 @@ import { downloadFile } from '../api'
 import * as sharedFolderApi from '../sharedFolderApi'
 import { formatBytes, formatClock } from '../utils/format'
 import { ART } from '../avatars'
-import { IconClose, IconDocument, IconDownload, IconMore, IconPaperclip, IconTrash } from './Icons'
+import FileBadge from './FileBadge'
+import { IconClose, IconDownload, IconMore, IconPaperclip, IconTrash } from './Icons'
 import FilePreviewPane from './FilePreviewPane'
 import OfficeEditor from './OfficeEditor'
 import '../styles/filesPanel.css'
@@ -45,6 +46,8 @@ export default function FilesPanel({ roomId, onClose }: { roomId: string; onClos
   const [deleteTarget, setDeleteTarget] = useState<WorkspaceFile | null>(null)
   const [deleteBusy, setDeleteBusy] = useState(false)
   const [busyPath, setBusyPath] = useState<string | null>(null)
+  /** 刚下载完的那一行 —— 播一次到手的微反馈，1.2 秒后自动清掉。 */
+  const [downloadedPath, setDownloadedPath] = useState<string | null>(null)
 
   const [menuPath, setMenuPath] = useState<string | null>(null)
   const menuRef = useRef<HTMLDivElement | null>(null)
@@ -138,6 +141,10 @@ export default function FilesPanel({ roomId, onClose }: { roomId: string; onClos
     if (!token) return
     try {
       await downloadFile(token, file.downloadUrl, file.name)
+      // 到手了：给这一行打个短暂的标记，CSS 播一次暖色涟漪就收。
+      // 失败不打标记 —— 没反馈就是没成功，界面不说谎。
+      setDownloadedPath(file.relPath)
+      window.setTimeout(() => setDownloadedPath((p) => (p === file.relPath ? null : p)), 1200)
     } catch {
       // ignore — the button simply does nothing on failure
     }
@@ -328,16 +335,23 @@ export default function FilesPanel({ roomId, onClose }: { roomId: string; onClos
                 // open (see the wrapping condition above — one focused pane
                 // at a time keeps the app shell from overflowing), so there
                 // is never an "active" row to highlight here.
-                <div className="files-panel-item" key={file.relPath} onClick={() => openPreview(file)}>
-                  <div className="files-panel-item-icon" aria-hidden="true">
-                    <IconDocument size={18} />
-                  </div>
+                <div
+                  className={`files-panel-item${downloadedPath === file.relPath ? ' files-panel-item-downloaded' : ''}`}
+                  key={file.relPath}
+                  onClick={() => openPreview(file)}
+                >
+                  {/*
+                    文件终于有了长相：按扩展名映射到一张方形小版画（卷轴 / 账册 /
+                    画架 / 火漆印 / 卷角白纸），认不出的扩展名落到通用那张，
+                    永远有图、不会开天窗。见 avatars.ts 的 fileBadgeUrl。
+                  */}
+                  <FileBadge name={file.name} className="files-panel-item-badge" />
                   <div className="files-panel-item-main">
                     <div className="files-panel-item-name" title={file.relPath}>
                       {file.name}
                     </div>
                     <div className="files-panel-item-meta">
-                      {ext && <span className="files-panel-item-ext">{ext}</span>}
+                      {ext && <span className="cm-chip cm-chip-sm cm-chip-mono files-panel-item-ext">{ext}</span>}
                       <span>{formatBytes(file.size)}</span>
                       <span>{formatClock(file.mtime)}</span>
                       {locked && <span className="files-panel-lock-badge">{file.lock!.userName} 正在编辑</span>}

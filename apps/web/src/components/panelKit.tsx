@@ -11,28 +11,57 @@
 
 import React from 'react'
 import { ART } from '../avatars'
+import AmbientVideo from './AmbientMedia'
 import '../styles/panelKit.css'
 
 // ===========================================================================
 // Page chrome
 // ===========================================================================
 
+/**
+ * 后台每个分区的页头。
+ *
+ * `art` 是这个分区的题图（横幅，约 3:1）。它是**低调的横幅**，不是主视觉：
+ * 高度压到 ~104px、透明度 .82，标题压在它上面的一层暖色渐隐里 ——
+ * 目的是让八个分区一眼可辨（齿轮 / 信鸽 / 天平 / 工具箱 / 账册 / 蜂巢 /
+ * 肖像徽章 / 保险箱），而不是让人先看图再找标题。
+ *
+ * `video` 只给概览页一段（DESIGN.md §7「视频规则」：同屏最多一段）；
+ * 它一定和 `art` 同画幅，reduced-motion 下直接换回 `art`，版面纹丝不动。
+ */
 export function AdminPageHeader({
   title,
   lede,
   actions,
+  art,
+  video,
 }: {
   title: string
   lede?: React.ReactNode
   actions?: React.ReactNode
+  art?: string
+  video?: string
 }): React.ReactElement {
   return (
-    <header className="ac-page-header">
-      <div className="ac-page-heading">
-        <h1 className="ac-page-title">{title}</h1>
-        {lede && <p className="ac-page-lede">{lede}</p>}
+    <header className={`ac-page-header${art ? ' ac-page-header-art' : ''}`}>
+      {art && (
+        <div className="ac-page-banner" aria-hidden>
+          {video ? (
+            <AmbientVideo className="ac-page-banner-media" src={video} poster={art} />
+          ) : (
+            <img className="ac-page-banner-media" src={art} alt="" draggable={false} />
+          )}
+          {/* 暖色渐隐：题图往左侧淡出，标题才有地方站住 */}
+          <span className="ac-page-banner-scrim" />
+        </div>
+      )}
+      <div className="ac-page-header-row">
+        <div className="ac-page-heading">
+          <h1 className="ac-page-title">{title}</h1>
+          {lede && <p className="ac-page-lede">{lede}</p>}
+        </div>
+        {actions && <div className="ac-page-actions">{actions}</div>}
       </div>
-      {actions && <div className="ac-page-actions">{actions}</div>}
     </header>
   )
 }

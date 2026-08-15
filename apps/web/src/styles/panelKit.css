@@ -21,14 +21,64 @@
  * 1. Page chrome
  * ========================================================================== */
 
+/*
+ * 分区页头。原来是「标题 + lede + 动作」一行；v2 在它上面加了一条**低调的
+ * 分区题图横幅**（八张，一分区一张），让后台的八个分区一眼可辨。
+ * 外层由 flex 行改成纵向堆叠，标题那一行原样搬进 .ac-page-header-row。
+ */
 .ac-page-header {
   display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
+  flex-direction: column;
   gap: var(--space-5);
   padding-bottom: var(--space-5);
   border-bottom: 1px solid var(--rule-hairline);
   animation: cm-enter-up var(--dur-slow) var(--ease-out) both;
+}
+
+.ac-page-header-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-5);
+}
+
+/* ---- 分区题图横幅 ----
+ * 纪律：**它是横幅，不是主视觉**。
+ *   · 高度锁在 104px（窄屏 76px），永远不因图片比例变高；
+ *   · 透明度 .82 + 一层暖色渐隐，让它退到标题后面去；
+ *   · 概览页那一张是 6 秒循环视频，同画幅，reduced-motion 下换回静态图。
+ */
+.ac-page-banner {
+  position: relative;
+  height: 104px;
+  overflow: hidden;
+  border-radius: var(--radius-chip);
+  box-shadow: var(--ring-hairline), var(--glass-highlight-soft);
+  background: var(--color-oat-warm);
+}
+
+.ac-page-banner-media {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  /* 题图多为居中构图，偏上取景能留住器物本身而不是底部留白 */
+  object-position: center 42%;
+  opacity: 0.82;
+  animation: cm-media-in var(--dur-slow) var(--ease-out) both;
+}
+
+/* 左侧渐隐：给标题让出一块能站住的地方（题图本身也偏右构图） */
+.ac-page-banner-scrim {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(
+    100deg,
+    var(--surface-canvas) 0%,
+    rgba(240, 238, 230, 0.42) 42%,
+    rgba(240, 238, 230, 0) 78%
+  );
 }
 
 .ac-page-heading {
@@ -987,11 +1037,19 @@
  * ========================================================================== */
 
 @media (max-width: 900px) {
-  .ac-page-header,
+  .ac-page-header-row,
   .ac-card-header {
     flex-direction: column;
     align-items: stretch;
     gap: var(--space-3);
+  }
+
+  .ac-page-header {
+    gap: var(--space-4);
+  }
+
+  .ac-page-banner {
+    height: 76px;
   }
 
   .ac-page-actions,

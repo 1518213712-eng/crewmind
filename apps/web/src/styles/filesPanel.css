@@ -8,7 +8,9 @@
   flex-shrink: 0;
   height: 100%;
   border-left: 1px solid var(--rule-hairline);
-  background: var(--surface-raised);
+  /* 侧贴的面板：2 档玻璃，纸纹从半透明底下透上来。
+     它自己是滚动容器的父级，所以不开 blur（性能纪律）。 */
+  background: var(--glass-2-bg);
   display: flex;
   flex-direction: column;
   animation: cm-pop-in var(--dur-normal) var(--ease-out) both;
@@ -261,19 +263,66 @@
 
 /* ---- 文件行 ---- */
 
+/*
+ * 文件行：hover 微浮起（1px + 一层最轻的暖色 ambient）。
+ * 性能纪律 —— 这是可能几百行的列表，**行内不开 blur**，
+ * 半透明底 + ring 已经够了。
+ */
 .files-panel-item {
   position: relative;
   display: flex;
   align-items: flex-start;
-  gap: var(--space-2);
+  gap: var(--space-3);
   padding: var(--space-2) var(--space-2);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-chip);
   cursor: pointer;
-  transition: background var(--transition-fast);
+  box-shadow: 0 0 0 1px transparent;
+  transition:
+    background var(--transition-crisp-md),
+    box-shadow var(--transition-crisp-md),
+    transform var(--transition-crisp-md);
 }
 
 .files-panel-item:hover {
-  background: var(--color-oat-warm);
+  background: var(--glass-1-bg);
+  box-shadow: var(--ring-hairline), var(--shadow-ambient-sm);
+  transform: translateY(-1px);
+}
+
+.files-panel-item:active {
+  transform: translateY(0);
+}
+
+/*
+ * 文件类型徽章：按扩展名映射的方形小版画。
+ * 这是"文件长什么样子"这件事的答案 —— 一列灰色的通用文档图标里，
+ * 账册、画架、火漆印是能被一眼认出来的。
+ */
+.files-panel-item-badge {
+  width: 32px;
+  height: 32px;
+  transition:
+    box-shadow var(--transition-crisp),
+    transform var(--transition-crisp);
+}
+
+.files-panel-item:hover .files-panel-item-badge {
+  box-shadow: var(--ring), var(--shadow-ambient-sm);
+  transform: scale(1.03);
+}
+
+/*
+ * 下载完成的微反馈：一圈暖色涟漪扩散一次就没了（约 0.5s）。
+ * 不弹 toast —— 文件到手是件小事，反馈也该是小事。
+ */
+.files-panel-item-downloaded::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: var(--ring-clay);
+  pointer-events: none;
+  animation: cm-ripple-out 520ms var(--ease-out) both;
 }
 
 .files-panel-item-icon {
@@ -308,9 +357,10 @@
   color: var(--ink-tertiary);
 }
 
+/* 扩展名走 chip 语言（形态在 global.css 的 .cm-chip-sm） */
 .files-panel-item-ext {
-  font-family: var(--font-mono);
   color: var(--ink-tertiary);
+  text-transform: lowercase;
 }
 
 .files-panel-lock-badge {

@@ -11,7 +11,12 @@
   overflow-y: auto;
   overflow-x: hidden;
   padding: var(--space-6) var(--space-6) var(--space-4);
-  background: var(--surface-canvas);
+  /*
+   * 透明 —— 画布色与纸纹理由 body 提供。
+   * 性能纪律：这是全站最长的滚动容器，它自己**绝不开 backdrop-filter**，
+   * 行内元素（消息卡、文件行）也只用半透明底，不开 blur。
+   */
+  background: transparent;
 }
 
 .timeline-column {
@@ -191,6 +196,43 @@
   font-size: var(--ui-xs);
 }
 
+/*
+ * 「任务」章 —— agent 汇报旁边那枚链接印（见 utils/timeline.ts 任务四）。
+ * 一小片 1 档玻璃 + 直角徽标圆角，像盖在纸上的一枚印，不是一个按钮。
+ * 静止时几乎隐形，hover 才浮起来。
+ */
+.msg-task-stamp {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 6px;
+  border-radius: var(--radius-badge);
+  border: 1px solid var(--glass-border);
+  background: var(--glass-1-bg);
+  box-shadow: var(--glass-highlight-soft);
+  font-family: var(--font-sans);
+  font-size: var(--ui-xs);
+  letter-spacing: var(--ui-tracking-wide);
+  color: var(--ink-tertiary);
+  transition:
+    color var(--transition-fast),
+    border-color var(--transition-fast),
+    box-shadow var(--transition-fast),
+    transform var(--transition-fast);
+}
+
+.msg-task-stamp:hover {
+  color: var(--ink-primary);
+  border-color: var(--glass-border-strong);
+  box-shadow: var(--glass-highlight), var(--shadow-ambient-sm);
+  transform: translateY(-1px);
+}
+
+.msg-task-stamp:active {
+  transform: translateY(1px);
+  box-shadow: var(--glass-highlight-soft);
+}
+
 /* 正文永远是衬线 —— 这是整套设计的灵魂 */
 .msg-prose {
   font-family: var(--font-serif);
@@ -226,9 +268,16 @@
   align-items: flex-end;
 }
 
+/*
+ * 人类气泡：2 档玻璃的**无 blur 版**。
+ * 半透明暖白让底下的纸纹理透上来 + 1px 内高光 + 极轻的暖色 ambient，
+ * 已经足够"有厚度"；而在一条可能上千行的消息流里开 blur 是不可接受的开销。
+ * 这就是 v2 性能纪律里"长列表行内不用 blur"的样板。
+ */
 .msg-card {
-  background: var(--surface-raised);
-  border: 1px solid var(--rule-hairline);
+  background: var(--glass-2-bg);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-highlight), var(--shadow-ambient-sm);
   border-radius: var(--radius-card);
   padding: var(--space-3) var(--space-5);
 }
@@ -271,6 +320,19 @@
 
 .timeline-working-dots {
   color: var(--color-clay);
+}
+
+/*
+ * 思考阶段的墨点。Clay 是"运行中"这个状态的既有用法（DESIGN.md §1 表），
+ * 这里沿用同一个语义，没有新增 Clay 的用途。
+ */
+.timeline-working-ink {
+  color: var(--color-clay);
+}
+
+/* 思考期的整行更淡一档 —— 还没有结论的时候不该抢注意力 */
+.timeline-working-thinking .timeline-working-label {
+  color: var(--ink-tertiary);
 }
 
 .timeline-working-label {

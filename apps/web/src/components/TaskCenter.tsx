@@ -31,13 +31,27 @@ export function taskAnchorId(taskId: string): string {
 }
 
 /**
- * 滚到那张卡并短暂标记它。找不到锚点（例如那条任务的事件还没进这个房间的
- * 历史窗口）就什么也不做 —— 不假装跳成功了。
+ * 「请展开这张任务卡」的广播事件名。
+ *
+ * TaskCard 的展开状态是它自己的 local state，而跳转的发起方（任务中心、
+ * 群主流里最终回复旁边那枚「任务」章）都够不着它 —— 走 DOM CustomEvent 是
+ * 这里最轻的一条路：不动 store 的数据结构，也不用把折叠态提升到全局。
+ * 与 Composer 的 `crewmind:prefill` 是同一套做法。
+ */
+export const EXPAND_TASK_EVENT = 'crewmind:expand-task'
+
+/**
+ * 滚到那张卡、把它展开、并短暂标记它。找不到锚点（例如那条任务的事件还没进
+ * 这个房间的历史窗口）就什么也不做 —— 不假装跳成功了。
  */
 export function scrollToTask(taskId: string): boolean {
   const el = document.getElementById(taskAnchorId(taskId))
   if (!el) return false
-  el.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  // 先展开再滚：收起态的卡只有一行高，滚到"居中"会落在别的地方。
+  window.dispatchEvent(new CustomEvent(EXPAND_TASK_EVENT, { detail: { taskId } }))
+  requestAnimationFrame(() => {
+    el.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  })
   el.classList.add('task-anchor-flash')
   window.setTimeout(() => el.classList.remove('task-anchor-flash'), 1400)
   return true
@@ -140,7 +154,8 @@ export default function TaskCenter({ roomId, onClose }: TaskCenterProps): React.
 
         {loaded && tasks.length === 0 && (
           <div className="tc-empty">
-            <img className="tc-empty-plate" src={ART.loadingHourglass} alt="" />
+            {/* 悬空摆动的怀表 —— 比沙漏更贴"还没有事在计时"这个意思 */}
+            <img className="tc-empty-plate" src={ART.emptyTasks} alt="" />
             <div className="tc-empty-title">这个群还没派过活</div>
             <div className="tc-empty-body">
               在聊天里 <code>@agent</code> 说一句要做什么，管家会安排同事接手。

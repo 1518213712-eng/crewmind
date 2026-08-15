@@ -3,11 +3,15 @@
  * 侧栏底部是全站唯一一处深色反转面（#141413）——「工具」与「对话」的分界。
  */
 
+/*
+ * 外壳保持**背景透明**：画布色与纸纹理由 body / body::before 提供
+ * （global.css）。这里再刷一层画布色就会把纸盖住。
+ */
 .app-shell {
   height: 100%;
   display: flex;
   position: relative;
-  background: var(--surface-canvas);
+  background: transparent;
 }
 
 .sidebar-wrap {
@@ -18,7 +22,7 @@
   flex-direction: column;
   min-height: 0;
   border-right: 1px solid var(--rule-hairline);
-  background: var(--surface-canvas);
+  background: transparent;
 }
 
 .sidebar-wrap-rooms {
@@ -98,11 +102,27 @@
   width: min(30rem, 100%);
 }
 
+/*
+ * 空态图版框：固定 16:9，所以视频与它的静态替身换来换去时版面纹丝不动。
+ * 一圈暖色 ambient 让它像被放在纸上的一块玻璃底片，而不是贴上去的一张图。
+ */
 .app-empty-plate {
   display: block;
   width: 100%;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
   border-radius: var(--radius-card);
-  border: 1px solid var(--rule-hairline);
+  border: 1px solid var(--glass-border-strong);
+  box-shadow: var(--glass-highlight), var(--shadow-ambient-lg);
+  background: var(--color-oat-warm);
+}
+
+.app-empty-media {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  animation: cm-media-in var(--dur-slow) var(--ease-out) both;
 }
 
 .app-empty-title {

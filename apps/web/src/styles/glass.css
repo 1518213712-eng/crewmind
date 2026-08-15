@@ -1,0 +1,460 @@
+/*
+ * ============================================================================
+ * 纸上玻璃 —— 全站交互控件层（v2）
+ * ============================================================================
+ *
+ * 这个文件是 v2「纸上玻璃」的**应用层**：把 tokens.css 定义的三档玻璃、内高光
+ * 与暖色 ambient，一次性铺到全站已有的控件类名上（按钮、输入框、下拉、弹层、
+ * 抽屉、页签、开关、chip）。
+ *
+ * 为什么集中在一个文件而不是散进各自的组件 CSS：
+ *   · 材质是**一件事**。三档玻璃的手感必须全站一致，分散写迟早会漂。
+ *   · 各面板的 CSS 分属不同工期，逐个改动的 diff 面积远大于收益。
+ *   · 这里只改**材质**（底色 / 边 / 阴影 / 过渡），不动任何布局、尺寸、字号、
+ *     圆角与颜色语义 —— 那些仍归各自的文件管。
+ *
+ * 加载顺序：main.tsx 里放在最后一个 import，所以它稳定地压过组件 CSS。
+ * 新增控件时，把类名加进下面对应的分组，不要在组件文件里另起一套玻璃。
+ *
+ * 性能纪律见 DESIGN.md §12。一句话版本：
+ *   **只有"浮起来盖住别的东西"的层才配开 backdrop-filter；
+ *     长列表的行、滚动容器本身、行内小控件，一律只用半透明。**
+ */
+
+/* ============================================================================
+ * 一、浮起玻璃（3 档）—— 弹窗 / 抽屉 / 面板 / 下拉
+ * 这些是唯一允许开 blur 的一类：它们盖住了内容，磨砂让下面的字"化开"
+ * 而不是被一块硬板挡死。同屏一般只有 1-2 个同时存在。
+ * ==========================================================================*/
+
+.sp-panel,
+.cp-drawer,
+.cp-modal,
+.conflict-dialog,
+.conflict-dialog-toast,
+.ap-panel,
+.mp-panel,
+.ra-modal,
+.sch-form-panel,
+.sch-confirm-panel,
+.files-panel-delete-panel,
+.sidebar-delete-panel,
+.tc-panel,
+.ud-panel,
+.files-panel-item-menu,
+.sidebar-room-menu,
+.task-step-handoff-menu,
+.model-picker-menu,
+.ac-heat-tip {
+  background: var(--glass-3-bg);
+  border-color: var(--glass-border);
+  box-shadow: var(--glass-highlight), var(--shadow-ambient-lg);
+}
+
+@supports ((backdrop-filter: blur(4px)) or (-webkit-backdrop-filter: blur(4px))) {
+  .sp-panel,
+  .cp-drawer,
+  .cp-modal,
+  .conflict-dialog,
+  .conflict-dialog-toast,
+  .ap-panel,
+  .mp-panel,
+  .ra-modal,
+  .sch-form-panel,
+  .sch-confirm-panel,
+  .files-panel-delete-panel,
+  .sidebar-delete-panel,
+  .tc-panel,
+  .ud-panel,
+  .files-panel-item-menu,
+  .sidebar-room-menu,
+  .task-step-handoff-menu,
+  .model-picker-menu,
+  .ac-heat-tip {
+    -webkit-backdrop-filter: var(--glass-3-blur);
+    backdrop-filter: var(--glass-3-blur);
+  }
+}
+
+/*
+ * 遮罩：v1 是一层不透明度 .36 的墨色。v2 加一点点 blur ——
+ * 少到只是让背景"退焦"，而不是把界面糊掉（2px，不是 20px）。
+ * 遮罩与它上面的面板是同屏 blur 层数里最常见的一对，别再往里塞第三层。
+ */
+.sp-overlay,
+.cp-overlay,
+.cp-modal-overlay,
+.conflict-dialog-overlay,
+.ap-overlay,
+.mp-overlay,
+.ra-modal-overlay,
+.sch-overlay,
+.files-panel-delete-overlay,
+.sidebar-delete-overlay,
+.ud-overlay {
+  -webkit-backdrop-filter: blur(2px) saturate(115%);
+  backdrop-filter: blur(2px) saturate(115%);
+}
+
+/* 深色收尾带上的浮层（错误横幅）不玻璃化 —— 深色玻璃是另一种材质，
+   v2 不引入。它只补一层暖色 ambient，好让它真的"浮"在页面上。 */
+.error-banner {
+  box-shadow: var(--shadow-ambient-lg);
+}
+
+/* ============================================================================
+ * 二、抬起玻璃（2 档）—— 描边按钮
+ * 全站绝大多数按钮。静止时是一片极薄的暖雾，hover 才浮起来。
+ * 不开 blur：它们太多、太小，blur 的成本全花在看不见的地方。
+ * ==========================================================================*/
+
+.cp-btn-outline,
+.cr-hire,
+.conflict-dialog-btn,
+.file-preview-edit,
+.file-preview-download-btn,
+.files-panel-item-primary,
+.files-panel-delete-cancel,
+.mp-btn-outline,
+.office-editor-close,
+.ac-btn-outline,
+.room-header-btn,
+.ra-restore,
+.ra-btn-outline,
+.sch-btn-ghost,
+.sidebar-logout,
+.sidebar-delete-cancel,
+.task-card-cancel-btn,
+.task-card-retry-btn,
+.task-step-file-handoff-btn,
+.task-thread-toggle,
+.fe-download {
+  background: var(--glass-1-bg);
+  /*
+   * 描边改用 1px ring 而不是 border（v2.1「交互质感」）：ring 画在盒子外沿，
+   * 不占布局、不参与内外圆角计算，能和玻璃的 1px 内高光叠在一起而不打架，
+   * 边缘也更利落。原来的 border 留在原位但透明化，尺寸因此纹丝不动。
+   */
+  border-color: transparent;
+  box-shadow: var(--ring), var(--glass-highlight-soft);
+  /* 快一档：hover/active 的颜色、ring、底色 100-150ms 同步发生 */
+  transition:
+    background var(--transition-crisp),
+    color var(--transition-crisp),
+    box-shadow var(--transition-crisp),
+    transform var(--transition-crisp);
+}
+
+/*
+ * hover 的微浮起：抬 1px + ambient 上一档。
+ * 只改阴影与位移，**不改尺寸** —— 控件在 hover 时变大是廉价感的来源。
+ */
+.cp-btn-outline:hover:not(:disabled),
+.cr-hire:hover:not(:disabled),
+.conflict-dialog-btn:hover:not(:disabled),
+.file-preview-edit:hover:not(:disabled),
+.file-preview-download-btn:hover:not(:disabled),
+.files-panel-item-primary:hover:not(:disabled),
+.files-panel-delete-cancel:hover:not(:disabled),
+.mp-btn-outline:hover:not(:disabled),
+.office-editor-close:hover:not(:disabled),
+.ac-btn-outline:hover:not(:disabled),
+.room-header-btn:hover:not(:disabled),
+.ra-restore:hover:not(:disabled),
+.ra-btn-outline:hover:not(:disabled),
+.sch-btn-ghost:hover:not(:disabled),
+.sidebar-logout:hover:not(:disabled),
+.sidebar-delete-cancel:hover:not(:disabled),
+.task-card-cancel-btn:hover:not(:disabled),
+.task-card-retry-btn:hover:not(:disabled),
+.task-step-file-handoff-btn:hover:not(:disabled),
+.task-thread-toggle:hover:not(:disabled),
+.fe-download:hover:not(:disabled) {
+  box-shadow: var(--ring-ink), var(--glass-highlight), var(--shadow-ambient-sm);
+  transform: translateY(-1px);
+}
+
+/* 按下：沉回纸面，阴影收干净。三档按钮统一的 :active 手感。 */
+.cp-btn-outline:active:not(:disabled),
+.cr-hire:active:not(:disabled),
+.conflict-dialog-btn:active:not(:disabled),
+.file-preview-edit:active:not(:disabled),
+.file-preview-download-btn:active:not(:disabled),
+.files-panel-item-primary:active:not(:disabled),
+.files-panel-delete-cancel:active:not(:disabled),
+.mp-btn-outline:active:not(:disabled),
+.office-editor-close:active:not(:disabled),
+.ac-btn-outline:active:not(:disabled),
+.room-header-btn:active:not(:disabled),
+.ra-restore:active:not(:disabled),
+.ra-btn-outline:active:not(:disabled),
+.sch-btn-ghost:active:not(:disabled),
+.sidebar-logout:active:not(:disabled),
+.sidebar-delete-cancel:active:not(:disabled),
+.task-card-cancel-btn:active:not(:disabled),
+.task-card-retry-btn:active:not(:disabled),
+.task-step-file-handoff-btn:active:not(:disabled),
+.task-thread-toggle:active:not(:disabled),
+.fe-download:active:not(:disabled) {
+  transform: translateY(1px);
+  box-shadow: var(--ring);
+}
+
+/* 选中的页眉按钮（文件 / 任务已打开）保持"按住"的样子 */
+.room-header-btn-active,
+.room-header-btn-active:hover:not(:disabled) {
+  box-shadow: var(--ring-ink), inset 0 2px 5px rgba(var(--shadow-warm-rgb), 0.1);
+  transform: none;
+}
+
+/* ============================================================================
+ * 三、填充按钮（墨色实心 / Clay 主行动）
+ * 签名圆角（仅下两角）不变，只加内高光与 ambient —— 实心按钮也该有厚度。
+ * ==========================================================================*/
+
+.ap-submit,
+.cp-btn-solid,
+.files-panel-delete-confirm,
+.mp-btn-solid,
+.ac-btn-primary,
+.ac-btn-solid,
+.ra-btn-solid,
+.sch-btn-solid,
+.sidebar-new-room-submit,
+.sidebar-delete-confirm,
+.task-thread-send {
+  box-shadow: inset 0 1px 0 rgba(255, 253, 246, 0.14), var(--shadow-ambient-sm);
+  transition:
+    background var(--transition-fast),
+    color var(--transition-fast),
+    box-shadow var(--transition-fast),
+    transform var(--transition-fast),
+    opacity var(--transition-fast);
+}
+
+.ap-submit:hover:not(:disabled),
+.cp-btn-solid:hover:not(:disabled),
+.files-panel-delete-confirm:hover:not(:disabled),
+.mp-btn-solid:hover:not(:disabled),
+.ac-btn-primary:hover:not(:disabled),
+.ac-btn-solid:hover:not(:disabled),
+.ra-btn-solid:hover:not(:disabled),
+.sch-btn-solid:hover:not(:disabled),
+.sidebar-new-room-submit:hover:not(:disabled),
+.sidebar-delete-confirm:hover:not(:disabled),
+.task-thread-send:hover:not(:disabled) {
+  box-shadow: inset 0 1px 0 rgba(255, 253, 246, 0.2), var(--shadow-ambient-hover);
+  transform: translateY(-1px);
+}
+
+.ap-submit:active:not(:disabled),
+.cp-btn-solid:active:not(:disabled),
+.files-panel-delete-confirm:active:not(:disabled),
+.mp-btn-solid:active:not(:disabled),
+.ac-btn-primary:active:not(:disabled),
+.ac-btn-solid:active:not(:disabled),
+.ra-btn-solid:active:not(:disabled),
+.sch-btn-solid:active:not(:disabled),
+.sidebar-new-room-submit:active:not(:disabled),
+.sidebar-delete-confirm:active:not(:disabled),
+.task-thread-send:active:not(:disabled) {
+  transform: translateY(1px);
+  box-shadow: inset 0 1px 0 rgba(255, 253, 246, 0.12);
+}
+
+/* Clay 主行动玻璃化。全站的 Clay 用量一点没变 —— 变的只是材质。 */
+.ac-btn-primary:not(:disabled) {
+  background: var(--glass-clay-bg);
+  box-shadow: var(--glass-highlight-soft), var(--shadow-clay-ambient);
+}
+
+.ac-btn-primary:hover:not(:disabled) {
+  background: var(--glass-clay-bg-hover);
+  box-shadow: var(--glass-highlight), var(--shadow-clay-ambient), 0 0 0 4px rgba(217, 119, 87, 0.1);
+}
+
+/* ============================================================================
+ * 四、输入框 —— 下陷的玻璃槽
+ * 玻璃不只会浮起，也能是一块嵌在纸里的窗。输入区用**内阴影**表达下陷，
+ * 聚焦时换成暖光环。
+ * ==========================================================================*/
+
+.ap-input,
+.ac-principles-textarea,
+.cp-select,
+.join-input,
+.mp-search-input,
+.ac-textarea,
+.ac-tag-field,
+.sch-prompt-textarea,
+.sch-preset-option,
+.sidebar-new-room-input,
+.sp-input {
+  background: var(--glass-2-bg);
+  border-color: var(--glass-border);
+  box-shadow: inset 0 1px 2px rgba(var(--shadow-warm-rgb), 0.06);
+  transition:
+    border-color var(--transition-normal),
+    box-shadow var(--transition-normal),
+    background var(--transition-normal);
+}
+
+.ap-input:focus,
+.ac-principles-textarea:focus,
+.cp-select:focus,
+.mp-search-input:focus,
+.ac-textarea:focus,
+.ac-tag-field:focus-within,
+.sch-prompt-textarea:focus,
+.sidebar-new-room-input:focus,
+.sp-input:focus {
+  border-color: var(--glass-border-strong);
+  box-shadow: inset 0 1px 2px rgba(var(--shadow-warm-rgb), 0.05), var(--glass-focus-ring);
+}
+
+/* ============================================================================
+ * 五、页签 / 分段控件 / chip / 开关
+ * 1 档：最薄的一层雾。它们不盖任何东西，只是"可以点"的暗示。
+ * ==========================================================================*/
+
+.files-panel-tab,
+.mp-tab,
+.ac-segment-btn,
+.ac-chip,
+.task-butler-tag,
+.task-butler-badge,
+.sch-preset-option,
+.ac-preset {
+  transition:
+    background var(--transition-crisp),
+    color var(--transition-crisp),
+    box-shadow var(--transition-crisp),
+    transform var(--transition-crisp);
+}
+
+/* 展示型 chip：只用 ring，不加阴影 */
+.ac-chip,
+.task-butler-tag,
+.task-butler-badge {
+  border-color: transparent;
+  box-shadow: var(--ring-hairline);
+}
+
+/* 可点的分段 / 页签：hover 时 ring 加深与底色微变同步 */
+.ac-segment-btn:hover:not(:disabled),
+.files-panel-tab:hover:not(:disabled),
+.mp-tab:hover:not(:disabled),
+.ac-preset:hover:not(:disabled),
+.sch-preset-option:hover:not(:disabled) {
+  box-shadow: var(--ring);
+}
+
+.ac-segment-btn:active:not(:disabled),
+.files-panel-tab:active:not(:disabled),
+.mp-tab:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.files-panel-tab-active,
+.mp-tab-active,
+.ac-segment-btn[aria-pressed='true'],
+.ac-segment-btn.ac-segment-btn-active,
+.ac-preset-selected,
+.sch-preset-option[aria-pressed='true'] {
+  background: var(--glass-2-bg);
+  box-shadow: var(--ring-ink), var(--glass-highlight);
+}
+
+/* 开关轨道：玻璃槽 + 内阴影，滑块是一小片浮起的玻璃 */
+.ac-toggle-track,
+.sch-toggle-track {
+  box-shadow: inset 0 1px 2px rgba(var(--shadow-warm-rgb), 0.12);
+}
+
+.ac-toggle-track::after,
+.sch-toggle-thumb {
+  box-shadow: var(--glass-highlight), var(--shadow-ambient-sm);
+}
+
+/* ============================================================================
+ * 六、卡片
+ * 纸面上的普通卡片**不加阴影**（v1 铁律在这一层仍然有效），
+ * 只把不透明底换成半透明，让下面的纸纹透上来。
+ * ==========================================================================*/
+
+.ac-card,
+.ac-bucket-card,
+.fe-card {
+  background: var(--glass-2-bg);
+  border-color: var(--glass-border);
+  box-shadow: var(--glass-highlight-soft);
+}
+
+/* ============================================================================
+ * 六点五、空状态图版
+ * 每张空态插画都框成"放在纸上的一块玻璃底片"：发丝线 + 内高光 + 暖色 ambient。
+ * 空状态是界面停留时间最长的一屏之一，值得这一点点重量。
+ * ==========================================================================*/
+
+.timeline-empty-plate,
+.files-panel-empty-plate,
+.tc-empty-plate,
+.ac-empty-plate,
+.cr-empty-plate,
+.sp-empty-plate,
+.ac-denied-plate {
+  border-color: var(--glass-border-strong);
+  box-shadow: var(--glass-highlight), var(--shadow-ambient-md);
+}
+
+/* ============================================================================
+ * 七、系统降级
+ * 「减弱透明度」下所有玻璃退回实心暖面；厚度（内高光 + ambient）保留。
+ * ==========================================================================*/
+
+@media (prefers-reduced-transparency: reduce) {
+  .sp-panel,
+  .cp-drawer,
+  .cp-modal,
+  .conflict-dialog,
+  .conflict-dialog-toast,
+  .ap-panel,
+  .mp-panel,
+  .ra-modal,
+  .sch-form-panel,
+  .sch-confirm-panel,
+  .files-panel-delete-panel,
+  .sidebar-delete-panel,
+  .tc-panel,
+  .ud-panel,
+  .files-panel-item-menu,
+  .sidebar-room-menu,
+  .task-step-handoff-menu,
+  .model-picker-menu,
+  .ac-heat-tip,
+  .composer-box,
+  .msg-card,
+  .task-card,
+  .ac-card,
+  .ac-bucket-card,
+  .fe-card {
+    background: var(--surface-raised);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
+  .sp-overlay,
+  .cp-overlay,
+  .cp-modal-overlay,
+  .conflict-dialog-overlay,
+  .ap-overlay,
+  .mp-overlay,
+  .ra-modal-overlay,
+  .sch-overlay,
+  .files-panel-delete-overlay,
+  .sidebar-delete-overlay,
+  .ud-overlay {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}

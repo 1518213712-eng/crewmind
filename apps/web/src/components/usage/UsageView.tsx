@@ -6,10 +6,12 @@
  * them careless. The only thing that changes is `editable`, which decides
  * whether the budgets card offers a pencil.
  *
- * Reading order, deliberately: how much is left (quota) -> when it was spent
- * (calendar) -> who spent it (buckets) -> what the ceiling is (budgets). A
- * dashboard that opens with a ranked table answers a question nobody asked
- * first.
+ * Four blocks, deliberately in this order: how much is left (quota, with the
+ * grand total folded into its header) -> when it was spent (calendar) -> who
+ * spent it (member / room buckets) -> what the ceiling is (budgets). Per-model
+ * and per-agent breakdowns, and per-task counts, were cut: they're the kind of
+ * detail an operator drills into from logs, not what belongs on a page meant
+ * to be glanced at.
  *
  * Tokens lead, money follows. Subscription runtimes report `costUsd: null`,
  * which the server sums to 0 — printing "$0.0000" beside millions of tokens
@@ -17,7 +19,7 @@
  */
 
 import React, { useEffect, useMemo, useState } from 'react'
-import type { UsageBucket, UsageSummary } from '@shared/protocol'
+import type { UsageSummary } from '@shared/protocol'
 import { useApp } from '../../store/AppContext'
 import * as api from '../../api'
 import * as adminApi from '../../adminApi'
@@ -46,28 +48,18 @@ function rangeBounds(key: RangeKey): { since: number; until: number } {
   return { since: 0, until }
 }
 
-function totalTokens(usage: UsageBucket['usage']): number {
+function totalTokens(usage: UsageSummary['total']['usage']): number {
   return usage.inputTokens + usage.outputTokens + usage.cachedInputTokens
 }
-
-/**
- * The server carries per-agent attribution as an extra key on top of the frozen
- * protocol type (see apps/server/src/usage/store.ts). Reading it optionally
- * costs nothing and simply yields nothing on an older server.
- */
-type SummaryWithAgents = UsageSummary & { byAgent?: UsageBucket[] }
 
 function BucketTable({
   title,
   emptyLabel,
   buckets,
-  subscriptionKeys,
 }: {
   title: string
   emptyLabel: string
-  buckets: UsageBucket[]
-  /** Bucket keys whose provider bills a plan rather than tokens. */
-  subscriptionKeys?: Set<string>
+  buckets: UsageSummary['byUser']
 }): React.ReactElement {
   // Bars measure TOKENS. With a subscription provider in the mix a cost-scaled
   // chart is all zeroes and says nothing about who is consuming the server.
@@ -95,13 +87,7 @@ function BucketTable({
                   <div className="ac-bar-fill" style={{ width: `${pct}%` }} />
                 </div>
                 <div className="ac-bucket-row-meta">
-                  <span>{b.taskCount} 个任务</span>
-                  <CostValue
-                    costUsd={b.costUsd}
-                    estimated={b.costEstimated}
-                    subscription={subscriptionKeys?.has(b.key)}
-                    hasUsage={b.taskCount > 0}
-                  />
+                  <CostValue costUsd={b.costUsd} estimated={b.costEstimated} hasUsage={b.taskCount > 0} />
                 </div>
               </li>
             )
@@ -149,7 +135,7 @@ export default function UsageView({
   const { state, actions } = useApp()
   const token = state.token
 
-  const [summary, setSummary] = useState<SummaryWithAgents | null>(null)
+  const [summary, setSummary] = useState<UsageSummary | null>(null)
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState<string | null>(null)
 
@@ -177,7 +163,7 @@ export default function UsageView({
     api
       .getUsageSummary(token, since, until)
       .then(({ summary: s }) => {
-        if (!cancelled) setSummary(s as SummaryWithAgents)
+        if (!cancelled) setSummary(s)
       })
       .catch((err: unknown) => {
         if (!cancelled) setLoadError(err instanceof Error ? err.message : String(err))
@@ -216,7 +202,17 @@ export default function UsageView({
 
   const total = summary?.total
   const grandTokens = total ? totalTokens(total.usage) : 0
-  const hasSubscriptionUsage = (summary?.byProvider ?? []).some((b) => subscriptionProviderIds.has(b.key))
+
+  // Folded into the quota card's header instead of a standalone stat-card row —
+  // one line, not a whole block, for the number that used to lead the page.
+  const totalsNote =
+    total && total.taskCount > 0 ? (
+      <>
+        {RANGE_LABELS[rangeKey]}共 <strong>{formatTokens(grandTokens)}</strong> tokens
+        {' · '}
+        <CostValue costUsd={total.costUsd} estimated={total.costEstimated} hasUsage />
+      </>
+    ) : undefined
 
   // Local fallback for the quota card while `GET /api/usage/quota` is missing.
   const quotaFallback: QuotaFallback[] = useMemo(() => {
@@ -231,7 +227,7 @@ export default function UsageView({
 
   return (
     <>
-      <ProviderQuotaCard fallback={quotaFallback} />
+      <ProviderQuotaCard fallback={quotaFallback} totalsNote={totalsNote} />
 
       <AdminCard
         title="每日用量"
@@ -252,7 +248,7 @@ export default function UsageView({
       </AdminCard>
 
       <AdminCard
-        title="总量"
+        title="分组统计"
         hint={RANGE_LABELS[rangeKey]}
         actions={<RangePicker value={rangeKey} onChange={onRangeChange} />}
       >
@@ -265,67 +261,13 @@ export default function UsageView({
             art={ART.emptySearch}
           />
         )}
-        {!loading && total && total.taskCount > 0 && (
-          <>
-            <div className="ac-stat-grid">
-              <div className="ac-stat ac-stat-lead">
-                <span className="ac-stat-label">总 tokens</span>
-                <span className="ac-stat-value">{formatTokens(grandTokens)}</span>
-              </div>
-              <div className="ac-stat">
-                <span className="ac-stat-label">任务数</span>
-                <span className="ac-stat-value">{total.taskCount}</span>
-              </div>
-              <div className="ac-stat">
-                <span className="ac-stat-label">输入</span>
-                <span className="ac-stat-value">{formatTokens(total.usage.inputTokens)}</span>
-              </div>
-              <div className="ac-stat">
-                <span className="ac-stat-label">输出</span>
-                <span className="ac-stat-value">{formatTokens(total.usage.outputTokens)}</span>
-              </div>
-              <div className="ac-stat">
-                <span className="ac-stat-label">缓存命中</span>
-                <span className="ac-stat-value">{formatTokens(total.usage.cachedInputTokens)}</span>
-              </div>
-              <div className="ac-stat">
-                <span className="ac-stat-label">按量成本</span>
-                <span className="ac-stat-value ac-stat-value-cost">
-                  <CostValue costUsd={total.costUsd} estimated={total.costEstimated} hasUsage />
-                </span>
-              </div>
-            </div>
-            {total.costEstimated && (
-              <Note>
-                成本里含有<strong>估算值</strong>：服务端用本地价格表折算了部分模型，标「约」的数字与厂商账单可能有出入。
-              </Note>
-            )}
-            {hasSubscriptionUsage && (
-              <Note>
-                这段时间里有订阅供应商的用量。订阅按套餐结算，不产生按 token 的成本，所以它们在成本栏写「订阅额度」；
-                服务端没有价格表的模型写「未计价」。两种都不是 0 —— 要判断消耗，看 token 数。
-              </Note>
-            )}
-          </>
+        {!loading && total && total.taskCount > 0 && summary && (
+          <div className="ac-bucket-grid">
+            <BucketTable title="按成员" emptyLabel="暂无数据" buckets={summary.byUser} />
+            <BucketTable title="按群聊" emptyLabel="暂无数据" buckets={summary.byRoom} />
+          </div>
         )}
       </AdminCard>
-
-      {!loading && total && total.taskCount > 0 && summary && (
-        <div className="ac-bucket-grid">
-          <BucketTable title="按成员" emptyLabel="暂无数据" buckets={summary.byUser} />
-          <BucketTable title="按群聊" emptyLabel="暂无数据" buckets={summary.byRoom} />
-          <BucketTable
-            title="按供应商"
-            emptyLabel="暂无数据"
-            buckets={summary.byProvider}
-            subscriptionKeys={subscriptionProviderIds}
-          />
-          <BucketTable title="按模型" emptyLabel="暂无数据" buckets={summary.byModel} />
-          {summary.byAgent && summary.byAgent.length > 0 && (
-            <BucketTable title="按 agent" emptyLabel="暂无数据" buckets={summary.byAgent} />
-          )}
-        </div>
-      )}
 
       <BudgetsCard editable={editable} memberOptions={summary?.byUser ?? []} />
     </>

@@ -8,7 +8,8 @@
   display: flex;
   flex-direction: column;
   min-width: 0;
-  background: var(--surface-canvas);
+  /* 透明：画布色与纸纹理由 body 提供（global.css） */
+  background: transparent;
 }
 
 .room-header {
@@ -20,7 +21,14 @@
   gap: var(--space-4);
   padding: var(--space-3) var(--space-6);
   border-bottom: 1px solid var(--rule-hairline);
-  background: var(--surface-canvas);
+  /*
+   * 页眉是一条 1 档玻璃带 —— 内容从它底下滚过去时会被磨砂化开，
+   * 而不是被一块硬板切断。全站少数几个常驻 blur 层之一（见性能纪律）。
+   */
+  background: var(--glass-1-bg);
+  -webkit-backdrop-filter: var(--glass-2-blur);
+  backdrop-filter: var(--glass-2-blur);
+  box-shadow: var(--glass-highlight-soft);
 }
 
 .room-header-title {

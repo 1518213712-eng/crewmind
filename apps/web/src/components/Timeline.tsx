@@ -148,13 +148,17 @@ interface TimelineProps {
    * 带 taskId 的事件已经被 buildTimeline 收进 items 里的任务卡了。
    */
   events?: AgentEvent[]
-  /** 例如「小云正在工作…」。为 null 时不显示尾部指示行。 */
-  workingLabel?: string | null
+  /**
+   * 尾部等待指示。`phase` 决定用哪种动画语汇：
+   * thinking = 墨点晕开（安静），working = 暖光扫过（有方向）。
+   * 为 null 时整行不出现。
+   */
+  working?: { phase: 'thinking' | 'working'; label: string } | null
 }
 
 const NO_EVENTS: AgentEvent[] = []
 
-export default function Timeline({ items, events = NO_EVENTS, workingLabel }: TimelineProps): React.ReactElement {
+export default function Timeline({ items, events = NO_EVENTS, working }: TimelineProps): React.ReactElement {
   const scrollRef = useRef<HTMLDivElement>(null)
 
   const rows = useMemo(() => buildRows(items, events), [items, events])
@@ -163,7 +167,7 @@ export default function Timeline({ items, events = NO_EVENTS, workingLabel }: Ti
     const el = scrollRef.current
     if (!el) return
     el.scrollTop = el.scrollHeight
-  }, [rows.length, workingLabel])
+  }, [rows.length, working?.label])
 
   return (
     <div className="timeline" ref={scrollRef}>
@@ -172,6 +176,8 @@ export default function Timeline({ items, events = NO_EVENTS, workingLabel }: Ti
           <div className="timeline-empty">
             <img className="timeline-empty-plate" src={ART.emptyNewRoom} alt="" />
             <h2 className="timeline-empty-title">还没有人说话</h2>
+            {/* 装饰花纹：全屏就这一处，压在标题与说明之间当分隔（DESIGN.md §8「花纹纪律」） */}
+            <img className="cm-ornament" src={ART.ornamentDivider} alt="" aria-hidden />
             <p className="timeline-empty-body">
               发第一条消息开始吧。需要 agent 干活时，用 <code>@agent</code> 交给管家安排。
             </p>
@@ -201,10 +207,19 @@ export default function Timeline({ items, events = NO_EVENTS, workingLabel }: Ti
           )
         })}
 
-        {workingLabel && (
-          <div className="timeline-working" role="status">
-            <WorkingDots className="timeline-working-dots" />
-            <span className="timeline-working-label">{workingLabel}</span>
+        {working && (
+          <div className={`timeline-working timeline-working-${working.phase}`} role="status">
+            {working.phase === 'thinking' ? (
+              // 墨点晕开：一滴墨化开又收拢。等思考的时候，界面该安静。
+              <span className="cm-ink timeline-working-ink" aria-hidden>
+                <i />
+                <i />
+                <b />
+              </span>
+            ) : (
+              <WorkingDots className="timeline-working-dots" />
+            )}
+            <span className="timeline-working-label">{working.label}</span>
           </div>
         )}
       </div>

@@ -11,7 +11,8 @@ import SearchPanel from './SearchPanel'
 import { IconGauge, IconSearch, IconUsers } from './Icons'
 import { IconAdmin } from './admin/icons'
 import { goToAdmin } from './admin/adminRoute'
-import { ART } from '../avatars'
+import { ART, MOTION } from '../avatars'
+import AmbientVideo from './AmbientMedia'
 import '../styles/layout.css'
 import '../styles/searchPanel.css'
 
@@ -93,9 +94,20 @@ export default function MainLayout(): React.ReactElement {
           <RoomView key={state.currentRoomId!} roomId={state.currentRoomId!} />
         ) : (
           <div className="app-empty">
+            {/*
+              空态是这个界面停留时间最长的一屏（还没选群的时候），
+              所以它值得一段会呼吸的画面：放大镜下细尘缓慢浮动，6 秒循环。
+              画幅 1:1，框是 16:9，用 object-fit: cover 裁 —— 氛围镜头怎么裁都成立。
+              poster / reduced-motion 替身是原来那张 empty-room（正好 16:9，
+              退化时版面纹丝不动）。见 AmbientMedia.tsx 的四条视频规则。
+            */}
             <figure className="app-empty-figure">
-              <img className="app-empty-plate" src={ART.emptyRoom} alt="" />
+              <div className="app-empty-plate">
+                <AmbientVideo className="app-empty-media" src={MOTION.empty} poster={ART.emptyRoom} />
+              </div>
             </figure>
+            {/* 装饰花纹：这一屏唯一的一处点缀，在图版与标题之间当分隔 */}
+            <img className="cm-ornament" src={ART.ornamentDivider} alt="" aria-hidden />
             {currentRoomHidden ? (
               <>
                 <h2 className="app-empty-title">你已退出该群聊</h2>

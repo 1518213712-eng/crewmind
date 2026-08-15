@@ -4,6 +4,8 @@ import { AGENT_SENDER_ID } from '@shared/protocol'
 import { useApp } from '../store/AppContext'
 import { formatTime } from '../utils/format'
 import { avatarUrlForId, BUTLER_AVATAR_URL, humanInitial } from '../avatars'
+import { scrollToTask } from './TaskCenter'
+import { IconTask } from './Icons'
 
 interface ChatMessageBubbleProps {
   message: ChatMessage
@@ -12,6 +14,27 @@ interface ChatMessageBubbleProps {
    * 头像与名字由该组的首条承担（Timeline 负责判断）。
    */
   startsGroup?: boolean
+}
+
+/**
+ * 「任务」章 —— agent 的汇报旁边那枚链接印。
+ *
+ * 汇报本身已经是群里的一句正常发言（见 utils/timeline.ts 的 isAgentReport），
+ * 过程留在任务卡里；这枚章就是两者之间唯一的那根线。
+ * 找不到卡（事件已滚出历史窗口）时什么也不做，不假装跳成功。
+ */
+function TaskStamp({ taskId }: { taskId: string }): React.ReactElement {
+  return (
+    <button
+      type="button"
+      className="msg-task-stamp"
+      onClick={() => scrollToTask(taskId)}
+      title="查看这项任务的过程"
+    >
+      <IconTask size={11} />
+      任务
+    </button>
+  )
 }
 
 /**
@@ -52,6 +75,12 @@ export default function ChatMessageBubble({ message, startsGroup = true }: ChatM
               <span className="msg-meta-name">{message.senderName}</span>
               <span className="msg-meta-role">{isButler ? '管家' : 'AGENT'}</span>
               <span className="msg-meta-time">{formatTime(message.createdAt)}</span>
+              {/*
+                这条发言是某个任务的产物 —— 盖一枚小小的「任务」章，点开对应的
+                任务卡看过程。章是元信息（无衬线小字），不是按钮，所以放在
+                名字/时间那一行，而不是正文下面另起一块。
+              */}
+              {message.taskId && <TaskStamp taskId={message.taskId} />}
             </div>
           )}
           <div className="msg-prose">{message.text}</div>

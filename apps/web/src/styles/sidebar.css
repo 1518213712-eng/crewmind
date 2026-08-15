@@ -9,7 +9,8 @@
   min-height: 0;
   display: flex;
   flex-direction: column;
-  background: var(--surface-canvas);
+  /* 透明：画布色与纸纹理由 body 提供（global.css），侧栏只保留自己的边线 */
+  background: transparent;
 }
 
 /* ---- 头部：身份与连接状态 ---- */

@@ -143,7 +143,14 @@ function QuotaRow({ quota }: { quota: ProviderQuota }): React.ReactElement {
   )
 }
 
-export default function ProviderQuotaCard({ fallback }: { fallback: QuotaFallback[] }): React.ReactElement {
+export default function ProviderQuotaCard({
+  fallback,
+  totalsNote,
+}: {
+  fallback: QuotaFallback[]
+  /** The page's grand-total line — folded in here instead of its own stat-card row. */
+  totalsNote?: React.ReactNode
+}): React.ReactElement {
   const { state } = useApp()
   const token = state.token
 
@@ -180,6 +187,7 @@ export default function ProviderQuotaCard({ fallback }: { fallback: QuotaFallbac
 
   return (
     <AdminCard title="供应商额度" hint="用了多少、还剩多少。剩余额度直接来自厂商，我们不做推算。">
+      {totalsNote && <p className="ac-quota-totals">{totalsNote}</p>}
       {loading && <SkeletonRows rows={2} />}
 
       {!loading && quotas && quotas.length > 0 && (

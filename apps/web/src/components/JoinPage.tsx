@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react'
 import * as api from '../api'
 import { useApp } from '../store/AppContext'
-import { ART } from '../avatars'
+import { ART, MOTION } from '../avatars'
+import AmbientVideo from './AmbientMedia'
 import '../styles/join.css'
 
 type Tab = 'login' | 'register'
@@ -69,10 +70,17 @@ export default function JoinPage(): React.ReactElement {
 
   return (
     <div className="join-page">
-      {/* 左半幅是博物学标本图版，右半幅才是表单 ——
-          第一屏就把"这是一份研究笔记"说清楚。窄窗口下图版隐藏。 */}
+      {/*
+        左半幅是主视觉，右半幅才是表单 —— 第一屏就把"这是一份研究笔记"说清楚。
+        v2：静态图版换成 6 秒环境循环（标本与蕨叶上的光影缓慢浮动），
+        poster / reduced-motion 替身是同画幅的 hero-login-alt-banner。
+        窄窗口（≤860px）下整幅隐藏。全站同屏只允许一段视频，这就是登录页的那一段。
+      */}
       <figure className="join-plate" aria-hidden>
-        <img className="join-plate-img" src={ART.heroLogin} alt="" />
+        <div className="join-plate-frame">
+          <AmbientVideo className="join-plate-media" src={MOTION.login} poster={ART.heroLoginBanner} />
+        </div>
+        <img className="join-plate-ornament" src={ART.ornamentDivider} alt="" />
         <figcaption className="join-plate-caption">Crewmind · 自托管团队 agent 工作台</figcaption>
       </figure>
 

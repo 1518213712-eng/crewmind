@@ -6,7 +6,7 @@ import type { ArchivedRoom } from '../api'
 import * as agentApi from '../agentApi'
 import { IconChevronRight, IconMore, IconTrash, IconUsers } from './Icons'
 import { IconArchiveBox, IconRestore } from './CollabIcons'
-import { humanInitial } from '../avatars'
+import { ART, humanInitial } from '../avatars'
 import { formatClock } from '../utils/format'
 import '../styles/sidebar.css'
 import '../styles/roomArchive.css'
@@ -334,7 +334,11 @@ export default function RoomList({ hiddenRoomIds, onManageMembers }: RoomListPro
             )}
             {archivedError && <div className="ra-error">{archivedError}</div>}
             {archivedLoaded && !archivedError && archivedRooms.length === 0 && (
-              <div className="ra-empty">没有已归档的群聊。删除掉的群会出现在这里，随时可以恢复。</div>
+              <div className="ra-empty">
+                {/* 火漆封缄的木箱 —— 归档不是删除，箱子还在，随时能撬开 */}
+                <img className="ra-empty-plate" src={ART.emptyArchived} alt="" />
+                <span>没有已归档的群聊。删除掉的群会出现在这里，随时可以恢复。</span>
+              </div>
             )}
             {archivedRooms.map((room) => (
               <div className="ra-row" key={room.id}>

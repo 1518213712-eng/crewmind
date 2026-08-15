@@ -28,6 +28,33 @@ body {
   text-rendering: optimizeLegibility;
 }
 
+/*
+ * 画布纸纹理 —— 全站**唯一**的一层，若隐若现。
+ *
+ * 挂在 body::before（fixed，纸不跟着内容滚）而不是 background-image，
+ * 是为了用 opacity 独立控制强度；multiply 只压暗纤维，不改变色相。
+ * 应用外壳（.app-shell / .sidebar-wrap / 后台 / 登录页根）因此必须保持
+ * 背景透明，让这层纸透上来 —— 谁把画布色又刷回去，谁就把纸盖住了。
+ * 一层 fixed 合成层，零滚动开销。
+ */
+body::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background-image: var(--texture-parchment-light);
+  background-size: var(--texture-tile-size) var(--texture-tile-size);
+  background-repeat: repeat;
+  mix-blend-mode: multiply;
+  opacity: 0.3;
+}
+
+#root {
+  position: relative;
+  z-index: 1;
+}
+
 h1,
 h2,
 h3,
@@ -130,8 +157,213 @@ textarea:focus-visible {
 }
 
 /* ====================================================================
+ * 玻璃层工具类（v2「纸上玻璃」）
+ * --------------------------------------------------------------------
+ * 组件优先用这三个类，而不是自己拼 rgba + backdrop-filter。
+ * 数值全部来自 tokens.css 的 --glass-* / --shadow-ambient-*。
+ *
+ * 性能纪律（硬要求，见 DESIGN.md §12）：
+ *   · 同屏 backdrop-filter 层数 ≤ 6；一个弹层只在最外层开一次 blur，
+ *     内部子元素一律不再开。
+ *   · **长列表的行内绝不开 blur**（消息、文件行、任务步骤、成员行、
+ *     搜索结果、热力图格子）。行只用半透明底 + 发丝线。
+ *   · 滚动容器自身不开 blur。
+ * ==================================================================== */
+
+.cm-glass-1,
+.cm-glass-2,
+.cm-glass-3 {
+  border: 1px solid var(--glass-border);
+  /* 不支持 backdrop-filter 时的兜底：直接落到不透明的抬起面 */
+  background: var(--surface-raised);
+}
+
+@supports ((backdrop-filter: blur(4px)) or (-webkit-backdrop-filter: blur(4px))) {
+  .cm-glass-1 {
+    background: var(--glass-1-bg);
+    -webkit-backdrop-filter: var(--glass-1-blur);
+    backdrop-filter: var(--glass-1-blur);
+  }
+
+  .cm-glass-2 {
+    background: var(--glass-2-bg);
+    -webkit-backdrop-filter: var(--glass-2-blur);
+    backdrop-filter: var(--glass-2-blur);
+  }
+
+  .cm-glass-3 {
+    background: var(--glass-3-bg);
+    -webkit-backdrop-filter: var(--glass-3-blur);
+    backdrop-filter: var(--glass-3-blur);
+  }
+}
+
+.cm-glass-1 {
+  box-shadow: var(--glass-highlight-soft);
+}
+
+.cm-glass-2 {
+  box-shadow: var(--glass-highlight), var(--shadow-ambient-sm);
+}
+
+.cm-glass-3 {
+  box-shadow: var(--glass-highlight), var(--shadow-ambient-lg);
+}
+
+/*
+ * 玻璃下衬的纸纹理：贴在玻璃层内侧，比画布那层更淡（.16），
+ * 让磨砂后面透出的是"纸"而不是一片糊色。只给 2/3 档 —— 1 档太薄，看不出来。
+ */
+.cm-glass-2::before,
+.cm-glass-3::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  border-radius: inherit;
+  background-image: var(--texture-parchment-light);
+  background-size: var(--texture-tile-size) var(--texture-tile-size);
+  mix-blend-mode: multiply;
+  opacity: 0.16;
+}
+
+/* ====================================================================
+ * chip —— 行内小控件的统一语言（v2.1「交互质感」）
+ * --------------------------------------------------------------------
+ * 紧凑内距 + 小圆角 + **1px ring 描边（不是 border）** + 快过渡。
+ * 用在：工具调用步骤、筛选器、页签、状态小标、行内动作。
+ *
+ * 三点纪律：
+ *   · 只用 ring，**不加阴影** —— 行内元素可能几十个，阴影既贵又脏。
+ *   · 过渡 100-150ms、--ease-crisp，比页面级动效快一档：按下要有"啪"的一声。
+ *   · hover 时 ring 加深与底色微变**同时**发生，不做先后。
+ * ==================================================================== */
+
+.cm-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--chip-pad-y) var(--chip-pad-x);
+  border: none;
+  border-radius: var(--radius-chip);
+  background: var(--glass-1-bg);
+  box-shadow: var(--ring-hairline);
+  font-family: var(--font-sans);
+  font-size: var(--chip-font);
+  letter-spacing: var(--ui-tracking);
+  line-height: 1.5;
+  color: var(--ink-secondary);
+  white-space: nowrap;
+  transition:
+    background var(--transition-crisp),
+    color var(--transition-crisp),
+    box-shadow var(--transition-crisp),
+    transform var(--transition-crisp);
+}
+
+/* 可点的 chip 才有 hover / active；纯展示的 chip 加 .cm-chip-static */
+button.cm-chip:hover:not(:disabled),
+a.cm-chip:hover {
+  background: var(--glass-2-bg);
+  box-shadow: var(--ring);
+  color: var(--ink-primary);
+}
+
+button.cm-chip:active:not(:disabled),
+a.cm-chip:active {
+  transform: translateY(1px);
+}
+
+button.cm-chip:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* 更小的一档：状态小标、体积/版本这类附注 */
+.cm-chip-sm {
+  padding: var(--chip-pad-y-sm) var(--chip-pad-x-sm);
+  border-radius: var(--radius-chip-sm);
+  font-size: var(--ui-xs);
+}
+
+/* 筛选器 / 切换：胶囊形，和方角的动作 chip 一眼分得开 */
+.cm-chip-pill {
+  border-radius: var(--radius-pill);
+}
+
+/* 被选中的 chip：底色抬到 2 档 + ring 换墨色，不引入新颜色 */
+.cm-chip-on,
+button.cm-chip-on:hover:not(:disabled) {
+  background: var(--glass-2-bg);
+  box-shadow: var(--ring-ink);
+  color: var(--ink-primary);
+}
+
+/*
+ * 装饰花纹（枝叶分隔线）—— 克制点缀的统一形态。
+ *
+ * 纪律（DESIGN.md §8「花纹纪律」）：**一屏最多一处**，只出现在
+ * 标题下 / 分隔位 / 空态里，永远不进列表、不进控件、不做背景。
+ * multiply + 低透明度把素材自带的纸底融掉，只留下枝叶的墨线。
+ */
+.cm-ornament {
+  display: block;
+  width: min(15rem, 55%);
+  margin: calc(var(--space-1) * -1) auto var(--space-1);
+  opacity: 0.42;
+  mix-blend-mode: multiply;
+  user-select: none;
+  pointer-events: none;
+}
+
+/*
+ * 文件类型徽章的裁切壳（配 components/FileBadge.tsx）。
+ * 素材四周有约 15% 的羊皮纸留白，直接缩小主体会认不出 ——
+ * 外层裁切、内层放大 1.24 倍填满。尺寸由使用处的类决定。
+ */
+.cm-file-badge {
+  display: inline-block;
+  overflow: hidden;
+  flex-shrink: 0;
+  border-radius: var(--radius-chip-sm);
+  box-shadow: var(--ring-hairline);
+  background: var(--color-oat-warm);
+  line-height: 0;
+}
+
+.cm-file-badge > img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transform: scale(1.24);
+  user-select: none;
+}
+
+/* 机器产物（路径、命令、大小）在 chip 里用等宽 —— §3 的判据不变 */
+.cm-chip-mono {
+  font-family: var(--font-mono);
+  font-size: var(--ui-xs);
+}
+
+/*
+ * 系统层面要求降低透明度时（macOS「减弱透明度」等），玻璃退化为实心暖面。
+ * 内高光与 ambient 阴影保留 —— 那部分不是透明度，是"厚度"。
+ */
+@media (prefers-reduced-transparency: reduce) {
+  .cm-glass-1,
+  .cm-glass-2,
+  .cm-glass-3 {
+    background: var(--surface-raised) !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
+}
+
+/* ====================================================================
  * 共享动效库
- * 全部 130-220ms、ease-out。新增动效请加在这里而不是组件文件里。
+ * 全部 130-260ms、ease-out（循环类除外）。
+ * 新增动效请加在这里而不是组件文件里。
  * ==================================================================== */
 
 /* 消息 / 卡片入场：淡入 + 4px 上移 */
@@ -233,6 +465,108 @@ textarea:focus-visible {
   }
 }
 
+/* ---- v2 新增 ---- */
+
+/*
+ * 墨点晕开：一滴墨落在纸上化开又收拢。
+ * 「小云正在思考…」的专用动画 —— 安静、无方向、不像 spinner 那样催人。
+ * 2.6s 一轮，比脉动慢得多，因为思考本来就慢。
+ */
+@keyframes cm-ink-bloom {
+  0% {
+    transform: scale(0.34);
+    opacity: 0.85;
+  }
+  55% {
+    transform: scale(1);
+    opacity: 0.1;
+  }
+  100% {
+    transform: scale(1.18);
+    opacity: 0;
+  }
+}
+
+/* 墨核自身的轻微起伏，配合晕圈用 */
+@keyframes cm-ink-core {
+  0%,
+  100% {
+    transform: scale(0.82);
+    opacity: 0.55;
+  }
+  50% {
+    transform: scale(1);
+    opacity: 0.95;
+  }
+}
+
+/* 运行中任务卡竖条上向下流过的暖光（与呼吸不同步，两者错开才像活的） */
+@keyframes cm-pulse-travel {
+  from {
+    transform: translateY(-100%);
+  }
+  to {
+    transform: translateY(350%);
+  }
+}
+
+/* 处理中：一道暖光沿进度条缓慢扫过（比墨点更"在动手"） */
+@keyframes cm-sweep {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(240%);
+  }
+}
+
+/* 玻璃控件的悬停微浮起 —— 只改阴影与位移，不改尺寸 */
+@keyframes cm-lift-in {
+  from {
+    transform: translateY(2px);
+    opacity: 0;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
+
+/* 下载完成的微反馈：一圈暖色涟漪扩散后消失 */
+@keyframes cm-ripple-out {
+  from {
+    transform: scale(0.6);
+    opacity: 0.5;
+  }
+  to {
+    transform: scale(1.9);
+    opacity: 0;
+  }
+}
+
+/* 发送键按下：图标沿发送方向轻推一下再回位 */
+@keyframes cm-send-lift {
+  0% {
+    transform: translateY(0);
+  }
+  35% {
+    transform: translateY(-3px);
+  }
+  100% {
+    transform: translateY(0);
+  }
+}
+
+/* 视频/题图淡入，避免首帧硬切 */
+@keyframes cm-media-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
 /* --- 可复用的动效工具类 --- */
 
 .cm-enter {
@@ -274,6 +608,46 @@ textarea:focus-visible {
 
 .cm-dots > i:nth-child(3) {
   animation-delay: 0.32s;
+}
+
+/*
+ * 墨点晕开指示器 —— agent「正在思考」的专用形态。
+ * 结构固定：<span class="cm-ink"><i/><i/><b/></span>
+ *   <i> = 化开的墨晕（两圈，错开相位）   <b> = 墨核
+ * 颜色取 currentColor，所以放在 Clay 文本里就是陶土色，放在墨色文本里就是墨色。
+ */
+.cm-ink {
+  position: relative;
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  vertical-align: -2px;
+}
+
+.cm-ink > i,
+.cm-ink > b {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  border-radius: var(--radius-pill);
+  background: currentColor;
+}
+
+.cm-ink > i {
+  width: 14px;
+  height: 14px;
+  animation: cm-ink-bloom 2.6s var(--ease-out) infinite;
+}
+
+.cm-ink > i:nth-child(2) {
+  animation-delay: 1.3s;
+}
+
+.cm-ink > b {
+  width: 5px;
+  height: 5px;
+  animation: cm-ink-core 2.6s var(--ease-out) infinite;
 }
 
 /* 全大写小标签（AGENT 徽标、分组标题） */

@@ -30,7 +30,8 @@
   flex-direction: column;
   min-height: 0;
   border-left: 1px solid var(--rule-hairline);
-  background: var(--surface-canvas);
+  /* 透明：画布色与纸纹理由 body 提供（global.css），同事栏只保留自己的边线 */
+  background: transparent;
   transition: flex-basis var(--transition-normal);
 }
 

@@ -13,6 +13,7 @@ import React, { useEffect, useState } from 'react'
 import { useApp } from '../../store/AppContext'
 import * as adminApi from '../../adminApi'
 import { AdminCard, AdminPageHeader, Badge, Note, SkeletonRows, formatDateTime } from '../panelKit'
+import { ART } from '../../avatars'
 
 function byteLength(text: string): number {
   return new TextEncoder().encode(text).length
@@ -92,6 +93,7 @@ export default function AdminPrinciplesPage(): React.ReactElement {
   return (
     <>
       <AdminPageHeader
+        art={ART.adminGuidelines}
         title="工作准则"
         lede="这份文档会随每一次新任务发给每一个 agent，是全团队共同的工作方式。它也因此是服务器上最贵的一段文字 —— 写得越长，每个任务都要多付一次钱。"
       />

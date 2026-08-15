@@ -24,7 +24,9 @@
   display: flex;
   height: 100%;
   min-height: 0;
-  background: var(--surface-canvas);
+  /* 透明：画布色与纸纹理由 body 提供（global.css）。
+     在这里再刷一层画布色就会把纸盖住。 */
+  background: transparent;
 }
 
 /* ==========================================================================
@@ -38,7 +40,7 @@
   flex-direction: column;
   min-height: 0;
   border-right: 1px solid var(--rule-hairline);
-  background: var(--surface-canvas);
+  background: transparent;
 }
 
 .ac-nav-head {

@@ -86,17 +86,36 @@ export default function RoomView({ roomId }: { roomId: string }): React.ReactEle
   const openCount = running.length + queuedCount
 
   /**
-   * 时间线尾部的「正在工作…」指示。有名字就报名字（同事感），
-   * 多个并行任务就报个数 —— 挨个列名字会把这行撑得比消息还长。
+   * 哪些任务已经真的动过手了（出现过 tool_use）。
+   * 这就是「思考中 → 处理中」两个阶段的全部信号来源，不新增任何状态。
    */
-  const workingLabel = useMemo(() => {
-    if (running.length === 0) return null
-    if (running.length === 1) {
-      const name = running[0]?.agentName
-      return name ? `${name}正在工作…` : 'agent 正在工作…'
+  const startedWorkingTaskIds = useMemo(() => {
+    const ids = new Set<string>()
+    for (const event of roomData.events) {
+      if (event.type === 'tool_use') ids.add(event.taskId)
     }
-    return `${running.length} 位 agent 正在并行工作…`
-  }, [running])
+    return ids
+  }, [roomData.events])
+
+  /**
+   * 时间线尾部的等待指示。有名字就报名字（同事感），
+   * 多个并行任务就报个数 —— 挨个列名字会把这行撑得比消息还长。
+   *
+   * 阶段与任务卡里的那行一致：还没有 tool_use = 在思考，已经有了 = 在处理。
+   * 它跟服务端「接活即回」的那条真实群消息不重复：那条是同事说的话，
+   * 这一行只是"还没说完"的尾巴。
+   */
+  const working = useMemo(() => {
+    if (running.length === 0) return null
+    const phase: 'thinking' | 'working' = running.some((t) => startedWorkingTaskIds.has(t.taskId))
+      ? 'working'
+      : 'thinking'
+    if (running.length === 1) {
+      const name = running[0]?.agentName ?? 'agent'
+      return { phase, label: `${name}正在${phase === 'thinking' ? '思考' : '处理'}…` }
+    }
+    return { phase, label: `${running.length} 位同事正在并行${phase === 'thinking' ? '思考' : '处理'}…` }
+  }, [running, startedWorkingTaskIds])
 
   return (
     <div className="room-view">
@@ -147,7 +166,7 @@ export default function RoomView({ roomId }: { roomId: string }): React.ReactEle
       */}
       <div className={`room-body${filesOpen ? ' room-body-files-open' : ''}`}>
         <div className="room-main">
-          <Timeline items={timeline} events={roomData.events} workingLabel={workingLabel} />
+          <Timeline items={timeline} events={roomData.events} working={working} />
           <Composer />
         </div>
         {filesOpen && <FilesPanel roomId={roomId} onClose={() => setFilesOpen(false)} />}

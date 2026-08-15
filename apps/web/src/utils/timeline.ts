@@ -9,15 +9,44 @@ export interface TaskGroup {
   roomId: string
   events: AgentEvent[]
   /**
-   * Chat messages addressed to this task's thread (ChatMessage.threadId ===
-   * taskId) — both human follow-ups and the agent's own replies. Rendered
-   * inside the task card, separate from the room's main message flow.
+   * Human follow-ups addressed to this task's thread (ChatMessage.threadId ===
+   * taskId). Rendered inside the task card, separate from the room's main
+   * message flow — that separation is what makes "several people commanding
+   * the same agent" visible.
+   *
+   * The agent's own replies used to live here too. They no longer do: a
+   * finished report is the colleague speaking to the room, so it goes to the
+   * main flow (see `isAgentReport` below).
    */
   messages: ChatMessage[]
   sortKey: number
 }
 
 export type TimelineItem = { kind: 'message'; key: string; sortKey: number; message: ChatMessage } | { kind: 'task'; key: string; sortKey: number; task: TaskGroup }
+
+/**
+ * Is this message an agent's REPORT on a task (as opposed to a human's
+ * follow-up instruction inside that task's thread)?
+ *
+ * The server gives an agent's final reply of every turn both `taskId` and
+ * `threadId` (= the task id); human thread messages carry the same pair but
+ * `kind: 'user'`. So the kind is the whole distinction, and it is the one that
+ * matters here: a report is the colleague talking to the ROOM.
+ *
+ * Why it matters: reports used to be folded inside the (collapsible) task card,
+ * which meant "done, here's the result" was invisible in exactly the state the
+ * card spends most of its life in — collapsed — while the throwaway "收到，我
+ * 打算…" acknowledgement (no threadId) sat in the main flow. That inverted the
+ * weight of the two. Now the report reads like any other colleague's message,
+ * with a small 「任务」 stamp linking back to the card; the card keeps the
+ * process events and the result summary unchanged.
+ *
+ * Follow-up turns in the same thread produce further agent replies, and they
+ * surface the same way — each one is that colleague reporting back again.
+ */
+function isAgentReport(message: ChatMessage): boolean {
+  return message.kind === 'agent'
+}
 
 export function buildTimeline(messages: ChatMessage[], events: AgentEvent[]): TimelineItem[] {
   const taskGroups = new Map<string, TaskGroup>()
@@ -51,7 +80,7 @@ export function buildTimeline(messages: ChatMessage[], events: AgentEvent[]): Ti
     // that *starts* a task carries no threadId at all (server assigns the
     // task id only after dispatch), so it naturally stays in the main flow.
     const group = message.threadId ? taskGroups.get(message.threadId) : undefined
-    if (group) {
+    if (group && !isAgentReport(message)) {
       group.messages.push(message)
     } else {
       mainFlowMessages.push(message)

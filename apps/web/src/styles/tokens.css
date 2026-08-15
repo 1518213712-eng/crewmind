@@ -83,6 +83,117 @@
   --state-idle-surface: var(--color-oat-warm);
 
   /* ==================================================================
+   * 2.5 玻璃层（v2「纸上玻璃」）—— 交互控件的材质
+   * ------------------------------------------------------------------
+   * 画布仍是羊皮纸；**浮在纸上的那一层**（按钮、输入框、composer、下拉、
+   * 弹层、开关、页签）改用暖色调磨砂玻璃：半透明暖白 + backdrop-filter
+   * + 1px 内高光 + 柔和暖色 ambient 阴影。
+   *
+   * 三档写死在这里，组件只准引用 `--glass-N-*` 或 global.css 的
+   * `.cm-glass-N` 工具类，不要自己调 rgba/blur 数值。
+   *
+   *   1 档「贴纸」  行内控件：页签、chip、开关、行内按钮。最轻，几乎只是雾。
+   *   2 档「抬起」  composer、描边/实心按钮、下拉菜单、面板头。
+   *   3 档「浮起」  弹窗、抽屉、搜索面板、确认框 —— 盖住内容的那些。
+   *
+   * 底色一律是 --color-ivory-light (#faf9f5) 的不同透明档，绝不引入白/冷灰。
+   * ================================================================== */
+
+  --glass-tint-rgb: 250, 249, 245;   /* #faf9f5 */
+  --glass-warm-rgb: 227, 218, 204;   /* oat，用于玻璃下沿的暖色收边 */
+
+  --glass-1-bg: rgba(var(--glass-tint-rgb), 0.55);
+  --glass-2-bg: rgba(var(--glass-tint-rgb), 0.68);
+  --glass-3-bg: rgba(var(--glass-tint-rgb), 0.8);
+
+  --glass-1-blur: blur(10px) saturate(125%);
+  --glass-2-blur: blur(16px) saturate(140%);
+  --glass-3-blur: blur(24px) saturate(150%);
+
+  /* 玻璃边：比发丝线更淡，靠内高光而不是描边表达厚度 */
+  --glass-border: rgba(120, 108, 88, 0.16);
+  --glass-border-strong: rgba(120, 108, 88, 0.26);
+  /* 1px 内高光 —— 玻璃"有厚度"的全部秘密 */
+  --glass-highlight: inset 0 1px 0 rgba(255, 253, 246, 0.75);
+  --glass-highlight-soft: inset 0 1px 0 rgba(255, 253, 246, 0.55);
+
+  /* --- 暖色 ambient 阴影 -------------------------------------------
+   * v2 对**浮起的玻璃层**解除了 v1 的阴影禁令，但只许这一种：
+   * 暖褐色、极低透明度、大扩散、零/极小偏移。
+   * 禁止冷灰硬投影（rgba(0,0,0,.2) 4px 之类）—— 那会立刻变回 SaaS。
+   * 纸面上的普通卡片仍然靠色阶 + 发丝线，不加阴影。
+   * ----------------------------------------------------------------- */
+  --shadow-warm-rgb: 122, 96, 66;
+
+  --shadow-ambient-sm:
+    0 1px 2px rgba(var(--shadow-warm-rgb), 0.05),
+    0 2px 8px rgba(var(--shadow-warm-rgb), 0.06);
+  --shadow-ambient-md:
+    0 2px 6px rgba(var(--shadow-warm-rgb), 0.06),
+    0 10px 24px rgba(var(--shadow-warm-rgb), 0.09);
+  --shadow-ambient-lg:
+    0 4px 12px rgba(var(--shadow-warm-rgb), 0.07),
+    0 24px 56px rgba(var(--shadow-warm-rgb), 0.13);
+  /* 悬停微浮起用这一档：比静态高一点点，不要更多 */
+  --shadow-ambient-hover:
+    0 3px 8px rgba(var(--shadow-warm-rgb), 0.08),
+    0 14px 32px rgba(var(--shadow-warm-rgb), 0.11);
+  /* Clay 主按钮的玻璃 ambient —— 唯一带色相的阴影 */
+  --shadow-clay-ambient:
+    0 1px 2px rgba(166, 82, 55, 0.16),
+    0 8px 20px rgba(166, 82, 55, 0.18);
+
+  /* Clay 玻璃：主按钮玻璃化后的底色，仍是全站唯一的彩色 */
+  --glass-clay-bg: rgba(217, 119, 87, 0.88);
+  --glass-clay-bg-hover: rgba(198, 97, 63, 0.94);
+
+  /* 聚焦光感：输入框/composer 聚焦时的一圈暖光，不是彩色发光 */
+  --glass-focus-ring: 0 0 0 3px rgba(var(--shadow-warm-rgb), 0.09);
+
+  /* ------------------------------------------------------------------
+   * 交互质感（v2.1）—— chip 语言与"脆"的手感
+   * ------------------------------------------------------------------
+   * 参考 beautifului.dev 的交互 DNA（已实测其 computed style：chip 圆角
+   * 5-8px、筛选器胶囊、内距 2-6px / 4-10px、过渡 100-150ms
+   * cubic-bezier(.4,0,.2,1)、描边一律是 1px ring 而不是 border）。
+   * 借的是**密度与手感**，不是皮肤 —— 颜色、字体、纸感全部还是我们自己的。
+   *
+   * ring vs border：ring 画在盒子外沿、不占布局、不参与 border-radius 的
+   * 内外圈计算，所以能和玻璃的 1px 内高光叠在一起而不打架，边缘也更利落。
+   * 行内 chip **只用 ring，不用阴影**（性能 + 干净）。
+   * ------------------------------------------------------------------ */
+
+  /* 快一档的曲线：按下要有"啪"的即时感。入场/展开仍用 --ease-out。 */
+  --ease-crisp: cubic-bezier(0.4, 0, 0.2, 1);
+  --dur-crisp: 100ms;   /* 颜色 / ring 的即时反馈 */
+  --dur-crisp-md: 150ms; /* 底色 + 位移 */
+
+  --transition-crisp: var(--dur-crisp) var(--ease-crisp);
+  --transition-crisp-md: var(--dur-crisp-md) var(--ease-crisp);
+
+  /* 1px 描边环。三档轻重，配玻璃边色。 */
+  --ring-hairline: 0 0 0 1px var(--glass-border);
+  --ring: 0 0 0 1px var(--glass-border-strong);
+  --ring-ink: 0 0 0 1px rgba(20, 20, 19, 0.28);
+  --ring-clay: 0 0 0 1px rgba(166, 82, 55, 0.35);
+
+  /* chip 形状：紧凑小圆角；筛选 / 切换类用胶囊 */
+  --radius-chip: 8px;
+  --radius-chip-sm: 6px;
+
+  /* chip 内距与字号（比常规控件再紧一档） */
+  --chip-pad-y: 3px;
+  --chip-pad-x: 8px;
+  --chip-pad-y-sm: 2px;
+  --chip-pad-x-sm: 6px;
+  --chip-font: var(--ui-sm);
+
+  /* 纸纹理 —— 画布与玻璃的下衬，若隐若现（透明度在用处控制） */
+  --texture-parchment-light: url('/art/texture-parchment-light.jpg');
+  --texture-parchment-dark: url('/art/texture-parchment-dark.jpg');
+  --texture-tile-size: 320px;
+
+  /* ==================================================================
    * 3. 字体 —— 衬线正文是整套设计的灵魂
    * ================================================================== */
 

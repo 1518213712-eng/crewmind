@@ -7,11 +7,12 @@
   height: 100%;
   display: flex;
   align-items: stretch;
-  background: var(--surface-canvas);
+  /* 透明：画布色与纸纹理由 body 提供（global.css） */
+  background: transparent;
   overflow-y: auto;
 }
 
-/* ---- 左：标本图版 ---- */
+/* ---- 左：主视觉（6 秒环境循环） ---- */
 
 .join-plate {
   flex: 1 1 46%;
@@ -23,18 +24,43 @@
   align-items: center;
   justify-content: center;
   gap: var(--space-4);
-  background: var(--color-oat-warm);
+  /* 深一档的暖面把主视觉托住；纸纹理仍从半透明里透上来 */
+  background: rgba(227, 218, 204, 0.72);
   border-right: 1px solid var(--rule-hairline);
   animation: cm-fade-in var(--dur-slow) var(--ease-out) both;
 }
 
-.join-plate-img {
-  display: block;
-  max-width: min(24rem, 100%);
-  max-height: 72vh;
-  object-fit: contain;
-  border: 1px solid var(--rule-hairline);
+/*
+ * 视频框：24px 卡圆角 + 发丝线 + 暖色 ambient，像一块被放在纸上的玻璃底片。
+ * 固定 16:9 —— 和 login-ambient.mp4 / hero-login-alt-banner.jpg 同画幅，
+ * 所以 reduced-motion 换成静态图时版面纹丝不动。
+ */
+.join-plate-frame {
+  position: relative;
+  width: min(30rem, 100%);
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  border: 1px solid var(--glass-border-strong);
   border-radius: var(--radius-card);
+  box-shadow: var(--glass-highlight), var(--shadow-ambient-lg);
+  background: var(--color-oat-warm);
+}
+
+.join-plate-media {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  animation: cm-media-in var(--dur-slow) var(--ease-out) both;
+}
+
+/* 装饰花纹：克制点缀。用 multiply 把它的纸底融进背景，只留枝叶的墨线。 */
+.join-plate-ornament {
+  display: block;
+  width: min(18rem, 70%);
+  opacity: 0.5;
+  mix-blend-mode: multiply;
+  user-select: none;
 }
 
 /* 图注是印刷惯例里的小号无衬线 */
@@ -152,24 +178,29 @@
 /* ---- 输入 ---- */
 
 .join-input {
-  border: 1px solid var(--rule-hairline);
+  border: 1px solid var(--glass-border);
   border-radius: var(--radius-field);
   padding: var(--space-3) var(--space-4);
   margin-bottom: var(--space-3);
-  background: var(--surface-raised);
+  background: var(--glass-2-bg);
+  box-shadow: var(--glass-highlight-soft);
   font-family: var(--font-sans);
   font-size: var(--ui-lg);
   color: var(--ink-primary);
   outline: none;
-  transition: border-color var(--transition-normal);
+  transition:
+    border-color var(--transition-normal),
+    box-shadow var(--transition-normal);
 }
 
 .join-input::placeholder {
   color: var(--ink-tertiary);
 }
 
+/* 聚焦光感：边框加深 + 一圈极淡的暖光，不是彩色发光 */
 .join-input:focus {
-  border-color: var(--rule-strong);
+  border-color: var(--glass-border-strong);
+  box-shadow: var(--glass-highlight), var(--glass-focus-ring);
 }
 
 .join-error {
@@ -185,26 +216,39 @@
   margin-top: var(--space-2);
   border-radius: var(--radius-fill-btn);
   padding: var(--space-3) var(--space-5);
-  background: var(--action-primary);
+  /* Clay 玻璃化：仍然是这一页唯一的彩色控件。
+     和 composer 发送键一样只用半透明、不开 blur —— 88% 不透明的底后面，
+     磨砂什么也做不了，却白占一层（性能纪律 §12）。 */
+  background: var(--glass-clay-bg);
+  box-shadow: var(--glass-highlight-soft), var(--shadow-clay-ambient);
   color: var(--ink-on-clay);
   font-family: var(--font-sans);
   font-size: var(--ui-lg);
   font-weight: var(--font-weight-medium);
   letter-spacing: var(--ui-tracking);
-  transition: background var(--transition-fast), transform var(--transition-fast), opacity var(--transition-fast);
+  transition:
+    background var(--transition-fast),
+    box-shadow var(--transition-fast),
+    transform var(--transition-fast),
+    opacity var(--transition-fast);
 }
 
 .join-submit:hover:not(:disabled) {
-  background: var(--action-primary-hover);
+  background: var(--glass-clay-bg-hover);
+  box-shadow: var(--glass-highlight), var(--shadow-clay-ambient), 0 0 0 4px rgba(217, 119, 87, 0.1);
+  transform: translateY(-1px);
 }
 
 .join-submit:active:not(:disabled) {
   transform: translateY(1px);
+  box-shadow: var(--glass-highlight-soft), 0 1px 2px rgba(166, 82, 55, 0.2);
 }
 
 .join-submit:disabled {
-  background: var(--color-cloud-medium);
-  opacity: 0.6;
+  background: rgba(var(--glass-tint-rgb), 0.5);
+  color: var(--ink-tertiary);
+  box-shadow: var(--glass-highlight-soft);
+  opacity: 1;
 }
 
 .join-forgot {

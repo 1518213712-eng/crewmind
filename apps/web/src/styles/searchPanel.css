@@ -88,25 +88,41 @@
   border-bottom: 1px solid var(--rule-hairline);
 }
 
+/*
+ * 筛选器走**胶囊 chip** 语言（v2.1「交互质感」）：
+ * 筛选是"开/关"，胶囊形和方角的动作 chip 一眼分得开。
+ * 描边用 1px ring 不用 border；过渡 100ms，点下去要有"啪"的一声。
+ */
 .sp-filter-btn {
-  border: 1px solid var(--rule-hairline);
-  border-radius: var(--radius-outline-btn);
-  padding: 2px var(--space-3);
+  border: none;
+  border-radius: var(--radius-pill);
+  padding: var(--chip-pad-y) var(--space-3);
+  background: var(--glass-1-bg);
+  box-shadow: var(--ring-hairline);
   font-family: var(--font-sans);
   font-size: var(--ui-sm);
   letter-spacing: var(--ui-tracking);
   color: var(--ink-secondary);
-  transition: background var(--transition-fast), color var(--transition-fast), border-color var(--transition-fast);
+  transition:
+    background var(--transition-crisp),
+    color var(--transition-crisp),
+    box-shadow var(--transition-crisp),
+    transform var(--transition-crisp);
 }
 
 .sp-filter-btn:hover {
-  background: var(--color-oat-warm);
+  background: var(--glass-2-bg);
+  box-shadow: var(--ring);
   color: var(--ink-primary);
+}
+
+.sp-filter-btn:active {
+  transform: translateY(1px);
 }
 
 .sp-filter-btn-active {
   background: var(--color-slate-dark);
-  border-color: var(--color-slate-dark);
+  box-shadow: var(--ring-ink), inset 0 1px 0 rgba(255, 253, 246, 0.14);
   color: var(--ink-inverted);
 }
 
@@ -136,8 +152,10 @@
   transition: background var(--transition-fast), border-color var(--transition-fast);
 }
 
+/* 结果行也吃"微浮起"，但**不开 blur** —— 它是长列表（性能纪律） */
 .sp-result:hover {
-  background: var(--color-bg-hover);
+  background: var(--glass-1-bg);
+  box-shadow: var(--ring-hairline), var(--shadow-ambient-sm);
 }
 
 .sp-result-active {

@@ -2,12 +2,13 @@
  * Composer —— 复刻 claude.ai：底部一个大的圆角容器，多行自适应 textarea
  * 自身无边框，容器内部下沿一排小控件。
  *
- * 层次靠表面色阶而不是阴影：画布(#f0eee6) → composer 面(#faf9f5) + 发丝线。
+ * v2：这个容器是整个聊天区**最重要的一块玻璃**（2 档）。
+ * 半透明暖白 + 磨砂 + 1px 内高光 + 暖色 ambient，浮在羊皮纸画布上。
  */
 
 .composer {
   flex-shrink: 0;
-  background: var(--surface-canvas);
+  background: transparent;
   padding: var(--space-2) var(--space-6) var(--space-5);
 }
 
@@ -19,16 +20,43 @@
 }
 
 .composer-box {
-  background: var(--surface-raised);
-  border: 1px solid var(--rule-hairline);
+  position: relative;
+  isolation: isolate;
+  background: var(--glass-2-bg);
+  -webkit-backdrop-filter: var(--glass-2-blur);
+  backdrop-filter: var(--glass-2-blur);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-highlight), var(--shadow-ambient-md);
   border-radius: var(--radius-card);
   padding: var(--space-4) var(--space-4) var(--space-2);
-  transition: border-color var(--transition-normal);
+  transition:
+    border-color var(--transition-normal),
+    box-shadow var(--dur-slow) var(--ease-out),
+    transform var(--dur-slow) var(--ease-out);
 }
 
-/* 聚焦时边框微妙加深 —— 不发光、不变色 */
+/*
+ * 聚焦光感：边框加深 + ambient 抬高一档 + 一圈极淡的暖光环。
+ * 不是彩色发光 —— 光环颜色取自阴影用的暖褐，只是"被照到"的感觉。
+ */
 .composer-box-focused {
-  border-color: var(--rule-strong);
+  border-color: var(--glass-border-strong);
+  box-shadow: var(--glass-highlight), var(--shadow-ambient-md), var(--glass-focus-ring);
+  transform: translateY(-1px);
+}
+
+/* 玻璃背后的纸纹：磨砂糊掉的应该是"纸"，不是一片没来历的雾 */
+.composer-box::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  border-radius: inherit;
+  background-image: var(--texture-parchment-light);
+  background-size: var(--texture-tile-size) var(--texture-tile-size);
+  mix-blend-mode: multiply;
+  opacity: 0.16;
 }
 
 .composer-textarea {
@@ -74,6 +102,11 @@
   gap: var(--space-2);
 }
 
+/*
+ * 工具图标按钮：静止时完全透明（不跟 composer 玻璃打架），
+ * hover 才浮出 1 档玻璃的一小片 —— 像玻璃上被按了一下的指印。
+ * 1 档不开 blur（它已经在一块玻璃里面了，叠 blur 是浪费），只用半透明 + 内高光。
+ */
 .composer-icon-btn {
   display: flex;
   align-items: center;
@@ -82,16 +115,26 @@
   height: 30px;
   border-radius: var(--radius-outline-btn);
   color: var(--ink-secondary);
-  transition: background var(--transition-fast), color var(--transition-fast), transform var(--transition-fast);
+  border: 1px solid transparent;
+  transition:
+    background var(--transition-fast),
+    color var(--transition-fast),
+    border-color var(--transition-fast),
+    box-shadow var(--transition-fast),
+    transform var(--transition-fast);
 }
 
 .composer-icon-btn:hover:not(:disabled) {
-  background: var(--color-oat-warm);
+  background: var(--glass-1-bg);
+  border-color: var(--glass-border);
+  box-shadow: var(--glass-highlight-soft), var(--shadow-ambient-sm);
   color: var(--ink-primary);
+  transform: translateY(-1px);
 }
 
 .composer-icon-btn:active:not(:disabled) {
   transform: translateY(1px);
+  box-shadow: none;
 }
 
 .composer-icon-btn:disabled {
@@ -109,9 +152,13 @@
   display: none;
 }
 
-/* ---- 发送按钮：全站唯一允许用 Clay 的地方之一 ---- */
+/* ---- 发送按钮：全站唯一允许用 Clay 的地方之一 ----
+ * v2：Clay 也玻璃化 —— 88% 不透明的陶土 + 磨砂 + 内高光，
+ * 底下透出一点纸色，比纯色块温润。它仍然是全站唯一的彩色控件。
+ */
 
 .composer-send-btn {
+  position: relative;
   flex-shrink: 0;
   display: flex;
   align-items: center;
@@ -119,24 +166,44 @@
   width: 32px;
   height: 32px;
   border-radius: var(--radius-pill);
-  background: var(--action-primary);
+  /*
+   * 只用半透明，**不开 blur**：底色已经 88% 不透明，磨砂在这后面什么也做不了，
+   * 却要白占一个 backdrop-filter 层。透出来的那一点纸色才是它温润的原因。
+   * （性能纪律 §12：常驻控件能省一层就省一层。）
+   */
+  background: var(--glass-clay-bg);
   color: var(--ink-on-clay);
-  transition: background var(--transition-fast), transform var(--transition-fast), opacity var(--transition-fast);
+  box-shadow: var(--glass-highlight-soft), var(--shadow-clay-ambient);
+  transition:
+    background var(--transition-fast),
+    box-shadow var(--transition-fast),
+    transform var(--transition-fast),
+    opacity var(--transition-fast);
   /* key 变化时重播一次点击确认动画 */
   animation: cm-send-confirm var(--dur-slow) var(--ease-out);
 }
 
+/* 图标跟着按钮"往发送方向推一下"—— 动的是箭头，不是整个圆 */
+.composer-send-btn > svg {
+  animation: cm-send-lift var(--dur-slow) var(--ease-out);
+}
+
 .composer-send-btn:hover:not(:disabled) {
-  background: var(--action-primary-hover);
+  background: var(--glass-clay-bg-hover);
+  box-shadow: var(--glass-highlight), var(--shadow-clay-ambient), 0 0 0 4px rgba(217, 119, 87, 0.1);
+  transform: translateY(-1px);
 }
 
 .composer-send-btn:active:not(:disabled) {
   transform: translateY(1px);
+  box-shadow: var(--glass-highlight-soft), 0 1px 2px rgba(166, 82, 55, 0.2);
 }
 
 .composer-send-btn:disabled {
-  background: var(--color-cloud-medium);
-  opacity: 0.55;
+  background: rgba(var(--glass-tint-rgb), 0.5);
+  color: var(--ink-tertiary);
+  box-shadow: var(--glass-highlight-soft);
+  opacity: 1;
 }
 
 /* ====================================================================
@@ -166,9 +233,20 @@
   transition: background var(--transition-fast), color var(--transition-fast);
 }
 
+.model-picker-inline .model-picker-trigger {
+  border: 1px solid transparent;
+  transition:
+    background var(--transition-fast),
+    color var(--transition-fast),
+    border-color var(--transition-fast),
+    box-shadow var(--transition-fast);
+}
+
 .model-picker-inline .model-picker-trigger:hover:not(:disabled),
 .model-picker-inline .model-picker-trigger-active {
-  background: var(--color-oat-warm);
+  background: var(--glass-1-bg);
+  border-color: var(--glass-border);
+  box-shadow: var(--glass-highlight-soft);
   color: var(--ink-primary);
 }
 
@@ -193,8 +271,12 @@
   min-width: 17rem;
   max-height: 320px;
   overflow-y: auto;
-  background: var(--surface-raised);
-  border: 1px solid var(--rule-hairline);
+  /* 3 档浮起玻璃：它盖在消息流上，磨砂让下面的字化开而不是硬挡住 */
+  background: var(--glass-3-bg);
+  -webkit-backdrop-filter: var(--glass-3-blur);
+  backdrop-filter: var(--glass-3-blur);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-highlight), var(--shadow-ambient-lg);
   border-radius: var(--radius-outline-btn);
   padding: var(--space-2);
   animation: cm-pop-in var(--dur-fast) var(--ease-out) both;
@@ -235,8 +317,11 @@
   display: flex;
   flex-direction: column;
   gap: 1px;
-  background: var(--surface-raised);
-  border: 1px solid var(--rule-hairline);
+  background: var(--glass-3-bg);
+  -webkit-backdrop-filter: var(--glass-3-blur);
+  backdrop-filter: var(--glass-3-blur);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-highlight), var(--shadow-ambient-lg);
   border-radius: var(--radius-outline-btn);
   padding: var(--space-2);
   z-index: var(--z-dropdown);

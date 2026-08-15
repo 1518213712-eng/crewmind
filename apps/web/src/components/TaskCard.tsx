@@ -1,17 +1,18 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import type { AgentEvent, AgentMember, ChatMessage, FileVersion, TaskStatus, User, WorkspaceFile } from '@shared/protocol'
-import type { TaskGroup } from '../utils/timeline'
+import type { TaskGroup, TaskStep } from '../utils/timeline'
 import { buildTaskView } from '../utils/timeline'
 import { useApp, useRoomData, useRoomTasks } from '../store/AppContext'
 import { downloadFile } from '../api'
 import * as agentApi from '../agentApi'
 import { formatBytes, formatCost, formatDuration, truncate } from '../utils/format'
 import ThreadComposer from './ThreadComposer'
+import { EXPAND_TASK_EVENT } from './TaskCenter'
 import { ART, avatarUrlForId, BUTLER_AVATAR_URL } from '../avatars'
+import FileBadge from './FileBadge'
 import {
   IconAlert,
   IconChevronRight,
-  IconDocument,
   IconDownload,
   IconHandoff,
   WorkingDots,
@@ -72,16 +73,136 @@ function describeTool(tool: string, summary: string): { verb: string; object: st
   const raw = (summary ?? '').trim()
   if (!raw) return { verb, object: '' }
 
+  /*
+   * 截断长度是给 **chip 流** 调的：一枚 chip 该短到能和邻居并排站，
+   * 长到还认得出是哪件事。太长就每枚 chip 独占一行，chip 流也就白做了。
+   * 完整内容在 title 与展开后的原始命令里，一个字都没少。
+   */
   if (PATH_TOOLS.has(tool)) {
     const name = raw.split(/[\\/]/).pop() ?? raw
-    return { verb, object: truncate(name, 48) }
+    return { verb, object: truncate(name, 28) }
   }
   if (tool === 'Bash') {
     // 只留第一条命令的头一截：`npm run build && npx tsc` → `npm run build`
     const firstCommand = unwrapShell(raw).split(/&&|\|\||;|\n/)[0] ?? raw
-    return { verb, object: truncate(firstCommand, 44) }
+    return { verb, object: truncate(firstCommand, 24) }
   }
-  return { verb, object: truncate(raw, 48) }
+  return { verb, object: truncate(raw, 28) }
+}
+
+/**
+ * 每秒一跳的"从 since 到现在过了几秒"。`active` 为 false 时不起定时器 ——
+ * 一个房间里可能有十几张卡，只有真正在等的那张才需要走秒。
+ */
+function useLiveSeconds(since: number | undefined, active: boolean): number {
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    if (!active || since === undefined) return
+    setNow(Date.now())
+    const id = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(id)
+  }, [active, since])
+  if (since === undefined) return 0
+  return Math.max(0, Math.floor((now - since) / 1000))
+}
+
+/**
+ * 等待期的阶段指示行。
+ *
+ * 两个阶段，两种动画语汇：
+ *   thinking —— 墨点晕开（一滴墨落在纸上化开又收拢，2.6s 一轮）。
+ *               安静、无方向，不像 spinner 那样催人。
+ *   working  —— 一道暖光沿细线缓慢扫过。有方向 = 已经在动手了。
+ *
+ * 思考阶段旁边挂一枚**实时计秒** chip：等待最难受的是不知道等了多久，
+ * 一个走动的秒数比任何 spinner 都让人踏实。数据源就是 task_started 的
+ * 时间戳，纯前端算，不新增任何协议字段。
+ *
+ * 两者都是**缓慢循环**，且都吃 global.css 的 prefers-reduced-motion 兜底
+ * （压到 0.001ms 后停在静止帧，文案与秒数仍然把话说清楚）。
+ */
+function TaskPhase({
+  phase,
+  who,
+  since,
+}: {
+  phase: 'thinking' | 'working'
+  who?: string
+  since?: number
+}): React.ReactElement {
+  const name = who ?? 'agent'
+  const seconds = useLiveSeconds(since, phase === 'thinking')
+  return (
+    <div className={`task-phase task-phase-${phase}`} role="status">
+      {phase === 'thinking' ? (
+        <span className="cm-ink task-phase-ink" aria-hidden>
+          <i />
+          <i />
+          <b />
+        </span>
+      ) : (
+        <span className="task-phase-sweep" aria-hidden>
+          <i />
+        </span>
+      )}
+      <span className="task-phase-label">
+        {name}正在{phase === 'thinking' ? '思考' : '处理'}…
+      </span>
+      {phase === 'thinking' && since !== undefined && (
+        <span className="cm-chip cm-chip-sm cm-chip-mono task-phase-timer">{seconds} 秒</span>
+      )}
+    </div>
+  )
+}
+
+/**
+ * 思考结束后留下的那一行：「思考了 N 秒」，点开看管家的分析依据。
+ *
+ * 等待期那枚走动的秒数不该白走 —— 它收拢成一条可展开的痕迹，
+ * 于是"这次为什么慢"在事后仍然查得到，而默认状态只占一行。
+ */
+function ThinkingTrace({ seconds, analysis }: { seconds: number; analysis?: string }): React.ReactElement {
+  const [open, setOpen] = useState(false)
+  const canOpen = !!analysis?.trim()
+  return (
+    <div className="task-thinking-trace">
+      <button
+        type="button"
+        className="cm-chip task-thinking-chip"
+        onClick={() => canOpen && setOpen((v) => !v)}
+        aria-expanded={open}
+        disabled={!canOpen}
+        title={canOpen ? '看管家派单时的分析依据' : undefined}
+      >
+        <span className={`task-step-caret${open ? ' task-step-caret-open' : ''}`}>
+          {canOpen && <IconChevronRight size={12} />}
+        </span>
+        思考了 {seconds} 秒
+      </button>
+      {open && analysis && <p className="task-thinking-body">{analysis}</p>}
+    </div>
+  )
+}
+
+type ToolStep = Extract<TaskStep, { kind: 'tool' }>
+type FileStep = Extract<TaskStep, { kind: 'file' }>
+
+/** 一段渲染块：要么是一串连续的工具调用（并成 chip 流），要么是一个文件产出行。 */
+type StepBlock = { kind: 'tools'; key: string; tools: ToolStep[] } | { kind: 'file'; key: string; step: FileStep }
+
+/** 把时间顺序的步骤按"连续的工具调用"归并成块，文件行原样断开。 */
+function groupSteps(steps: TaskStep[]): StepBlock[] {
+  const blocks: StepBlock[] = []
+  for (const step of steps) {
+    if (step.kind === 'tool') {
+      const last = blocks[blocks.length - 1]
+      if (last && last.kind === 'tools') last.tools.push(step)
+      else blocks.push({ kind: 'tools', key: `tools-${step.key}`, tools: [step] })
+    } else {
+      blocks.push({ kind: 'file', key: step.key, step })
+    }
+  }
+  return blocks
 }
 
 /** Best-effort name lookup for a user id: prefer live presence, fall back to any message they've sent. */
@@ -98,6 +219,8 @@ export default function TaskCard({ task }: { task: TaskGroup }): React.ReactElem
   const [expandOverride, setExpandOverride] = useState<boolean | null>(null)
   /** 展开了原始命令的那几个步骤 —— 默认只给人话摘要。 */
   const [rawOpenKeys, setRawOpenKeys] = useState<Set<string>>(() => new Set())
+  /** 刚下载完的那几个文件行 —— 用来播一次到手的微反馈，1.2 秒后自动清掉。 */
+  const [downloadedKeys, setDownloadedKeys] = useState<Set<string>>(() => new Set())
   const [cancelRequested, setCancelRequested] = useState(false)
   const [retrying, setRetrying] = useState(false)
   const retryFallbackTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -125,6 +248,46 @@ export default function TaskCard({ task }: { task: TaskGroup }): React.ReactElem
     () => task.events.filter((e): e is AgentAlertEvent => e.type === 'agent_alert'),
     [task.events],
   )
+
+  /*
+   * 思考阶段的起止：从"这件事开始了"到"第一次动手"。
+   * 两端都是现有事件流里已有的时间戳，纯前端相减，不新增协议字段。
+   * 起点优先用 task_started（真的开跑了），退到 butler_plan / task_queued。
+   */
+  const thinkingStartedAt = started?.createdAt ?? butlerPlan?.createdAt ?? queued?.createdAt
+  const firstToolAt = useMemo(() => task.events.find((e) => e.type === 'tool_use')?.createdAt, [task.events])
+  /*
+   * 终点通常是第一次 tool_use。一次工具都没调就结束的任务（纯回答型）没有那个
+   * 时间点，用任务的收尾时间兜底 —— 否则那类任务会一辈子拿不到这行痕迹，
+   * 连带管家的分析依据也没地方看。
+   */
+  const thinkingEndedAt =
+    firstToolAt ?? done?.createdAt ?? taskError?.createdAt ?? cancelled?.createdAt
+  const thoughtSeconds =
+    thinkingStartedAt !== undefined && thinkingEndedAt !== undefined
+      ? Math.max(0, Math.floor((thinkingEndedAt - thinkingStartedAt) / 1000))
+      : null
+
+  /*
+   * 步骤分块：连续的工具调用并成**一条 chip 流**（密度高、扫一眼就懂），
+   * 文件产出仍然自成一行 —— 它带下载与「交给…继续」两个真实动作，
+   * 挤进 chip 里会点不着。
+   */
+  const stepBlocks = useMemo(() => groupSteps(steps), [steps])
+
+  /*
+   * 任务中心、以及群主流里最终回复旁边那枚「任务」章，都会广播这个事件让
+   * 对应的卡展开（见 TaskCenter.scrollToTask）。折叠态仍是本地状态，
+   * 这里只是接一条"请打开"的外部请求。
+   */
+  useEffect(() => {
+    function onExpand(e: Event): void {
+      const detail = (e as CustomEvent<{ taskId: string }>).detail
+      if (detail?.taskId === task.taskId) setExpandOverride(true)
+    }
+    window.addEventListener(EXPAND_TASK_EVENT, onExpand)
+    return () => window.removeEventListener(EXPAND_TASK_EVENT, onExpand)
+  }, [task.taskId])
 
   useEffect(() => {
     if (!handoffFileKey) return
@@ -272,10 +435,26 @@ export default function TaskCard({ task }: { task: TaskGroup }): React.ReactElem
     }
   }
 
-  async function handleDownload(file: { downloadUrl: string; name: string }): Promise<void> {
+  /**
+   * 下载完成的微反馈：给按钮打一个短暂的标记，CSS 用一圈暖色涟漪确认"到手了"。
+   * 失败不打标记 —— 没反馈就是没成功，比弹一个错误框安静，也不会说谎。
+   */
+  function markDownloaded(key: string): void {
+    setDownloadedKeys((prev) => new Set(prev).add(key))
+    window.setTimeout(() => {
+      setDownloadedKeys((prev) => {
+        const next = new Set(prev)
+        next.delete(key)
+        return next
+      })
+    }, 1200)
+  }
+
+  async function handleDownload(file: { downloadUrl: string; name: string }, key: string): Promise<void> {
     if (!state.token) return
     try {
       await downloadFile(state.token, file.downloadUrl, file.name)
+      markDownloaded(key)
     } catch {
       // swallow — a failed download simply does nothing visible here
     }
@@ -383,12 +562,11 @@ export default function TaskCard({ task }: { task: TaskGroup }): React.ReactElem
                   ))}
                 </div>
                 {butlerPlan.reason && <div className="task-butler-reason">{butlerPlan.reason}</div>}
-                {butlerPlan.analysis && (
-                  <details className="task-butler-analysis">
-                    <summary>分析依据</summary>
-                    <p>{butlerPlan.analysis}</p>
-                  </details>
-                )}
+                {/*
+                  分析依据不在这里出现了 —— 它挪进了下面那行「思考了 N 秒」的
+                  展开态（见 ThinkingTrace）。派单结论归派单区块，"为什么想了这么久"
+                  归思考痕迹，一件事只说一遍。
+                */}
               </div>
             )}
 
@@ -434,39 +612,60 @@ export default function TaskCard({ task }: { task: TaskGroup }): React.ReactElem
                 <span>管家正在决定交给谁做…</span>
               </div>
             )}
-            {/* 已经开跑但还没有第一条工具调用：骨架屏比"等待 agent 响应…"更安静 */}
+            {/*
+              等待期的阶段式反馈（见 DESIGN.md §7「等待的两个阶段」）：
+                开跑了、还没有第一条 tool_use  → 「正在思考…」墨点晕开
+                已经有 tool_use               → 「正在处理…」暖光扫过
+              信号完全来自现有事件流，没有新增任何状态。
+
+              与服务端「接活即回」的那条真实群消息（「收到，我打算…」）分工明确：
+              消息是消息（说的是"打算做什么"），这里是任务卡的状态行（说的是
+              "现在到哪一步"），两者不重复表达。
+            */}
             {status === 'running' && steps.length === 0 && (
-              <div className="task-card-skeletons" aria-label="等待 agent 响应">
-                <span className="cm-skeleton task-card-skeleton-line" />
-                <span className="cm-skeleton task-card-skeleton-line task-card-skeleton-line-short" />
-              </div>
+              <TaskPhase phase="thinking" who={agentName} since={thinkingStartedAt} />
             )}
 
-            {steps.map((step) => {
-              if (step.kind === 'tool') {
-                // 默认一行人话（动作 + 对象），点开才见原始命令 / 完整路径
-                const { verb, object } = describeTool(step.event.tool, step.event.summary)
-                const rawOpen = rawOpenKeys.has(step.key)
-                const hasRaw = !!step.event.summary?.trim()
+            {/* 思考结束后留下的痕迹：一行「思考了 N 秒」，点开是管家的分析依据 */}
+            {thoughtSeconds !== null && <ThinkingTrace seconds={thoughtSeconds} analysis={butlerPlan?.analysis} />}
+
+            {stepBlocks.map((block) => {
+              if (block.kind === 'tools') {
+                /*
+                 * 一串连续的工具调用 = 一条 chip 流。
+                 * 每枚 chip 是「动词 + 对象」的人话摘要（动词无衬线、对象等宽，
+                 * §3 的判据没变），点一下就地展开原始命令。
+                 * 从"每次调用一整行"改成 chip 流之后，跑了二十步的任务也只占
+                 * 三四行，人一眼能看见形状而不是一屏命令行。
+                 */
                 return (
-                  <div className="task-step task-step-tool" key={step.key}>
-                    <button
-                      type="button"
-                      className="task-step-tool-line"
-                      onClick={() => hasRaw && toggleRaw(step.key)}
-                      aria-expanded={rawOpen}
-                      disabled={!hasRaw}
-                    >
-                      <span className={`task-step-caret${rawOpen ? ' task-step-caret-open' : ''}`}>
-                        {hasRaw && <IconChevronRight size={13} />}
-                      </span>
-                      <span className="task-step-verb">{verb}</span>
-                      {object && <span className="task-step-object">{object}</span>}
-                    </button>
-                    {rawOpen && <pre className="task-step-raw">{step.event.summary}</pre>}
+                  <div className="task-step-chips" key={block.key}>
+                    {block.tools.map((step) => {
+                      const { verb, object } = describeTool(step.event.tool, step.event.summary)
+                      const rawOpen = rawOpenKeys.has(step.key)
+                      const hasRaw = !!step.event.summary?.trim()
+                      return (
+                        <React.Fragment key={step.key}>
+                          <button
+                            type="button"
+                            className={`cm-chip task-tool-chip${rawOpen ? ' cm-chip-on' : ''}`}
+                            onClick={() => hasRaw && toggleRaw(step.key)}
+                            aria-expanded={rawOpen}
+                            disabled={!hasRaw}
+                            title={hasRaw ? step.event.summary : undefined}
+                          >
+                            <span className="task-tool-chip-verb">{verb}</span>
+                            {object && <span className="task-tool-chip-object">{object}</span>}
+                          </button>
+                          {rawOpen && <pre className="task-step-raw task-tool-chip-raw">{step.event.summary}</pre>}
+                        </React.Fragment>
+                      )
+                    })}
                   </div>
                 )
               }
+
+              const step = block.step
               // file row: merges file_output (current content) with file_version (immutable snapshots) by relPath
               const { row } = step
               const latest = row.versions[row.versions.length - 1]
@@ -476,12 +675,15 @@ export default function TaskCard({ task }: { task: TaskGroup }): React.ReactElem
 
               return (
                 <div className="task-step task-step-file" key={step.key}>
-                  <IconDocument size={15} className="task-step-file-icon" />
+                  {/* 按扩展名配一张方形小版画：产出物在这里第一次有了"长相" */}
+                  <FileBadge name={displayName} className="task-step-file-badge" />
                   <span className="task-step-file-name">{displayName}</span>
-                  {displaySize !== undefined && <span className="task-step-file-size">{formatBytes(displaySize)}</span>}
+                  {displaySize !== undefined && (
+                    <span className="cm-chip cm-chip-sm cm-chip-mono task-step-file-size">{formatBytes(displaySize)}</span>
+                  )}
                   {latest && (
                     <button
-                      className="task-step-file-version-badge"
+                      className="cm-chip cm-chip-sm cm-chip-mono task-step-file-version-badge"
                       title={`下载 v${latest.version}`}
                       onClick={() => handleDownloadVersion(latest)}
                     >
@@ -489,7 +691,11 @@ export default function TaskCard({ task }: { task: TaskGroup }): React.ReactElem
                     </button>
                   )}
                   {file && (
-                    <button className="task-step-file-download" onClick={() => handleDownload(file)} title="下载">
+                    <button
+                      className={`task-step-file-download${downloadedKeys.has(step.key) ? ' task-download-done' : ''}`}
+                      onClick={() => handleDownload(file, step.key)}
+                      title="下载"
+                    >
                       <IconDownload size={14} />
                       下载
                     </button>
@@ -525,6 +731,9 @@ export default function TaskCard({ task }: { task: TaskGroup }): React.ReactElem
                 </div>
               )
             })}
+
+            {/* 已经动过手了：指示行跟在最后一步后面，像"下一步正在进行" */}
+            {status === 'running' && steps.length > 0 && <TaskPhase phase="working" who={agentName} />}
 
             {taskError && <div className="task-step task-step-error">{taskError.error}</div>}
 

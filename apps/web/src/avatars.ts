@@ -77,6 +77,10 @@ export const BUTLER_AVATAR_URL = '/art/loading-compass.jpg'
 /** 空状态与主视觉插画。组件从这里取路径，不要在各处硬编码。 */
 export const ART = {
   heroLogin: '/art/hero-login.jpg',
+  /** 登录页横幅构图（16:9）—— 与 login-ambient.mp4 同画幅，做它的 poster / 静态替身。 */
+  heroLoginBanner: '/art/hero-login-alt-banner.jpg',
+  /** 登录页竖幅备选构图。 */
+  heroLoginPortrait: '/art/hero-login-alt-portrait.jpg',
   emptyRoom: '/art/empty-room.jpg',
   emptyFolder: '/art/empty-folder.jpg',
   emptySearch: '/art/empty-search.jpg',
@@ -85,7 +89,97 @@ export const ART = {
   emptyConnectors: '/art/empty-connectors.jpg',
   /** 空态：同事栏里还没有 agent（空着的栖木与未刻字的铭牌）。 */
   emptyColleagues: '/art/empty-colleagues.jpg',
+  /** 空态：任务中心没有任务（悬空摆动的怀表）。 */
+  emptyTasks: '/art/empty-tasks.jpg',
+  /** 空态：没有已归档的群（火漆封缄的木箱）。 */
+  emptyArchived: '/art/empty-archived.jpg',
+  /** 空态：额度 / 预算页无数据（敞口空钱袋）。 */
+  emptyBudget: '/art/empty-budget.jpg',
   loadingOrrery: '/art/loading-orrery.jpg',
   loadingHourglass: '/art/loading-hourglass.jpg',
   loadingCompass: '/art/loading-compass.jpg',
+
+  /* --- 管理后台 8 个分区的题图（横幅，约 3:1）。低调用，别当主角。 --- */
+  adminOverview: '/art/admin-overview.jpg',
+  adminModelSupply: '/art/admin-model-supply.jpg',
+  adminBudget: '/art/admin-budget.jpg',
+  adminSkills: '/art/admin-skills.jpg',
+  adminGuidelines: '/art/admin-guidelines.jpg',
+  adminHabits: '/art/admin-habits.jpg',
+  adminMembers: '/art/admin-members.jpg',
+  adminBackup: '/art/admin-backup.jpg',
+
+  /* --- 装饰花纹。克制点缀：标题、分隔、空态，一屏最多一处。 --- */
+  ornamentDivider: '/art/ornament-divider.jpg',
+  ornamentCorner: '/art/ornament-corner.jpg',
+  ornamentSeal: '/art/ornament-seal.jpg',
+} as const
+
+/**
+ * 文件类型徽章 —— 按扩展名映射到一张方形小版画。
+ *
+ * 只有五张：文档 / 表格 / 幻灯 / PDF / 通用。刻意不给每种扩展名画一张 ——
+ * 人在文件列表里要分辨的本来就只有这几类，多了反而认不出。
+ * 认不出的扩展名一律落到 generic（卷角空白纸），永远有图，不会开天窗。
+ */
+const FILE_BADGE = {
+  doc: '/art/badge-doc.jpg',
+  sheet: '/art/badge-sheet.jpg',
+  slides: '/art/badge-slides.jpg',
+  pdf: '/art/badge-pdf.jpg',
+  generic: '/art/badge-generic.jpg',
+} as const
+
+export type FileBadgeKind = keyof typeof FILE_BADGE
+
+const BADGE_BY_EXT: Record<string, FileBadgeKind> = {
+  doc: 'doc',
+  docx: 'doc',
+  odt: 'doc',
+  rtf: 'doc',
+  txt: 'doc',
+  md: 'doc',
+  markdown: 'doc',
+  json: 'doc',
+  yaml: 'doc',
+  yml: 'doc',
+  xls: 'sheet',
+  xlsx: 'sheet',
+  ods: 'sheet',
+  csv: 'sheet',
+  tsv: 'sheet',
+  ppt: 'slides',
+  pptx: 'slides',
+  odp: 'slides',
+  key: 'slides',
+  pdf: 'pdf',
+}
+
+/** 这个文件名该配哪一类徽章。 */
+export function fileBadgeKind(nameOrPath: string): FileBadgeKind {
+  const base = nameOrPath.split(/[\\/]/).pop() ?? nameOrPath
+  const dot = base.lastIndexOf('.')
+  if (dot <= 0) return 'generic'
+  return BADGE_BY_EXT[base.slice(dot + 1).toLowerCase()] ?? 'generic'
+}
+
+/** 这个文件名该配哪张徽章图。 */
+export function fileBadgeUrl(nameOrPath: string): string {
+  return FILE_BADGE[fileBadgeKind(nameOrPath)]
+}
+
+/**
+ * 动态素材（6 秒可循环、无音轨的 H.264）。
+ *
+ * 用法固定：`<video autoPlay loop muted playsInline poster={对应静态图}>`，
+ * 并且**必须**在 prefers-reduced-motion 下退化成那张 poster 静态图
+ * （见 DESIGN.md §7「视频规则」）。
+ */
+export const MOTION = {
+  /** 登录页环境背景（羊皮纸上的标本拼贴，光影浮动）。poster: heroLogin */
+  login: '/art/motion/login-ambient.mp4',
+  /** 空状态环境循环（放大镜下浮尘）。poster: emptyRoom */
+  empty: '/art/motion/empty-ambient.mp4',
+  /** 后台概览页横幅（黄铜仪表盘齿轮转动，左侧留白可压标题）。poster: adminOverview */
+  adminOverview: '/art/motion/admin-overview-ambient.mp4',
 } as const

@@ -146,7 +146,7 @@ export default function BudgetsCard({
         <EmptyState
           title="还没有设置预算"
           body={editable ? '不设上限也能跑，只是没人拦着花超。' : '管理员还没有给这台服务器设花费上限。'}
-          art={ART.emptyFolder}
+          art={ART.emptyBudget}
         />
       )}
 
