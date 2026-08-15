@@ -24,12 +24,23 @@
   border-bottom: 1px solid var(--rule-hairline);
 }
 
+/* 现在是一枚按钮：点它开账号设置。视觉上尽量不像"按下去"——
+   只用一圈很轻的底色反馈 hover，不改变尺寸、不加阴影。 */
 .sidebar-user {
   display: flex;
   align-items: center;
   gap: var(--space-3);
   min-width: 0;
   flex: 1;
+  text-align: left;
+  border-radius: var(--radius-outline-btn);
+  padding: var(--space-1);
+  margin: calc(var(--space-1) * -1);
+  transition: background var(--transition-fast);
+}
+
+.sidebar-user:hover {
+  background: var(--surface-sunken);
 }
 
 .sidebar-avatar {
@@ -129,22 +140,37 @@
   color: var(--ink-tertiary);
 }
 
-.sidebar-new-room-btn {
+/*
+ * 醒目的新建入口：整行宽度，常驻在群列表上方（v4）。
+ * 取代了原来挤在「群聊」小标题右边的一个 22px 的「+」——那个太小,
+ * 也不该是"发现"来的操作。档位是墨色实心（--action-solid），
+ * 跟 .sidebar-new-room-submit / .sidebar-delete-confirm 同一个材质，
+ * 签名圆角只在下方两角。不用 Clay —— 这里不是发送。
+ */
+.sidebar-new-room-cta {
+  flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 22px;
-  height: 22px;
-  border-radius: var(--radius-sm);
-  font-size: 16px;
-  line-height: 1;
-  color: var(--ink-secondary);
-  transition: background var(--transition-fast), color var(--transition-fast);
+  gap: var(--space-2);
+  margin: 0 var(--space-4) var(--space-3);
+  padding: var(--space-2) var(--space-4);
+  border-radius: var(--radius-fill-btn);
+  background: var(--action-solid);
+  color: var(--ink-inverted);
+  font-family: var(--font-sans);
+  font-size: var(--ui-md);
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: var(--ui-tracking);
+  transition: opacity var(--transition-fast), transform var(--transition-fast);
 }
 
-.sidebar-new-room-btn:hover {
-  background: var(--surface-sunken);
-  color: var(--ink-primary);
+.sidebar-new-room-cta:hover {
+  opacity: 0.86;
+}
+
+.sidebar-new-room-cta:active {
+  transform: translateY(1px);
 }
 
 /* ---- 新建群表单 ---- */

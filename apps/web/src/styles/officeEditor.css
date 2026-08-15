@@ -17,6 +17,46 @@
   animation: cm-pop-in var(--dur-normal) var(--ease-out) both;
 }
 
+/*
+ * 全屏：纯 CSS 定位，不 portal、不重新挂载。
+ *
+ * OnlyOffice 的 iframe 挂在 .office-editor-mount 那个节点上（见
+ * OfficeEditor.tsx），如果为了"盖满视口"把这棵树搬到 document.body
+ * 下面（无论是真的 DOM 操作还是 React portal 换 container），iframe
+ * 都会被当成一次新的挂载重新连一次会话。position:fixed 不需要挪 DOM
+ * 就能盖满整个视口——这条祖先链（.room-view/.room-body/.room-main）
+ * 上没有任何一处开 transform / filter / backdrop-filter / contain，
+ * 不会截住 fixed 的 containing block。
+ *
+ * 双类选择器是必要的：文件末尾的窄屏媒体查询（≤900px）也在设 width，
+ * 单类同优先级会按出现顺序输给它。
+ */
+.office-editor-pane.office-editor-pane-fullscreen {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: var(--z-modal);
+  border-left: none;
+}
+
+.office-editor-fullscreen {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-sm);
+  color: var(--ink-tertiary);
+  transition: background var(--transition-fast), color var(--transition-fast);
+}
+
+.office-editor-fullscreen:hover {
+  background: var(--surface-sunken);
+  color: var(--ink-primary);
+}
+
 .office-editor-header {
   min-height: var(--layout-header-height);
   flex-shrink: 0;

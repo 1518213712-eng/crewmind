@@ -7,6 +7,43 @@ import { formatBytes, formatClock } from '../utils/format'
 import { IconClose, IconDownload } from './Icons'
 import '../styles/filePreview.css'
 
+/**
+ * 全屏切换的一对小图标 —— 展开角标 / 收拢角标。
+ *
+ * 没有放进 `components/Icons.tsx`：这次改动的边界不含那个文件，
+ * 两个组件（这里与 OfficeEditor）各自内联一份，画法照抄 Icons.tsx 的
+ * 惯例（24 视窗、1.4 描边、圆头圆角、currentColor）。
+ */
+function FullscreenGlyph({ active, size = 14 }: { active: boolean; size?: number }): React.ReactElement {
+  const svgProps = {
+    width: size,
+    height: size,
+    viewBox: '0 0 24 24',
+    fill: 'none',
+    stroke: 'currentColor',
+    strokeWidth: 1.4,
+    strokeLinecap: 'round' as const,
+    strokeLinejoin: 'round' as const,
+    'aria-hidden': true,
+    focusable: false,
+  }
+  return active ? (
+    <svg {...svgProps}>
+      <path d="M9 4v5H4" />
+      <path d="M15 4v5h5" />
+      <path d="M9 20v-5H4" />
+      <path d="M15 20v-5h5" />
+    </svg>
+  ) : (
+    <svg {...svgProps}>
+      <path d="M4 9V4h5" />
+      <path d="M20 9V4h-5" />
+      <path d="M4 15v5h5" />
+      <path d="M20 15v5h-5" />
+    </svg>
+  )
+}
+
 export default function FilePreviewPane({
   roomId,
   file,
@@ -30,6 +67,19 @@ export default function FilePreviewPane({
   const [versions, setVersions] = useState<FileVersion[]>([])
   const [selectedVersionId, setSelectedVersionId] = useState<string>('')
   const [historyOpen, setHistoryOpen] = useState(false)
+
+  const [fullscreen, setFullscreen] = useState(false)
+
+  // Esc backs out of fullscreen (not out of the whole preview — closing the
+  // pane itself has its own explicit close button, no surprise dismissal).
+  useEffect(() => {
+    if (!fullscreen) return
+    function onKeyDown(e: KeyboardEvent): void {
+      if (e.key === 'Escape') setFullscreen(false)
+    }
+    document.addEventListener('keydown', onKeyDown)
+    return () => document.removeEventListener('keydown', onKeyDown)
+  }, [fullscreen])
 
   // Load the preview payload (and, for pdf/image kinds, the actual bytes as an object URL).
   useEffect(() => {
@@ -116,7 +166,7 @@ export default function FilePreviewPane({
   }
 
   return (
-    <aside className="file-preview-pane">
+    <aside className={`file-preview-pane${fullscreen ? ' file-preview-pane-fullscreen' : ''}`}>
       <div className="file-preview-header">
         <div className="file-preview-header-info">
           <div className="file-preview-name" title={file.relPath}>
@@ -130,6 +180,15 @@ export default function FilePreviewPane({
             编辑
           </button>
         )}
+
+        <button
+          className="file-preview-fullscreen"
+          onClick={() => setFullscreen((v) => !v)}
+          aria-label={fullscreen ? '还原' : '全屏预览'}
+          title={fullscreen ? '还原' : '全屏预览'}
+        >
+          <FullscreenGlyph active={fullscreen} />
+        </button>
 
         <button className="file-preview-close" onClick={onClose} aria-label="关闭预览">
           <IconClose size={16} />

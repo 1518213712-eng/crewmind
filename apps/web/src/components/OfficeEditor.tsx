@@ -6,6 +6,40 @@ import { SharedFolderApiError } from '../sharedFolderApi'
 import { IconAlert, IconClose } from './Icons'
 import '../styles/officeEditor.css'
 
+/**
+ * 全屏切换的一对小图标 —— 展开角标 / 收拢角标。与 FilePreviewPane.tsx
+ * 里那份定义完全一致，本次改动边界不含 Icons.tsx，两处各内联一份。
+ */
+function FullscreenGlyph({ active, size = 14 }: { active: boolean; size?: number }): React.ReactElement {
+  const svgProps = {
+    width: size,
+    height: size,
+    viewBox: '0 0 24 24',
+    fill: 'none',
+    stroke: 'currentColor',
+    strokeWidth: 1.4,
+    strokeLinecap: 'round' as const,
+    strokeLinejoin: 'round' as const,
+    'aria-hidden': true,
+    focusable: false,
+  }
+  return active ? (
+    <svg {...svgProps}>
+      <path d="M9 4v5H4" />
+      <path d="M15 4v5h5" />
+      <path d="M9 20v-5H4" />
+      <path d="M15 20v-5h5" />
+    </svg>
+  ) : (
+    <svg {...svgProps}>
+      <path d="M4 9V4h5" />
+      <path d="M20 9V4h-5" />
+      <path d="M4 15v5h5" />
+      <path d="M20 15v5h-5" />
+    </svg>
+  )
+}
+
 const HEARTBEAT_INTERVAL_MS = 30_000
 const SCRIPT_LOAD_TIMEOUT_MS = 15_000
 
@@ -113,6 +147,7 @@ export default function OfficeEditor({
   const [phase, setPhase] = useState<Phase>('locking')
   const [message, setMessage] = useState<string | null>(null)
   const [heartbeatWarning, setHeartbeatWarning] = useState(false)
+  const [fullscreen, setFullscreen] = useState(false)
 
   const editorInstanceRef = useRef<DocEditorInstance | null>(null)
   // Mirrors "do we currently hold the lock" so both the unmount cleanup and
@@ -271,13 +306,24 @@ export default function OfficeEditor({
     return () => window.removeEventListener('beforeunload', handleBeforeUnload)
   }, [token, roomId, file.relPath])
 
+  // Esc backs out of fullscreen only — it doesn't touch the editing session
+  // (no lock release, no unmount), same reasoning as FilePreviewPane.
+  useEffect(() => {
+    if (!fullscreen) return
+    function onKeyDown(e: KeyboardEvent): void {
+      if (e.key === 'Escape') setFullscreen(false)
+    }
+    document.addEventListener('keydown', onKeyDown)
+    return () => document.removeEventListener('keydown', onKeyDown)
+  }, [fullscreen])
+
   const connecting = phase === 'locking' || phase === 'opening-session' || phase === 'loading-script'
 
   const connectingLabel =
     phase === 'locking' ? '正在获取编辑锁…' : phase === 'opening-session' ? '正在打开编辑会话…' : '正在加载在线编辑器…'
 
   return (
-    <aside className="office-editor-pane">
+    <aside className={`office-editor-pane${fullscreen ? ' office-editor-pane-fullscreen' : ''}`}>
       <div className="office-editor-header">
         <div className="office-editor-header-info">
           <div className="office-editor-name" title={file.relPath}>
@@ -294,6 +340,19 @@ export default function OfficeEditor({
             {phase === 'ready' && heartbeatWarning && <span className="office-editor-status-warning">锁续期失败</span>}
           </div>
         </div>
+        {/*
+          全屏只切 CSS 定位（见 officeEditor.css），不改这棵树的结构——
+          OnlyOffice 的 iframe 挂在下面 #containerId 那个 mount 节点上，
+          DOM 稍微一挪它就会重新连一次。这枚按钮只翻一个 className。
+        */}
+        <button
+          className="office-editor-fullscreen"
+          onClick={() => setFullscreen((v) => !v)}
+          aria-label={fullscreen ? '还原' : '全屏'}
+          title={fullscreen ? '还原' : '全屏编辑'}
+        >
+          <FullscreenGlyph active={fullscreen} />
+        </button>
         <button className="office-editor-close" onClick={onClose} aria-label="关闭编辑器">
           <IconClose size={14} />
           关闭编辑器

@@ -18,6 +18,41 @@
   animation: cm-pop-in var(--dur-normal) var(--ease-out) both;
 }
 
+/*
+ * 全屏：不用 portal，纯 CSS 定位。position:fixed 不看 DOM 里挂在哪儿，
+ * 只要没有祖先开 transform / filter / backdrop-filter / contain 抢走
+ * containing block（这条链上确认过没有），就能盖满整个视口 —— 不用真的
+ * 挪 DOM，state 与滚动位置也就不会跟着一起被重置。
+ *
+ * 双类选择器是必要的：文件末尾的窄屏媒体查询（≤900px）也在设 width，
+ * 单类同优先级会按出现顺序输给它，全屏就只剩 300px 宽的一条。
+ */
+.file-preview-pane.file-preview-pane-fullscreen {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: var(--z-modal);
+  border-left: none;
+}
+
+.file-preview-fullscreen {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-sm);
+  color: var(--ink-tertiary);
+  transition: background var(--transition-fast), color var(--transition-fast);
+}
+
+.file-preview-fullscreen:hover {
+  background: var(--surface-sunken);
+  color: var(--ink-primary);
+}
+
 .file-preview-header {
   min-height: var(--layout-header-height);
   flex-shrink: 0;

@@ -4,7 +4,7 @@ import { useApp } from '../store/AppContext'
 import * as api from '../api'
 import type { ArchivedRoom } from '../api'
 import * as agentApi from '../agentApi'
-import { IconChevronRight, IconMore, IconTrash, IconUsers } from './Icons'
+import { IconChevronRight, IconMore, IconPlus, IconTrash, IconUsers } from './Icons'
 import { IconArchiveBox, IconRestore } from './CollabIcons'
 import { artProps } from '../avatars'
 import UserAvatar from './UserAvatar'
@@ -17,9 +17,11 @@ interface RoomListProps {
   /** Rooms the current user just left — hidden until the next full reload. */
   hiddenRoomIds: Set<string>
   onManageMembers: (roomId: string) => void
+  /** Opens the account settings overlay — triggered by clicking the sidebar's own avatar/name area. */
+  onOpenAccount: () => void
 }
 
-export default function RoomList({ hiddenRoomIds, onManageMembers }: RoomListProps): React.ReactElement {
+export default function RoomList({ hiddenRoomIds, onManageMembers, onOpenAccount }: RoomListProps): React.ReactElement {
   const { state, actions } = useApp()
   const theme = useResolvedTheme()
   const [creating, setCreating] = useState(false)
@@ -182,7 +184,10 @@ export default function RoomList({ hiddenRoomIds, onManageMembers }: RoomListPro
   return (
     <aside className="sidebar">
       <div className="sidebar-header">
-        <div className="sidebar-user">
+        {/* 点头像/名字区打开账号设置 —— 原来侧栏底部工具带的「账号设置」一行
+            并入了这里，同一件事只留一个入口。原生 <button> 自带
+            role="button" 与键盘可达（Enter/Space 触发），不用自己再补。 */}
+        <button type="button" className="sidebar-user" onClick={onOpenAccount} aria-label="打开账号设置">
           <UserAvatar
             name={state.user?.name ?? '?'}
             avatar={state.user?.avatar}
@@ -196,7 +201,7 @@ export default function RoomList({ hiddenRoomIds, onManageMembers }: RoomListPro
               {statusLabel[state.wsStatus] ?? state.wsStatus}
             </div>
           </div>
-        </div>
+        </button>
         <button className="sidebar-logout" onClick={actions.logout} title="退出登录">
           退出
         </button>
@@ -204,10 +209,20 @@ export default function RoomList({ hiddenRoomIds, onManageMembers }: RoomListPro
 
       <div className="sidebar-rooms-header">
         <span>群聊</span>
-        <button className="sidebar-new-room-btn" onClick={() => setCreating((v) => !v)} aria-label="新建群">
-          +
-        </button>
       </div>
+
+      {/* 醒目的新建入口：整行宽度、常驻在列表上方，不再是小小的一个 +。
+          档位是墨色实心（--action-solid），不是 Clay —— Clay 只留给发送。
+          点击后展开的输入流程跟之前完全一样，只是换了个更显眼的开关。 */}
+      <button
+        type="button"
+        className="sidebar-new-room-cta"
+        onClick={() => setCreating((v) => !v)}
+        aria-expanded={creating}
+      >
+        <IconPlus size={14} />
+        新建群聊
+      </button>
 
       {creating && (
         <form className="sidebar-new-room-form" onSubmit={handleCreate}>
@@ -227,7 +242,7 @@ export default function RoomList({ hiddenRoomIds, onManageMembers }: RoomListPro
 
       <div className="sidebar-room-list">
         {state.roomsLoaded && visibleRooms.length === 0 && (
-          <div className="sidebar-empty">还没有群聊，点击右上角 + 创建</div>
+          <div className="sidebar-empty">还没有群聊，点上方「新建群聊」创建一个</div>
         )}
         {visibleRooms.map((room) => {
           const isActive = room.id === state.currentRoomId
