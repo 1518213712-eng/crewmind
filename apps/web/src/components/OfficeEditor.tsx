@@ -4,6 +4,7 @@ import { useApp } from '../store/AppContext'
 import * as sharedFolderApi from '../sharedFolderApi'
 import { SharedFolderApiError } from '../sharedFolderApi'
 import { IconAlert, IconClose } from './Icons'
+import { getResolvedTheme } from '../theme'
 import '../styles/officeEditor.css'
 
 /**
@@ -17,7 +18,7 @@ function FullscreenGlyph({ active, size = 14 }: { active: boolean; size?: number
     viewBox: '0 0 24 24',
     fill: 'none',
     stroke: 'currentColor',
-    strokeWidth: 1.4,
+    strokeWidth: 1.5,
     strokeLinecap: 'round' as const,
     strokeLinejoin: 'round' as const,
     'aria-hidden': true,
@@ -199,7 +200,10 @@ export default function OfficeEditor({
       let apiUrl: string
       let config: Record<string, unknown>
       try {
-        const { session } = await sharedFolderApi.getEditorSession(token!, roomId, file.relPath)
+        // 主题在"打开编辑器"这一刻定格（读 store，不订阅）：服务端把它映射成
+        // OnlyOffice 的 uiTheme。不用 useResolvedTheme() 进 effect 依赖 ——
+        // 编辑中途换肤不该把整个编辑会话（锁 + iframe）拆掉重建。
+        const { session } = await sharedFolderApi.getEditorSession(token!, roomId, file.relPath, getResolvedTheme())
         apiUrl = session.apiUrl
         config = session.config
       } catch (err) {

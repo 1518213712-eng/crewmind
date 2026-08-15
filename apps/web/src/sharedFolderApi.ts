@@ -7,6 +7,7 @@
 // editing, locks" for the endpoint contracts this module implements.
 
 import type { EditorSession, FileLock, FilePartition, WorkspaceFile } from '@shared/protocol'
+import type { ResolvedTheme } from './theme'
 
 export class SharedFolderApiError extends Error {
   status: number
@@ -72,9 +73,22 @@ export function deleteFile(token: string, roomId: string, path: string): Promise
   return request(`${roomFilesUrl(roomId)}?path=${encodeURIComponent(path)}`, { method: 'DELETE' }, token)
 }
 
-/** 503 means the room has no document server configured — caller should degrade, not throw up an error screen. */
-export function getEditorSession(token: string, roomId: string, path: string): Promise<{ session: EditorSession }> {
-  return request(`${roomFilesUrl(roomId)}/editor`, { method: 'POST', body: JSON.stringify({ path }) }, token)
+/**
+ * 503 means the room has no document server configured — caller should degrade, not throw up an error screen.
+ *
+ * `theme` is the client's *resolved* theme ('light' | 'dark') at the moment the
+ * editor opens; the server maps it onto OnlyOffice's `uiTheme` so the embedded
+ * editor chrome matches the app instead of flashing white on dark. Captured
+ * once per session on purpose — switching the app theme mid-edit must not tear
+ * the editor session down.
+ */
+export function getEditorSession(
+  token: string,
+  roomId: string,
+  path: string,
+  theme?: ResolvedTheme,
+): Promise<{ session: EditorSession }> {
+  return request(`${roomFilesUrl(roomId)}/editor`, { method: 'POST', body: JSON.stringify({ path, theme }) }, token)
 }
 
 /** Also serves as the heartbeat — call again periodically (every ~30s) while the editor stays open. */

@@ -2,8 +2,9 @@
  * 全站图标：细笔画内联 SVG，一律 currentColor。
  *
  * 为什么不用图标库：这个项目刻意不引入任何 UI 依赖（见 ARCHITECTURE.md），
- * 而且出版物气质要的是"钢笔细线"而不是产品图标的圆头粗线。统一 1.4 描边、
- * 圆头圆角、24 视窗，尺寸由 CSS 的 width/height 控制。
+ * 而且出版物气质要的是"钢笔细线"而不是产品图标的圆头粗线。统一 1.5 描边
+ * （2026-08-16 定版，由 1.4 上调）、圆头圆角、24 视窗，尺寸由 CSS 的
+ * width/height 控制。
  *
  * 纪律：图标永远是墨色（继承 currentColor），**绝不允许用 Clay 强调色**。
  */
@@ -23,7 +24,7 @@ function svgProps(size: number, className?: string) {
     viewBox: '0 0 24 24',
     fill: 'none',
     stroke: 'currentColor',
-    strokeWidth: 1.4,
+    strokeWidth: 1.5,
     strokeLinecap: 'round' as const,
     strokeLinejoin: 'round' as const,
     'aria-hidden': true,

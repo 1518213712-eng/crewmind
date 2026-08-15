@@ -896,10 +896,17 @@ document.documentElement.scrollWidth === document.documentElement.clientWidth
 > 材质进 `glass.css` 的对应分组；形态用 `global.css` 的 `.cm-*` 工具类；
 > 需要选择器就用 `<Dropdown>`。**四个地方之外不要再有颜色、玻璃或弹层。**
 
-## 11. 图标（v1，未变）
+## 11. 图标（2026-08-16 修订：描边定版 1.5）
 
-`src/components/Icons.tsx` —— 细笔画内联 SVG，24 视窗，1.4 描边，圆头圆角，
+`src/components/Icons.tsx` —— 细笔画内联 SVG，24 视窗，**1.5 描边**
+（2026-08-16 定版：由 v1 的 1.4 统一上调，`CollabIcons.tsx`、
+`admin/icons.tsx` 与两处内联的 FullscreenGlyph 同步），圆头圆角，
 一律 `currentColor`。**不要引入图标库，也不要在界面里用 emoji 当图标。**
+
+少数**有意的**逐图标偏离仍然保留：发送键箭头 `IconArrowUp` 1.8
+（Clay 底上的小尺寸需要更重的笔画）、签名对勾 `IconLightCheck` 2.2
+（那是"图形"，不是工具位图标）、`FileBadge` 的文件徽章 1.6（同理，
+是插画语言）。除这几处外，新图标一律 1.5，不要再各写各的。
 
 需要新图标就往这个文件里加一个函数，照抄 `svgProps()` 的用法。
 **图标永远是墨色，绝不许用 Clay。**

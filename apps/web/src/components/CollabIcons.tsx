@@ -4,7 +4,7 @@
  * 为什么不直接加进 Icons.tsx：那个文件是全站共用的，二期几个面板在并行施工，
  * 往同一个文件里追加函数容易互相踩。这里只放"同事栏 / 任务中心 / 文件事件 /
  * 归档恢复"这几处需要的图标，画法与 Icons.tsx 完全一致 ——
- * 24 视窗、1.4 描边、圆头圆角、一律 currentColor。
+ * 24 视窗、1.5 描边（2026-08-16 定版）、圆头圆角、一律 currentColor。
  *
  * 纪律同 Icons.tsx：图标永远是墨色，绝不允许用 Clay 强调色。
  */
@@ -24,7 +24,7 @@ function svgProps(size: number, className?: string) {
     viewBox: '0 0 24 24',
     fill: 'none',
     stroke: 'currentColor',
-    strokeWidth: 1.4,
+    strokeWidth: 1.5,
     strokeLinecap: 'round' as const,
     strokeLinejoin: 'round' as const,
     'aria-hidden': true,

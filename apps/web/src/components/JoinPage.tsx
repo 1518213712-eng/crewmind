@@ -8,6 +8,33 @@ import '../styles/join.css'
 
 type Tab = 'login' | 'register'
 
+/* --------------------------------------------------------------------------
+ * 登录过场 —— 「光收拢」进入工作台（样式与 keyframes 在 global.css）。
+ *
+ * 只在**登录 / 注册成功的那一刻**播：autologin（已有 token 刷新页面）
+ * 根本不会挂载 JoinPage，天然不播 —— 过场属于"登录动作"，不属于"回到页面"。
+ *
+ * 层直接挂在 document.body 上而不是 React 树里：登录成功的下一帧 JoinPage
+ * 就被卸载了，React 里的任何节点都活不过这次切换；body 上的这一层则稳稳
+ * 盖在正在挂载的工作台之上，动画走完整层移除（与 sendBurst.ts 同一套
+ * "只有生和死"的纪律）。
+ *
+ * prefers-reduced-motion 下**直接跳过整个过场**（一个节点都不生成），
+ * 不是加速 —— CSS 里另有一道 display:none 兜底。
+ * -------------------------------------------------------------------------- */
+
+/** 收拢 500ms + 淡出 220ms，再留一点余量回收 DOM。 */
+const LOGIN_PASS_TOTAL_MS = 800
+
+function playLoginTransition(): void {
+  if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+  const layer = document.createElement('div')
+  layer.className = 'cm-login-pass'
+  layer.setAttribute('aria-hidden', 'true')
+  document.body.appendChild(layer)
+  window.setTimeout(() => layer.remove(), LOGIN_PASS_TOTAL_MS)
+}
+
 export default function JoinPage(): React.ReactElement {
   const { actions } = useApp()
   const theme = useResolvedTheme()
@@ -63,6 +90,10 @@ export default function JoinPage(): React.ReactElement {
       } else {
         await actions.register(name, password, isFirstUser ? undefined : inviteCode)
       }
+      // 成功才播；失败走 catch，界面上什么也不该闪。挂层与 React 切换视图
+      // 在同一轮微任务里完成，浏览器要到下一次 paint 才呈现 —— 不会先闪
+      // 一帧工作台再被盖住。
+      playLoginTransition()
     } catch (err) {
       setError(err instanceof Error ? err.message : tab === 'login' ? '登录失败，请重试' : '注册失败，请重试')
     } finally {

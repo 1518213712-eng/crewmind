@@ -4,8 +4,9 @@
  * They live here rather than in ../Icons.tsx for two reasons: the console is
  * meant to lift out as one self-contained block (a future macOS/iOS client
  * takes this directory whole), and ../Icons.tsx is shared with workstreams
- * editing in parallel. Same discipline as the shared file — 24 viewBox, 1.4
- * hairline stroke, round caps, `currentColor`, never Clay.
+ * editing in parallel. Same discipline as the shared file — 24 viewBox, 1.5
+ * hairline stroke (finalized 2026-08-16, up from 1.4), round caps,
+ * `currentColor`, never Clay.
  */
 
 import React from 'react'
@@ -22,7 +23,7 @@ function svgProps(size: number, className?: string) {
     viewBox: '0 0 24 24',
     fill: 'none',
     stroke: 'currentColor',
-    strokeWidth: 1.4,
+    strokeWidth: 1.5,
     strokeLinecap: 'round' as const,
     strokeLinejoin: 'round' as const,
     'aria-hidden': true,

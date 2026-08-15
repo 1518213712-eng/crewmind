@@ -12,7 +12,7 @@ import '../styles/filePreview.css'
  *
  * 没有放进 `components/Icons.tsx`：这次改动的边界不含那个文件，
  * 两个组件（这里与 OfficeEditor）各自内联一份，画法照抄 Icons.tsx 的
- * 惯例（24 视窗、1.4 描边、圆头圆角、currentColor）。
+ * 惯例（24 视窗、1.5 描边、圆头圆角、currentColor）。
  */
 function FullscreenGlyph({ active, size = 14 }: { active: boolean; size?: number }): React.ReactElement {
   const svgProps = {
@@ -21,7 +21,7 @@ function FullscreenGlyph({ active, size = 14 }: { active: boolean; size?: number
     viewBox: '0 0 24 24',
     fill: 'none',
     stroke: 'currentColor',
-    strokeWidth: 1.4,
+    strokeWidth: 1.5,
     strokeLinecap: 'round' as const,
     strokeLinejoin: 'round' as const,
     'aria-hidden': true,

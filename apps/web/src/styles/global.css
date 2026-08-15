@@ -1440,6 +1440,79 @@ kbd,
   animation: cm-trail-sweep 760ms var(--ease-out) 80ms both;
 }
 
+/* ====================================================================
+ * 登录过场 —— 「光收拢」进入工作台（约 500ms 收拢 + 220ms 淡出）
+ * --------------------------------------------------------------------
+ * 登录 / 注册成功的那一刻，一圈光从屏幕四沿向中心收拢（呼应发送的
+ * "蓄能 = 光收拢"语言），随后整层淡出，工作台在它底下显形。
+ *
+ *   · 只属于「登录动作」：autologin（已有 token 刷新页面）不播 ——
+ *     过场由 JoinPage.tsx 的 playLoginTransition() 触发，别处不许调。
+ *   · 层直接挂在 document.body 上，动画结束 DOM 整层移除 ——
+ *     和发送粒子同一套"只有生和死"的纪律（sendBurst.ts）。
+ *   · prefers-reduced-motion：JS 层直接不生成节点，CSS 在下面的
+ *     media 块里再兜一道 display:none。
+ *   · 颜色只有暖白与陶土（--glow-*，按主题取值：浅色陶土光 /
+ *     深色亮橙光），属于渐变禁令的「光」豁免。
+ * ==================================================================== */
+
+@keyframes cm-login-converge {
+  from {
+    opacity: 0.3;
+    transform: scale(1.2);
+  }
+  35% {
+    opacity: 1;
+  }
+  to {
+    opacity: 1;
+    transform: scale(0.02);
+  }
+}
+
+@keyframes cm-login-pass-out {
+  to {
+    opacity: 0;
+  }
+}
+
+.cm-login-pass {
+  position: fixed;
+  inset: 0;
+  /* 高于 --z-toast(110)：过场那几百毫秒要盖住一切 */
+  z-index: 200;
+  pointer-events: none;
+  overflow: hidden;
+  background: var(--surface-canvas);
+  animation: cm-login-pass-out 220ms var(--ease-out) 500ms forwards;
+}
+
+/*
+ * 收拢的光环。渐变半径固定 100vmax，光带在 47%–53%（≈ 50vmax），
+ * 起手 scale(1.2) 时半径 ≈ 60vmax —— 刚好在屏幕对角线之外，
+ * 从四个角同时"涌入"；收到 scale(0.02) 只剩中心一粒光。
+ * 单元素单合成层，全程只动 transform / opacity。
+ */
+.cm-login-pass::before {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 200vmax;
+  height: 200vmax;
+  margin: -100vmax 0 0 -100vmax;
+  border-radius: var(--radius-pill);
+  background: radial-gradient(
+    circle 100vmax,
+    transparent 38%,
+    rgba(var(--glow-accent-rgb), 0.5) 47%,
+    rgba(var(--glow-warm-rgb), 0.85) 50%,
+    rgba(var(--glow-accent-rgb), 0.5) 53%,
+    transparent 62%
+  );
+  animation: cm-login-converge 500ms cubic-bezier(0.4, 0, 0.2, 1) forwards;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -1471,6 +1544,11 @@ kbd,
   .cm-trail::after,
   .cm-sheen::after,
   .cm-sheen-once::after {
+    display: none !important;
+  }
+
+  /* 登录过场同理：只有动起来才成立。JS 层已不生成节点，这里兜底。 */
+  .cm-login-pass {
     display: none !important;
   }
 }
