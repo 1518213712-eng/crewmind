@@ -208,6 +208,183 @@
 }
 
 /* ============================================================================
+ * 二点五、按压质感（v3）—— 全站可点元素的统一"点下去"语言
+ * ----------------------------------------------------------------------------
+ * 形态与动画写在 global.css 的 `.cm-pressable`；这里只负责**把它铺到谁身上**。
+ * 和上面的玻璃分组一样，集中在这个文件里，避免各组件各写一套。
+ *
+ * 两条纪律：
+ *   · 位移型（translateY）与缩放型（scale）**二选一**，不叠加 ——
+ *     描边/填充按钮本来就有 hover 抬起 + active 下沉的位移手感，
+ *     所以它们走 `.cm-pressable-lift`，只吃光斑，不吃缩放；
+ *     图标按钮、chip、页签这些没有位移语言的，才吃 scale(0.97)。
+ *   · **长列表的行不进这个组**（消息、文件行、成员行、搜索结果）——
+ *     几百个实例各带一个 ::before 是白付的成本，行的反馈用底色就够。
+ * ==========================================================================*/
+
+.cp-btn-outline,
+.cr-hire,
+.conflict-dialog-btn,
+.file-preview-edit,
+.file-preview-download-btn,
+.files-panel-item-primary,
+.files-panel-delete-cancel,
+.mp-btn-outline,
+.office-editor-close,
+.ac-btn-outline,
+.room-header-btn,
+.ra-restore,
+.ra-btn-outline,
+.sch-btn-ghost,
+.sidebar-logout,
+.sidebar-delete-cancel,
+.task-card-cancel-btn,
+.task-card-retry-btn,
+.task-step-file-handoff-btn,
+.task-thread-toggle,
+.fe-download,
+.ap-submit,
+.cp-btn-solid,
+.files-panel-delete-confirm,
+.mp-btn-solid,
+.ac-btn-primary,
+.ac-btn-solid,
+.ra-btn-solid,
+.sch-btn-solid,
+.sidebar-new-room-submit,
+.sidebar-delete-confirm,
+.task-thread-send,
+.join-submit {
+  /* 形态同 global.css 的 .cm-pressable，但这一组走位移档（不吃 scale） */
+  position: relative;
+  overflow: hidden;
+  /* 见 global.css：没有 isolation，z-index:-1 的光斑会穿到面板背后 */
+  isolation: isolate;
+}
+
+.cp-btn-outline::before,
+.cr-hire::before,
+.conflict-dialog-btn::before,
+.file-preview-edit::before,
+.file-preview-download-btn::before,
+.files-panel-item-primary::before,
+.files-panel-delete-cancel::before,
+.mp-btn-outline::before,
+.office-editor-close::before,
+.ac-btn-outline::before,
+.room-header-btn::before,
+.ra-restore::before,
+.ra-btn-outline::before,
+.sch-btn-ghost::before,
+.sidebar-logout::before,
+.sidebar-delete-cancel::before,
+.task-card-cancel-btn::before,
+.task-card-retry-btn::before,
+.task-step-file-handoff-btn::before,
+.task-thread-toggle::before,
+.fe-download::before,
+.ap-submit::before,
+.cp-btn-solid::before,
+.files-panel-delete-confirm::before,
+.mp-btn-solid::before,
+.ac-btn-primary::before,
+.ac-btn-solid::before,
+.ra-btn-solid::before,
+.sch-btn-solid::before,
+.sidebar-new-room-submit::before,
+.sidebar-delete-confirm::before,
+.task-thread-send::before,
+.join-submit::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  /* 负一层 = 压在控件底色之上、文字与图标之下（见 global.css 的说明） */
+  z-index: -1;
+  pointer-events: none;
+  border-radius: inherit;
+  opacity: 0;
+  background: radial-gradient(
+    circle 44px at var(--press-x, 50%) var(--press-y, 50%),
+    var(--press-spot) 0%,
+    rgba(var(--glow-accent-rgb), 0) 68%
+  );
+}
+
+.cp-btn-outline:active:not(:disabled)::before,
+.cr-hire:active:not(:disabled)::before,
+.conflict-dialog-btn:active:not(:disabled)::before,
+.file-preview-edit:active:not(:disabled)::before,
+.file-preview-download-btn:active:not(:disabled)::before,
+.files-panel-item-primary:active:not(:disabled)::before,
+.files-panel-delete-cancel:active:not(:disabled)::before,
+.mp-btn-outline:active:not(:disabled)::before,
+.office-editor-close:active:not(:disabled)::before,
+.ac-btn-outline:active:not(:disabled)::before,
+.room-header-btn:active:not(:disabled)::before,
+.ra-restore:active:not(:disabled)::before,
+.ra-btn-outline:active:not(:disabled)::before,
+.sch-btn-ghost:active:not(:disabled)::before,
+.sidebar-logout:active:not(:disabled)::before,
+.sidebar-delete-cancel:active:not(:disabled)::before,
+.task-card-cancel-btn:active:not(:disabled)::before,
+.task-card-retry-btn:active:not(:disabled)::before,
+.task-step-file-handoff-btn:active:not(:disabled)::before,
+.task-thread-toggle:active:not(:disabled)::before,
+.fe-download:active:not(:disabled)::before,
+.ap-submit:active:not(:disabled)::before,
+.cp-btn-solid:active:not(:disabled)::before,
+.files-panel-delete-confirm:active:not(:disabled)::before,
+.mp-btn-solid:active:not(:disabled)::before,
+.ac-btn-primary:active:not(:disabled)::before,
+.ac-btn-solid:active:not(:disabled)::before,
+.ra-btn-solid:active:not(:disabled)::before,
+.sch-btn-solid:active:not(:disabled)::before,
+.sidebar-new-room-submit:active:not(:disabled)::before,
+.sidebar-delete-confirm:active:not(:disabled)::before,
+.task-thread-send:active:not(:disabled)::before,
+.join-submit:active:not(:disabled)::before {
+  animation: cm-press-bloom var(--press-dur) var(--ease-crisp) both;
+}
+
+/*
+ * 缩放档：没有位移语言的小控件 —— 图标按钮、chip、页签、开关。
+ * 它们太小，1px 的位移看不出来，scale(0.97) 才有"按到了"的手感。
+ */
+.composer-icon-btn,
+.cm-chip,
+.files-panel-tab,
+.mp-tab,
+.ac-segment-btn,
+.tc-close,
+.sidebar-tool-btn {
+  transition:
+    transform var(--press-dur) var(--ease-crisp),
+    background var(--transition-crisp),
+    color var(--transition-crisp),
+    box-shadow var(--transition-crisp);
+}
+
+.composer-icon-btn:active:not(:disabled),
+button.cm-chip:active:not(:disabled),
+.files-panel-tab:active:not(:disabled),
+.mp-tab:active:not(:disabled),
+.ac-segment-btn:active:not(:disabled),
+.tc-close:active:not(:disabled),
+.sidebar-tool-btn:active:not(:disabled) {
+  transform: scale(var(--press-scale));
+}
+
+/*
+ * 页签 / 分段切换选中时的一次光泽闪动 —— 切换成功的即时确认。
+ * 用 background-position 扫过去，不新增图层。
+ */
+.files-panel-tab-active,
+.mp-tab-active,
+.ac-segment-btn[aria-pressed='true'] {
+  animation: cm-tab-flash 320ms var(--ease-out) both;
+}
+
+/* ============================================================================
  * 三、填充按钮（墨色实心 / Clay 主行动）
  * 签名圆角（仅下两角）不变，只加内高光与 ambient —— 实心按钮也该有厚度。
  * ==========================================================================*/

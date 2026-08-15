@@ -49,14 +49,14 @@
 }
 
 .ud-title {
-  font-family: var(--font-serif);
+  font-family: var(--font-sans);
   font-size: var(--text-title);
   color: var(--ink-primary);
 }
 
 .ud-lede {
   margin-top: var(--space-1);
-  font-family: var(--font-serif);
+  font-family: var(--font-sans);
   font-size: var(--text-body-sm);
   line-height: var(--line-height-normal);
   color: var(--ink-secondary);
@@ -438,7 +438,7 @@
 }
 
 .ac-bucket-title {
-  font-family: var(--font-serif);
+  font-family: var(--font-sans);
   font-size: var(--text-subtitle);
   color: var(--ink-primary);
   padding-bottom: var(--space-3);

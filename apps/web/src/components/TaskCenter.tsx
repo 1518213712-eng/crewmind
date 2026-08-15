@@ -14,6 +14,8 @@ import { useApp, useRoomData, useRoomTasks } from '../store/AppContext'
 import * as api from '../api'
 import { ART } from '../avatars'
 import { formatClock, formatDuration, truncate } from '../utils/format'
+import { buildTimeline, type TaskGroup } from '../utils/timeline'
+import TaskCard from './TaskCard'
 import { IconClose } from './Icons'
 import {
   buildDurationMap,
@@ -25,36 +27,22 @@ import {
 } from './taskPresentation'
 import '../styles/taskCenter.css'
 
-/** 时间线里任务卡的锚点 id。Timeline 挂、任务中心跳，只有这一处约定。 */
-export function taskAnchorId(taskId: string): string {
-  return `task-anchor-${taskId}`
-}
-
 /**
- * 「请展开这张任务卡」的广播事件名。
+ * 「请打开这条任务的过程」的广播事件名。
  *
- * TaskCard 的展开状态是它自己的 local state，而跳转的发起方（任务中心、
- * 群主流里最终回复旁边那枚「任务」章）都够不着它 —— 走 DOM CustomEvent 是
- * 这里最轻的一条路：不动 store 的数据结构，也不用把折叠态提升到全局。
+ * v2 时主流里有任务卡，这里是 `scrollToTask()`：滚过去 + 展开 + 闪一下。
+ * v3 把任务卡请出了主流（见 Timeline.tsx 的四形态白名单），锚点不复存在，
+ * 所以改成开抽屉 —— RoomView 收到就打开任务中心并把这条任务展开。
+ *
+ * 仍然走 DOM CustomEvent 而不是提升状态：发起方（消息旁的「过程」章）
+ * 和任务中心之间隔着好几层，为一次跳转把折叠态提到全局 store 不划算。
  * 与 Composer 的 `crewmind:prefill` 是同一套做法。
  */
-export const EXPAND_TASK_EVENT = 'crewmind:expand-task'
+export const OPEN_TASK_PROCESS_EVENT = 'crewmind:open-task-process'
 
-/**
- * 滚到那张卡、把它展开、并短暂标记它。找不到锚点（例如那条任务的事件还没进
- * 这个房间的历史窗口）就什么也不做 —— 不假装跳成功了。
- */
-export function scrollToTask(taskId: string): boolean {
-  const el = document.getElementById(taskAnchorId(taskId))
-  if (!el) return false
-  // 先展开再滚：收起态的卡只有一行高，滚到"居中"会落在别的地方。
-  window.dispatchEvent(new CustomEvent(EXPAND_TASK_EVENT, { detail: { taskId } }))
-  requestAnimationFrame(() => {
-    el.scrollIntoView({ behavior: 'smooth', block: 'center' })
-  })
-  el.classList.add('task-anchor-flash')
-  window.setTimeout(() => el.classList.remove('task-anchor-flash'), 1400)
-  return true
+/** 打开任务中心并展开这条任务的过程。 */
+export function openTaskProcess(taskId: string): void {
+  window.dispatchEvent(new CustomEvent(OPEN_TASK_PROCESS_EVENT, { detail: { taskId } }))
 }
 
 const GROUP_ORDER: TaskGroupKey[] = ['running', 'queued', 'finished']
@@ -62,9 +50,11 @@ const GROUP_ORDER: TaskGroupKey[] = ['running', 'queued', 'finished']
 interface TaskCenterProps {
   roomId: string
   onClose: () => void
+  /** 打开时直接展开这条任务的过程（来自消息旁的「过程」章）。 */
+  focusTaskId?: string | null
 }
 
-export default function TaskCenter({ roomId, onClose }: TaskCenterProps): React.ReactElement {
+export default function TaskCenter({ roomId, onClose, focusTaskId }: TaskCenterProps): React.ReactElement {
   const { state } = useApp()
   const token = state.token
   const liveTasks = useRoomTasks(roomId)
@@ -73,7 +63,11 @@ export default function TaskCenter({ roomId, onClose }: TaskCenterProps): React.
 
   const [restTasks, setRestTasks] = useState<TaskSummary[]>([])
   const [loaded, setLoaded] = useState(false)
-  const [missingAnchor, setMissingAnchor] = useState<string | null>(null)
+  /*
+   * 哪条任务的过程正展开着。任务中心现在是过程的**唯一**去处 ——
+   * 主流里已经看不到派单、工具轨迹与耗时了（Timeline.tsx 四形态白名单）。
+   */
+  const [openTaskId, setOpenTaskId] = useState<string | null>(focusTaskId ?? null)
 
   useEffect(() => {
     if (!token) return
@@ -115,6 +109,18 @@ export default function TaskCenter({ roomId, onClose }: TaskCenterProps): React.
   }, [onClose])
 
   const tasks = useMemo(() => mergeTasks(liveTasks, restTasks), [liveTasks, restTasks])
+
+  /*
+   * 过程视图要的是 TaskGroup（TaskCard 的入参），而 buildTimeline 已经在
+   * 按 taskId 分组了 —— 直接复用它，不另起一套分组逻辑。
+   */
+  const taskGroups = useMemo(() => {
+    const map = new Map<string, TaskGroup>()
+    for (const item of buildTimeline(roomData.messages, roomData.events)) {
+      if (item.kind === 'task') map.set(item.task.taskId, item.task)
+    }
+    return map
+  }, [roomData.messages, roomData.events])
   const durations = useMemo(() => buildDurationMap(roomData.events), [roomData.events])
 
   const groups = useMemo(() => {
@@ -125,13 +131,9 @@ export default function TaskCenter({ roomId, onClose }: TaskCenterProps): React.
     return map
   }, [tasks])
 
+  // 点一条 = 就地展开它的过程。不再跳走 —— 过程本来就住在这儿。
   function handlePick(task: TaskSummary): void {
-    if (scrollToTask(task.taskId)) {
-      setMissingAnchor(null)
-      onClose()
-    } else {
-      setMissingAnchor(task.taskId)
-    }
+    setOpenTaskId((cur) => (cur === task.taskId ? null : task.taskId))
   }
 
   return (
@@ -194,10 +196,23 @@ export default function TaskCenter({ roomId, onClose }: TaskCenterProps): React.
                             {duration !== undefined ? formatDuration(duration) : formatClock(task.createdAt)}
                           </span>
                         </span>
-                        {missingAnchor === task.taskId && (
-                          <span className="tc-item-warn">这条任务不在当前加载的时间线里，往上滚动加载更多历史后再试。</span>
-                        )}
                       </button>
+                      {/*
+                        展开的过程视图 —— 派单、工具轨迹、文件、耗时、模型。
+                        整张 TaskCard 原封不动地搬进来：v3 只是把它从群里
+                        挪到了抽屉里，一个字段都没少，审计不丢。
+                      */}
+                      {openTaskId === task.taskId && (
+                        <div className="tc-process">
+                          {taskGroups.has(task.taskId) ? (
+                            <TaskCard task={taskGroups.get(task.taskId)!} />
+                          ) : (
+                            <p className="tc-item-warn">
+                              这条任务的过程事件不在当前加载的历史窗口里，往上滚动加载更多后再试。
+                            </p>
+                          )}
+                        </div>
+                      )}
                     </li>
                   )
                 })}

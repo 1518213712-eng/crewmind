@@ -21,25 +21,33 @@
    * 1. 色板原语 —— 唯一的颜色真值来源
    * ================================================================== */
 
+  /*
+   * v3 调色：从「羊皮纸奶油」转向「暖中性办公」。
+   * 色相全部保留一点暖意（不是冷灰），但饱和度压掉大半 ——
+   * 目标是干净、利落、长时间看不累，而不是"像一张旧纸"。
+   * 名字沿用 v1（ivory / oat / manilla），只是值变中性了；
+   * 重命名要动 30 个文件，收益抵不上风险，见 DESIGN.md v3 §遗留。
+   */
+
   /* 墨色：主文字 / 标题 / 深色反转面。永远不用纯黑。 */
-  --color-slate-dark: #141413;
+  --color-slate-dark: #17171a;
   /* 深底之上的内部描边 */
-  --color-slate-medium: #3d3d3a;
+  --color-slate-medium: #38383d;
 
-  /* 象牙：页面画布 → 卡片面 */
-  --color-ivory-medium: #f0eee6;
-  --color-ivory-light: #faf9f5;
+  /* 画布 → 卡片面：暖中性的两级浅底 */
+  --color-ivory-medium: #f1f0ec;
+  --color-ivory-light: #fbfbf9;
 
-  /* 云灰：次要文字 / 描边按钮边框（暖调，不是冷灰） */
-  --color-cloud-medium: #b0aea5;
-  --color-cloud-dark: #87867f;
+  /* 次要文字（暖中性灰，不是冷灰） */
+  --color-cloud-medium: #a3a19a;
+  --color-cloud-dark: #6f6d67;
 
-  /* 石色：发丝线边框与分隔线 */
-  --color-stone: #cccbc8;
+  /* 发丝线边框与分隔线 */
+  --color-stone: #dedcd6;
 
-  /* 暖面：次级底 / 特写卡背景 */
-  --color-oat-warm: #e3dacc;
-  --color-manilla: #f5e3c7;
+  /* 次级面 / 特写面：改为中性台阶，不再是奶油色 */
+  --color-oat-warm: #e8e6e0;
+  --color-manilla: #edebe5;
 
   /* 陶土：全站唯一彩色强调 = 最重要的 CTA */
   --color-clay: #d97757;
@@ -72,13 +80,17 @@
   --action-primary: var(--color-clay);
   --action-primary-hover: var(--color-clay-deep);
 
-  /* --- 状态：不引入新色相，全部落在墨/土/云三色里 --- */
+  /* --- 状态：不引入新色相，全部落在墨/陶土/中性灰里 --- */
   --state-running: var(--color-clay);            /* 运行中 = 唯一需要盯着的状态 */
-  --state-running-surface: var(--color-manilla);
+  /*
+   * v3：特写面中性化之后，"运行中"不能再靠奶油底表达了 ——
+   * 换成一层极淡的陶土光。它仍然是 Clay，只是用量小到不算"彩色块"。
+   */
+  --state-running-surface: rgba(217, 119, 87, 0.12);
   --state-done: var(--color-cloud-dark);
   --state-done-surface: var(--color-oat-warm);
   --state-error: var(--color-clay-deep);
-  --state-error-surface: #f2ddd4;
+  --state-error-surface: rgba(198, 97, 63, 0.14);
   --state-idle: var(--color-cloud-medium);
   --state-idle-surface: var(--color-oat-warm);
 
@@ -147,8 +159,12 @@
   --glass-clay-bg: rgba(217, 119, 87, 0.88);
   --glass-clay-bg-hover: rgba(198, 97, 63, 0.94);
 
-  /* 聚焦光感：输入框/composer 聚焦时的一圈暖光，不是彩色发光 */
-  --glass-focus-ring: 0 0 0 3px rgba(var(--shadow-warm-rgb), 0.09);
+  /*
+   * 聚焦光感：v2 是一圈暖褐色的"影"，v3 换成一圈陶土色的**光**。
+   * 强度只有 0.13 —— 是"被照亮了"，不是"描了一圈彩色边"。
+   * 定义在光效层之前，所以这里直接写 rgb 字面量而不是引用 --glow-accent-rgb。
+   */
+  --glass-focus-ring: 0 0 0 3px rgba(217, 119, 87, 0.13);
 
   /* ------------------------------------------------------------------
    * 交互质感（v2.1）—— chip 语言与"脆"的手感
@@ -188,30 +204,99 @@
   --chip-pad-x-sm: 6px;
   --chip-font: var(--ui-sm);
 
-  /* 纸纹理 —— 画布与玻璃的下衬，若隐若现（透明度在用处控制） */
-  --texture-parchment-light: url('/art/texture-parchment-light.jpg');
-  --texture-parchment-dark: url('/art/texture-parchment-dark.jpg');
-  --texture-tile-size: 320px;
+  /* ==================================================================
+   * 2.7 光效层（v3「光与玻璃」）—— 科技感的唯一来源
+   * ------------------------------------------------------------------
+   * v2 靠纸纹理和版画表达"质感"，v3 改为靠**光**。
+   * 手法取自 Grok（已实测其 computed style）：**边和 hover 不是画出来的
+   * 灰线，而是低透明度的光** —— 它的 --border-l1 就是 white/8%，
+   * ghost hover 就是 white/8% 的一层光膜，过渡一律 0.1s。
+   * 我们把同一套手法翻译到浅色：光源是暖白，不是冷白，更不是霓虹。
+   *
+   * 四条纪律：
+   *   1. 光只有两种颜色 —— 暖白（--glow-warm-rgb）与陶土（--glow-accent-rgb）。
+   *      前者是环境光，后者只跟着"必须行动"走，用量与 Clay 纪律一致。
+   *   2. 循环光效一律尊重 prefers-reduced-motion；hover 的扫光**只播一次**。
+   *   3. 光效只用 transform / opacity / 背景渐变实现，
+   *      **不许为了光再加一层常驻 backdrop-filter**（同屏 blur 预算仍是 ≤6）。
+   *   4. 冷色霓虹、彩虹渐变、发光描边一律禁止 —— 那是游戏 UI，不是办公。
+   * ================================================================== */
+
+  /* 光源色：暖白。整套光效唯一的中性光。 */
+  --glow-warm-rgb: 255, 250, 240;
+  /* 强调光：陶土。只给主行动与"必须盯着"的状态。 */
+  --glow-accent-rgb: 217, 119, 87;
+
+  /* 扫过玻璃边缘的那道光（hover 一次性扫光 / 卡片入场掠光） */
+  --sheen-line: rgba(var(--glow-warm-rgb), 0.9);
+  --sheen-dur: 620ms;
+
+  /* 按压光斑：从点击点晕开的一小团陶土光 */
+  --press-spot: rgba(var(--glow-accent-rgb), 0.26);
+  --press-spot-neutral: rgba(var(--glow-warm-rgb), 0.9);
+  --press-scale: 0.97;
+  --press-dur: 130ms;
+
+  /* 聚焦光环：输入框 / composer 被"照亮"，不是描一圈彩色边 */
+  --focus-halo: 0 0 0 3px rgba(var(--glow-accent-rgb), 0.13);
+  --focus-halo-soft: 0 0 0 3px rgba(var(--glow-accent-rgb), 0.08);
+
+  /*
+   * 环境光场 —— 替代 v2 的纸纹理，挂在 body::before。
+   * 两团极大、极淡的光晕：顶部偏左一团暖白（像顶灯），
+   * 右下一团更淡的陶土（品牌色的一点余温）。
+   * 一层 fixed 合成层，零滚动开销，和它替换掉的纸纹理开销相同。
+   */
+  --ambient-field:
+    radial-gradient(
+      120% 80% at 18% -10%,
+      rgba(var(--glow-warm-rgb), 0.95) 0%,
+      rgba(var(--glow-warm-rgb), 0) 60%
+    ),
+    radial-gradient(
+      90% 70% at 92% 108%,
+      rgba(var(--glow-accent-rgb), 0.07) 0%,
+      rgba(var(--glow-accent-rgb), 0) 55%
+    );
+
+  /* 内容滚进 composer / 页眉时的渐隐带（Grok 的手法，功能性遮罩） */
+  --scrim-height: 48px;
 
   /* ==================================================================
    * 3. 字体 —— 衬线正文是整套设计的灵魂
    * ================================================================== */
 
-  /* 正文与标题：编辑部衬线。中文回落到宋体系，与西文衬线同气质。 */
-  --font-serif: 'Source Serif 4', 'Source Serif Pro', 'Iowan Old Style', Georgia,
-    'Songti SC', 'Noto Serif CJK SC', 'Times New Roman', serif;
-  /* UI chrome：导航、按钮、徽标、元信息。只在小字号出现。 */
+  /*
+   * v3：衬线正文退场。
+   *
+   * v1/v2 的衬线是"科学考察笔记"那套身份的核心，但那套身份整体作废了 ——
+   * 办公场景里，衬线正文读起来像在读一篇文章，不像在用一个工具。
+   * 全站因此收敛到**一套无衬线**：系统栈、中性、密度高、长时间看不累，
+   * 这也是 Grok / Linear / Notion 这类产品共同的底色。
+   *
+   * 没有保留"登录页大标题用衬线"这个例外：孤零零一处衬线不会被读成
+   * 精心保留的辨识度，只会被读成没改干净。辨识度由光效与 Clay 承担。
+   *
+   * --font-serif 已无任何引用，作为 v3 的退场记录保留在这里，
+   * 想回滚衬线时改一处即可；新代码**不要引用它**。
+   */
+  --font-serif: 'Source Serif 4', 'Source Serif Pro', Georgia, 'Songti SC', serif;
+
+  /* 全站正文与 UI 的唯一字体 */
   --font-sans: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC',
     'Hiragino Sans GB', 'Microsoft YaHei', Arial, sans-serif;
   /* 只给代码与命令 */
   --font-mono: 'SF Mono', 'JetBrains Mono', Menlo, Consolas, 'Courier New', monospace;
 
-  /* 正文尺度（衬线）—— 聊天应用尺度，比营销页收敛 */
-  --text-body: 16px;
-  --text-body-sm: 15px;
-  --text-display: 34px;   /* 登录页 / 空状态大标题 */
-  --text-title: 22px;     /* 房间名 */
-  --text-subtitle: 18px;
+  /*
+   * 尺度整体收一档 —— 无衬线在同样字号下比衬线"占地方"，
+   * 而且办公工具的信息密度本来就该比出版物高。
+   */
+  --text-body: 15px;
+  --text-body-sm: 14px;
+  --text-display: 28px;   /* 登录页 / 空状态大标题 */
+  --text-title: 19px;     /* 房间名 */
+  --text-subtitle: 16px;
 
   /* UI chrome 尺度（无衬线，微收字距） */
   --ui-lg: 14px;
@@ -225,7 +310,8 @@
   --font-weight-medium: 500;
   --font-weight-semibold: 600;
 
-  --line-height-normal: 1.6;   /* 衬线正文需要更宽的行距 */
+  /* 无衬线不需要衬线那么宽的行距；1.55 在密度与可读之间 */
+  --line-height-normal: 1.55;
   --line-height-tight: 1.25;
 
   /* ==================================================================
@@ -297,6 +383,12 @@
    * ================================================================== */
 
   --z-dropdown: 30;
+  /*
+   * 页眉上挂下来的弹层（任务中心）。要压过整个 `.room-body`（同事栏、
+   * 消息流、文件面板），所以比 dropdown 高一档；但仍在模态之下 ——
+   * 它不是模态框，任何真正的对话框都该盖住它。
+   */
+  --z-popover: 60;
   --z-modal: 100;
   --z-toast: 110;
 

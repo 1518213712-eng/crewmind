@@ -14,7 +14,7 @@
 }
 
 .rm-intro {
-  font-family: var(--font-serif);
+  font-family: var(--font-sans);
   font-size: var(--text-body-sm);
   color: var(--ink-secondary);
   background: var(--surface-sunken);
@@ -30,7 +30,7 @@
 }
 
 .rm-empty {
-  font-family: var(--font-serif);
+  font-family: var(--font-sans);
   font-size: var(--text-body-sm);
   color: var(--ink-tertiary);
   padding: var(--space-2) 0;
@@ -99,7 +99,7 @@
 }
 
 .rm-entry-summary {
-  font-family: var(--font-serif);
+  font-family: var(--font-sans);
   font-size: var(--text-body-sm);
   color: var(--ink-secondary);
   line-height: var(--line-height-normal);

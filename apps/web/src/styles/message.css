@@ -140,8 +140,6 @@
   height: 36px;
   border-radius: var(--radius-pill);
   object-fit: cover;
-  /* 版画勋章外圈还有一点羊皮纸留白，轻微放大让主体填满圆形 */
-  transform: scale(1.04);
   border: 1px solid var(--rule-hairline);
   background: var(--color-oat-warm);
   user-select: none;
@@ -235,7 +233,7 @@
 
 /* 正文永远是衬线 —— 这是整套设计的灵魂 */
 .msg-prose {
-  font-family: var(--font-serif);
+  font-family: var(--font-sans);
   font-size: var(--text-body);
   line-height: var(--line-height-normal);
   color: var(--ink-primary);
@@ -306,39 +304,55 @@
 }
 
 /* ====================================================================
- * 尾部工作指示：「小云正在工作…」
+ * 打字指示（v3「IM 拟真」）——「小林正在输入…」
+ * --------------------------------------------------------------------
+ * v2 这里是"正在思考 / 正在处理"两档带计秒的状态行，那是工作台的说法。
+ * v3 换成 IM 的经典形态：一个空气泡里三点脉动，缩进对齐到消息正文列，
+ * 所以它读起来就是"下一条消息正在路上"，而不是一个进度指示器。
  * ==================================================================== */
 
-.timeline-working {
+.timeline-typing {
   display: flex;
   align-items: center;
   gap: var(--space-3);
   padding-left: calc(36px + var(--space-4));
-  color: var(--ink-secondary);
+  color: var(--ink-tertiary);
   animation: cm-fade-in var(--dur-slow) var(--ease-out) both;
 }
 
-.timeline-working-dots {
+/* 空气泡：和别人的消息卡同一种材质，只是里面装的是三个点 */
+.timeline-typing-bubble {
+  display: inline-flex;
+  align-items: center;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-card);
+  background: var(--glass-2-bg);
+  box-shadow: var(--ring-hairline), var(--glass-highlight-soft);
   color: var(--color-clay);
 }
 
-/*
- * 思考阶段的墨点。Clay 是"运行中"这个状态的既有用法（DESIGN.md §1 表），
- * 这里沿用同一个语义，没有新增 Clay 的用途。
- */
-.timeline-working-ink {
-  color: var(--color-clay);
-}
-
-/* 思考期的整行更淡一档 —— 还没有结论的时候不该抢注意力 */
-.timeline-working-thinking .timeline-working-label {
-  color: var(--ink-tertiary);
-}
-
-.timeline-working-label {
-  font-family: var(--font-sans);
+.timeline-typing-label {
   font-size: var(--ui-md);
   letter-spacing: var(--ui-tracking);
+}
+
+/* ====================================================================
+ * 系统小字（v3「IM 拟真」形态之四）
+ * --------------------------------------------------------------------
+ * 谁加入了群、谁终止了谁的任务、谁编辑了哪个文件 —— 一律居中一行小灰字。
+ * v2 里这些是各种大卡（FileEventCard、成员变更卡），它们把群聊撑成了
+ * 一个事件流看板。IM 的处理方式只有一种：**说清楚，然后让开。**
+ * ==================================================================== */
+
+.timeline-sysline {
+  align-self: center;
+  max-width: 90%;
+  padding: var(--space-1) var(--space-3);
+  text-align: center;
+  font-size: var(--ui-sm);
+  letter-spacing: var(--ui-tracking);
+  color: var(--ink-tertiary);
+  animation: cm-fade-in var(--dur-normal) var(--ease-out) both;
 }
 
 /* ---- 窄窗口 ---- */
@@ -371,7 +385,7 @@
     max-width: 90%;
   }
 
-  .timeline-working {
+  .timeline-typing {
     padding-left: calc(30px + var(--space-3));
   }
 }

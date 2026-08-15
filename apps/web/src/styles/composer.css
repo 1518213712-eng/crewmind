@@ -45,7 +45,7 @@
   transform: translateY(-1px);
 }
 
-/* 玻璃背后的纸纹：磨砂糊掉的应该是"纸"，不是一片没来历的雾 */
+/* 玻璃内侧的光：磨砂后面透出的是斜上方那盏灯，不是一片没来历的雾 */
 .composer-box::before {
   content: '';
   position: absolute;
@@ -53,10 +53,11 @@
   z-index: -1;
   pointer-events: none;
   border-radius: inherit;
-  background-image: var(--texture-parchment-light);
-  background-size: var(--texture-tile-size) var(--texture-tile-size);
-  mix-blend-mode: multiply;
-  opacity: 0.16;
+  background-image: linear-gradient(
+    145deg,
+    rgba(var(--glow-warm-rgb), 0.6) 0%,
+    rgba(var(--glow-warm-rgb), 0) 45%
+  );
 }
 
 .composer-textarea {
@@ -67,7 +68,7 @@
   outline: none;
   background: transparent;
   /* 输入的是正文，所以用衬线，和发出去之后的样子一致 */
-  font-family: var(--font-serif);
+  font-family: var(--font-sans);
   font-size: var(--text-body);
   line-height: var(--line-height-normal);
   color: var(--ink-primary);
@@ -186,6 +187,39 @@
 /* 图标跟着按钮"往发送方向推一下"—— 动的是箭头，不是整个圆 */
 .composer-send-btn > svg {
   animation: cm-send-lift var(--dur-slow) var(--ease-out);
+  /* 图标要压在下面那圈收拢的光之上 */
+  position: relative;
+  z-index: 1;
+}
+
+/*
+ * ★ 签名时刻其一 —— 「光点汇入」。
+ *
+ * 发出消息的瞬间，一圈陶土光从发送键外面迅速**收拢**到中心再消失，
+ * 像刚打的那段字被吸进了消息流。方向是关键：全站所有别的光效都在扩散，
+ * 只有这一处在收，所以它一眼就和"按了个按钮"区分得开。
+ *
+ * 触发方式沿用已有的那套：Composer 在发送时改这个按钮的 React `key`，
+ * 节点重建 → 动画重播。不需要任何状态、定时器或类名切换。
+ *
+ * 画在 ::after（::before 被按压光斑占了），overflow 必须可见，
+ * 所以这一处**不进** glass.css 的按压组（那组会 overflow:hidden 把光裁掉）。
+ */
+.composer-send-btn::after {
+  content: '';
+  position: absolute;
+  inset: -6px;
+  z-index: 0;
+  pointer-events: none;
+  border-radius: var(--radius-pill);
+  box-shadow: 0 0 0 2px rgba(var(--glow-accent-rgb), 0.55);
+  animation: cm-send-converge var(--dur-slow) var(--ease-out) both;
+}
+
+/* 没得发的时候不该有光 */
+.composer-send-btn:disabled::after {
+  animation: none;
+  opacity: 0;
 }
 
 .composer-send-btn:hover:not(:disabled) {

@@ -45,7 +45,7 @@
 
 /* 群名是内容 —— 衬线标题 */
 .mp-title {
-  font-family: var(--font-serif);
+  font-family: var(--font-sans);
   font-size: var(--text-subtitle);
   font-weight: var(--font-weight-normal);
   color: var(--ink-primary);
@@ -139,7 +139,7 @@
 }
 
 .mp-empty {
-  font-family: var(--font-serif);
+  font-family: var(--font-sans);
   font-size: var(--text-body-sm);
   color: var(--ink-tertiary);
   padding: var(--space-2) 0;
@@ -157,7 +157,7 @@
 
 .mp-disabled-note,
 .mp-footnote {
-  font-family: var(--font-serif);
+  font-family: var(--font-sans);
   font-size: var(--text-body-sm);
   line-height: var(--line-height-normal);
   color: var(--ink-secondary);
@@ -237,12 +237,12 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  font-family: var(--font-serif);
+  font-family: var(--font-sans);
   font-size: var(--text-body-sm);
 }
 
 .mp-member-name {
-  font-family: var(--font-serif);
+  font-family: var(--font-sans);
   font-size: var(--text-body-sm);
   color: var(--ink-primary);
   overflow: hidden;
@@ -283,7 +283,7 @@
   border: 1px solid var(--rule-hairline);
   border-radius: var(--radius-field);
   padding: var(--space-2) var(--space-3);
-  font-family: var(--font-serif);
+  font-family: var(--font-sans);
   font-size: var(--text-body-sm);
   background: var(--surface-canvas);
   color: var(--ink-primary);

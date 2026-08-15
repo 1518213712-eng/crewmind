@@ -22,7 +22,7 @@
 }
 
 .sch-intro {
-  font-family: var(--font-serif);
+  font-family: var(--font-sans);
   font-size: var(--text-body-sm);
   color: var(--ink-secondary);
   background: var(--surface-sunken);
@@ -38,7 +38,7 @@
 }
 
 .sch-empty {
-  font-family: var(--font-serif);
+  font-family: var(--font-sans);
   font-size: var(--text-body-sm);
   color: var(--ink-tertiary);
   padding: var(--space-2) 0;
@@ -185,7 +185,7 @@
 }
 
 .sch-row-prompt {
-  font-family: var(--font-serif);
+  font-family: var(--font-sans);
   font-size: var(--text-body-sm);
   color: var(--ink-secondary);
   overflow: hidden;
@@ -316,7 +316,7 @@
 }
 
 .sch-form-title {
-  font-family: var(--font-serif);
+  font-family: var(--font-sans);
   font-size: var(--text-subtitle);
   font-weight: var(--font-weight-normal);
   color: var(--ink-primary);
@@ -433,7 +433,7 @@
   resize: vertical;
   min-height: 88px;
   line-height: var(--line-height-normal);
-  font-family: var(--font-serif);
+  font-family: var(--font-sans);
 }
 
 .sch-cron-input:focus,
@@ -457,13 +457,13 @@
 }
 
 .sch-confirm-title {
-  font-family: var(--font-serif);
+  font-family: var(--font-sans);
   font-size: var(--text-subtitle);
   color: var(--ink-primary);
 }
 
 .sch-confirm-body {
-  font-family: var(--font-serif);
+  font-family: var(--font-sans);
   font-size: var(--text-body-sm);
   color: var(--ink-secondary);
   line-height: var(--line-height-normal);

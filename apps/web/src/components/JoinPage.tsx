@@ -1,8 +1,6 @@
 import React, { useEffect, useState } from 'react'
 import * as api from '../api'
 import { useApp } from '../store/AppContext'
-import { ART, MOTION } from '../avatars'
-import AmbientVideo from './AmbientMedia'
 import '../styles/join.css'
 
 type Tab = 'login' | 'register'
@@ -71,17 +69,22 @@ export default function JoinPage(): React.ReactElement {
   return (
     <div className="join-page">
       {/*
-        左半幅是主视觉，右半幅才是表单 —— 第一屏就把"这是一份研究笔记"说清楚。
-        v2：静态图版换成 6 秒环境循环（标本与蕨叶上的光影缓慢浮动），
-        poster / reduced-motion 替身是同画幅的 hero-login-alt-banner。
-        窄窗口（≤860px）下整幅隐藏。全站同屏只允许一段视频，这就是登录页的那一段。
+        左半幅是第一印象。v3 把它从"博物学标本图版"整个换掉了：
+        没有素材、没有视频、没有花纹 —— 只有一片**光**。
+
+        三层纯 CSS，零字节素材、零解码、零网络请求：
+          · 一张极淡的几何网格（"这是个工具"）
+          · 两团缓慢呼吸的光晕（唯一的动效，8s 一轮，慢到几乎察觉不到）
+          · 产品名与一句话
+        呼吸在 prefers-reduced-motion 下由 global.css 全局兜底停掉。
       */}
       <figure className="join-plate" aria-hidden>
-        <div className="join-plate-frame">
-          <AmbientVideo className="join-plate-media" src={MOTION.login} poster={ART.heroLoginBanner} />
+        <div className="join-plate-field">
+          <span className="join-plate-halo" />
+          <span className="join-plate-halo join-plate-halo-b" />
         </div>
-        <img className="join-plate-ornament" src={ART.ornamentDivider} alt="" />
-        <figcaption className="join-plate-caption">Crewmind · 自托管团队 agent 工作台</figcaption>
+        <div className="join-plate-mark">Crewmind</div>
+        <figcaption className="join-plate-caption">自托管团队 agent 工作台</figcaption>
       </figure>
 
       <form className="join-card" onSubmit={handleSubmit}>

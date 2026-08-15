@@ -11,6 +11,43 @@ import './styles/global.css'
  */
 import './styles/glass.css'
 
+/*
+ * 按压光斑的落点（v3「点击质感」）。
+ *
+ * CSS 画得出光斑，却不知道你点在了控件的哪个位置 —— 这个监听器就干这一件事：
+ * 把点击点换算成控件内部的百分比，写进 --press-x / --press-y，
+ * 剩下的（径向渐变、130ms 晕开、scale(0.97)）全部由 global.css 的
+ * `.cm-pressable` 完成。
+ *
+ * 全站**只有这一个监听器**，挂在 document 上做事件委托：
+ *   · 不用给几百个按钮各挂一个；
+ *   · capture 阶段跑，早于 React 的合成事件，光斑和按下是同一帧；
+ *   · passive，不阻塞滚动；
+ *   · 命中不了可点元素就立刻返回，非交互区域的点击几乎零成本。
+ *
+ * 为什么匹配的是 `button` 而不只是 `.cm-pressable`：
+ * 按压光斑是通过 **glass.css 的选择器组**铺到全站按钮上的（和三档玻璃同一个
+ * 做法），那些按钮身上并没有 `.cm-pressable` 这个类。只认类名的话，
+ * 落点变量永远写不进去，光斑就只会从控件正中间冒出来 —— 效果还在，
+ * "从你点的地方晕开"这件事却没了。
+ * 给一个没用到这两个变量的按钮写两个自定义属性是无害的，成本也可以忽略，
+ * 所以这里宁可放宽匹配，也不要漏掉。
+ */
+document.addEventListener(
+  'pointerdown',
+  (event) => {
+    const target = (event.target as Element | null)?.closest?.(
+      'button, .cm-pressable, [role="button"]',
+    )
+    if (!(target instanceof HTMLElement)) return
+    const rect = target.getBoundingClientRect()
+    if (rect.width === 0 || rect.height === 0) return
+    target.style.setProperty('--press-x', `${((event.clientX - rect.left) / rect.width) * 100}%`)
+    target.style.setProperty('--press-y', `${((event.clientY - rect.top) / rect.height) * 100}%`)
+  },
+  { capture: true, passive: true },
+)
+
 const container = document.getElementById('root')
 if (!container) throw new Error('#root not found')
 

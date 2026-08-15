@@ -1,0 +1,173 @@
+/*
+ * 文件消息（v3「IM 拟真」）—— 主流四形态之一。
+ *
+ * 版式**刻意和 agent 消息（.msg-agent）完全一致**：36px 头像列 + 16px 间隔 +
+ * 正文列。所以文件消息和说话消息在同一条竖线上对齐，读起来就是同一个人
+ * "先说了句话，又发了个文件"，而不是界面里蹦出来一张别的卡。
+ */
+
+.fm-row {
+  display: flex;
+  gap: var(--space-4);
+  align-items: flex-start;
+}
+
+/* 合并组里的后续文件：贴紧上一条，和 .msg-agent-cont 用同一个负边距 */
+.fm-row-cont {
+  margin-top: calc(var(--space-6) * -1 + var(--space-2));
+}
+
+.fm-avatar-slot {
+  flex: 0 0 36px;
+  width: 36px;
+  display: flex;
+  justify-content: center;
+  padding-top: 2px;
+}
+
+.fm-avatar {
+  width: 36px;
+  height: 36px;
+  border-radius: var(--radius-pill);
+  object-fit: cover;
+  border: 1px solid var(--rule-hairline);
+  background: var(--color-oat-warm);
+  user-select: none;
+}
+
+.fm-avatar-human {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: var(--ui-md);
+  font-weight: var(--font-weight-semibold);
+  color: var(--ink-secondary);
+  background: var(--color-oat-warm);
+}
+
+.fm-main {
+  min-width: 0;
+  flex: 1;
+}
+
+.fm-head {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  margin-bottom: var(--space-1);
+  font-size: var(--ui-sm);
+  letter-spacing: var(--ui-tracking);
+}
+
+.fm-sender {
+  font-weight: var(--font-weight-semibold);
+  color: var(--ink-primary);
+}
+
+.fm-time {
+  font-family: var(--font-mono);
+  font-size: var(--ui-xs);
+  color: var(--ink-tertiary);
+}
+
+/*
+ * 文件卡：2 档玻璃的一小块，限宽 —— 文件卡不该横贯整条阅读列，
+ * 那会让它看起来像个区块而不是一条消息。
+ */
+.fm-card {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: fit-content;
+  max-width: min(26rem, 100%);
+  padding: var(--space-3);
+  border-radius: var(--radius-outline-btn);
+  background: var(--glass-2-bg);
+  box-shadow: var(--ring-hairline), var(--glass-highlight-soft);
+  transition:
+    box-shadow var(--transition-crisp),
+    transform var(--transition-crisp);
+}
+
+.fm-card:hover {
+  box-shadow: var(--ring), var(--glass-highlight), var(--shadow-ambient-sm);
+  transform: translateY(-1px);
+}
+
+.fm-badge {
+  width: 32px;
+  height: 32px;
+}
+
+.fm-info {
+  min-width: 0;
+  flex: 1;
+}
+
+.fm-name {
+  font-size: var(--text-body-sm);
+  color: var(--ink-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fm-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-2);
+  font-family: var(--font-mono);
+  font-size: var(--ui-xs);
+  color: var(--ink-tertiary);
+}
+
+.fm-error {
+  font-family: var(--font-sans);
+  color: var(--state-error);
+}
+
+.fm-download {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  flex-shrink: 0;
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid transparent;
+  border-radius: var(--radius-outline-btn);
+  background: var(--glass-1-bg);
+  box-shadow: var(--ring-hairline);
+  color: var(--ink-secondary);
+  font-size: var(--ui-sm);
+  white-space: nowrap;
+  transition:
+    background var(--transition-crisp),
+    color var(--transition-crisp),
+    box-shadow var(--transition-crisp),
+    transform var(--press-dur) var(--ease-crisp);
+}
+
+.fm-download:hover:not(:disabled) {
+  box-shadow: var(--ring-ink);
+  color: var(--ink-primary);
+}
+
+.fm-download:active:not(:disabled) {
+  transform: scale(var(--press-scale));
+}
+
+.fm-download:disabled {
+  opacity: 0.55;
+}
+
+@media (max-width: 900px) {
+  .fm-avatar-slot {
+    flex-basis: 30px;
+    width: 30px;
+  }
+
+  .fm-avatar {
+    width: 30px;
+    height: 30px;
+  }
+}

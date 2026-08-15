@@ -27,7 +27,7 @@
 }
 
 .files-panel-title {
-  font-family: var(--font-serif);
+  font-family: var(--font-sans);
   font-size: var(--text-subtitle);
   color: var(--ink-primary);
 }
@@ -249,13 +249,13 @@
 }
 
 .files-panel-empty-title {
-  font-family: var(--font-serif);
+  font-family: var(--font-sans);
   font-size: var(--text-subtitle);
   color: var(--ink-primary);
 }
 
 .files-panel-empty-body {
-  font-family: var(--font-serif);
+  font-family: var(--font-sans);
   font-size: var(--text-body-sm);
   line-height: var(--line-height-normal);
   color: var(--ink-secondary);
@@ -504,13 +504,13 @@
 }
 
 .files-panel-delete-title {
-  font-family: var(--font-serif);
+  font-family: var(--font-sans);
   font-size: var(--text-subtitle);
   color: var(--ink-primary);
 }
 
 .files-panel-delete-body {
-  font-family: var(--font-serif);
+  font-family: var(--font-sans);
   font-size: var(--text-body-sm);
   line-height: var(--line-height-normal);
   color: var(--ink-secondary);

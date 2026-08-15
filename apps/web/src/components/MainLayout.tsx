@@ -11,8 +11,7 @@ import SearchPanel from './SearchPanel'
 import { IconGauge, IconSearch, IconUsers } from './Icons'
 import { IconAdmin } from './admin/icons'
 import { goToAdmin } from './admin/adminRoute'
-import { ART, MOTION } from '../avatars'
-import AmbientVideo from './AmbientMedia'
+import { ART } from '../avatars'
 import '../styles/layout.css'
 import '../styles/searchPanel.css'
 
@@ -103,11 +102,10 @@ export default function MainLayout(): React.ReactElement {
             */}
             <figure className="app-empty-figure">
               <div className="app-empty-plate">
-                <AmbientVideo className="app-empty-media" src={MOTION.empty} poster={ART.emptyRoom} />
+                <img className="app-empty-media" src={ART.emptyRoom} alt="" draggable={false} />
               </div>
             </figure>
             {/* 装饰花纹：这一屏唯一的一处点缀，在图版与标题之间当分隔 */}
-            <img className="cm-ornament" src={ART.ornamentDivider} alt="" aria-hidden />
             {currentRoomHidden ? (
               <>
                 <h2 className="app-empty-title">你已退出该群聊</h2>

@@ -245,3 +245,25 @@ export function WorkingDots({ className }: { className?: string }): React.ReactE
     </span>
   )
 }
+
+/*
+ * ★ 签名时刻其二 —— 「一道光划出的对勾」（v3）。
+ *
+ * 任务完成时，对勾不是"出现"的，是被一支光笔**划**出来的：
+ * stroke-dashoffset 从整条长度收到 0，同时一层陶土色的光跟着笔尖走，
+ * 划完光就散掉（见 global.css 的 cm-check-draw / cm-check-glow）。
+ *
+ * 这是全站唯一一处图标带颜色光的地方，也是 Clay 纪律的第二处明确豁免：
+ * "干完了"是这个产品里最值得庆祝的一件事，值得一个别家没有的动作。
+ *
+ * --check-len 必须和 path 的实际长度对得上，否则起手会露出半截笔画。
+ * 这条 path（M5 12.5 L10 17.5 L19 7.5）的长度约等于 7.07 + 13.45 ≈ 20.5，
+ * 取 21 留一点余量。
+ */
+export function IconLightCheck({ size = 14, className }: IconProps): React.ReactElement {
+  return (
+    <svg {...svgProps(size, className)} strokeWidth={2.2}>
+      <path d="M5 12.5L10 17.5L19 7.5" className="cm-light-check-path" />
+    </svg>
+  )
+}

@@ -40,7 +40,7 @@
 
 /* 房间名是衬线标题 —— 出版物的书眉 */
 .room-header-name {
-  font-family: var(--font-serif);
+  font-family: var(--font-sans);
   font-size: var(--text-title);
   font-weight: var(--font-weight-normal);
   color: var(--ink-primary);
@@ -136,6 +136,20 @@
   letter-spacing: var(--ui-tracking);
   line-height: 16px;
   text-align: center;
+}
+
+/*
+ * 页眉弹层的锚点行 —— 零高度，紧贴页眉下沿。
+ *
+ * 它存在的唯一理由是给任务中心一个**页眉之外**的定位父级：页眉自己开了
+ * backdrop-filter，那会同时造出层叠上下文和定位包含块，把弹层锁死在页眉内部
+ * （详见 RoomView.tsx 里的注释）。这一行不占任何版面，却天然落在页眉下沿，
+ * 页眉再高也对得齐。
+ */
+.room-popover-anchor {
+  position: relative;
+  height: 0;
+  z-index: var(--z-popover);
 }
 
 .room-body {

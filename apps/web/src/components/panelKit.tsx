@@ -11,7 +11,6 @@
 
 import React from 'react'
 import { ART } from '../avatars'
-import AmbientVideo from './AmbientMedia'
 import '../styles/panelKit.css'
 
 // ===========================================================================
@@ -33,28 +32,23 @@ export function AdminPageHeader({
   title,
   lede,
   actions,
-  art,
-  video,
 }: {
   title: string
   lede?: React.ReactNode
   actions?: React.ReactNode
+  /**
+   * v3 起**不再渲染**。八张博物版画题图与那段齿轮视频随"去文学化"一起退场
+   * （见 DESIGN.md v3「文学元素退场清单」）：后台分区靠标题和内容辨认，
+   * 一条横幅插画在办公工具里除了占掉 104px 高度之外不提供任何信息。
+   *
+   * 两个 prop 保留只是为了不动八个调用点的签名；素材文件仍在 art/ 里，
+   * git 也留着。下一轮清理调用点时可以一并删掉。
+   */
   art?: string
   video?: string
 }): React.ReactElement {
   return (
-    <header className={`ac-page-header${art ? ' ac-page-header-art' : ''}`}>
-      {art && (
-        <div className="ac-page-banner" aria-hidden>
-          {video ? (
-            <AmbientVideo className="ac-page-banner-media" src={video} poster={art} />
-          ) : (
-            <img className="ac-page-banner-media" src={art} alt="" draggable={false} />
-          )}
-          {/* 暖色渐隐：题图往左侧淡出，标题才有地方站住 */}
-          <span className="ac-page-banner-scrim" />
-        </div>
-      )}
+    <header className="ac-page-header">
       <div className="ac-page-header-row">
         <div className="ac-page-heading">
           <h1 className="ac-page-title">{title}</h1>

@@ -116,7 +116,7 @@
 
 /* 提示词是内容，所以是衬线 */
 .task-card-prompt {
-  font-family: var(--font-serif);
+  font-family: var(--font-sans);
   font-size: var(--text-body-sm);
   color: var(--ink-secondary);
   overflow: hidden;
@@ -409,14 +409,14 @@
 }
 
 .task-butler-reason {
-  font-family: var(--font-serif);
+  font-family: var(--font-sans);
   font-size: var(--text-body-sm);
   line-height: var(--line-height-normal);
   color: var(--ink-primary);
 }
 
 .task-butler-analysis {
-  font-family: var(--font-serif);
+  font-family: var(--font-sans);
   font-size: var(--text-body-sm);
   color: var(--ink-secondary);
 }
@@ -606,7 +606,7 @@
   background: var(--surface-feature);
   box-shadow: var(--ring-hairline);
   /* 分析依据是内容（有人在解释一件事），不是机器产物 —— 所以是衬线 */
-  font-family: var(--font-serif);
+  font-family: var(--font-sans);
   font-size: var(--text-body-sm);
   line-height: var(--line-height-normal);
   color: var(--ink-secondary);
@@ -850,7 +850,7 @@
 }
 
 .task-alert-message {
-  font-family: var(--font-serif);
+  font-family: var(--font-sans);
   font-size: var(--text-body-sm);
   color: inherit;
 }
@@ -927,7 +927,7 @@
 .task-thread-text {
   flex: 1;
   min-width: 0;
-  font-family: var(--font-serif);
+  font-family: var(--font-sans);
   font-size: var(--text-body-sm);
   line-height: var(--line-height-normal);
   color: var(--ink-primary);
@@ -964,7 +964,7 @@
   border: none;
   outline: none;
   background: transparent;
-  font-family: var(--font-serif);
+  font-family: var(--font-sans);
   font-size: var(--text-body-sm);
   line-height: var(--line-height-normal);
   color: var(--ink-primary);

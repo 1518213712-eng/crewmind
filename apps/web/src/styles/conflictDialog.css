@@ -31,13 +31,13 @@
 }
 
 .conflict-dialog-title {
-  font-family: var(--font-serif);
+  font-family: var(--font-sans);
   font-size: var(--text-subtitle);
   color: var(--ink-primary);
 }
 
 .conflict-dialog-hint {
-  font-family: var(--font-serif);
+  font-family: var(--font-sans);
   font-size: var(--text-body-sm);
   line-height: var(--line-height-normal);
   color: var(--ink-secondary);
@@ -65,7 +65,7 @@
 }
 
 .conflict-dialog-row-text {
-  font-family: var(--font-serif);
+  font-family: var(--font-sans);
   font-size: var(--text-body-sm);
   line-height: var(--line-height-normal);
   color: var(--ink-primary);

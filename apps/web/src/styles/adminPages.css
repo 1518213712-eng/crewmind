@@ -51,7 +51,7 @@
 }
 
 .ac-wire-text {
-  font-family: var(--font-serif);
+  font-family: var(--font-sans);
   font-size: var(--text-body-sm);
   color: var(--ink-primary);
 }
@@ -147,7 +147,7 @@
   background: var(--surface-canvas);
   padding: var(--space-4);
   /* 这是要读的正文，不是一段配置 —— 用衬线 */
-  font-family: var(--font-serif);
+  font-family: var(--font-sans);
   font-size: var(--text-body-sm);
   line-height: var(--line-height-normal);
   color: var(--ink-primary);
@@ -193,7 +193,7 @@
 
 /* 习惯描述是人话，不是控件文案 */
 .ac-habit-pattern {
-  font-family: var(--font-serif);
+  font-family: var(--font-sans);
   font-size: var(--text-body-sm);
   font-weight: var(--font-weight-normal);
   line-height: var(--line-height-normal);

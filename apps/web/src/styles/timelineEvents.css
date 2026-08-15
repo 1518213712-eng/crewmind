@@ -41,13 +41,13 @@
 
 /* 谁做的是内容（人名）—— 衬线 */
 .fe-actor {
-  font-family: var(--font-serif);
+  font-family: var(--font-sans);
   font-size: var(--text-body-sm);
   color: var(--ink-primary);
 }
 
 .fe-verb {
-  font-family: var(--font-serif);
+  font-family: var(--font-sans);
   font-size: var(--text-body-sm);
   color: var(--ink-secondary);
 }

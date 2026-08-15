@@ -12,9 +12,15 @@
   overflow-y: auto;
 }
 
-/* ---- 左：主视觉（6 秒环境循环） ---- */
+/* ---- 左：光场（v3，零素材） ---- */
 
+/*
+ * v2 这里是一整幅博物学标本图版 + 6 秒视频 + 装饰花纹。
+ * v3 全部退场，换成三层纯 CSS 的光：网格 + 两团呼吸光晕 + 产品名。
+ * 零字节素材、零解码、零请求，而且天然适配任何窗口尺寸。
+ */
 .join-plate {
+  position: relative;
   flex: 1 1 46%;
   min-width: 0;
   margin: 0;
@@ -23,51 +29,79 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: var(--space-4);
-  /* 深一档的暖面把主视觉托住；纸纹理仍从半透明里透上来 */
-  background: rgba(227, 218, 204, 0.72);
+  gap: var(--space-3);
+  overflow: hidden;
+  background: var(--surface-raised);
   border-right: 1px solid var(--rule-hairline);
   animation: cm-fade-in var(--dur-slow) var(--ease-out) both;
 }
 
 /*
- * 视频框：24px 卡圆角 + 发丝线 + 暖色 ambient，像一块被放在纸上的玻璃底片。
- * 固定 16:9 —— 和 login-ambient.mp4 / hero-login-alt-banner.jpg 同画幅，
- * 所以 reduced-motion 换成静态图时版面纹丝不动。
+ * 极淡的几何网格 —— "这是个工具，不是一本书"。
+ * 两组 1px 线画成 44px 的方格，透明度低到只在余光里成立。
+ * 用 mask 让它从中心往外淡出，避免出现生硬的裁切边。
  */
-.join-plate-frame {
+.join-plate-field {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image:
+    linear-gradient(to right, rgba(23, 23, 26, 0.055) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(23, 23, 26, 0.055) 1px, transparent 1px);
+  background-size: 44px 44px;
+  -webkit-mask-image: radial-gradient(75% 65% at 50% 45%, #000 30%, transparent 100%);
+  mask-image: radial-gradient(75% 65% at 50% 45%, #000 30%, transparent 100%);
+}
+
+/*
+ * 两团光晕。慢呼吸（8s / 11s，刻意不同周期 —— 错开才不像在闪）
+ * 是这一页唯一的动效；reduced-motion 由 global.css 全局停掉。
+ * 只动 transform 与 opacity，不触发重排重绘。
+ */
+.join-plate-halo {
+  position: absolute;
+  top: 18%;
+  left: 12%;
+  width: 62%;
+  aspect-ratio: 1;
+  border-radius: var(--radius-pill);
+  pointer-events: none;
+  background: radial-gradient(
+    circle,
+    rgba(var(--glow-warm-rgb), 0.95) 0%,
+    rgba(var(--glow-warm-rgb), 0) 68%
+  );
+  animation: cm-halo-breathe 8s var(--ease-out) infinite;
+}
+
+.join-plate-halo-b {
+  top: auto;
+  bottom: 8%;
+  left: auto;
+  right: 6%;
+  width: 48%;
+  background: radial-gradient(
+    circle,
+    rgba(var(--glow-accent-rgb), 0.16) 0%,
+    rgba(var(--glow-accent-rgb), 0) 66%
+  );
+  animation-duration: 11s;
+  animation-delay: -3s;
+}
+
+/* 产品名压在光上 —— 这一屏唯一的"主视觉" */
+.join-plate-mark {
   position: relative;
-  width: min(30rem, 100%);
-  aspect-ratio: 16 / 9;
-  overflow: hidden;
-  border: 1px solid var(--glass-border-strong);
-  border-radius: var(--radius-card);
-  box-shadow: var(--glass-highlight), var(--shadow-ambient-lg);
-  background: var(--color-oat-warm);
+  font-size: var(--text-display);
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: -0.015em;
+  color: var(--ink-primary);
 }
 
-.join-plate-media {
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  animation: cm-media-in var(--dur-slow) var(--ease-out) both;
-}
-
-/* 装饰花纹：克制点缀。用 multiply 把它的纸底融进背景，只留枝叶的墨线。 */
-.join-plate-ornament {
-  display: block;
-  width: min(18rem, 70%);
-  opacity: 0.5;
-  mix-blend-mode: multiply;
-  user-select: none;
-}
-
-/* 图注是印刷惯例里的小号无衬线 */
 .join-plate-caption {
-  font-family: var(--font-sans);
-  font-size: var(--ui-sm);
-  letter-spacing: var(--ui-tracking-wide);
+  position: relative;
+  font-size: var(--ui-md);
+  letter-spacing: var(--ui-tracking);
   color: var(--ink-secondary);
   text-align: center;
 }
@@ -148,7 +182,7 @@
 /* ---- 标题：编辑部衬线大字 ---- */
 
 .join-title {
-  font-family: var(--font-serif);
+  font-family: var(--font-sans);
   font-size: var(--text-display);
   font-weight: var(--font-weight-normal);
   color: var(--ink-primary);
@@ -156,7 +190,7 @@
 }
 
 .join-subtitle {
-  font-family: var(--font-serif);
+  font-family: var(--font-sans);
   font-size: var(--text-body-sm);
   line-height: var(--line-height-normal);
   color: var(--ink-secondary);
@@ -169,7 +203,7 @@
   border-radius: var(--radius-outline-btn);
   background: var(--surface-feature);
   border: 1px solid var(--rule-hairline);
-  font-family: var(--font-serif);
+  font-family: var(--font-sans);
   font-size: var(--text-body-sm);
   line-height: var(--line-height-normal);
   color: var(--ink-primary);

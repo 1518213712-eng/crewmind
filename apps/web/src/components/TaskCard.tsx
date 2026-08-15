@@ -7,7 +7,6 @@ import { downloadFile } from '../api'
 import * as agentApi from '../agentApi'
 import { formatBytes, formatCost, formatDuration, truncate } from '../utils/format'
 import ThreadComposer from './ThreadComposer'
-import { EXPAND_TASK_EVENT } from './TaskCenter'
 import { ART, avatarUrlForId, BUTLER_AVATAR_URL } from '../avatars'
 import FileBadge from './FileBadge'
 import {
@@ -15,6 +14,7 @@ import {
   IconChevronRight,
   IconDownload,
   IconHandoff,
+  IconLightCheck,
   WorkingDots,
 } from './Icons'
 import '../styles/taskCard.css'
@@ -275,20 +275,6 @@ export default function TaskCard({ task }: { task: TaskGroup }): React.ReactElem
    */
   const stepBlocks = useMemo(() => groupSteps(steps), [steps])
 
-  /*
-   * 任务中心、以及群主流里最终回复旁边那枚「任务」章，都会广播这个事件让
-   * 对应的卡展开（见 TaskCenter.scrollToTask）。折叠态仍是本地状态，
-   * 这里只是接一条"请打开"的外部请求。
-   */
-  useEffect(() => {
-    function onExpand(e: Event): void {
-      const detail = (e as CustomEvent<{ taskId: string }>).detail
-      if (detail?.taskId === task.taskId) setExpandOverride(true)
-    }
-    window.addEventListener(EXPAND_TASK_EVENT, onExpand)
-    return () => window.removeEventListener(EXPAND_TASK_EVENT, onExpand)
-  }, [task.taskId])
-
   useEffect(() => {
     if (!handoffFileKey) return
     function handleClick(e: MouseEvent): void {
@@ -489,6 +475,8 @@ export default function TaskCard({ task }: { task: TaskGroup }): React.ReactElem
               <span className="task-card-agent">{agentName ?? '管家'}</span>
               <span className={`task-status-badge task-status-badge-${status}`}>
                 {(status === 'running' || status === 'planning') && <WorkingDots />}
+                {/* 干完了 —— 一道光划出的对勾（DESIGN.md v3「签名时刻」） */}
+                {status === 'done' && <IconLightCheck size={13} />}
                 {badgeText}
               </span>
             </div>

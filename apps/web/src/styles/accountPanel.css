@@ -61,7 +61,7 @@
 }
 
 .ap-title {
-  font-family: var(--font-serif);
+  font-family: var(--font-sans);
   font-size: var(--text-subtitle);
   line-height: var(--line-height-tight);
   color: var(--ink-primary);
@@ -106,7 +106,7 @@
 
 .ap-lede,
 .ap-success {
-  font-family: var(--font-serif);
+  font-family: var(--font-sans);
   font-size: var(--text-body-sm);
   line-height: var(--line-height-normal);
   color: var(--ink-secondary);

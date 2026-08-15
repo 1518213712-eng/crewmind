@@ -138,7 +138,7 @@
 }
 
 .office-editor-message-text {
-  font-family: var(--font-serif);
+  font-family: var(--font-sans);
   font-size: var(--text-body-sm);
   line-height: var(--line-height-normal);
 }

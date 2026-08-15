@@ -1,35 +1,62 @@
-# Crewmind 设计规范 v2「纸上玻璃」
+# Crewmind 设计规范 v3「光与玻璃」
 
 > **先读完这份，再动任何 CSS。**
 >
-> v1（一期/二期）定下了羊皮纸画布、衬线正文、Clay 单一强调色、24px 卡圆角、
-> 填充按钮仅下两角圆角这套骨架 —— **这些一个都没变**。
+> v3 是一次**气质转向**，不是又一层皮肤。
 >
-> v2 只改**一层**：浮在纸上的**交互控件层**（按钮、输入框、composer、下拉、
-> 弹层、抽屉、开关、页签、chip）从"平面色块"升级为**暖色调磨砂玻璃**，
-> 并为此**定向解除** v1 的阴影禁令。除此之外，v1 的每一条铁律继续有效。
+> v1/v2 的身份是"19 世纪科学考察笔记"：羊皮纸、衬线正文、博物版画、
+> 装饰花纹、纸纹理。它好看，但**不适合办公**——用户的原话是
+> "美术素材太文学化了"。一个每天要开八小时的团队工具，
+> 不该让人觉得自己在读一本书。
 >
-> v2.1 追加「交互质感」一节：chip 语言、1px ring 描边、更快一档的手感。
+> v3 的身份是：**低调的办公科技感**。参照 Grok 的聊天界面（已实测其
+> computed style），但借的是**手法**不是色相——它是冷色暗夜，我们是暖中性浅色。
+>
+> 三句话概括这次改了什么：
+> 1. **文学元素全部退场**（版画、花纹、纸纹理、衬线正文、火漆/墨水隐喻）；
+> 2. **质感来源从"纸"换成"光"**——环境光场、掠光、按压光斑、聚焦光环；
+> 3. **群聊回归群聊**（v3「IM 拟真」）——主流只剩四种形态，机器细节收进抽屉。
+>
+> **保留不变的底盘**：三档玻璃、Beautiful UI 的 crisp 交互（1px ring / chip /
+> 100–150ms）、Clay 单一强调色、仅下圆角的填充按钮、性能纪律（同屏 blur ≤6）。
 
 ---
 
 ## 0. 气质
 
-**科学考察笔记 / 研究出版物 —— 现在纸上还压着几块玻璃。**
+**一间光线很好的办公室，桌上摆着几块玻璃。**
 
-安静的象牙底、编辑部衬线大标题、唯一的陶土色只在"必须行动"时出现；
-可以点的东西是一层半透明的暖玻璃，浮在纸上，投下一点点暖色的影。
+暖中性的浅底、一套无衬线、唯一的陶土色只在"必须行动"时出现；
+可以点的东西是一层半透明的玻璃，被斜上方的一盏灯照着。
 
-不是 SaaS 仪表盘，不是"工程师深色终端"，也不是营销落地页，
-更**不是 iOS 那种冷蓝玻璃** —— 我们的玻璃是暖的，因为它底下是纸。
-
+不是出版物，不是"工程师深色终端"，也不是营销落地页。
 判断一个设计对不对，问自己两句：
-**它像不像一本印出来的野外考察手册？**
-**能点的东西，看起来是不是压在纸上的一块玻璃？**
+**它像不像一个每天要用八小时的专业工具？**
+**它的高级感是来自"光"，还是来自"装饰"？**
 
 ---
 
-## 1. 铁律（v2 修订版）
+## 0.5 文学元素退场清单（v3）
+
+**这些一律不许再出现在新代码里。** 素材文件仍留在 `public/art/`（git 也留着），
+只是不再被引用——想回滚查这张表即可。
+
+| 退场的 | 原来在哪 | v3 换成了什么 |
+|---|---|---|
+| 衬线正文 `--font-serif` | 全站正文与标题 | 一套无衬线 `--font-sans`（§3） |
+| 纸纹理 `texture-parchment-*` | `body::before` + 玻璃内衬 | 环境光场 `--ambient-field`（§2.7） |
+| 博物版画头像 × 18 | agent 头像池 | 同名文件、极简几何动物标记（§8） |
+| 博物版画空态图 | 各空状态 | 极简几何线条插画 |
+| 后台分区题图 × 8 | `AdminPageHeader` | **整个取消**——标题够用了 |
+| 装饰花纹 `ornament-*` / `.cm-ornament` | 空态、登录页 | 取消 |
+| 登录页标本图版 + 视频 | `JoinPage` 左半幅 | 纯 CSS 光场（零素材，§8） |
+| 3 段氛围视频 `MOTION.*` | 登录 / 空态 / 后台概览 | 取消（`<AmbientVideo>` 组件保留待用） |
+| 奶油色 manilla `#f5e3c7` | 特写面、运行中状态底 | 中性台阶 `#edebe5` + 陶土光（§2.1） |
+| 「火漆印章 / 墨水晕开」隐喻 | 签名时刻的提案 | 光的隐喻：光点汇入 / 光划对勾（§7.3） |
+
+---
+
+## 1. 铁律（v3 修订版）
 
 违反其中任何一条都会破坏整套设计：
 
@@ -41,11 +68,13 @@
    - **纸面上的普通卡片仍然不加阴影**：层次照旧靠表面色阶 + 1px 发丝线。
      只有"浮起来盖住别的东西"的东西才配有影。
    - 旧的 `--shadow-sm/md/lg` 仍然是 `none`，新代码**不要引用**。
-2. **禁止彩色水洗背景、纯白 `#fff`、冷灰、任何蓝色系。**
-   渐变的禁令放宽到"**只能是功能性遮罩，不能是装饰**"，目前的合法用途：
-   `.cm-skeleton` 的暖色 shimmer、`.timeline-day` 粘顶蒙版、
-   任务卡运行竖条上流过的暖光、后台题图的暖色渐隐 scrim。
-   想加第五处，先问它是不是在**遮**什么东西；只是"好看"就不许。
+2. **禁止彩色水洗背景、纯白 `#fff`、冷灰、任何蓝色系、任何霓虹。**
+   v3 为"光"放宽了渐变禁令，但收得很紧——渐变只有两种合法身份：
+   **功能性遮罩**（skeleton shimmer、粘顶蒙版、composer 上沿的渐隐带）
+   与**光**（§2.7 列举的那几个：环境光场、掠光、按压光斑、聚焦光环、
+   玻璃内侧斜光）。两者之外一律不许。
+   判据：它是在**遮**什么，还是在**照亮**什么？都不是就是装饰，不许。
+   光只有两种颜色——暖白与陶土。**冷色霓虹是游戏 UI，不是办公工具。**
 3. **Clay 纪律不变**：`--color-clay` 是全站唯一的彩色强调，
    **只给"必须行动"的唯一主按钮**。图标、hover、边框、装饰、
    聚焦环、状态点 —— 一律不许用。
@@ -73,19 +102,31 @@
 
 ### 2.1 色板原语 —— 唯一的颜色真值
 
+v3 把 v1 的"羊皮纸奶油"整体压向**暖中性**：保留一点暖意（不是冷灰），
+但饱和度掉掉大半。目标是干净、利落、长时间看不累。
+
 | 令牌 | 值 | 用途 |
 |---|---|---|
-| `--color-slate-dark` | `#141413` | 主文字 / 标题 / 深色反转面。**永不用纯黑** |
-| `--color-slate-medium` | `#3d3d3a` | 深底之上的内部描边 |
-| `--color-ivory-medium` | `#f0eee6` | 页面画布 |
-| `--color-ivory-light` | `#faf9f5` | 卡片面 |
-| `--color-cloud-medium` | `#b0aea5` | 次要文字（更弱的一档） |
-| `--color-cloud-dark` | `#87867f` | 次要文字 / 描边按钮边框 |
-| `--color-stone` | `#cccbc8` | 发丝线边框、分隔线 |
-| `--color-oat-warm` | `#e3dacc` | 次级暖面 |
-| `--color-manilla` | `#f5e3c7` | 特写卡背景 |
+| `--color-slate-dark` | `#17171a` | 主文字 / 标题 / 深色反转面。**永不用纯黑** |
+| `--color-slate-medium` | `#38383d` | 深底之上的内部描边 |
+| `--color-ivory-medium` | `#f1f0ec` | 页面画布 |
+| `--color-ivory-light` | `#fbfbf9` | 卡片面 |
+| `--color-cloud-medium` | `#a3a19a` | 次要文字（更弱的一档） |
+| `--color-cloud-dark` | `#6f6d67` | 次要文字 / 描边按钮边框 |
+| `--color-stone` | `#dedcd6` | 发丝线边框、分隔线 |
+| `--color-oat-warm` | `#e8e6e0` | 次级面 |
+| `--color-manilla` | `#edebe5` | 特写面（v2 是奶油色 `#f5e3c7`，已中性化） |
 | `--color-clay` | `#d97757` | 唯一彩色强调 = 最重要 CTA |
 | `--color-clay-deep` | `#c6613f` | 其 hover |
+
+> **命名债**：`ivory` / `oat` / `manilla` 这几个名字现在名不副实（值已中性）。
+> 重命名要动 30 个文件，收益抵不上风险，所以 v3 留着名字只换值。
+> 下一轮做深色模式时一并改成 `--surface-*` 语义名。
+
+**深色模式预留**：所有组件一律只引用 §2.2 的语义层（`--surface-*` /
+`--ink-*` / `--rule-*`）与 §2.7 的光效令牌。只要这条守住，
+深色模式就是**重新定义一次这两层**的事，不用碰组件。
+下一轮独立做——这一轮浅色为主，已拍板。
 
 ### 2.2 语义层 —— **组件应该只引用这一层**
 
@@ -148,20 +189,61 @@
 3. **玻璃背后要透出纸。** 2/3 档带一层 opacity .16 的纸纹理下衬
    （`.cm-glass-2::before`），磨砂糊掉的应该是纸，不是一片没来历的雾。
 
-### 2.6 纸纹理
+### 2.6 环境光场（v3 —— 替代纸纹理）
 
-全站**只有一层**画布纹理，挂在 `body::before`：
-`texture-parchment-light` 平铺、`position: fixed`（纸不跟着内容滚）、
-`mix-blend-mode: multiply`、`opacity: .3`。
+全站**只有一层**画布底，挂在 `body::before`：`--ambient-field`，
+`position: fixed`（光不跟着内容滚）、两团极大极淡的径向渐变——
+左上一团暖白（斜上方的一盏顶灯），右下角一点点陶土余温。
 
 **因此所有应用外壳必须保持背景透明**
 （`.app-shell` `.sidebar-wrap` `.room-view` `.timeline` `.composer`
 `.ac-shell` `.ac-nav` `.join-page` `.cr-rail` `.sidebar`）。
-谁在这些元素上又刷一次 `--surface-canvas`，谁就把纸盖住了。
+谁在这些元素上又刷一次 `--surface-canvas`，谁就把光挡住了。
 
-第二层纹理只出现在玻璃内侧（.16），归 §2.5 管。**不要有第三层。**
+第二层光只出现在玻璃内侧（`.cm-glass-2/3::before` 的 145° 暖白斜光），
+归 §2.5 管。**不要有第三层。**
 
-### 2.7 兼容别名（`tokens.css` 第 10 节）
+### 2.7 光效层（v3 的核心）—— 科技感的唯一来源
+
+v2 靠纸纹理和版画表达"质感"，v3 改为靠**光**。
+
+**手法来自 Grok（实测其 computed style），色相是我们自己的。**
+Grok 的关键不是它暗，而是：**边和 hover 不是画出来的灰线，而是低透明度的光**
+（`--border-l1: oklch(99.24% 0 none / .08)` = 白 8%；ghost hover = 白 8% 的光膜；
+composer 是 `blur(24px)` + **inset 1px 白 8%** 的环 + `0 1px 2px 黑 5%`；
+过渡一律 `0.1s cubic-bezier(.4,0,.2,1)`）。
+我们把同一套翻译到浅色：光源是**暖白**，强调是**陶土**，绝不冷色。
+
+| 令牌 | 值 / 时长 | 用在哪 | 禁止 |
+|---|---|---|---|
+| `--glow-warm-rgb` | `255,250,240` | 一切环境光的唯一光源色 | 别用纯白 |
+| `--glow-accent-rgb` | `217,119,87` | 强调光（= Clay） | 用量随 Clay 纪律 |
+| `--ambient-field` | 两团径向渐变 | `body::before` 画布底 | 只此一层 |
+| `--sheen-line` / `--sheen-dur` | 暖白 0.9 / 620ms | `.cm-sheen` 掠光 | **绝不循环**、绝不进长列表 |
+| `--press-spot` / `--press-dur` | 陶土 0.26 / 130ms | `.cm-pressable` 按压光斑 | 只给可点元素 |
+| `--press-scale` | `0.97` | 按压缩放 | 与位移**二选一**，不叠加 |
+| `--focus-halo` | 陶土 0.13 3px | 输入框 / composer 聚焦 | 不是彩色描边 |
+| `--scrim-height` | 48px | 内容滚进 composer 的渐隐带 | 功能性遮罩 |
+
+**四条纪律：**
+
+1. **光只有两种颜色**——暖白（环境）与陶土（强调）。没有第三种。
+2. **循环光效尊重 `prefers-reduced-motion`**；hover 掠光**只播一次**。
+   一直在闪的光是廉价感的头号来源。
+3. **光效只用 `transform` / `opacity` / 背景渐变实现**，
+   **不许为了光新增常驻 `backdrop-filter` 层**——同屏 blur 预算仍是 ≤6（§12）。
+4. **冷色霓虹、彩虹渐变、发光描边一律禁止。**
+
+按压光斑的落点由 `main.tsx` 里**一个**全局委托监听器写入
+（`--press-x` / `--press-y`，capture + passive，命中不了 `.cm-pressable` 立刻返回）。
+形态写在 `global.css` 的 `.cm-pressable`，**铺到谁身上**写在 `glass.css` 第二点五节。
+光斑用 `::before` + `z-index:-1` + `isolation:isolate`——
+`-1` 让它压在底色之上、文字之下（裸文本也盖不住），
+`isolation` 防止它穿到整块面板背后去。两者缺一都会出错。
+
+---
+
+### 2.8 兼容别名（`tokens.css` 第 10 节）
 
 旧变量名（`--color-accent`、`--color-bg-elevated`、`--color-text-primary`…）
 全部保留，只是重新映射到了新色板。**目的是让还没重做的二期面板立刻变暖。**
@@ -171,27 +253,32 @@
 
 ---
 
-## 3. 字体 —— 衬线正文是灵魂
+## 3. 字体 —— 一套无衬线（v3）
+
+v1/v2 的衬线正文是"科学考察笔记"那套身份的核心。那套身份整体作废了：
+办公场景里，衬线正文读起来像在读一篇文章，不像在用一个工具。
+
+**全站收敛到一套系统无衬线**，只留等宽给机器产物。
 
 | 场景 | 字体 | 尺寸 |
 |---|---|---|
-| **正文与标题** | `--font-serif` | `--text-body` 16px / `--text-body-sm` 15px |
-| 大标题（空态、登录页） | `--font-serif` | `--text-display` 34px |
-| 房间名 | `--font-serif` | `--text-title` 22px |
-| 小节标题 | `--font-serif` | `--text-subtitle` 18px |
-| **UI chrome**（导航、按钮、徽标、元信息、表单标签） | `--font-sans` | `--ui-lg` 14 / `--ui-md` 13 / `--ui-sm` 12 / `--ui-xs` 11 |
-| 代码、命令、路径、文件大小、耗时 | `--font-mono` | `--ui-sm` |
+| 正文与标题 | `--font-sans` | `--text-body` 15px / `--text-body-sm` 14px |
+| 大标题（空态、登录页） | `--font-sans` | `--text-display` 28px |
+| 房间名 | `--font-sans` | `--text-title` 19px |
+| 小节标题 | `--font-sans` | `--text-subtitle` 16px |
+| UI chrome | `--font-sans` | `--ui-lg` 14 / `--ui-md` 13 / `--ui-sm` 12 / `--ui-xs` 11 |
+| **代码、命令、路径、大小、耗时** | `--font-mono` | `--ui-sm` |
 
-判据很简单：
+**没有保留"登录页大标题用衬线"这个例外**：孤零零一处衬线不会被读成
+精心保留的辨识度，只会被读成没改干净。辨识度由光效与 Clay 承担。
 
-- **是内容吗？**（消息正文、说明文字、文档标题、提示词）→ 衬线。
-- **是控件吗？**（按钮文字、标签、时间戳、计数、徽章）→ 无衬线，加 `--ui-tracking`。
-- **是机器产物吗？**（shell 命令、路径、token 数）→ 等宽。
+尺度整体比 v2 收了一档（正文 16→15、大标题 34→28、行距 1.6→1.55）——
+无衬线在同字号下更占地方，而办公工具的信息密度本来就该比出版物高。
 
-无衬线全大写小标签统一用 `.cm-label`（11px / semibold / `--ui-tracking-wide`）。
+`--font-serif` 仍定义在 tokens.css 里，**但零引用**，只作为退场记录。
+新代码不要引用它。等宽的判据不变：**是机器产物吗？**是就用 mono。
 
-`body` 默认已经是衬线 —— **不要在组件里把 `font-family` 重设回 sans 作为"默认"**，
-只在确实是 UI chrome 的元素上显式写 `var(--font-sans)`。
+无衬线全大写小标签统一用 `.cm-label`。
 
 ---
 
@@ -308,6 +395,68 @@ text-decoration-color: var(--color-cloud-medium);  /* hover 时变 --ink-primary
 ---
 
 ## 6. 组件形态规则
+
+### 6.0 IM 拟真（v3）—— 群聊就是群聊
+
+用户的原话：**"群聊要仿真成正常聊天软件（像飞书）——agent 就像一个个真实的人，
+他们只能发消息和文件，我们也只能发消息和文件，要有活人感。"**
+
+v2 的主流是一条**事件流看板**：任务卡、派单卡、工具 chip 轨迹、思考计秒、
+耗时与模型元信息，全都平铺在群里。那是"agent 工作台"的样子，不是群聊的样子。
+
+#### 主流四形态白名单
+
+主流里**只允许**这四种行存在。加第五种之前，先问它能不能塞进这四种里：
+
+| # | 形态 | 组件 |
+|---|---|---|
+| 1 | 人的消息 | `<ChatMessageBubble kind="user">` |
+| 2 | agent 的消息 | `<ChatMessageBubble kind="agent">` |
+| 3 | **文件消息** | `<FileMessage>` —— agent 产出与人上传**共用同一形态** |
+| 4 | 系统小字 | 居中一行灰字 `.timeline-sysline` |
+
+**文件消息是这一节的关键**：agent 的 `file_output` 与人的 `file_uploaded`
+渲染成完全一样的东西（头像 + 名字 + 文件卡），唯一的区别是发送者是谁。
+这正是"agent 就像一个个真实的人"在界面上的样子。
+版式和 agent 消息严格对齐（36px 头像列 + 16px 间隔），
+所以同一个人"先说了句话、又发了个文件"读起来是连贯的两条消息。
+
+#### 过程退场规则
+
+**默认在主流里完全不出现**：派单卡（`butler_plan`）、工具 chip 轨迹、
+「思考了 N 秒」、耗时 / 费用 / 模型元信息、任务操作按钮。
+
+去处**只有一个**：任务中心（`<TaskCenter>`），点一条任务就地展开整张
+`<TaskCard>`——**一个字段都没少，审计不丢**。
+主流与审计之间唯一的那根线是 agent 消息时间戳旁那枚极小的
+「过程」章（`.msg-task-stamp`），点它 → 打开任务中心并展开这条任务。
+
+> v2 时它叫「任务」且是就地滚到卡上；v3 卡已不在流里，所以改名「过程」
+> 并改为开抽屉——**名字要对得上它真正会做的事**。
+
+排队 / 终止这类任务操作的入口也在任务中心与同事栏，**不在主流放按钮**。
+线程回复（在任务里追加指令）的入口跟着过程视图走。
+
+#### 打字指示
+
+等待反馈是 IM 的经典形态：**「小林正在输入…」**（`.timeline-typing`，
+一个空气泡 + 三点脉动，缩进对齐到消息正文列）。
+
+v2 的"思考中 / 处理中"两档带实时计秒**不再在主流区分**——那是在报告
+一台机器的内部阶段。真的群聊里你也不知道对面是在想还是在敲，
+你只知道**他在回你**。细分阶段仍然看得到：同事栏里是具体状态，
+任务中心里是完整过程（墨点、计秒、chip 流那些素材都搬进了过程视图，没浪费）。
+
+多人并行时收敛：1 人报名字，2 人报两个名字，3 人以上报个数。
+
+#### 边界
+
+**这一整层重组只发生在表现层。** `buildTimeline` 仍然照旧产出任务分组，
+store、协议、事件流一个字节都没动——`Timeline.tsx` 只是决定
+"一个任务在群里该长什么样"，答案是：**只露出同事说的话和发的文件。**
+`conflict_prompt` 的交互弹窗保留（那是功能，不是消息）。
+
+---
 
 ### 6.1 聊天区（一期已定稿，二期不要改）
 
@@ -437,8 +586,14 @@ hover 变 `--ink-inverted`，分隔用 `--rule-inverted`。
 | **`cm-pulse-travel`** | 3.2s 循环 | 运行中竖条上向下流过的暖光 |
 | **`cm-ripple-out`** | 520ms | 下载完成的暖色涟漪 |
 | **`cm-send-lift`** | `--dur-slow` | 发送键图标沿发送方向轻推一下 |
-| **`cm-media-in`** | `--dur-slow` | 视频 / 题图淡入，避免首帧硬切 |
+| **`cm-media-in`** | `--dur-slow` | 图片淡入，避免首帧硬切 |
 | **`cm-lift-in`** | `--dur-slow` | 通用的浮起入场 |
+| **`cm-press-bloom`** | 130ms | **按压光斑**从点击点晕开。`.cm-pressable`（v3） |
+| **`cm-sheen-sweep`** | 620ms | **掠光**扫过玻璃面，`.cm-sheen`，**只播一次**（v3） |
+| **`cm-tab-flash`** | 320ms | 页签 / 分段切换成功的一次光泽闪动（v3） |
+| **`cm-halo-breathe`** | 8s / 11s 循环 | 登录页光晕呼吸，慢到几乎察觉不到（v3） |
+| **`cm-send-converge`** | `--dur-slow` | ★ 签名时刻：发送 = 光点汇入（v3） |
+| **`cm-check-draw` / `-glow`** | 420 / 620ms | ★ 签名时刻：一道光划出的对勾（v3） |
 
 **过渡**（不是 keyframes）：
 
@@ -449,172 +604,158 @@ hover 变 `--ink-inverted`，分隔用 `--rule-inverted`。
 
 `--ease-spring` 只允许用在未读徽章上。
 
-### 7.1 等待的两个阶段（v2 必须有）
+### 7.1 等待反馈（v3）—— 打字指示
 
-**agent 让人等的时候，界面必须说话。** 信号全部来自现有事件流，零协议改动：
+**主流里只有一种等待形态：「小林正在输入…」**（`.timeline-typing`）。
+规范见 §6.0「打字指示」。
 
-| 阶段 | 判据 | 形态 | 文案 |
-|---|---|---|---|
-| **思考中** | `task_started` / `butler_plan` 之后，**第一条 `tool_use` 之前** | `.cm-ink` 墨点晕开（安静、无方向）+ 一枚**实时计秒** chip | 「{名字}正在思考…」 |
-| **处理中** | 已经有 `tool_use` | `.task-phase-sweep` 暖光扫过（有方向 = 在动手） | 「{名字}正在处理…」 |
+v2 的两阶段（思考中墨点 / 处理中扫光）与实时计秒**从主流退场**，
+但没有被删除 —— 它们搬进了任务中心的过程视图（`<TaskPhase>` /
+`<ThinkingTrace>` 原样保留）。在那里它们是对的：抽屉本来就是看机器细节的地方。
 
-两处同时呈现，各司其职：
-- **任务卡内**（`<TaskPhase>`）：思考行在步骤之前，处理行跟在最后一步之后；
-- **时间线尾部**（`Timeline` 的 `working`）：全房间的汇总，多个并行任务报个数。
+与服务端「接活即回」的分工不变：服务端会发一条**真实的群消息**
+「收到，我打算…」；打字指示只是"还没说完"的尾巴。两者共存，谁也不许替对方说话。
 
-思考结束后秒数不白走 —— 收拢成一行 **「思考了 N 秒」**（`<ThinkingTrace>`），
-点开是管家的 `butler_plan.analysis`。默认只占一行。
-一次 tool_use 都没有的纯回答型任务，用任务收尾时间兜底，照样有这行痕迹。
+### 7.2 视频规则（v3：全部退场）
 
-**与服务端「接活即回」的分工**（重要，别重复表达）：
-服务端在任务开始后几秒会发一条**真实的群消息**「收到，我打算…」。
-那是**消息**，说的是"打算做什么"；这里的指示器是**任务卡/尾部的状态**，
-说的是"现在到哪一步"。两者共存，谁也不许替对方说话。
+**v3 不再使用任何氛围视频。** 登录页、空态、后台概览三段循环全部下线，
+理由和版画一样：办公工具里，一段循环播放的画面是持续的注意力税。
+氛围改由**纯 CSS 光场**承担（登录页 `.join-plate`，零素材、零解码、零请求）。
 
-### 7.2 视频规则
+`<AmbientVideo>`（`components/AmbientMedia.tsx`）与 `MOTION.*` 保留但**零引用**。
+将来真要用视频，四条老规矩仍然有效：muted/autoplay/loop/playsInline、
+必须带 poster、`prefers-reduced-motion` 下不渲染 `<video>`、同屏最多一段。
 
-全站只有三段 6 秒循环视频（`MOTION.login` / `.empty` / `.adminOverview`），
-它们都是**氛围**，不承载信息。一律走 `<AmbientVideo>`（`components/AmbientMedia.tsx`），
-四条规矩一条都不许破：
+### 7.3 签名时刻（v3）—— 别家没有的两个记忆点
 
-1. `muted + autoPlay + loop + playsInline`，**永远不给播放控件**；
-2. **必须带 `poster`**（对应那张静态插画），慢网/解码前不开天窗；
-3. `prefers-reduced-motion: reduce` 时**根本不渲染 `<video>`**，直接换成静态图 ——
-   不是"暂停播放"：不下载、不解码，对晕动症用户和低电量设备都更诚实；
-4. **同屏最多一段。**
+只做两个，做精。**宁缺毋滥**：记忆点多了就不是记忆点，是噪音。
 
-**视频与它的 poster 必须同画幅**，或者框本身用 `aspect-ratio` 锁死 +
-`object-fit: cover` —— 退化成静态图时版面要纹丝不动。
+**其一：发送 = 光点汇入。**（`cm-send-converge`，`.composer-send-btn::after`）
+发出消息的瞬间，一圈陶土光从发送键外面迅速**收拢**到中心再消失，
+像刚打的那段字被吸进了消息流。
+**方向是关键**：全站所有别的光效都在扩散，只有这一处在收，
+所以它一眼就和"按了个按钮"区分得开。
+触发沿用已有机制：Composer 改按钮的 React `key` → 节点重建 → 动画重播，
+不需要任何状态、定时器或类名切换。
+注意它用 `::after` 且需要 `overflow: visible`，
+所以 `.composer-send-btn` **不进** glass.css 的按压组（那组会裁掉这圈光）。
+
+**其二：任务完成 = 一道光划出的对勾。**（`cm-check-draw` + `cm-check-glow`，
+`<IconLightCheck>` + `.cm-light-check-path`）
+对勾不是"出现"的，是被一支光笔**划**出来的：`stroke-dashoffset` 从整条长度
+收到 0，同时一层陶土光跟着笔尖走，划完就散。
+`--check-len` 必须和 path 实际长度对得上，否则起手会露出半截笔画。
+
+这两处是 **Clay 纪律的两处明确豁免**（另加 §caret）。理由一致：
+它们都不是装饰，也不是常驻状态——是**一次性的、几百毫秒的事件反馈**，
+而"发出去了"和"干完了"正是这个产品里最值得被看见的两个瞬间。
+
+> v2 提案里的"火漆印章落下""墨水笔迹划过"随博物志身份一起作废，
+> 换成了同样结构、但材质是**光**的两个动作。
 
 ---
 
-## 8. 素材
+## 8. 素材（v3 全面重做）
 
 ### 目录
 
 ```
 apps/web/public/art/
 ├── avatars/            agent 头像池，18 张，512×512 JPEG
-│   ├── fox.jpg  owl.jpg  deer.jpg  hummingbird.jpg  octopus.jpg
-│   ├── badger.jpg  hare.jpg  crane.jpg  beetle.jpg  moth.jpg
-│   ├── otter.jpg  lynx.jpg  tortoise.jpg  raven.jpg  seahorse.jpg
-│   └── bee.jpg  pangolin.jpg  narwhal.jpg
-├── hero-login.jpg      登录页主视觉（竖幅蝴蝶/植物标本图版）
-├── empty-room.jpg      空态：未选群聊（书桌 / 信笺）
-├── empty-folder.jpg    空态：文件夹为空（标本盒）
-├── empty-search.jpg    空态：搜索无结果（放大镜与蕨叶）
-├── empty-newroom.jpg   空态：新群欢迎（信鸽与信封）
-├── loading-orrery.jpg  过场：星盘（派单中）
-├── loading-hourglass.jpg 过场：沙漏（排队中）
-└── loading-compass.jpg 过场：罗盘（**兼作管家头像**）
+│   （文件名一个没变 —— 哈希映射必须稳定，见下）
+├── empty-room / -folder / -search / -newroom / -colleagues
+│   / -tasks / -archived / -budget / -connectors .jpg    极简几何空态图
+└── loading-compass.jpg  管家头像（抽象同心弧「调度」标记）
 ```
 
-v2 追加（清单见 `public/art/MANIFEST.md`）：
+**已退场、但文件仍留在目录里**（git 也留着，见 §0.5 对照表）：
+`texture-parchment-*` `admin-*` × 8 `ornament-*` `badge-*` × 5
+`hero-login*` `loading-orrery/-hourglass` `motion/*.mp4` × 3。
+**不要再引用它们。**
 
-```
-├── texture-parchment-light/-dark.jpg   纸纹理（可平铺）→ 令牌 --texture-*
-├── admin-*.jpg          × 8   后台分区题图（横幅 ~3:1）
-├── badge-*.jpg          × 5   文件类型徽章（文档/表格/幻灯/PDF/通用）
-├── empty-tasks/-archived/-budget.jpg   三张空态
-├── hero-login-alt-banner/-portrait.jpg 登录页备选主视觉
-├── ornament-corner/-divider/-seal.jpg  装饰花纹
-└── motion/*.mp4         × 3   6 秒循环（登录 / 空态 / 后台概览）
-```
+### v3 风格词（逐字沿用，否则新素材和现有的对不上）
 
-**代码里不要硬编码路径**，从 `src/avatars.ts` 取：
+**头像 / 图标类：**
 
-```ts
-import { ART, MOTION, avatarUrlForId, BUTLER_AVATAR_URL, humanInitial } from '../avatars'
+> minimalist flat vector logo mark, bold geometric line art with uniform stroke
+> weight, the subject fills about 85% of the frame and is tightly cropped,
+> flat solid warm-neutral background #e9e5dd, charcoal #2b2a27 linework,
+> exactly one small terracotta #d97757 accent detail, balanced negative space,
+> centered composition, modern corporate app iconography, absolutely no circular
+> frame, no ring, no border, no text, no lettering, no captions, no gradients,
+> no drop shadows, square 1:1 aspect ratio
 
-<img src={ART.emptyFolder} alt="" />          // 空状态插画
-<img src={avatarUrlForId(agent.id)} alt="" /> // agent 头像
-<img src={BUTLER_AVATAR_URL} alt="" />        // 管家
-{humanInitial(user.name)}                     // 人类：姓名首字字母牌
-<FileBadge name={file.name} />                // 文件类型徽章（按扩展名）
-<AmbientVideo src={MOTION.login} poster={ART.heroLoginBanner} />
-```
+**空态插画类：**
 
-### 文件类型徽章
+> minimal geometric line illustration, thin uniform charcoal #2b2a27 strokes of
+> even weight, abstract and diagrammatic rather than pictorial, lots of empty
+> space, flat solid warm-neutral background #f1f0ec, exactly one small terracotta
+> #d97757 accent element, calm modern software illustration, understated and
+> professional, no text, no lettering, no captions, no gradients, no shadows,
+> no people, wide 16:9 landscape composition
 
-`fileBadgeKind()` / `fileBadgeUrl()` 把扩展名映射到**五类之一**：
-文档 / 表格 / 幻灯 / PDF / 通用。刻意不给每种扩展名画一张 ——
-人在文件列表里要分辨的本来就只有这几类，多了反而认不出。
-认不出的扩展名一律落到 generic，**永远有图，不会开天窗**。
+三条纪律：
+1. **画面里只允许一处 Clay。** 多了就变成插画作品，不是办公工具的配图。
+2. **不要画圆框。** 头像的圆形是 CSS 裁的，素材自己再画一圈就会双环。
+3. **主体填满画幅。** v2 素材四周留了 15% 空白，在 32–36px 上什么也看不清。
 
-渲染一律用 `<FileBadge>`：素材四周有约 15% 的羊皮纸留白，
-外层裁切 + 内层 `scale(1.24)` 才填得满（和头像 `scale(1.04)` 是同一个套路，
-只是这批素材留白更多）。
-
-### 后台分区题图纪律
-
-**它是横幅，不是主视觉。** 高度锁死 104px（窄屏 76px）、`opacity: .82`、
-左侧压一层暖色渐隐 scrim 给标题让位。
-八个分区一分区一张，目的是"一眼可辨"，不是"先看图再找标题"。
-
-### 花纹纪律
-
-装饰花纹（`ornament-*`）走 `.cm-ornament`：**一屏最多一处**，
-只出现在标题下 / 分隔位 / 空态里，
-**永远不进列表、不进控件、不做背景**。
-`mix-blend-mode: multiply` + 低透明度把素材自带的纸底融掉，只留枝叶的墨线。
-
-### agent 头像分配 —— 零协议改动
-
-`AgentMember.avatar` 在协议里是 emoji / 短文本，**一期没有动它**。
-头像是 `avatarUrlForId()` 按 agent id 做 FNV-1a 哈希从池子里**确定性**选的：
-同一个 agent 在任何设备、任何时候都是同一张脸，服务端不需要知道这件事。
-
-- **人类 vs agent 一眼可分**：agent 是动物博物版画圆形肖像，人类是姓名首字的暖底字母牌。
-- 新增头像素材：丢进 `art/avatars/`，然后在 `avatars.ts` 的 `AGENT_AVATAR_POOL` 里加一行。
-  （注意：加进池子会改变哈希取模的结果，已有 agent 的脸会换 —— 要么一次加够，
-  要么接受这次重排。）
-
-### 头像 CSS 约定
-
-版画勋章外圈还留了一点羊皮纸，圆形裁切后要轻微放大主体才填得满：
-
-```css
-border-radius: var(--radius-pill);
-object-fit: cover;
-transform: scale(1.04);
-border: 1px solid var(--rule-hairline);
-background: var(--color-oat-warm);   /* 图没加载出来时的底 */
-```
-
-### 再生成素材
+### 再生成
 
 本机 grok，统一用其 image 模型：
 
 ```bash
-cd <目标目录> && ~/.grok/bin/grok -p "Generate an image: <英文描述>. Style: <风格词>. Save it as ./<名字>.png" --always-approve
+cd <目标目录> && ~/.grok/bin/grok -p "Generate an image: <英文描述>. Style: <上面的风格词>. Save it as ./<名字>.png" --always-approve
 ```
 
-**风格词必须逐字沿用**，否则新素材和现有的对不上：
-
-> 19th-century naturalist field-guide engraving style, vintage scientific illustration,
-> hand-inked stipple and cross-hatching, warm parchment background color #f0eee6,
-> muted sepia ink and soft terracotta clay accents (#d97757) used sparingly,
-> aged paper texture, no text, no lettering, no captions, no borders or frames
-
-头像另加构图词：
-
-> centered circular medallion portrait bust of a \<动物\>, facing the viewer,
-> head and shoulders only, tightly cropped inside a circular vignette that fills
-> the square frame, square 1:1 aspect ratio, single subject on plain parchment ground
-
-生成约 60–120 秒/张，可多开后台并行。**产出后必须压缩**：
+约 60 秒/张，可多开后台并行（实测 7 张并行没问题）。产出后必须压缩；
+头像要先缩小再**补边**，让圆形裁切不会切到笔画：
 
 ```bash
-# 头像：中心裁掉外围留白 → 512 → JPEG
-sips -c 880 880 in.png --out tmp.png
-sips -Z 512 -s format jpeg -s formatOptions 82 tmp.png --out avatars/name.jpg
+# 头像：缩到 440 → 补成 512 方图（底色同背景）→ JPEG
+sips -Z 440 in.png --out t.png
+sips -p 512 512 --padColor E9E5DD t.png --out p.png
+sips -s format jpeg -s formatOptions 82 p.png --out avatars/name.jpg
 # 插画：≤1280 边长 → JPEG
 sips -Z 1280 -s format jpeg -s formatOptions 84 in.png --out name.jpg
 ```
 
 生成后**逐张用 Read 工具看图检查**，不合格重生成。
 
----
+### agent 头像分配 —— 零协议改动（不变）
+
+`avatarUrlForId()` 按 agent id 做 FNV-1a 哈希从池子里**确定性**选一张。
+v3 重做素材时**文件名一个都没改**（fox.jpg 还是 fox.jpg），
+所以哈希映射完全稳定，已有 agent 的脸不会换人 —— 只是同一个"人"换了张画法。
+
+**池子仍然是 18 张，不要扩容**：加进池子会改变取模结果，全体 agent 的脸会重排。
+
+- **人类 vs agent 一眼可分**：agent 是几何动物标记，人类是姓名首字的字母牌。
+
+### 头像 CSS 约定
+
+```css
+border-radius: var(--radius-pill);
+object-fit: cover;
+border: 1px solid var(--rule-hairline);
+background: var(--color-oat-warm);   /* 图没加载出来时的底 */
+```
+
+> v2 的 `transform: scale(1.04)` 已去掉 —— 那是为了补版画素材外圈的羊皮纸留白，
+> v3 的素材在生成时就补好边了，再放大反而会切到笔画。
+
+### 文件类型徽章（v3：内联 SVG，不再是素材）
+
+`<FileBadge>` 现在画的是**内联几何 SVG**，五枚字形写在组件里：
+三条横线 = 文档、网格 = 表格、播放三角 = 幻灯、折角 + 实心条 = PDF、
+空白折角页 = 通用。映射规则（`fileBadgeKind`）不变，
+认不出的扩展名一律落到 generic，**永远有图，不会开天窗**。
+
+为什么不用素材：徽章只有 32px。在这个尺寸上，一张有笔触、有纸底、
+有留白的光栅图什么也说不清；能被一眼认出来的只有**形状**。
+换成 SVG 顺带解决三件事：Retina 永远锐利、颜色跟 `currentColor`
+（深色模式零改动）、五张素材约 150KB 从包里消失。
+
+**每枚徽章只有一处 Clay**（`.cm-badge-accent` / `-fill`），用量标准同 Clay 纪律。
 
 ## 9. 响应式
 

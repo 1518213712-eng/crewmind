@@ -17,25 +17,30 @@ body,
 
 body {
   margin: 0;
-  /* 正文是衬线 —— 这是整套设计的 DNA，不要改成无衬线 */
-  font-family: var(--font-serif);
+  /* v3：全站一套无衬线（见 tokens.css §3 的退场说明） */
+  font-family: var(--font-sans);
   font-size: var(--text-body);
   line-height: var(--line-height-normal);
   color: var(--ink-primary);
   background: var(--surface-canvas);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  text-rendering: optimizeLegibility;
+  /*
+   * v3 去掉了 optimizeLegibility —— 它会打开连字与更贵的字距计算，
+   * 对无衬线 UI 没有可见收益，却让长列表的重排更慢。
+   */
 }
 
 /*
- * 画布纸纹理 —— 全站**唯一**的一层，若隐若现。
+ * 环境光场 —— v3 的画布底，替代 v2 的纸纹理。
  *
- * 挂在 body::before（fixed，纸不跟着内容滚）而不是 background-image，
- * 是为了用 opacity 独立控制强度；multiply 只压暗纤维，不改变色相。
- * 应用外壳（.app-shell / .sidebar-wrap / 后台 / 登录页根）因此必须保持
- * 背景透明，让这层纸透上来 —— 谁把画布色又刷回去，谁就把纸盖住了。
- * 一层 fixed 合成层，零滚动开销。
+ * 两团极大、极淡的光：左上一团暖白（像斜上方的一盏顶灯），
+ * 右下角一点点陶土余温。它是整套"科技感"的地基 ——
+ * 界面不再"印在纸上"，而是"被光照着"。
+ *
+ * 仍然挂在 body::before 且 fixed（光不跟着内容滚），
+ * 一层合成层，与它替换掉的纸纹理开销相同，不新增预算。
+ * 应用外壳因此必须保持背景透明 —— 谁把画布色刷回去，谁就把光挡住了。
  */
 body::before {
   content: '';
@@ -43,11 +48,7 @@ body::before {
   inset: 0;
   z-index: 0;
   pointer-events: none;
-  background-image: var(--texture-parchment-light);
-  background-size: var(--texture-tile-size) var(--texture-tile-size);
-  background-repeat: repeat;
-  mix-blend-mode: multiply;
-  opacity: 0.3;
+  background-image: var(--ambient-field);
 }
 
 #root {
@@ -65,7 +66,7 @@ p {
 h1,
 h2,
 h3 {
-  font-family: var(--font-serif);
+  font-family: var(--font-sans);
   font-weight: var(--font-weight-normal);
   line-height: var(--line-height-tight);
   letter-spacing: -0.01em;
@@ -115,8 +116,26 @@ a:hover {
   text-decoration-color: var(--ink-primary);
 }
 
+/* ====================================================================
+ * 光标与指针（v3）—— 最便宜的差异化
+ * --------------------------------------------------------------------
+ * 用户的原话是"鼠标、输入文字的光标还是 Mac 自带的"。这一节就是答案：
+ * 文本光标染成 Clay、选区换成陶土光、可点元素换成自绘指针。
+ * 三者加起来几乎零成本，却是"这不是个默认控件堆出来的网页"最直接的证据。
+ * ==================================================================== */
+
+/*
+ * 文本光标全站染成 Clay。这是 Clay 纪律的一处**明确豁免**：
+ * 光标不是装饰也不是状态，它是"你正在这里"的唯一指示，
+ * 每次只有一个、只有几个像素宽，不会跟主行动按钮抢注意力。
+ */
+html {
+  caret-color: var(--color-clay);
+}
+
+/* 选区：一层陶土光 + 墨字，而不是 v2 的奶油纸色（中性化后它几乎看不见了） */
 ::selection {
-  background: var(--color-manilla);
+  background: rgba(var(--glow-accent-rgb), 0.22);
   color: var(--ink-primary);
 }
 
@@ -211,8 +230,11 @@ textarea:focus-visible {
 }
 
 /*
- * 玻璃下衬的纸纹理：贴在玻璃层内侧，比画布那层更淡（.16），
- * 让磨砂后面透出的是"纸"而不是一片糊色。只给 2/3 档 —— 1 档太薄，看不出来。
+ * 玻璃内侧的光 —— v3 用它替换掉 v2 的纸纹理下衬。
+ *
+ * 一道从左上角斜下来的极淡暖白：磨砂玻璃被斜上方那盏灯照到的样子。
+ * 作用和纸纹理一样是"让磨砂后面有来历"，只是来历从纤维换成了光。
+ * 只给 2/3 档 —— 1 档太薄，铺了也看不出来。
  */
 .cm-glass-2::before,
 .cm-glass-3::before {
@@ -222,10 +244,11 @@ textarea:focus-visible {
   z-index: -1;
   pointer-events: none;
   border-radius: inherit;
-  background-image: var(--texture-parchment-light);
-  background-size: var(--texture-tile-size) var(--texture-tile-size);
-  mix-blend-mode: multiply;
-  opacity: 0.16;
+  background-image: linear-gradient(
+    145deg,
+    rgba(var(--glow-warm-rgb), 0.55) 0%,
+    rgba(var(--glow-warm-rgb), 0) 42%
+  );
 }
 
 /* ====================================================================
@@ -301,43 +324,34 @@ button.cm-chip-on:hover:not(:disabled) {
 }
 
 /*
- * 装饰花纹（枝叶分隔线）—— 克制点缀的统一形态。
- *
- * 纪律（DESIGN.md §8「花纹纪律」）：**一屏最多一处**，只出现在
- * 标题下 / 分隔位 / 空态里，永远不进列表、不进控件、不做背景。
- * multiply + 低透明度把素材自带的纸底融掉，只留下枝叶的墨线。
- */
-.cm-ornament {
-  display: block;
-  width: min(15rem, 55%);
-  margin: calc(var(--space-1) * -1) auto var(--space-1);
-  opacity: 0.42;
-  mix-blend-mode: multiply;
-  user-select: none;
-  pointer-events: none;
-}
-
-/*
- * 文件类型徽章的裁切壳（配 components/FileBadge.tsx）。
- * 素材四周有约 15% 的羊皮纸留白，直接缩小主体会认不出 ——
- * 外层裁切、内层放大 1.24 倍填满。尺寸由使用处的类决定。
+ * 文件类型徽章的外壳（配 components/FileBadge.tsx）。
+ * v3 装的是内联几何 SVG 而不是版画素材：所以不再需要裁切与 1.24 倍放大，
+ * 只要一个方底 + 圆角 + 居中。颜色走 currentColor，深色模式零改动。
  */
 .cm-file-badge {
-  display: inline-block;
-  overflow: hidden;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   flex-shrink: 0;
   border-radius: var(--radius-chip-sm);
   box-shadow: var(--ring-hairline);
-  background: var(--color-oat-warm);
-  line-height: 0;
+  background: var(--glass-1-bg);
+  color: var(--ink-secondary);
 }
 
-.cm-file-badge > img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  transform: scale(1.24);
-  user-select: none;
+.cm-file-badge > svg {
+  width: 68%;
+  height: 68%;
+}
+
+/* 每枚徽章只有一处陶土色 —— 和 Clay 纪律同一个用量标准 */
+.cm-badge-accent {
+  stroke: var(--color-clay);
+}
+
+.cm-badge-accent-fill {
+  fill: var(--color-clay);
+  stroke: var(--color-clay);
 }
 
 /* 机器产物（路径、命令、大小）在 chip 里用等宽 —— §3 的判据不变 */
@@ -567,6 +581,92 @@ button.cm-chip-on:hover:not(:disabled) {
   }
 }
 
+/* ---- v3 光效 ---- */
+
+/* 按压光斑：从点击点迅速晕开又收掉。130ms，快到只留一个"亮了一下"的印象 */
+@keyframes cm-press-bloom {
+  0% {
+    opacity: 0.9;
+    transform: scale(0.55);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.35);
+  }
+}
+
+/* 掠光：一道斜光扫过玻璃面，一次性 */
+@keyframes cm-sheen-sweep {
+  0% {
+    opacity: 0;
+    transform: translateX(0) skewX(-18deg);
+  }
+  22% {
+    opacity: 0.55;
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(340%) skewX(-18deg);
+  }
+}
+
+/* 聚焦光环的呼吸：登录页与空态的"这里在等你"，慢到几乎察觉不到 */
+@keyframes cm-halo-breathe {
+  0%,
+  100% {
+    opacity: 0.5;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.9;
+    transform: scale(1.045);
+  }
+}
+
+/*
+ * 签名时刻其一 —— 发送 = 光点汇入。
+ * 发送键上一圈光迅速收拢成一点再消失，像消息被"吸"进了消息流。
+ */
+@keyframes cm-send-converge {
+  0% {
+    opacity: 0;
+    transform: scale(1.9);
+  }
+  35% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: scale(0.2);
+  }
+}
+
+/*
+ * 签名时刻其二 —— 任务完成 = 一道光划出的对勾。
+ * 配合 stroke-dasharray 用：笔画从无到有地"划"出来，
+ * 同时一层暖光跟着笔尖走（drop-shadow），划完光散掉。
+ */
+@keyframes cm-check-draw {
+  from {
+    stroke-dashoffset: var(--check-len, 24);
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes cm-check-glow {
+  0% {
+    filter: drop-shadow(0 0 0 rgba(var(--glow-accent-rgb), 0));
+  }
+  45% {
+    filter: drop-shadow(0 0 5px rgba(var(--glow-accent-rgb), 0.85));
+  }
+  100% {
+    filter: drop-shadow(0 0 0 rgba(var(--glow-accent-rgb), 0));
+  }
+}
+
 /* --- 可复用的动效工具类 --- */
 
 .cm-enter {
@@ -648,6 +748,200 @@ button.cm-chip-on:hover:not(:disabled) {
   width: 5px;
   height: 5px;
   animation: cm-ink-core 2.6s var(--ease-out) infinite;
+}
+
+/* ====================================================================
+ * 自绘指针（v3）
+ * --------------------------------------------------------------------
+ * 两枚 SVG data-uri 指针，**只在应用容器内生效**（.app-shell / .join-page），
+ * 浏览器 chrome 与页面外区域保持系统指针，不去抢用户的操作系统。
+ *
+ *   默认   = 几何箭头，炭灰实心 + 1.4px 暖白描边（描边是为了在侧栏那条
+ *            深色带上也看得见 —— 纯炭灰指针一进深色区就消失了）
+ *   可点   = 同一支箭头，尾部多一枚 Clay 光点
+ *
+ * 热点坐标校准到箭尖 (2,1)，和系统箭头一致，所以点击落点不会漂。
+ * 尺寸 24×24：Chrome 按 devicePixelRatio 栅格化 SVG 指针，Retina 下不发虚；
+ * 超过 32px 的指针在部分平台会被拒绝或缩放，所以刻意不做大。
+ * 文本区不覆盖（保留系统 I-beam 的形状），差异化交给 Clay caret-color。
+ * ==================================================================== */
+
+.app-shell,
+.join-page {
+  cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Cpath d='M2 1 L2 17 L6.2 13.2 L9 19.5 L12 18.2 L9.2 12.2 L14.5 12 Z' fill='%2317171a' stroke='%23fffaf0' stroke-width='1.4' stroke-linejoin='round'/%3E%3C/svg%3E")
+      2 1,
+    default;
+}
+
+.app-shell button:not(:disabled),
+.app-shell a,
+.app-shell [role='button']:not([aria-disabled='true']),
+.app-shell summary,
+.join-page button:not(:disabled),
+.join-page a,
+.join-page [role='button']:not([aria-disabled='true']) {
+  cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Cpath d='M2 1 L2 17 L6.2 13.2 L9 19.5 L12 18.2 L9.2 12.2 L14.5 12 Z' fill='%2317171a' stroke='%23fffaf0' stroke-width='1.4' stroke-linejoin='round'/%3E%3Ccircle cx='17.5' cy='18.5' r='3' fill='%23d97757' stroke='%23fffaf0' stroke-width='1.2'/%3E%3C/svg%3E")
+      2 1,
+    pointer;
+}
+
+/* 输入区交还系统 I-beam —— 文本选择的精度比一致性重要 */
+.app-shell input,
+.app-shell textarea,
+.app-shell [contenteditable='true'],
+.join-page input,
+.join-page textarea {
+  cursor: text;
+}
+
+/* ====================================================================
+ * 按压质感（v3）—— 全站统一的"点下去"语言
+ * --------------------------------------------------------------------
+ * 用户原话："点击的质感体现不出来"。这一节是答案，两件事同时发生：
+ *   1. 整个控件 scale(0.97) —— 130ms，`--ease-crisp`，"啪"的一下沉下去；
+ *   2. 一团 Clay 光斑从**真实点击点**晕开（--press-x / --press-y 由
+ *      main.tsx 里一个全局委托监听器写入，全站只有一个监听器）。
+ *
+ * 实现用 ::before 而不是 ::after：全站只有 .join-tab 与 .ac-toggle-track
+ * 用了 ::after（下划线指示条 / 开关滑块），避开它们就不会打架。
+ * 光斑只用 background 渐变 + transform/opacity，不新增 blur 层。
+ *
+ * 用法：把类名加进 glass.css 的 `.cm-pressable` 选择器组即可，
+ * 不要在组件 CSS 里各自再写一遍。
+ * ==================================================================== */
+
+.cm-pressable {
+  position: relative;
+  overflow: hidden;
+  /*
+   * isolation 是必需的，不是保险：光斑用 z-index:-1 压在文字之下，
+   * 而 -1 的子元素会一路穿到最近的层叠上下文背后去 ——
+   * 没有这一句，光斑会跑到按钮所在的整块面板背后，等于没画。
+   */
+  isolation: isolate;
+  /* 位移与缩放走 crisp 一档，和 ring / 底色同步发生 */
+  transition:
+    transform var(--press-dur) var(--ease-crisp),
+    background var(--transition-crisp),
+    color var(--transition-crisp),
+    box-shadow var(--transition-crisp);
+}
+
+/*
+ * z-index:-1 让光斑落在"控件自己的底色之上、文字与图标之下"。
+ * 绘制顺序就是这么规定的：元素背景 → 负 z-index 子层 → 正常流内容。
+ * 用 0 或正数都会把文字盖住（包括按钮里那些没有元素包裹的裸文本）。
+ */
+.cm-pressable::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  border-radius: inherit;
+  opacity: 0;
+  background: radial-gradient(
+    circle 44px at var(--press-x, 50%) var(--press-y, 50%),
+    var(--press-spot) 0%,
+    rgba(var(--glow-accent-rgb), 0) 68%
+  );
+}
+
+.cm-pressable:active:not(:disabled) {
+  transform: scale(var(--press-scale));
+}
+
+.cm-pressable:active:not(:disabled)::before {
+  animation: cm-press-bloom var(--press-dur) var(--ease-crisp) both;
+}
+
+/*
+ * 位移型按压（页眉按钮这类已经有 translateY 手感的）与缩放型二选一，
+ * 不要叠加 —— 同时又沉又缩会显得控件在"抖"。
+ */
+.cm-pressable-lift:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+/* ====================================================================
+ * 掠光（v3）—— 一次性的光泽扫过，绝不循环
+ * --------------------------------------------------------------------
+ * hover 时一道暖白斜光从左扫到右，**只播一次**（animation 不是 infinite）。
+ * 这是 Grok 那种"高级感"在浅色上的翻译：玻璃是有反光的，
+ * 但反光只在你碰它的时候出现一次，不会一直在那儿闪 —— 一直闪就是廉价。
+ *
+ * 只给"重要且数量少"的面：composer、主行动按钮、空态图版、卡片入场。
+ * **绝不进长列表**（几十上百个实例同时扫光既贵又乱）。
+ * ==================================================================== */
+
+.cm-sheen {
+  position: relative;
+  overflow: hidden;
+}
+
+.cm-sheen::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -60%;
+  width: 45%;
+  pointer-events: none;
+  opacity: 0;
+  transform: skewX(-18deg);
+  background: linear-gradient(
+    90deg,
+    rgba(var(--glow-warm-rgb), 0) 0%,
+    var(--sheen-line) 50%,
+    rgba(var(--glow-warm-rgb), 0) 100%
+  );
+}
+
+.cm-sheen:hover::after {
+  animation: cm-sheen-sweep var(--sheen-dur) var(--ease-out) both;
+}
+
+/* 入场时自动掠一次光 —— 给"这张卡刚刚出现"的重要卡片 */
+.cm-sheen-once::after {
+  animation: cm-sheen-sweep var(--sheen-dur) var(--ease-out) 140ms both;
+}
+
+/*
+ * 「一道光划出的对勾」的笔画（配 components/Icons.tsx 的 <IconLightCheck>）。
+ * 两条动画同时起：笔画从无到有地划出来，一层陶土光跟着笔尖走完就散。
+ * 只播一次 —— 完成是个瞬间，不是一个状态灯。
+ */
+.cm-light-check-path {
+  --check-len: 21;
+  stroke: var(--color-clay);
+  stroke-dasharray: var(--check-len);
+  animation:
+    cm-check-draw 420ms var(--ease-out) both,
+    cm-check-glow 620ms var(--ease-out) both;
+}
+
+/* 页签切换的一次光泽闪动 */
+@keyframes cm-tab-flash {
+  0% {
+    background-image: linear-gradient(
+      100deg,
+      rgba(var(--glow-warm-rgb), 0) 20%,
+      var(--sheen-line) 40%,
+      rgba(var(--glow-warm-rgb), 0) 60%
+    );
+    background-position: -180% 0;
+    background-size: 220% 100%;
+  }
+  100% {
+    background-image: linear-gradient(
+      100deg,
+      rgba(var(--glow-warm-rgb), 0) 20%,
+      var(--sheen-line) 40%,
+      rgba(var(--glow-warm-rgb), 0) 60%
+    );
+    background-position: 180% 0;
+    background-size: 220% 100%;
+  }
 }
 
 /* 全大写小标签（AGENT 徽标、分组标题） */

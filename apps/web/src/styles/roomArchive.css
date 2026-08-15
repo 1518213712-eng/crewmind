@@ -88,7 +88,7 @@
 
 /* 群名是内容 —— 衬线 */
 .ra-row-name {
-  font-family: var(--font-serif);
+  font-family: var(--font-sans);
   font-size: var(--text-body-sm);
   color: var(--ink-secondary);
   overflow: hidden;
@@ -141,7 +141,7 @@
   gap: var(--space-3);
   padding: var(--space-3) var(--space-2) var(--space-4);
   text-align: center;
-  font-family: var(--font-serif);
+  font-family: var(--font-sans);
   font-size: var(--text-body-sm);
   line-height: var(--line-height-normal);
   color: var(--ink-tertiary);
@@ -206,14 +206,14 @@
 }
 
 .ra-modal-title {
-  font-family: var(--font-serif);
+  font-family: var(--font-sans);
   font-size: var(--text-subtitle);
   font-weight: var(--font-weight-normal);
   color: var(--ink-primary);
 }
 
 .ra-modal-body {
-  font-family: var(--font-serif);
+  font-family: var(--font-sans);
   font-size: var(--text-body-sm);
   line-height: var(--line-height-normal);
   color: var(--ink-secondary);

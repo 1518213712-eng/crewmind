@@ -126,14 +126,14 @@
 }
 
 .app-empty-title {
-  font-family: var(--font-serif);
+  font-family: var(--font-sans);
   font-size: var(--text-display);
   color: var(--ink-primary);
 }
 
 .app-empty-subtitle {
   max-width: 32rem;
-  font-family: var(--font-serif);
+  font-family: var(--font-sans);
   font-size: var(--text-body-sm);
   line-height: var(--line-height-normal);
   color: var(--ink-secondary);

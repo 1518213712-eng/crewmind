@@ -86,7 +86,7 @@
 }
 
 .ac-page-title {
-  font-family: var(--font-serif);
+  font-family: var(--font-sans);
   font-size: var(--text-display);
   color: var(--ink-primary);
 }
@@ -94,7 +94,7 @@
 .ac-page-lede {
   margin-top: var(--space-2);
   max-width: 46rem;
-  font-family: var(--font-serif);
+  font-family: var(--font-sans);
   font-size: var(--text-body-sm);
   line-height: var(--line-height-normal);
   color: var(--ink-secondary);
@@ -139,7 +139,7 @@
 }
 
 .ac-card-title {
-  font-family: var(--font-serif);
+  font-family: var(--font-sans);
   font-size: var(--text-subtitle);
   color: var(--ink-primary);
 }
@@ -147,7 +147,7 @@
 .ac-card-hint {
   margin-top: var(--space-1);
   max-width: 44rem;
-  font-family: var(--font-serif);
+  font-family: var(--font-sans);
   font-size: var(--text-body-sm);
   line-height: var(--line-height-normal);
   color: var(--ink-secondary);
@@ -453,7 +453,7 @@
 
 /* 描述是内容，不是控件 —— 所以是衬线 */
 .ac-list-desc {
-  font-family: var(--font-serif);
+  font-family: var(--font-sans);
   font-size: var(--text-body-sm);
   line-height: var(--line-height-normal);
   color: var(--ink-secondary);
@@ -609,7 +609,7 @@
 }
 
 .ac-stat-value {
-  font-family: var(--font-serif);
+  font-family: var(--font-sans);
   font-size: var(--text-title);
   line-height: var(--line-height-tight);
   color: var(--ink-primary);
@@ -691,7 +691,7 @@
 }
 
 .ac-form-lede {
-  font-family: var(--font-serif);
+  font-family: var(--font-sans);
   font-size: var(--text-body-sm);
   line-height: var(--line-height-normal);
   color: var(--ink-secondary);
@@ -924,7 +924,7 @@
   border: 1px solid var(--rule-hairline);
   border-radius: var(--radius-outline-btn);
   padding: var(--space-3) var(--space-4);
-  font-family: var(--font-serif);
+  font-family: var(--font-sans);
   font-size: var(--text-body-sm);
   line-height: var(--line-height-normal);
   color: var(--ink-secondary);
@@ -995,14 +995,14 @@
 }
 
 .ac-empty-title {
-  font-family: var(--font-serif);
+  font-family: var(--font-sans);
   font-size: var(--text-subtitle);
   color: var(--ink-primary);
 }
 
 .ac-empty-body {
   max-width: 28rem;
-  font-family: var(--font-serif);
+  font-family: var(--font-sans);
   font-size: var(--text-body-sm);
   line-height: var(--line-height-normal);
   color: var(--ink-secondary);
