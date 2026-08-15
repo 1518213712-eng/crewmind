@@ -2,7 +2,7 @@
 // server in dev), authenticates, tracks the currently joined room, and
 // reconnects with exponential backoff — re-authing and re-joining afterward.
 
-import type { ClientFrame, ServerFrame } from '@shared/protocol'
+import type { ClientFrame, ConflictChoice, ServerFrame } from '@shared/protocol'
 
 export type WsStatus = 'connecting' | 'open' | 'reconnecting' | 'closed'
 
@@ -87,8 +87,17 @@ export class CrewmindSocket {
     this.send({ type: 'leave_room', roomId })
   }
 
-  sendMessage(roomId: string, text: string): void {
-    this.send({ type: 'send_message', roomId, text })
+  /** `threadId` addresses an existing task's agent; omit it to start a new task. */
+  sendMessage(roomId: string, text: string, threadId?: string): void {
+    this.send({ type: 'send_message', roomId, text, ...(threadId ? { threadId } : {}) })
+  }
+
+  cancelTask(roomId: string, taskId: string): void {
+    this.send({ type: 'cancel_task', roomId, taskId })
+  }
+
+  resolveConflict(promptId: string, choice: ConflictChoice): void {
+    this.send({ type: 'resolve_conflict', promptId, choice })
   }
 
   private send(frame: ClientFrame): void {

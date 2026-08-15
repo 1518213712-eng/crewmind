@@ -1,12 +1,18 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef } from 'react'
-import type { AgentEvent, ChatMessage, Room, User } from '@shared/protocol'
+import type { AgentEvent, ChatMessage, ConflictChoice, ModelChoice, Provider, Room, TaskSummary, User } from '@shared/protocol'
 import * as api from '../api'
+import { ApiError } from '../api'
+import type { AuthUser, NewProviderInput, ProviderPatchInput, ProviderPreset, ProviderTestResult, UnreadCount } from '../api'
 import { CrewmindSocket, type WsStatus } from '../ws'
 import { dedupeEvents, dedupeMessages } from '../utils/timeline'
+import * as notifications from '../notifications'
 
 const STORAGE_KEY = 'crewmind_auth'
 
 type AuthStatus = 'unauthenticated' | 'restoring' | 'authenticated'
+
+/** A `conflict_prompt` event this client's user has been asked to resolve. */
+export type ConflictPromptEvent = Extract<AgentEvent, { type: 'conflict_prompt' }>
 
 interface RoomData {
   messages: ChatMessage[]
@@ -18,17 +24,43 @@ interface RoomData {
 interface AppState {
   token: string | null
   user: User | null
+  /** Whether the signed-in account administers this server (can issue invites). */
+  isAdmin: boolean
   authStatus: AuthStatus
   wsStatus: WsStatus
   rooms: Room[]
   roomsLoaded: boolean
   currentRoomId: string | null
   roomData: Record<string, RoomData>
+  /** Live task lists per room, kept in sync via room_tasks (full replace) + task_update (upsert). */
+  roomTasks: Record<string, TaskSummary[]>
+  /**
+   * conflict_prompt events addressed to the current user (askedOfId === user.id)
+   * that have not yet been resolved. ConflictDialog renders the earliest one.
+   */
+  activeConflicts: ConflictPromptEvent[]
+  /**
+   * How a conflict THIS user was asked about got resolved, keyed by promptId —
+   * populated from `conflict_resolved` so ConflictDialog can tell the
+   * difference between "I answered it" and "it timed out to the server
+   * default while I was away" and say so instead of just vanishing.
+   */
+  resolvedConflictInfo: Record<string, { choice: ConflictChoice; resolvedBy: string | null }>
+  /** Unread message counts per room, keyed by roomId. Absent = 0/unknown. */
+  unreadCounts: Record<string, { unread: number; mentioned: boolean }>
   lastError: string | null
+  providers: Provider[]
+  providerPresets: ProviderPreset[]
+  providersLoaded: boolean
+  models: ModelChoice[]
+  modelsLoaded: boolean
 }
 
 type Action =
-  | { type: 'SET_AUTH'; token: string; user: User }
+  // `isAdmin` is omitted by the WebSocket `authed` frame, whose User payload is
+  // the minimal protocol shape; leaving it undefined keeps the flag already
+  // established by register/login/me rather than silently demoting the user.
+  | { type: 'SET_AUTH'; token: string; user: User; isAdmin?: boolean }
   | { type: 'LOGOUT' }
   | { type: 'SET_WS_STATUS'; status: WsStatus }
   | { type: 'SET_ROOMS'; rooms: Room[] }
@@ -40,6 +72,19 @@ type Action =
   | { type: 'ADD_EVENT'; event: AgentEvent }
   | { type: 'SET_PRESENCE'; roomId: string; users: User[] }
   | { type: 'SET_ERROR'; error: string | null }
+  | { type: 'SET_PROVIDERS'; providers: Provider[]; presets: ProviderPreset[] }
+  | { type: 'SET_MODELS'; models: ModelChoice[] }
+  | { type: 'UPSERT_PROVIDER'; provider: Provider }
+  | { type: 'REMOVE_PROVIDER'; id: string }
+  | { type: 'UPDATE_ROOM'; room: Room }
+  | { type: 'ROOM_UPSERT'; room: Room }
+  | { type: 'ROOM_TASKS'; roomId: string; tasks: TaskSummary[] }
+  | { type: 'TASK_UPDATE'; task: TaskSummary }
+  | { type: 'CONFLICT_PROMPT_REMOVE'; promptId: string }
+  | { type: 'CLEAR_RESOLVED_CONFLICT_INFO'; promptId: string }
+  | { type: 'SET_UNREAD'; counts: Record<string, { unread: number; mentioned: boolean }> }
+  | { type: 'INCREMENT_UNREAD'; roomId: string; mentioned: boolean }
+  | { type: 'CLEAR_UNREAD'; roomId: string }
 
 function emptyRoomData(): RoomData {
   return { messages: [], events: [], presence: [], historyLoaded: false }
@@ -53,17 +98,34 @@ function ensureRoom(state: AppState, roomId: string): Record<string, RoomData> {
 function reducer(state: AppState, action: Action): AppState {
   switch (action.type) {
     case 'SET_AUTH':
-      return { ...state, token: action.token, user: action.user, authStatus: 'authenticated', lastError: null }
+      return {
+        ...state,
+        token: action.token,
+        user: action.user,
+        isAdmin: action.isAdmin ?? state.isAdmin,
+        authStatus: 'authenticated',
+        lastError: null,
+      }
     case 'LOGOUT':
       return {
         ...state,
         token: null,
         user: null,
+        isAdmin: false,
         authStatus: 'unauthenticated',
         rooms: [],
         roomsLoaded: false,
         currentRoomId: null,
         roomData: {},
+        roomTasks: {},
+        activeConflicts: [],
+        resolvedConflictInfo: {},
+        unreadCounts: {},
+        providers: [],
+        providerPresets: [],
+        providersLoaded: false,
+        models: [],
+        modelsLoaded: false,
       }
     case 'SET_WS_STATUS':
       return { ...state, wsStatus: action.status }
@@ -116,12 +178,36 @@ function reducer(state: AppState, action: Action): AppState {
       }
     }
     case 'ADD_EVENT': {
-      const roomId = action.event.roomId
+      const event = action.event
+      const roomId = event.roomId
       const roomData = ensureRoom(state, roomId)
       const existing = roomData[roomId]!
+      let activeConflicts = state.activeConflicts
+      let resolvedConflictInfo = state.resolvedConflictInfo
+      if (event.type === 'conflict_prompt') {
+        // Only the person asked to decide sees the modal; dedupe on promptId
+        // in case a reconnect replays room history.
+        if (state.user && event.askedOfId === state.user.id && !activeConflicts.some((c) => c.promptId === event.promptId)) {
+          activeConflicts = [...activeConflicts, event]
+        }
+      } else if (event.type === 'conflict_resolved') {
+        // Only track resolution info for conflicts WE were tracking (i.e. we
+        // were the one asked) — that's the only case ConflictDialog needs to
+        // explain a dialog disappearing out from under the user.
+        const wasOurs = activeConflicts.some((c) => c.promptId === event.promptId)
+        activeConflicts = activeConflicts.filter((c) => c.promptId !== event.promptId)
+        if (wasOurs) {
+          resolvedConflictInfo = {
+            ...resolvedConflictInfo,
+            [event.promptId]: { choice: event.choice, resolvedBy: event.resolvedBy },
+          }
+        }
+      }
       return {
         ...state,
-        roomData: { ...roomData, [roomId]: { ...existing, events: [...existing.events, action.event] } },
+        activeConflicts,
+        resolvedConflictInfo,
+        roomData: { ...roomData, [roomId]: { ...existing, events: [...existing.events, event] } },
       }
     }
     case 'SET_PRESENCE': {
@@ -134,16 +220,84 @@ function reducer(state: AppState, action: Action): AppState {
     }
     case 'SET_ERROR':
       return { ...state, lastError: action.error }
+    case 'SET_PROVIDERS':
+      return { ...state, providers: action.providers, providerPresets: action.presets, providersLoaded: true }
+    case 'SET_MODELS':
+      return { ...state, models: action.models, modelsLoaded: true }
+    case 'UPSERT_PROVIDER': {
+      const exists = state.providers.some((p) => p.id === action.provider.id)
+      return {
+        ...state,
+        providers: exists
+          ? state.providers.map((p) => (p.id === action.provider.id ? action.provider : p))
+          : [...state.providers, action.provider],
+      }
+    }
+    case 'REMOVE_PROVIDER':
+      return {
+        ...state,
+        providers: state.providers.filter((p) => p.id !== action.id),
+        // A deleted provider is detached server-side too — clear it from any room locally.
+        rooms: state.rooms.map((r) =>
+          r.providerId === action.id ? { ...r, providerId: undefined, model: undefined } : r,
+        ),
+      }
+    case 'UPDATE_ROOM':
+      return { ...state, rooms: state.rooms.map((r) => (r.id === action.room.id ? action.room : r)) }
+    case 'ROOM_UPSERT': {
+      const exists = state.rooms.some((r) => r.id === action.room.id)
+      return {
+        ...state,
+        rooms: exists ? state.rooms.map((r) => (r.id === action.room.id ? action.room : r)) : [...state.rooms, action.room],
+      }
+    }
+    case 'ROOM_TASKS':
+      return { ...state, roomTasks: { ...state.roomTasks, [action.roomId]: action.tasks } }
+    case 'TASK_UPDATE': {
+      const roomId = action.task.roomId
+      const list = state.roomTasks[roomId] ?? []
+      const exists = list.some((t) => t.taskId === action.task.taskId)
+      const nextList = exists ? list.map((t) => (t.taskId === action.task.taskId ? action.task : t)) : [...list, action.task]
+      return { ...state, roomTasks: { ...state.roomTasks, [roomId]: nextList } }
+    }
+    case 'CONFLICT_PROMPT_REMOVE':
+      return { ...state, activeConflicts: state.activeConflicts.filter((c) => c.promptId !== action.promptId) }
+    case 'CLEAR_RESOLVED_CONFLICT_INFO': {
+      if (!(action.promptId in state.resolvedConflictInfo)) return state
+      const next = { ...state.resolvedConflictInfo }
+      delete next[action.promptId]
+      return { ...state, resolvedConflictInfo: next }
+    }
+    case 'SET_UNREAD':
+      return { ...state, unreadCounts: action.counts }
+    case 'INCREMENT_UNREAD': {
+      const existing = state.unreadCounts[action.roomId] ?? { unread: 0, mentioned: false }
+      return {
+        ...state,
+        unreadCounts: {
+          ...state.unreadCounts,
+          [action.roomId]: { unread: existing.unread + 1, mentioned: existing.mentioned || action.mentioned },
+        },
+      }
+    }
+    case 'CLEAR_UNREAD':
+      return { ...state, unreadCounts: { ...state.unreadCounts, [action.roomId]: { unread: 0, mentioned: false } } }
     default:
       return state
   }
 }
 
-function loadCachedAuth(): { token: string; user: User } | null {
+interface CachedAuth {
+  token: string
+  user: User
+  isAdmin?: boolean
+}
+
+function loadCachedAuth(): CachedAuth | null {
   try {
     const raw = localStorage.getItem(STORAGE_KEY)
     if (!raw) return null
-    const parsed = JSON.parse(raw) as { token: string; user: User }
+    const parsed = JSON.parse(raw) as CachedAuth
     if (!parsed?.token || !parsed?.user) return null
     return parsed
   } catch {
@@ -151,8 +305,17 @@ function loadCachedAuth(): { token: string; user: User } | null {
   }
 }
 
-function persistAuth(token: string, user: User): void {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify({ token, user }))
+/**
+ * The cached token is a hint, never an authority: `GET /api/auth/me` on
+ * startup is what actually decides whether it is still a live session, since
+ * session tokens now expire and can be revoked from another device.
+ */
+function persistAuth(token: string, user: User, isAdmin?: boolean): void {
+  const cached = isAdmin === undefined ? loadCachedAuth() : null
+  localStorage.setItem(
+    STORAGE_KEY,
+    JSON.stringify({ token, user, isAdmin: isAdmin ?? cached?.isAdmin ?? false }),
+  )
 }
 
 function clearAuth(): void {
@@ -164,25 +327,58 @@ function initialState(): AppState {
   return {
     token: cached?.token ?? null,
     user: cached?.user ?? null,
+    isAdmin: cached?.isAdmin ?? false,
     authStatus: cached ? 'restoring' : 'unauthenticated',
     wsStatus: 'closed',
     rooms: [],
     roomsLoaded: false,
     currentRoomId: null,
     roomData: {},
+    roomTasks: {},
+    activeConflicts: [],
+    resolvedConflictInfo: {},
+    unreadCounts: {},
     lastError: null,
+    providers: [],
+    providerPresets: [],
+    providersLoaded: false,
+    models: [],
+    modelsLoaded: false,
   }
 }
 
 interface AppActions {
-  login: (name: string) => Promise<void>
+  /** Signs in with an existing account. */
+  login: (name: string, password: string) => Promise<void>
+  /**
+   * Creates an account, or claims a legacy passwordless one of the same name.
+   * `inviteCode` is required unless the server is still unclaimed.
+   * Resolves with true when an existing account was claimed.
+   */
+  register: (name: string, password: string, inviteCode?: string) => Promise<boolean>
   logout: () => void
   selectRoom: (roomId: string) => Promise<void>
   createRoom: (name: string) => Promise<Room>
-  sendMessage: (text: string) => void
+  /** `threadId` addresses an existing task's agent; omit it to start a new task. */
+  sendMessage: (text: string, threadId?: string) => void
+  cancelTask: (taskId: string) => void
+  /** Re-sends a failed/cancelled task's prompt into its own thread, reusing the same agent's context. */
+  retryTask: (taskId: string) => void
+  resolveConflict: (promptId: string, choice: ConflictChoice) => void
+  /** Clears a conflict prompt locally without notifying the server — used when the client-side countdown expires. */
+  dismissConflict: (promptId: string) => void
+  /** Consumes the transient "how did this conflict resolve" note once ConflictDialog has shown it. */
+  clearResolvedConflictInfo: (promptId: string) => void
   uploadFile: (file: File) => Promise<void>
   dismissError: () => void
   currentRoomData: () => RoomData
+  loadProviders: () => Promise<void>
+  loadModels: () => Promise<void>
+  createProvider: (input: NewProviderInput) => Promise<Provider>
+  updateProvider: (id: string, patch: ProviderPatchInput) => Promise<Provider>
+  deleteProvider: (id: string) => Promise<void>
+  testProvider: (id: string) => Promise<ProviderTestResult>
+  updateRoomModel: (roomId: string, providerId: string | null, model: string | null) => Promise<Room>
 }
 
 interface AppContextValue {
@@ -198,6 +394,81 @@ export function AppProvider({ children }: { children: React.ReactNode }): React.
   const authConfirmedRef = useRef(false)
   const stateRef = useRef(state)
   stateRef.current = state
+  // Lets the long-lived WS frame handler (created once per socket, not per
+  // render) call the latest `actions` — e.g. to jump to a room when a
+  // notification is clicked — without having to re-subscribe on every render.
+  const actionsRef = useRef<AppActions | null>(null)
+
+  /**
+   * Drops local auth and returns to the login page. Called when the server
+   * says our token is no longer good — expired, or revoked from another
+   * device — so a dead session can't leave the app wedged on a shell that
+   * fails every request.
+   */
+  const forceSignOut = useCallback(() => {
+    clearAuth()
+    socketRef.current?.close()
+    dispatch({ type: 'LOGOUT' })
+  }, [])
+
+  /**
+   * The single funnel for failed API calls: a 401 means the session is gone
+   * and is handled by signing out, anything else surfaces in the error banner.
+   */
+  const reportError = useCallback(
+    (err: unknown) => {
+      if (err instanceof ApiError && err.status === 401) {
+        forceSignOut()
+        return
+      }
+      dispatch({ type: 'SET_ERROR', error: err instanceof Error ? err.message : String(err) })
+    },
+    [forceSignOut],
+  )
+
+  /**
+   * Notifies only when the user isn't already looking at the room the event
+   * belongs to (page hidden, or a different room open) — see notifications.ts.
+   * Clicking the notification focuses the window and jumps to that room.
+   */
+  const notifyIfNeeded = useCallback((params: { roomId: string; title: string; body?: string; tag: string }) => {
+    const cur = stateRef.current
+    const pageHidden = typeof document !== 'undefined' ? document.hidden : true
+    if (!notifications.shouldNotify({ pageHidden, eventRoomId: params.roomId, currentRoomId: cur.currentRoomId })) return
+    notifications.notify({
+      title: params.title,
+      body: params.body,
+      tag: params.tag,
+      onClick: () => actionsRef.current?.selectRoom(params.roomId),
+    })
+  }, [])
+
+  /**
+   * The three notification triggers this feature owns: someone @mentioned me
+   * (handled where messages are processed), my own task finishing/failing,
+   * and a conflict waiting on my decision.
+   */
+  const maybeNotifyForEvent = useCallback(
+    (event: AgentEvent) => {
+      const cur = stateRef.current
+      if (!cur.user || !('roomId' in event)) return
+      const roomId = event.roomId
+
+      if (event.type === 'conflict_prompt') {
+        if (event.askedOfId !== cur.user.id) return
+        notifyIfNeeded({ roomId, title: '有冲突等待你决定', body: event.newPrompt, tag: `conflict-${event.promptId}` })
+        return
+      }
+
+      if (event.type === 'task_done' || event.type === 'task_error') {
+        const task = (cur.roomTasks[roomId] ?? []).find((t) => t.taskId === event.taskId)
+        if (!task || task.requestedById !== cur.user.id) return
+        const ok = event.type === 'task_done' && event.ok
+        notifyIfNeeded({ roomId, title: ok ? '任务完成' : '任务失败', body: task.prompt, tag: `task-${event.taskId}` })
+      }
+    },
+    [notifyIfNeeded],
+  )
 
   // Establish (or re-establish) the WS connection whenever we have a token.
   useEffect(() => {
@@ -220,18 +491,47 @@ export function AppProvider({ children }: { children: React.ReactNode }): React.
           authConfirmedRef.current = true
           persistAuth(state.token!, frame.user)
           dispatch({ type: 'SET_AUTH', token: state.token!, user: frame.user })
+          // One-time permission ask; ensurePermission() itself no-ops after a decline.
+          notifications.ensurePermission()
           break
         case 'room_history':
           dispatch({ type: 'ROOM_HISTORY', roomId: frame.roomId, messages: frame.messages, events: frame.events })
           break
-        case 'message':
+        case 'message': {
           dispatch({ type: 'ADD_MESSAGE', message: frame.message })
+          const cur = stateRef.current
+          if (cur.user && frame.message.senderId !== cur.user.id) {
+            const mentioned = notifications.textMentionsUser(frame.message.text, cur.user.name)
+            // Badge updates regardless of visibility — it's the room list, not a popup.
+            if (frame.message.roomId !== cur.currentRoomId) {
+              dispatch({ type: 'INCREMENT_UNREAD', roomId: frame.message.roomId, mentioned })
+            }
+            if (mentioned) {
+              notifyIfNeeded({
+                roomId: frame.message.roomId,
+                title: `${frame.message.senderName} 提到了你`,
+                body: frame.message.text,
+                tag: `mention-${frame.message.roomId}`,
+              })
+            }
+          }
           break
+        }
         case 'agent_event':
           dispatch({ type: 'ADD_EVENT', event: frame.event })
+          maybeNotifyForEvent(frame.event)
           break
         case 'presence':
           dispatch({ type: 'SET_PRESENCE', roomId: frame.roomId, users: frame.users })
+          break
+        case 'room_tasks':
+          dispatch({ type: 'ROOM_TASKS', roomId: frame.roomId, tasks: frame.tasks })
+          break
+        case 'task_update':
+          dispatch({ type: 'TASK_UPDATE', task: frame.task })
+          break
+        case 'room_upsert':
+          dispatch({ type: 'ROOM_UPSERT', room: frame.room })
           break
         case 'error':
           if (!authConfirmedRef.current && stateRef.current.authStatus === 'restoring') {
@@ -257,24 +557,92 @@ export function AppProvider({ children }: { children: React.ReactNode }): React.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state.token])
 
+  // Validate a token restored from localStorage before trusting it. Sessions
+  // expire and can be revoked from another device, so a cached token is only a
+  // candidate until /api/auth/me confirms it — and confirming it is also how
+  // this device learns whether the account is an admin.
+  useEffect(() => {
+    if (state.authStatus !== 'restoring' || !state.token) return
+    const token = state.token
+    let cancelled = false
+    api
+      .getMe(token)
+      .then(({ user }) => {
+        if (cancelled) return
+        persistAuth(token, { id: user.id, name: user.name }, user.isAdmin)
+        dispatch({ type: 'SET_AUTH', token, user: { id: user.id, name: user.name }, isAdmin: user.isAdmin })
+      })
+      .catch(() => {
+        // Any failure here (401, or a server that isn't reachable) leaves the
+        // stored token unusable for this run; bounce to the login page rather
+        // than render a shell whose every request will fail.
+        if (!cancelled) forceSignOut()
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [state.authStatus, state.token, forceSignOut])
+
   // Load the room list once authenticated.
   useEffect(() => {
     if (state.authStatus !== 'authenticated' || !state.token) return
     api
       .listRooms(state.token)
       .then(({ rooms }) => dispatch({ type: 'SET_ROOMS', rooms }))
-      .catch((err: unknown) => dispatch({ type: 'SET_ERROR', error: err instanceof Error ? err.message : String(err) }))
+      .catch(reportError)
+  }, [state.authStatus, state.token, reportError])
+
+  // Load unread counts once authenticated. Per-room counts are then kept
+  // live locally (incremented on inbound messages, cleared on room entry)
+  // rather than re-polled.
+  useEffect(() => {
+    if (state.authStatus !== 'authenticated' || !state.token) return
+    api
+      .getUnreadCounts(state.token)
+      .then(({ counts }: { counts: UnreadCount[] }) => {
+        const map: Record<string, { unread: number; mentioned: boolean }> = {}
+        for (const c of counts) map[c.roomId] = { unread: c.unread, mentioned: c.mentioned }
+        dispatch({ type: 'SET_UNREAD', counts: map })
+      })
+      .catch(() => {
+        // Unread badges are a nice-to-have; a failed fetch just leaves them empty.
+      })
   }, [state.authStatus, state.token])
 
-  const login = useCallback(async (name: string) => {
-    const trimmed = name.trim()
-    if (!trimmed) throw new Error('请输入昵称')
-    const { token, user } = await api.join(trimmed)
-    persistAuth(token, user)
-    dispatch({ type: 'SET_AUTH', token, user })
+  const applyAuth = useCallback((token: string, user: AuthUser) => {
+    persistAuth(token, { id: user.id, name: user.name }, user.isAdmin)
+    dispatch({ type: 'SET_AUTH', token, user: { id: user.id, name: user.name }, isAdmin: user.isAdmin })
   }, [])
 
+  const login = useCallback(
+    async (name: string, password: string) => {
+      const trimmed = name.trim()
+      if (!trimmed) throw new Error('请输入昵称')
+      if (!password) throw new Error('请输入密码')
+      const { token, user } = await api.login(trimmed, password)
+      applyAuth(token, user)
+    },
+    [applyAuth],
+  )
+
+  const register = useCallback(
+    async (name: string, password: string, inviteCode?: string) => {
+      const trimmed = name.trim()
+      if (!trimmed) throw new Error('请输入昵称')
+      if (!password) throw new Error('请输入密码')
+      const { token, user, claimed } = await api.register(trimmed, password, inviteCode?.trim() || undefined)
+      applyAuth(token, user)
+      return claimed === true
+    },
+    [applyAuth],
+  )
+
   const logout = useCallback(() => {
+    const token = stateRef.current.token
+    // Revoke the session server-side so the token is dead everywhere, not just
+    // forgotten by this browser. Fire-and-forget: the local sign-out must not
+    // depend on the network, and the token is being discarded regardless.
+    if (token) void api.logout(token).catch(() => {})
     clearAuth()
     socketRef.current?.close()
     dispatch({ type: 'LOGOUT' })
@@ -283,6 +651,10 @@ export function AppProvider({ children }: { children: React.ReactNode }): React.
   const selectRoom = useCallback(
     async (roomId: string) => {
       dispatch({ type: 'SELECT_ROOM', roomId })
+      // Entering a room reads it: clear the badge immediately (optimistic —
+      // this room's messages are about to be visible) and tell the server so
+      // the count stays correct across reloads/other devices.
+      dispatch({ type: 'CLEAR_UNREAD', roomId })
       socketRef.current?.joinRoom(roomId)
       const token = stateRef.current.token
       if (!token) return
@@ -290,10 +662,13 @@ export function AppProvider({ children }: { children: React.ReactNode }): React.
         const { messages, events } = await api.listMessages(token, roomId)
         dispatch({ type: 'PRELOAD_ROOM', roomId, messages, events })
       } catch (err) {
-        dispatch({ type: 'SET_ERROR', error: err instanceof Error ? err.message : String(err) })
+        reportError(err)
       }
+      api.markRoomRead(token, roomId).catch(() => {
+        // Best-effort — a failed mark-read just means the badge may reappear on next load.
+      })
     },
-    [],
+    [reportError],
   )
 
   const createRoom = useCallback(async (name: string) => {
@@ -306,12 +681,45 @@ export function AppProvider({ children }: { children: React.ReactNode }): React.
     return room
   }, [])
 
-  const sendMessage = useCallback((text: string) => {
+  const sendMessage = useCallback((text: string, threadId?: string) => {
     const roomId = stateRef.current.currentRoomId
     if (!roomId) return
     const trimmed = text.trim()
     if (!trimmed) return
-    socketRef.current?.sendMessage(roomId, trimmed)
+    socketRef.current?.sendMessage(roomId, trimmed, threadId)
+  }, [])
+
+  const cancelTask = useCallback((taskId: string) => {
+    const roomId = stateRef.current.currentRoomId
+    if (!roomId) return
+    socketRef.current?.cancelTask(roomId, taskId)
+  }, [])
+
+  // A failed/cancelled task's thread is still a durable place to keep
+  // talking to the same agent (see tasks/scheduler.ts's `sendToThread`,
+  // which reopens the thread on the same session for done/error/cancelled
+  // tasks) — so "retry" is just another threaded message, not a new task.
+  const retryTask = useCallback(
+    (taskId: string) => {
+      sendMessage('刚才的任务失败了，请重试。', taskId)
+    },
+    [sendMessage],
+  )
+
+  const resolveConflict = useCallback((promptId: string, choice: ConflictChoice) => {
+    socketRef.current?.resolveConflict(promptId, choice)
+    // Optimistically close the dialog; the server's conflict_resolved echo
+    // (or a fresh conflict_prompt, if resolution raced a new instruction)
+    // will keep state consistent either way.
+    dispatch({ type: 'CONFLICT_PROMPT_REMOVE', promptId })
+  }, [])
+
+  const clearResolvedConflictInfo = useCallback((promptId: string) => {
+    dispatch({ type: 'CLEAR_RESOLVED_CONFLICT_INFO', promptId })
+  }, [])
+
+  const dismissConflict = useCallback((promptId: string) => {
+    dispatch({ type: 'CONFLICT_PROMPT_REMOVE', promptId })
   }, [])
 
   const uploadFile = useCallback(async (file: File) => {
@@ -339,10 +747,109 @@ export function AppProvider({ children }: { children: React.ReactNode }): React.
     return stateRef.current.roomData[roomId] ?? emptyRoomData()
   }, [])
 
-  const actions = useMemo<AppActions>(
-    () => ({ login, logout, selectRoom, createRoom, sendMessage, uploadFile, dismissError, currentRoomData }),
-    [login, logout, selectRoom, createRoom, sendMessage, uploadFile, dismissError, currentRoomData],
+  const loadProviders = useCallback(async () => {
+    const token = stateRef.current.token
+    if (!token) return
+    const { providers, presets } = await api.listProviders(token)
+    dispatch({ type: 'SET_PROVIDERS', providers, presets })
+  }, [])
+
+  const loadModels = useCallback(async () => {
+    const token = stateRef.current.token
+    if (!token) return
+    const { models } = await api.listModels(token)
+    dispatch({ type: 'SET_MODELS', models })
+  }, [])
+
+  const createProviderAction = useCallback(async (input: NewProviderInput) => {
+    const token = stateRef.current.token
+    if (!token) throw new Error('未登录')
+    const { provider } = await api.createProvider(token, input)
+    dispatch({ type: 'UPSERT_PROVIDER', provider })
+    return provider
+  }, [])
+
+  const updateProviderAction = useCallback(async (id: string, patch: ProviderPatchInput) => {
+    const token = stateRef.current.token
+    if (!token) throw new Error('未登录')
+    const { provider } = await api.updateProvider(token, id, patch)
+    dispatch({ type: 'UPSERT_PROVIDER', provider })
+    return provider
+  }, [])
+
+  const deleteProviderAction = useCallback(async (id: string) => {
+    const token = stateRef.current.token
+    if (!token) throw new Error('未登录')
+    await api.deleteProvider(token, id)
+    dispatch({ type: 'REMOVE_PROVIDER', id })
+  }, [])
+
+  const testProviderAction = useCallback(async (id: string) => {
+    const token = stateRef.current.token
+    if (!token) throw new Error('未登录')
+    return await api.testProviderConnection(token, id)
+  }, [])
+
+  const updateRoomModelAction = useCallback(
+    async (roomId: string, providerId: string | null, model: string | null) => {
+      const token = stateRef.current.token
+      if (!token) throw new Error('未登录')
+      const { room } = await api.updateRoomModel(token, roomId, providerId, model)
+      dispatch({ type: 'UPDATE_ROOM', room })
+      return room
+    },
+    [],
   )
+
+  const actions = useMemo<AppActions>(
+    () => ({
+      login,
+      register,
+      logout,
+      selectRoom,
+      createRoom,
+      sendMessage,
+      cancelTask,
+      retryTask,
+      resolveConflict,
+      dismissConflict,
+      clearResolvedConflictInfo,
+      uploadFile,
+      dismissError,
+      currentRoomData,
+      loadProviders,
+      loadModels,
+      createProvider: createProviderAction,
+      updateProvider: updateProviderAction,
+      deleteProvider: deleteProviderAction,
+      testProvider: testProviderAction,
+      updateRoomModel: updateRoomModelAction,
+    }),
+    [
+      login,
+      register,
+      logout,
+      selectRoom,
+      createRoom,
+      sendMessage,
+      cancelTask,
+      retryTask,
+      resolveConflict,
+      dismissConflict,
+      clearResolvedConflictInfo,
+      uploadFile,
+      dismissError,
+      currentRoomData,
+      loadProviders,
+      loadModels,
+      createProviderAction,
+      updateProviderAction,
+      deleteProviderAction,
+      testProviderAction,
+      updateRoomModelAction,
+    ],
+  )
+  actionsRef.current = actions
 
   const value = useMemo<AppContextValue>(() => ({ state, actions }), [state, actions])
 
@@ -361,4 +868,15 @@ export function useRoomData(roomId: string | null): RoomData {
     if (!roomId) return emptyRoomData()
     return state.roomData[roomId] ?? emptyRoomData()
   }, [state.roomData, roomId])
+}
+
+const EMPTY_TASKS: TaskSummary[] = []
+
+/** Live TaskSummary list for a room, kept in sync via room_tasks / task_update. */
+export function useRoomTasks(roomId: string | null): TaskSummary[] {
+  const { state } = useApp()
+  return useMemo(() => {
+    if (!roomId) return EMPTY_TASKS
+    return state.roomTasks[roomId] ?? EMPTY_TASKS
+  }, [state.roomTasks, roomId])
 }

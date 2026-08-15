@@ -1,7 +1,24 @@
 // REST client for the Crewmind protocol (see packages/shared/src/protocol.ts).
 // All requests go through the Vite dev proxy at /api -> http://localhost:8787.
 
-import type { AgentEvent, ChatMessage, Room, User, WorkspaceFile } from '@shared/protocol'
+import type {
+  AgentEvent,
+  Budget,
+  ChatMessage,
+  FilePreview,
+  FileVersion,
+  ModelChoice,
+  Provider,
+  ProviderKind,
+  Room,
+  SubscriptionRuntime,
+  TaskSummary,
+  UsageRecord,
+  UsageSummary,
+  User,
+  WireProtocol,
+  WorkspaceFile,
+} from '@shared/protocol'
 
 export class ApiError extends Error {
   status: number
@@ -32,8 +49,112 @@ async function request<T>(path: string, options: RequestInit = {}, token?: strin
   return (await res.json()) as T
 }
 
-export function join(name: string): Promise<{ token: string; user: User }> {
-  return request('/api/join', { method: 'POST', body: JSON.stringify({ name }) })
+// --- Accounts & sessions ---
+// The server's `User` payload on these endpoints carries `isAdmin` on top of
+// the shared protocol's { id, name }. It is declared here rather than in the
+// shared protocol so the chat surfaces keep rendering the minimal shape.
+
+export interface AuthUser extends User {
+  isAdmin: boolean
+}
+
+export interface AuthResult {
+  token: string
+  user: AuthUser
+  /** True when registering claimed a pre-existing passwordless account. */
+  claimed?: boolean
+}
+
+export interface BootstrapStatus {
+  /** No account exists yet: registration skips the invite code and grants admin. */
+  needsBootstrap: boolean
+  /** Legacy passwordless users whose names can still be claimed. */
+  claimableAccounts: number
+}
+
+/** Unauthenticated — the join page needs it to decide which fields to show. */
+export function getBootstrapStatus(): Promise<BootstrapStatus> {
+  return request('/api/auth/bootstrap-status')
+}
+
+export function register(name: string, password: string, inviteCode?: string): Promise<AuthResult> {
+  return request('/api/auth/register', {
+    method: 'POST',
+    body: JSON.stringify(inviteCode ? { name, password, inviteCode } : { name, password }),
+  })
+}
+
+export function login(name: string, password: string): Promise<AuthResult> {
+  return request('/api/auth/login', { method: 'POST', body: JSON.stringify({ name, password }) })
+}
+
+export function logout(token: string): Promise<{ ok: true }> {
+  return request('/api/auth/logout', { method: 'POST' }, token)
+}
+
+/** Validates a stored token on startup. Throws ApiError(401) when it is dead. */
+export function getMe(token: string): Promise<{ user: AuthUser; activeSessions: number }> {
+  return request('/api/auth/me', {}, token)
+}
+
+export interface Invite {
+  code: string
+  createdBy: string
+  createdAt: number
+  usedBy: string | null
+  usedAt: number | null
+  expiresAt: number | null
+}
+
+/** Admin only. */
+export function createInvite(token: string): Promise<{ code: string; expiresAt: number | null }> {
+  return request('/api/invites', { method: 'POST' }, token)
+}
+
+/** Admin only. */
+export function listInvites(token: string): Promise<{ invites: Invite[] }> {
+  return request('/api/invites', {}, token)
+}
+
+// --- Password change & recovery ---
+// Self-hosted Crewmind has no outbound mail, so there is no "forgot password"
+// email link: a signed-in user changes their own password here, and an admin
+// resets a locked-out teammate's via the /api/admin/users endpoints below.
+
+/** Self-service. Revokes every OTHER session for this account on success — the caller's own session stays valid. */
+export function changePassword(token: string, currentPassword: string, newPassword: string): Promise<{ ok: true }> {
+  return request('/api/auth/password', { method: 'POST', body: JSON.stringify({ currentPassword, newPassword }) }, token)
+}
+
+export interface AdminUser {
+  id: string
+  name: string
+  isAdmin: boolean
+  /** False for a legacy account that was never claimed with a password. */
+  hasPassword: boolean
+  lastSeenAt?: number
+}
+
+/** Admin only. */
+export function adminListUsers(token: string): Promise<{ users: AdminUser[] }> {
+  return request('/api/admin/users', {}, token)
+}
+
+/**
+ * Admin only. Omit `newPassword` to have the server mint a temporary one
+ * (returned as `temporaryPassword` for the admin to relay off-band). Revokes
+ * every session the target user had; they must sign back in everywhere.
+ */
+export function adminResetPassword(
+  token: string,
+  userId: string,
+  newPassword?: string,
+): Promise<{ ok: true; temporaryPassword?: string }> {
+  return request(
+    `/api/admin/users/${encodeURIComponent(userId)}/reset-password`,
+    { method: 'POST', body: JSON.stringify(newPassword ? { newPassword } : {}) },
+    token,
+  )
 }
 
 export function listRooms(token: string): Promise<{ rooms: Room[] }> {
@@ -42,6 +163,60 @@ export function listRooms(token: string): Promise<{ rooms: Room[] }> {
 
 export function createRoom(token: string, name: string): Promise<{ room: Room }> {
   return request('/api/rooms', { method: 'POST', body: JSON.stringify({ name }) }, token)
+}
+
+// --- Archived rooms ---
+//
+// "Deleting" a room only sets `archived_at` server-side: the workspace, the
+// history and the file versions all survive (see routes.ts). Archiving is only
+// a real alternative to deletion if it can be undone from the product, which
+// is what these two endpoints are for.
+
+/** An archived room carries the moment it was archived, which the plain Room shape has no field for. */
+export interface ArchivedRoom extends Room {
+  archivedAt: number
+}
+
+/** Rooms the caller is a member of that are currently archived, newest-archived first. */
+export function listArchivedRooms(token: string): Promise<{ rooms: ArchivedRoom[] }> {
+  return request('/api/rooms/archived', {}, token)
+}
+
+/** Un-archives a room. 400 when the room was not archived to begin with. */
+export function restoreRoom(token: string, roomId: string): Promise<{ room: Room }> {
+  return request(`/api/rooms/${encodeURIComponent(roomId)}/restore`, { method: 'POST' }, token)
+}
+
+/**
+ * Full task list for a room. The live `room_tasks` WS frame is the primary
+ * source; this is the fallback for surfaces that open before (or without) a
+ * socket join — and the only way to read tasks for a room that is not the
+ * currently-joined one.
+ */
+export function listRoomTasks(token: string, roomId: string): Promise<{ tasks: TaskSummary[] }> {
+  return request(`/api/rooms/${encodeURIComponent(roomId)}/tasks`, {}, token)
+}
+
+// --- Users & room membership ---
+
+export function listUsers(token: string): Promise<{ users: User[] }> {
+  return request('/api/users', {}, token)
+}
+
+export function addRoomMember(token: string, roomId: string, userId: string): Promise<{ room: Room }> {
+  return request(
+    `/api/rooms/${encodeURIComponent(roomId)}/members`,
+    { method: 'POST', body: JSON.stringify({ userId }) },
+    token,
+  )
+}
+
+export function removeRoomMember(token: string, roomId: string, userId: string): Promise<{ room: Room }> {
+  return request(
+    `/api/rooms/${encodeURIComponent(roomId)}/members/${encodeURIComponent(userId)}`,
+    { method: 'DELETE' },
+    token,
+  )
 }
 
 export function listMessages(
@@ -77,4 +252,198 @@ export async function downloadFile(token: string, downloadUrl: string, suggested
   a.click()
   a.remove()
   URL.revokeObjectURL(url)
+}
+
+// --- Unread ---
+
+export interface UnreadCount {
+  roomId: string
+  unread: number
+  mentioned: boolean
+}
+
+export function getUnreadCounts(token: string): Promise<{ counts: UnreadCount[] }> {
+  return request('/api/unread', {}, token)
+}
+
+export function markRoomRead(token: string, roomId: string, at?: number): Promise<{ ok: true }> {
+  return request(
+    `/api/rooms/${encodeURIComponent(roomId)}/read`,
+    { method: 'POST', body: JSON.stringify(at !== undefined ? { at } : {}) },
+    token,
+  )
+}
+
+// --- Preview & version history ---
+
+export function getFilePreview(token: string, roomId: string, relPath: string): Promise<{ preview: FilePreview }> {
+  return request(
+    `/api/rooms/${encodeURIComponent(roomId)}/files/preview?path=${encodeURIComponent(relPath)}`,
+    {},
+    token,
+  )
+}
+
+export function listFileVersions(
+  token: string,
+  roomId: string,
+  relPath: string,
+): Promise<{ versions: FileVersion[] }> {
+  return request(
+    `/api/rooms/${encodeURIComponent(roomId)}/files/versions?path=${encodeURIComponent(relPath)}`,
+    {},
+    token,
+  )
+}
+
+export function previewAssetUrl(roomId: string, relPath: string): string {
+  return `/api/rooms/${encodeURIComponent(roomId)}/files/preview/asset?path=${encodeURIComponent(relPath)}`
+}
+
+// Rendered preview assets (pdf/image) are also bearer-authed, so — same as
+// downloadFile — fetch the bytes and hand the caller an object URL. Caller
+// owns the URL and must revoke it when it's no longer displayed.
+export async function fetchPreviewAssetUrl(token: string, roomId: string, relPath: string): Promise<string> {
+  const res = await fetch(previewAssetUrl(roomId, relPath), { headers: { Authorization: `Bearer ${token}` } })
+  if (!res.ok) throw new ApiError(res.status, res.statusText)
+  const blob = await res.blob()
+  return URL.createObjectURL(blob)
+}
+
+// --- Providers & models ---
+// Mirrors apps/server/src/providers/presets.ts — this shape isn't part of the
+// shared protocol package, so it's declared here for the web client only.
+
+export interface ProviderPreset {
+  /** Stable preset key (not a provider id — creating from a preset mints a fresh id). */
+  key: string
+  name: string
+  kind: ProviderKind
+  /** kind 'api' */
+  wire?: WireProtocol
+  /** kind 'api'. Empty string = the vendor's official default endpoint. */
+  baseUrl?: string
+  /** kind 'subscription' */
+  runtime?: SubscriptionRuntime
+  /** Default model list; the user can replace it wholesale. */
+  models: string[]
+  /** Shown as a hint in the provider editor. */
+  note?: string
+}
+
+export interface NewProviderInput {
+  name: string
+  kind: ProviderKind
+  wire?: WireProtocol
+  baseUrl?: string
+  apiKey?: string
+  runtime?: SubscriptionRuntime
+  models?: string[]
+}
+
+/** Fields accepted on PATCH. Omitting a field leaves it unchanged server-side. */
+export interface ProviderPatchInput {
+  name?: string
+  baseUrl?: string
+  wire?: WireProtocol
+  apiKey?: string
+  models?: string[]
+  enabled?: boolean
+}
+
+export interface ProviderTestResult {
+  ok: boolean
+  error?: string
+  models?: string[]
+}
+
+export function listProviders(token: string): Promise<{ providers: Provider[]; presets: ProviderPreset[] }> {
+  return request('/api/providers', {}, token)
+}
+
+export function createProvider(token: string, input: NewProviderInput): Promise<{ provider: Provider }> {
+  return request('/api/providers', { method: 'POST', body: JSON.stringify(input) }, token)
+}
+
+export function updateProvider(
+  token: string,
+  id: string,
+  patch: ProviderPatchInput,
+): Promise<{ provider: Provider }> {
+  return request(`/api/providers/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(patch) }, token)
+}
+
+export function deleteProvider(token: string, id: string): Promise<{ ok: true }> {
+  return request(`/api/providers/${encodeURIComponent(id)}`, { method: 'DELETE' }, token)
+}
+
+export function testProviderConnection(token: string, id: string): Promise<ProviderTestResult> {
+  return request(`/api/providers/${encodeURIComponent(id)}/test`, { method: 'POST' }, token)
+}
+
+export function listModels(token: string): Promise<{ models: ModelChoice[] }> {
+  return request('/api/models', {}, token)
+}
+
+// `providerId: null` clears the room's choice back to the server default.
+export function updateRoomModel(
+  token: string,
+  roomId: string,
+  providerId: string | null,
+  model: string | null,
+): Promise<{ room: Room }> {
+  return request(
+    `/api/rooms/${encodeURIComponent(roomId)}/model`,
+    { method: 'PATCH', body: JSON.stringify({ providerId, model }) },
+    token,
+  )
+}
+
+// --- Usage accounting & budgets ---
+
+export function getUsageSummary(token: string, since: number, until: number): Promise<{ summary: UsageSummary }> {
+  return request(`/api/usage?since=${since}&until=${until}`, {}, token)
+}
+
+export function listUsageRecords(token: string, limit = 100): Promise<{ records: UsageRecord[] }> {
+  return request(`/api/usage/records?limit=${limit}`, {}, token)
+}
+
+export function listBudgets(token: string): Promise<{ budgets: Budget[] }> {
+  return request('/api/budgets', {}, token)
+}
+
+export interface PutBudgetInput {
+  scope: Budget['scope']
+  scopeId: string | null
+  label?: string
+  limitUsd: number | null
+  periodDays: number
+}
+
+export function putBudget(token: string, input: PutBudgetInput): Promise<{ budget: Budget }> {
+  return request('/api/budgets', { method: 'PUT', body: JSON.stringify(input) }, token)
+}
+
+// --- Developer console: server-side runtime config ---
+// NOTE: `GET /api/config` is not implemented server-side yet (as of this
+// writing). The shape below is a proposed contract for the developer console
+// to render; callers should treat a 404 (ApiError with status 404) as "not
+// available yet" and degrade gracefully rather than erroring out.
+
+export interface ServerConfig {
+  /** Max number of tasks a room may run in parallel. */
+  maxParallelTasks: number
+  /** How many recent chat messages are fed into a task's group context. */
+  groupContextMessages: number
+  /** Default subscription runtime used when a room has no provider override. */
+  defaultRuntime: string
+  /** Path to the Codex CLI binary detected on the server, if any. */
+  codexBinaryPath: string | null
+  /** Root directory under which room workspaces are stored. */
+  workspaceDir: string
+}
+
+export function getServerConfig(token: string): Promise<{ config: ServerConfig }> {
+  return request('/api/config', {}, token)
 }

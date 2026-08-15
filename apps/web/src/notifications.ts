@@ -1,0 +1,99 @@
+// Browser notification helpers for Crewmind.
+//
+// Two concerns live here:
+//  1. A thin wrapper around the Notification API — request permission once,
+//     never nag after a decline, dedupe via `tag`.
+//  2. Pure helpers for deciding WHEN to notify and for the conflict dialog's
+//     pause/resume countdown math. Both are plain functions (no DOM, no
+//     React, no CSS imports) so they can be unit-tested with a bare `tsx`
+//     run instead of a full browser/component harness.
+
+let permissionRequested = false
+
+/** Requests Notification permission once. Silent no-op after a decline (never re-prompts) or in environments without the API. */
+export function ensurePermission(): void {
+  if (typeof Notification === 'undefined') return
+  if (Notification.permission !== 'default') return
+  if (permissionRequested) return
+  permissionRequested = true
+  void Notification.requestPermission()
+}
+
+export interface NotifyOptions {
+  title: string
+  body?: string
+  /** Notifications sharing a tag replace one another instead of stacking — used to stop same-room chatter from spamming the notification tray. */
+  tag?: string
+  /** Called on click, after the window has already been focused. */
+  onClick?: () => void
+}
+
+/** Fires a browser notification if permission was already granted. Never prompts (see `ensurePermission`). */
+export function notify(opts: NotifyOptions): void {
+  if (typeof Notification === 'undefined') return
+  if (Notification.permission !== 'granted') return
+  try {
+    const n = new Notification(opts.title, { body: opts.body, tag: opts.tag })
+    n.onclick = () => {
+      window.focus()
+      opts.onClick?.()
+      n.close()
+    }
+  } catch {
+    // The Notification constructor can throw in restrictive contexts
+    // (e.g. some in-app webviews); a missed notification is not worth a crash.
+  }
+}
+
+// ---------------------------------------------------------------------------
+// When to notify
+// ---------------------------------------------------------------------------
+
+/**
+ * A notification is only worth interrupting the user for when they are not
+ * already looking at the thing that changed: either the whole page is
+ * backgrounded, or the event belongs to a room other than the one currently
+ * open. Used for @mentions, my-task-done/failed, and conflicts awaiting me.
+ */
+export function shouldNotify(params: { pageHidden: boolean; eventRoomId: string; currentRoomId: string | null }): boolean {
+  return params.pageHidden || params.eventRoomId !== params.currentRoomId
+}
+
+/** Simple case-insensitive substring match — good enough for "@my name" detection without a real mention syntax. */
+export function textMentionsUser(text: string, userName: string): boolean {
+  if (!userName) return false
+  return text.toLowerCase().includes(userName.toLowerCase())
+}
+
+// ---------------------------------------------------------------------------
+// Conflict dialog countdown: pause while the tab is hidden, give a full
+// fresh countdown back on return. The server's own 15s default-to-queue
+// timer is untouched by any of this — it is purely a client-side display.
+// ---------------------------------------------------------------------------
+
+export interface ConflictTimerState {
+  paused: boolean
+  /** Deadline the visible countdown counts down to. Pushed forward on resume. */
+  visualExpiresAt: number
+  /** Remaining ms captured at the moment of pausing; null while running. */
+  frozenRemainingMs: number | null
+}
+
+export function conflictTotalMs(createdAt: number, expiresAt: number): number {
+  return Math.max(1, expiresAt - createdAt)
+}
+
+export function pauseConflictTimer(state: ConflictTimerState, now: number): ConflictTimerState {
+  if (state.paused) return state
+  return { ...state, paused: true, frozenRemainingMs: Math.max(0, state.visualExpiresAt - now) }
+}
+
+/** Resuming grants a full fresh countdown (`totalMs`) starting from `now`, per the "give it back the full duration" requirement. */
+export function resumeConflictTimer(state: ConflictTimerState, now: number, totalMs: number): ConflictTimerState {
+  if (!state.paused) return state
+  return { paused: false, visualExpiresAt: now + totalMs, frozenRemainingMs: null }
+}
+
+export function conflictRemainingMs(state: ConflictTimerState, now: number): number {
+  return state.paused ? (state.frozenRemainingMs ?? 0) : Math.max(0, state.visualExpiresAt - now)
+}
