@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react'
+import { AGENT_SENDER_NAME } from '@shared/protocol'
 import { useApp } from '../store/AppContext'
 import ConflictDialog from './ConflictDialog'
 import RoomList from './RoomList'
@@ -143,7 +144,7 @@ export default function MainLayout(): React.ReactElement {
               <>
                 <h2 className="app-empty-title">选择一个群聊</h2>
                 <p className="app-empty-subtitle">
-                  每个项目一个群。在群里 <code>@agent</code> 就能指挥服务器上的 agent 干活，
+                  每个项目一个群。在群里 <code>@{AGENT_SENDER_NAME}</code> 就能指挥服务器上的 agent 干活，
                   产出的文件留在这个群的工作区里。
                 </p>
               </>

@@ -1,0 +1,138 @@
+/*
+ * 图片消息 + 灯箱。
+ *
+ * 缩略图有硬上限（`--img-msg-max-*`）：群里发一张 4K 截图不该把整条阅读列
+ * 撑爆，也不该让人为了看下一条消息滚三屏。上限之内保持原比例，
+ * 上限之外一律按 `object-fit: contain` 缩进盒子。
+ */
+
+:root {
+  --img-msg-max-w: 320px;
+  --img-msg-max-h: 260px;
+}
+
+.img-msg-thumb {
+  /* inline-block + fit-content：盒子紧贴图片本身。
+     block 会让它铺满阅读列，图右边留出一大块空底色 —— 看起来像图没加载完。 */
+  display: inline-block;
+  width: fit-content;
+  max-width: 100%;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius-card);
+  background: var(--surface-sunken);
+  box-shadow: var(--ring-hairline);
+  overflow: hidden;
+  line-height: 0;
+  transition: box-shadow var(--transition-crisp);
+}
+
+.img-msg-thumb:hover {
+  box-shadow: var(--ring);
+}
+
+/*
+ * 上限用**绝对值**，不要写成 `min(320px, 100%)`：内在尺寸计算里百分比会
+ * 退化成 auto，于是 max-content 变回原图的 900px，外层的 `fit-content`
+ * 就只能退到"可用宽度"，盒子比图宽一大截（实测踩过）。
+ * 「不许超出阅读列」那一半交给外层的 max-width: 100%。
+ */
+.img-msg-img {
+  display: block;
+  max-width: var(--img-msg-max-w);
+  max-height: var(--img-msg-max-h);
+  width: auto;
+  height: auto;
+  object-fit: contain;
+}
+
+/* 字节没到之前先把盒子撑好，图落地时不会把下面的消息顶一次。 */
+.img-msg-skeleton {
+  display: block;
+  width: var(--img-msg-max-w);
+  height: 180px;
+  max-width: 100%;
+}
+
+.img-msg-failed {
+  font-family: var(--font-sans);
+  font-size: var(--ui-sm);
+  color: var(--state-error);
+}
+
+/* --- 灯箱 ------------------------------------------------------------
+ * 刻意不开 blur：底下已经是一层几乎不透明的深色，再磨砂一次是纯成本
+ * （DESIGN §12.1 的 blur 预算）。 */
+
+.img-lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-modal);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-4);
+  padding: var(--space-6);
+  background: rgba(8, 8, 10, 0.86);
+  animation: cm-fade-in var(--dur-normal) var(--ease-out) both;
+}
+
+.img-lightbox-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  max-width: 100%;
+}
+
+.img-lightbox-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-sans);
+  font-size: var(--ui-md);
+  color: rgba(255, 255, 255, 0.82);
+}
+
+.img-lightbox-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-shrink: 0;
+  white-space: nowrap;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: var(--radius-outline-btn);
+  background: rgba(255, 255, 255, 0.08);
+  color: rgba(255, 255, 255, 0.88);
+  font-family: var(--font-sans);
+  font-size: var(--ui-sm);
+  transition:
+    background var(--transition-crisp),
+    border-color var(--transition-crisp);
+}
+
+.img-lightbox-btn:hover {
+  background: rgba(255, 255, 255, 0.15);
+  border-color: rgba(255, 255, 255, 0.32);
+}
+
+.img-lightbox-close {
+  padding: var(--space-2);
+}
+
+.img-lightbox-img {
+  max-width: 100%;
+  max-height: calc(100vh - 140px);
+  object-fit: contain;
+  border-radius: var(--radius-card);
+  animation: cm-media-in var(--dur-slow) var(--ease-out) both;
+}
+
+@media (max-width: 900px) {
+  :root {
+    --img-msg-max-w: 240px;
+    --img-msg-max-h: 200px;
+  }
+}

@@ -15,7 +15,7 @@ import { useApp } from '../store/AppContext'
 import * as api from '../api'
 import RoomMemoryPanel from './RoomMemoryPanel'
 import SchedulePanel from './SchedulePanel'
-import { humanInitial } from '../avatars'
+import UserAvatar from './UserAvatar'
 import { IconClose } from './Icons'
 import '../styles/memberPanel.css'
 
@@ -202,7 +202,12 @@ export default function MemberPanel({ roomId, onClose, onSelfLeave }: MemberPane
                         return (
                           <div className="mp-member-row" key={id}>
                             <div className="mp-member-main">
-                              <div className="mp-avatar">{humanInitial(u?.name ?? '?')}</div>
+                              <UserAvatar
+                                name={u?.name ?? '?'}
+                                avatar={state.users[id]?.avatar ?? u?.avatar}
+                                className="mp-avatar"
+                                initialClassName="mp-avatar-initial"
+                              />
                               <span className="mp-member-name">{u?.name ?? id}</span>
                               {isSelf && <span className="mp-badge-you">你</span>}
                             </div>
@@ -263,7 +268,12 @@ export default function MemberPanel({ roomId, onClose, onSelfLeave }: MemberPane
                             return (
                               <div className="mp-candidate-row" key={u.id}>
                                 <div className="mp-member-main">
-                                  <div className="mp-avatar">{humanInitial(u.name)}</div>
+                                  <UserAvatar
+                                    name={u.name}
+                                    avatar={state.users[u.id]?.avatar ?? u.avatar}
+                                    className="mp-avatar"
+                                    initialClassName="mp-avatar-initial"
+                                  />
                                   <span className="mp-member-name">{u.name}</span>
                                 </div>
                                 <button

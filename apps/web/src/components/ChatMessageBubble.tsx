@@ -3,10 +3,12 @@ import type { ChatMessage } from '@shared/protocol'
 import { AGENT_SENDER_ID } from '@shared/protocol'
 import { useApp } from '../store/AppContext'
 import { formatTime } from '../utils/format'
-import { avatarUrlForId, BUTLER_AVATAR_URL, humanInitial } from '../avatars'
+import { avatarUrlForId, butlerAvatarUrl } from '../avatars'
 import { useResolvedTheme } from '../theme'
 import { openTaskProcess } from './TaskProcessPanel'
 import { IconLightCheck, IconTask } from './Icons'
+import ForwardCard from './ForwardCard'
+import UserAvatar from './UserAvatar'
 
 interface ChatMessageBubbleProps {
   message: ChatMessage
@@ -101,7 +103,7 @@ export default function ChatMessageBubble({ message, startsGroup = true }: ChatM
   // agent 消息：平铺，像 Claude 的回答
   if (isAgent) {
     const isButler = message.senderId === AGENT_SENDER_ID
-    const avatarSrc = isButler ? BUTLER_AVATAR_URL : avatarUrlForId(message.senderId, theme)
+    const avatarSrc = isButler ? butlerAvatarUrl(theme) : avatarUrlForId(message.senderId, theme)
     // ★ 刚到达的任务汇报：正文被一道光轨扫过一次，名字那行划出一枚对勾
     const justDone = isFreshReport(message.id, message.taskId, message.createdAt)
     return (
@@ -135,11 +137,24 @@ export default function ChatMessageBubble({ message, startsGroup = true }: ChatM
   }
 
   // 人类消息：象牙卡片
+  const senderUser = state.users[message.senderId]
   return (
     <div className={`msg-human${isOwn ? ' msg-human-own' : ''} cm-enter${startsGroup ? '' : ' msg-human-cont'}`}>
       {!isOwn && (
         <div className="msg-agent-gutter">
-          {startsGroup && <span className="msg-avatar msg-avatar-initial">{humanInitial(message.senderName)}</span>}
+          {startsGroup && (
+            /*
+              名字用消息里的快照（IM 语义：老消息保留当时的署名），
+              头像用这个人**现在**的头像 —— 头像不是一句话的一部分，
+              是"这是谁"的标识，改了就该全站跟着变。
+            */
+            <UserAvatar
+              name={message.senderName}
+              avatar={senderUser?.avatar}
+              className="msg-avatar"
+              initialClassName="msg-avatar-initial"
+            />
+          )}
         </div>
       )}
       <div className="msg-human-main">
@@ -149,9 +164,18 @@ export default function ChatMessageBubble({ message, startsGroup = true }: ChatM
             <span className="msg-meta-time">{formatTime(message.createdAt)}</span>
           </div>
         )}
-        <div className="msg-card">
-          <div className="msg-prose">{message.text}</div>
-        </div>
+        {/*
+          合并转发：有 `forward` 就**只**画收缩卡。服务端同时写了
+          `text = "[聊天记录] …"` 作为老客户端的兜底，两个一起显示等于
+          把同一件事说两遍 —— 所以这里是 if/else，不是并列。
+        */}
+        {message.forward ? (
+          <ForwardCard bundle={message.forward} roomId={message.roomId} />
+        ) : (
+          <div className="msg-card">
+            <div className="msg-prose">{message.text}</div>
+          </div>
+        )}
       </div>
     </div>
   )

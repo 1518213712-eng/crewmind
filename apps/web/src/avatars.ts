@@ -85,11 +85,76 @@ export function humanInitial(name: string): string {
 }
 
 /**
- * 管家不是某一位 agent，而是入口本身，所以它固定用一张图，不参与随机分配。
- * 双主题下沿用头像池的同一套目录规则（`loading-compass` 没有第二轮双族版本，
- * 深色下由 `.cm-art-dim` 压暗兜住 —— 见 MANIFEST 的缺口清单）。
+ * 小柯（管家）不是某一位 agent，而是入口本身，所以它固定用一张图，不参与随机分配。
+ *
+ * v4.1 起它有了**专属的双族品牌记号**（抽象舵轮 + 「柯」意象的方核）：
+ * 同事是几何动物标记，小柯是一枚器物标记 —— 一眼分得出"这不是同事之一，
+ * 这是这台设备本身"。两族同名不同目录的约定在这里不适用（它只有一张，
+ * 不进池子），所以直接按 `-light` / `-dark` 后缀拼。
  */
-export const BUTLER_AVATAR_URL = '/art/loading-compass.jpg'
+export function butlerAvatarUrl(theme: ResolvedTheme = 'light'): string {
+  return `/art/butler-${theme}.jpg`
+}
+
+/**
+ * 兼容旧调用点用的常量（浅色一族）。**新代码一律用 `butlerAvatarUrl(theme)`**
+ * —— 深色下这张浅底图会亮得刺眼。
+ */
+export const BUTLER_AVATAR_URL = butlerAvatarUrl('light')
+
+/* ==========================================================================
+ * 人类的预置头像库（`User.avatar === 'preset:<id>'`）
+ * ==========================================================================
+ *
+ * 12 枚**抽象几何个人标记**：同心弧、人字、晶格、轨道…… 刻意不用动物 ——
+ * 动物标记是 agent 的身份语言（§8.2），人和非人必须一眼分得开。
+ *
+ * 与插画不同，预置头像**只有一族**：它们在 36px 上就是一枚记号，做双族
+ * 等于把同一枚记号画两遍还要维护两份。所以生成时就要求中性中调底
+ * （既不是纯白也不是纯黑），两个主题下都不违和。
+ */
+export const PRESET_AVATARS = [
+  'arc',
+  'chevron',
+  'hex',
+  'orbit',
+  'wave',
+  'prism',
+  'grid',
+  'spiral',
+  'facet',
+  'beam',
+  'loop',
+  'nodes',
+] as const
+
+export type PresetAvatarId = (typeof PRESET_AVATARS)[number]
+
+const PRESET_PREFIX = 'preset:'
+
+/**
+ * `User.avatar` 里的 `preset:<id>` → 本地素材 URL。
+ *
+ * 认不出的 id 返回 null（而不是拼一个 404 的路径）：服务端只校验
+ * `preset:` + 小写字母数字连字符的**形状**，不校验这个 id 我们真有图，
+ * 所以"未来某个客户端存了个我们没有的 preset"是必须兜住的情况 ——
+ * 调用点会退回首字牌，而不是显示一个碎图标。
+ */
+export function presetAvatarUrl(avatar: string | undefined | null): string | null {
+  if (!avatar || !avatar.startsWith(PRESET_PREFIX)) return null
+  const id = avatar.slice(PRESET_PREFIX.length)
+  return (PRESET_AVATARS as readonly string[]).includes(id) ? `/art/presets/${id}.jpg` : null
+}
+
+/** 预置库里这一枚的 URL（头像选择器用）。 */
+export function presetAssetUrl(id: PresetAvatarId): string {
+  return `/art/presets/${id}.jpg`
+}
+
+/** 这个 `User.avatar` 是需要鉴权拉取的服务端地址吗？（上传的头像走这条路） */
+export function isUploadedAvatar(avatar: string | undefined | null): boolean {
+  return !!avatar && !avatar.startsWith(PRESET_PREFIX)
+}
 
 /* ==========================================================================
  * 插画：base 名 + 每族的可用性

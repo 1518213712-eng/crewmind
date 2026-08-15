@@ -63,6 +63,32 @@ body::before {
   animation: cm-nebula 58s var(--ease-out) infinite alternate;
 }
 
+/*
+ * ★ 浅色的呼吸 —— 网格（body::before）纹丝不动，只有这个独立的
+ * body::after 层带着两团极淡的光缓慢游移。用户反馈：浅色画布也要有
+ * 生命感，之前的扫描线错在"太大、太抢"，不是错在"动"。
+ * 幅度与周期是硬约束（DESIGN §7.0）：位移 ≤2%、周期 ≥45s、光斑无硬边。
+ */
+:root[data-theme='light'] body::after {
+  content: '';
+  position: fixed;
+  inset: -4%;
+  z-index: 0;
+  pointer-events: none;
+  background-image: var(--ambient-drift);
+  will-change: transform;
+  animation: cm-light-drift 52s var(--ease-out) infinite alternate;
+}
+
+@keyframes cm-light-drift {
+  from {
+    transform: translate3d(-1.2%, -0.9%, 0) scale(1.02);
+  }
+  to {
+    transform: translate3d(1.4%, 1.1%, 0) scale(1.05);
+  }
+}
+
 @keyframes cm-nebula {
   from {
     transform: translate3d(-1.4%, -0.8%, 0) scale(1.04);
@@ -138,7 +164,7 @@ kbd {
 }
 
 button {
-  cursor: pointer;
+  cursor: var(--cursor-hand), var(--cursor-hand-fallback), pointer;
   background: none;
   border: none;
   padding: 0;
@@ -521,7 +547,7 @@ a.cm-chip:active {
 
 button.cm-chip:disabled {
   opacity: 0.5;
-  cursor: default;
+  cursor: var(--cursor-arrow), var(--cursor-arrow-fallback), default;
 }
 
 /* 更小的一档：状态小标、体积/版本这类附注 */
@@ -991,47 +1017,32 @@ button.cm-chip-on:hover:not(:disabled) {
  * 超过 32px 的指针在部分平台会被拒绝或缩放，所以刻意不做大。
  * ==================================================================== */
 
-.app-shell,
-.ac-shell,
-.join-page {
-  cursor: var(--cursor-arrow), default;
+/* 铺在 body：弹层/抽屉全都 portal 到 body，只铺应用外壳会在弹层里跳回系统指针 */
+body {
+  cursor: var(--cursor-arrow), var(--cursor-arrow-fallback), default;
 }
 
-.app-shell button:not(:disabled),
-.app-shell a,
-.app-shell [role='button']:not([aria-disabled='true']),
-.app-shell [role='option'],
-.app-shell summary,
-.app-shell input[type='checkbox']:not(:disabled),
-.app-shell input[type='radio']:not(:disabled),
-.app-shell label:has(> input[type='checkbox']:not(:disabled)),
-.app-shell label:has(> input[type='radio']:not(:disabled)),
-.ac-shell button:not(:disabled),
-.ac-shell a,
-.ac-shell [role='button']:not([aria-disabled='true']),
-.ac-shell [role='option'],
-.ac-shell summary,
-.ac-shell input[type='checkbox']:not(:disabled),
-.ac-shell input[type='radio']:not(:disabled),
-.ac-shell label:has(> input[type='checkbox']:not(:disabled)),
-.ac-shell label:has(> input[type='radio']:not(:disabled)),
-.join-page button:not(:disabled),
-.join-page a,
-.join-page [role='button']:not([aria-disabled='true']) {
-  cursor: var(--cursor-hand), pointer;
+a,
+button:not(:disabled),
+[role='button']:not([aria-disabled='true']),
+[role='option'],
+[role='tab'],
+summary,
+input[type='checkbox']:not(:disabled),
+input[type='radio']:not(:disabled),
+label:has(> input[type='checkbox']:not(:disabled)),
+label:has(> input[type='radio']:not(:disabled)) {
+  cursor: var(--cursor-hand), var(--cursor-hand-fallback), pointer;
 }
 
 /* 输入区交还系统 I-beam —— 文本选择的精度比一致性重要 */
-.app-shell input:not([type='checkbox']):not([type='radio']),
-.app-shell textarea,
-.app-shell [contenteditable='true'],
-.ac-shell input:not([type='checkbox']):not([type='radio']),
-.ac-shell textarea,
-.ac-shell [contenteditable='true'],
-.join-page input,
-.join-page textarea {
+input:not([type='checkbox']):not([type='radio']),
+textarea,
+[contenteditable='true'] {
   cursor: text;
 }
+
+/* 输入区交还系统 I-beam —— 文本选择的精度比一致性重要 */
 
 /* ====================================================================
  * 按压质感（v3）—— 全站统一的"点下去"语言
@@ -1448,6 +1459,12 @@ kbd,
   :root[data-theme='dark'] body::before {
     animation: none !important;
     transform: none !important;
+  }
+
+  /* 浅色呼吸光同理：静止时那两团光本来就并入了 ambient-field 的语言，
+   * 干脆整层不画。 */
+  :root[data-theme='light'] body::after {
+    display: none !important;
   }
 
 

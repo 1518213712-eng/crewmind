@@ -13,6 +13,7 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import type { AgentMember, TaskSummary } from '@shared/protocol'
+import { AGENT_SENDER_NAME } from '@shared/protocol'
 import { useApp, useRoomData, useRoomTasks } from '../store/AppContext'
 import * as agentApi from '../agentApi'
 import { artProps, avatarUrlForId } from '../avatars'
@@ -180,7 +181,7 @@ export default function ColleagueRail({ roomId, collapsed, onToggleCollapsed }: 
             <img {...artProps('emptyColleagues', theme, 'cr-empty-plate')} alt="" />
             <div className="cr-empty-title">还没有同事</div>
             <div className="cr-empty-body">
-              在聊天里 <code>@agent</code> 派活，管家会自动招一位；也可以自己招。
+              在聊天里 <code>@{AGENT_SENDER_NAME}</code> 派活，{AGENT_SENDER_NAME}会自动招一位；也可以自己招。
             </div>
           </div>
         )}

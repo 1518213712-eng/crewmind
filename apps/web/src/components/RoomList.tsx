@@ -6,7 +6,8 @@ import type { ArchivedRoom } from '../api'
 import * as agentApi from '../agentApi'
 import { IconChevronRight, IconMore, IconTrash, IconUsers } from './Icons'
 import { IconArchiveBox, IconRestore } from './CollabIcons'
-import { artProps, humanInitial } from '../avatars'
+import { artProps } from '../avatars'
+import UserAvatar from './UserAvatar'
 import { useResolvedTheme } from '../theme'
 import { formatClock } from '../utils/format'
 import '../styles/sidebar.css'
@@ -182,7 +183,12 @@ export default function RoomList({ hiddenRoomIds, onManageMembers }: RoomListPro
     <aside className="sidebar">
       <div className="sidebar-header">
         <div className="sidebar-user">
-          <div className="sidebar-avatar">{state.user ? humanInitial(state.user.name) : '?'}</div>
+          <UserAvatar
+            name={state.user?.name ?? '?'}
+            avatar={state.user?.avatar}
+            className="sidebar-avatar"
+            initialClassName="sidebar-avatar-initial"
+          />
           <div className="sidebar-user-info">
             <div className="sidebar-user-name">{state.user?.name ?? '未登录'}</div>
             <div className={`sidebar-status sidebar-status-${state.wsStatus}`}>

@@ -12,6 +12,7 @@
 
 import React, { useEffect, useMemo, useState } from 'react'
 import type { AgentMember } from '@shared/protocol'
+import { AGENT_SENDER_NAME } from '@shared/protocol'
 import { useApp } from '../store/AppContext'
 import Dropdown from './Dropdown'
 import * as agentApi from '../agentApi'
@@ -103,7 +104,7 @@ export default function HireAgentDialog({ roomId, onClose, onHired }: HireAgentD
 
         <form className="cp-modal-body" onSubmit={handleSubmit}>
           <p className="cp-modal-intro">
-            一般不用手动招 —— 直接找管家（<code>@agent</code>）派活，它会自己安排合适的同事。
+            一般不用手动招 —— 直接找{AGENT_SENDER_NAME}（<code>@{AGENT_SENDER_NAME}</code>）派活，它会自己安排合适的同事。
             这里适合你想钉死某个模型的时候用。
           </p>
 

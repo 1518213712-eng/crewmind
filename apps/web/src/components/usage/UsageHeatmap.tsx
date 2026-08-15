@@ -241,7 +241,6 @@ export default function UsageHeatmap({
                 key={s.key}
                 className={`ac-segment-btn${s.key === seriesKey ? ' ac-segment-btn-active' : ''}`}
                 onClick={() => setSeriesKey(s.key)}
-                title={s.label}
               >
                 {s.label}
               </button>

@@ -543,7 +543,7 @@
   padding: var(--space-3) var(--space-4);
   border: 1px solid var(--rule-hairline);
   border-radius: var(--radius-outline-btn);
-  cursor: pointer;
+  cursor: var(--cursor-hand), var(--cursor-hand-fallback), pointer;
   transition: background var(--transition-fast), border-color var(--transition-fast);
 }
 
@@ -558,7 +558,7 @@
 
 .cp-option-disabled {
   opacity: 0.55;
-  cursor: default;
+  cursor: var(--cursor-arrow), var(--cursor-arrow-fallback), default;
 }
 
 .cp-option input {

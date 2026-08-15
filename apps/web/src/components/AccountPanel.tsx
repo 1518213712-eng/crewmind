@@ -12,11 +12,13 @@
  * says instead of a dead link.
  */
 
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import * as api from '../api'
+import { ApiError } from '../api'
 import { useApp } from '../store/AppContext'
 import { IconClose, IconMoon, IconSun, IconThemeAuto } from './Icons'
-import { humanInitial } from '../avatars'
+import { PRESET_AVATARS, presetAssetUrl, type PresetAvatarId } from '../avatars'
+import UserAvatar from './UserAvatar'
 import { setThemePref, THEME_OPTIONS, useThemePref, type ThemePref } from '../theme'
 import '../styles/accountPanel.css'
 
@@ -64,6 +66,249 @@ function ThemeSetting(): React.ReactElement {
       <p className="ap-theme-hint">
         「跟随系统」会跟着你电脑的深色模式实时切换，不用回来改第二次。
       </p>
+    </section>
+  )
+}
+
+/** 前端先挡一道 2MB —— 传完 2 秒再被服务端拒绝是最差的那种反馈。 */
+const MAX_AVATAR_BYTES = 2 * 1024 * 1024
+/** 裁出来的方图边长。头像最大的用处是 36px，512 已经是三倍富余。 */
+const AVATAR_EDGE = 512
+
+/**
+ * 居中裁成正方形再缩到 512。
+ *
+ * 为什么在前端裁：服务端存的是原图，而界面上每一处都把它塞进一个圆里 ——
+ * 一张 3:4 的照片直接圆掉两边，人脸就歪了。裁一次，全站一致，顺带把
+ * 4MB 的手机照片压到几百 KB，2MB 的上限也就很少会撞上。
+ */
+async function cropToSquare(file: File): Promise<{ blob: Blob; filename: string }> {
+  const url = URL.createObjectURL(file)
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image()
+      el.onload = () => resolve(el)
+      el.onerror = () => reject(new Error('这张图片读不出来，换一张试试'))
+      el.src = url
+    })
+    const side = Math.min(img.naturalWidth, img.naturalHeight)
+    const edge = Math.min(side, AVATAR_EDGE)
+    const canvas = document.createElement('canvas')
+    canvas.width = edge
+    canvas.height = edge
+    const ctx = canvas.getContext('2d')
+    if (!ctx) throw new Error('浏览器不支持图片处理')
+    ctx.drawImage(
+      img,
+      (img.naturalWidth - side) / 2,
+      (img.naturalHeight - side) / 2,
+      side,
+      side,
+      0,
+      0,
+      edge,
+      edge,
+    )
+    // PNG 保住透明与图形的锐利边缘；照片走 JPEG，体积小一个量级。
+    const png = file.type === 'image/png'
+    const blob = await new Promise<Blob | null>((resolve) =>
+      canvas.toBlob((b) => resolve(b), png ? 'image/png' : 'image/jpeg', png ? undefined : 0.9),
+    )
+    if (!blob) throw new Error('图片处理失败')
+    return { blob, filename: png ? 'avatar.png' : 'avatar.jpg' }
+  } finally {
+    URL.revokeObjectURL(url)
+  }
+}
+
+/**
+ * 个人资料 —— 名字与头像。
+ *
+ * 改名是**真的改账号**（登录名 = 显示名），所以它值得一个明确的保存按钮和
+ * 一句说明，而不是失焦即存。重名由服务端以 409 拒绝，那句中文是服务端写的，
+ * 这里原样透出去 —— 前端另编一句只会和服务端的说法对不上。
+ */
+function ProfileSection(): React.ReactElement {
+  const { state, actions } = useApp()
+  const me = state.user
+  const fileRef = useRef<HTMLInputElement>(null)
+
+  const [name, setName] = useState(me?.name ?? '')
+  const [nameBusy, setNameBusy] = useState(false)
+  const [nameError, setNameError] = useState<string | null>(null)
+  const [nameSaved, setNameSaved] = useState(false)
+
+  const [avatarBusy, setAvatarBusy] = useState(false)
+  const [avatarError, setAvatarError] = useState<string | null>(null)
+  const [presetsOpen, setPresetsOpen] = useState(false)
+
+  useEffect(() => {
+    setName(me?.name ?? '')
+  }, [me?.name])
+
+  const dirty = name.trim().length > 0 && name.trim() !== (me?.name ?? '')
+
+  async function handleRename(): Promise<void> {
+    if (!dirty || nameBusy) return
+    setNameBusy(true)
+    setNameError(null)
+    setNameSaved(false)
+    try {
+      await actions.updateProfile({ name: name.trim() })
+      setNameSaved(true)
+    } catch (err) {
+      // 409 = 重名。服务端已经写了一句给人看的中文，照抄比自己编准确。
+      if (err instanceof ApiError && err.status === 409) {
+        setNameError(err.message || '该昵称已被占用，请换一个')
+      } else {
+        setNameError(err instanceof Error ? err.message : '改名失败，请重试')
+      }
+    } finally {
+      setNameBusy(false)
+    }
+  }
+
+  async function handlePickPreset(id: PresetAvatarId): Promise<void> {
+    if (avatarBusy) return
+    setAvatarBusy(true)
+    setAvatarError(null)
+    try {
+      await actions.updateProfile({ avatar: `preset:${id}` })
+      setPresetsOpen(false)
+    } catch (err) {
+      setAvatarError(err instanceof Error ? err.message : '换头像失败，请重试')
+    } finally {
+      setAvatarBusy(false)
+    }
+  }
+
+  async function handleUpload(e: React.ChangeEvent<HTMLInputElement>): Promise<void> {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (!file) return
+    setAvatarError(null)
+    if (!file.type.startsWith('image/')) {
+      setAvatarError('请选择一张图片（PNG / JPEG / WebP）')
+      return
+    }
+    if (file.size > MAX_AVATAR_BYTES) {
+      setAvatarError('头像文件不能超过 2MB')
+      return
+    }
+    setAvatarBusy(true)
+    try {
+      const { blob } = await cropToSquare(file)
+      await actions.uploadAvatar(blob)
+      setPresetsOpen(false)
+    } catch (err) {
+      setAvatarError(err instanceof Error ? err.message : '上传失败，请重试')
+    } finally {
+      setAvatarBusy(false)
+    }
+  }
+
+  async function handleClearAvatar(): Promise<void> {
+    if (avatarBusy) return
+    setAvatarBusy(true)
+    setAvatarError(null)
+    try {
+      await actions.updateProfile({ avatar: null })
+    } catch (err) {
+      setAvatarError(err instanceof Error ? err.message : '清除失败，请重试')
+    } finally {
+      setAvatarBusy(false)
+    }
+  }
+
+  return (
+    <section className="ap-section">
+      <span className="ap-label">个人资料</span>
+
+      <div className="ap-profile-row">
+        <UserAvatar
+          name={me?.name ?? '?'}
+          avatar={me?.avatar}
+          className="ap-profile-avatar"
+          initialClassName="ap-profile-avatar-initial"
+        />
+        <div className="ap-profile-avatar-actions">
+          <button
+            type="button"
+            className="ap-mini-btn"
+            onClick={() => fileRef.current?.click()}
+            disabled={avatarBusy}
+          >
+            上传头像
+          </button>
+          <button
+            type="button"
+            className="ap-mini-btn"
+            onClick={() => setPresetsOpen((v) => !v)}
+            disabled={avatarBusy}
+            aria-expanded={presetsOpen}
+          >
+            {presetsOpen ? '收起预置' : '选预置头像'}
+          </button>
+          {me?.avatar && (
+            <button type="button" className="ap-mini-btn" onClick={() => void handleClearAvatar()} disabled={avatarBusy}>
+              用首字牌
+            </button>
+          )}
+          <input ref={fileRef} type="file" accept="image/*" className="ap-file-input" onChange={handleUpload} />
+        </div>
+      </div>
+
+      {avatarError && <p className="ap-hint-error">{avatarError}</p>}
+
+      {presetsOpen && (
+        <div className="ap-preset-grid" role="radiogroup" aria-label="预置头像">
+          {PRESET_AVATARS.map((id) => {
+            const on = me?.avatar === `preset:${id}`
+            return (
+              <button
+                key={id}
+                type="button"
+                role="radio"
+                aria-checked={on}
+                className={`ap-preset${on ? ' ap-preset-on' : ''}`}
+                onClick={() => void handlePickPreset(id)}
+                disabled={avatarBusy}
+                title={`预置头像 ${id}`}
+              >
+                <img src={presetAssetUrl(id)} alt="" draggable={false} />
+              </button>
+            )
+          })}
+        </div>
+      )}
+
+      <label className="ap-field">
+        <span className="ap-label">昵称</span>
+        <div className="ap-name-row">
+          <input
+            className="ap-input"
+            value={name}
+            onChange={(e) => {
+              setName(e.target.value)
+              setNameError(null)
+              setNameSaved(false)
+            }}
+            maxLength={40}
+            placeholder="你的昵称"
+          />
+          <button
+            type="button"
+            className="ap-mini-btn ap-mini-btn-solid"
+            onClick={() => void handleRename()}
+            disabled={!dirty || nameBusy}
+          >
+            {nameBusy ? '保存中…' : '保存'}
+          </button>
+        </div>
+      </label>
+      {nameError && <p className="ap-hint-error">{nameError}</p>}
+      {nameSaved && <p className="ap-hint-ok">已改名。已经发出去的消息保留当时的署名。</p>}
+      <p className="ap-theme-hint">昵称同时是登录名。改完之后，各处的登录都还有效，不用重新登录。</p>
     </section>
   )
 }
@@ -117,9 +362,12 @@ export default function AccountPanel({ onClose }: { onClose: () => void }): Reac
     <div className="ap-overlay" onClick={handleOverlayClick}>
       <div className="ap-panel" role="dialog" aria-modal="true" aria-label="账号设置">
         <header className="ap-header">
-          <span className="ap-avatar" aria-hidden>
-            {humanInitial(state.user?.name ?? '')}
-          </span>
+          <UserAvatar
+            name={state.user?.name ?? ''}
+            avatar={state.user?.avatar}
+            className="ap-avatar"
+            initialClassName="ap-avatar-initial"
+          />
           <div className="ap-identity">
             <h2 className="ap-title">{state.user?.name ?? '账号设置'}</h2>
             <p className="ap-subtitle">{state.isAdmin ? '管理员' : '成员'}</p>
@@ -132,6 +380,7 @@ export default function AccountPanel({ onClose }: { onClose: () => void }): Reac
         {success ? (
           <div className="ap-body">
             <p className="ap-success">已修改密码。你在其他设备上的登录已经失效，需要重新登录。</p>
+            <ProfileSection />
             <ThemeSetting />
             <div className="ap-actions">
               <button type="button" className="ap-submit" onClick={onClose}>
@@ -141,6 +390,7 @@ export default function AccountPanel({ onClose }: { onClose: () => void }): Reac
           </div>
         ) : (
           <form className="ap-body" onSubmit={handleSubmit}>
+            <ProfileSection />
             <ThemeSetting />
 
             <p className="ap-lede">

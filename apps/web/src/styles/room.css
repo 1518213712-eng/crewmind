@@ -142,6 +142,8 @@
   display: flex;
   flex-direction: column;
   min-height: 0;
+  /* 转发成功的回执浮字（.sel-toast）以这里为定位参照 */
+  position: relative;
 }
 
 /*

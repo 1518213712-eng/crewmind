@@ -157,6 +157,54 @@ export function adminResetPassword(
   )
 }
 
+// --- Own profile (name + avatar) ---
+//
+// Renaming keeps the account: the display name IS the login identity, but
+// sessions key off user id, so every existing token stays valid through a
+// rename. A name collision comes back as ApiError(409) with the server's own
+// Chinese message — callers surface it verbatim rather than inventing one.
+
+/** `avatar` accepts only `preset:<id>` here (or null to clear); uploads go through `uploadAvatar`. */
+export function updateProfile(
+  token: string,
+  patch: { name?: string; avatar?: string | null },
+): Promise<{ user: User }> {
+  return request('/api/me', { method: 'PATCH', body: JSON.stringify(patch) }, token)
+}
+
+/** Image ≤2MB (png/jpeg/webp). The server sniffs magic bytes, not the filename. */
+export function uploadAvatar(token: string, file: Blob, filename = 'avatar.png'): Promise<{ user: User }> {
+  const form = new FormData()
+  form.append('file', file, filename)
+  return request('/api/me/avatar', { method: 'POST', body: form }, token)
+}
+
+// --- Forwarding chat records (微信式合并转发) ---
+
+/**
+ * Snapshots `messageIds` from the SOURCE room into one bundle message posted in
+ * `targetRoomId` as the caller. Files carried by the selected messages are
+ * copied into the target room's workspace server-side, so the created message's
+ * `forward.records[].file.relPath` always points at the TARGET room.
+ */
+export function forwardMessages(
+  token: string,
+  sourceRoomId: string,
+  targetRoomId: string,
+  messageIds: string[],
+): Promise<{ message: ChatMessage }> {
+  return request(
+    `/api/rooms/${encodeURIComponent(sourceRoomId)}/forward`,
+    { method: 'POST', body: JSON.stringify({ targetRoomId, messageIds }) },
+    token,
+  )
+}
+
+/** Download URL for a file that lives in a room's workspace (bearer-authed like everything else). */
+export function roomFileDownloadUrl(roomId: string, relPath: string): string {
+  return `/api/rooms/${encodeURIComponent(roomId)}/files/download?path=${encodeURIComponent(relPath)}`
+}
+
 export function listRooms(token: string): Promise<{ rooms: Room[] }> {
   return request('/api/rooms', {}, token)
 }

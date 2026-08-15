@@ -257,7 +257,8 @@
 .ac-heatmap-tabs {
   flex-wrap: nowrap;
   overflow-x: auto;
-  padding-bottom: var(--space-1);
+  /* 滚动容器会裁掉画在盒外的 1px ring —— 四周留 2px 呼吸位 */
+  padding: 2px 2px var(--space-1);
 }
 
 .ac-heatmap-select {

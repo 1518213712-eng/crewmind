@@ -1,16 +1,25 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import type { AgentMember } from '@shared/protocol'
-import { AGENT_MENTION } from '@shared/protocol'
+import { AGENT_SENDER_NAME } from '@shared/protocol'
 import { useApp } from '../store/AppContext'
 import * as agentApi from '../agentApi'
 import ModelPicker from './ModelPicker'
-import { IconArrowUp, IconAt, IconPaperclip } from './Icons'
-import { avatarUrlForId, BUTLER_AVATAR_URL } from '../avatars'
+import ImageAnnotator from './ImageAnnotator'
+import { IconArrowUp, IconAt, IconCapture, IconPaperclip } from './Icons'
+import { avatarUrlForId, butlerAvatarUrl } from '../avatars'
 import { fireSendBurst } from '../sendBurst'
 import { useResolvedTheme } from '../theme'
 import '../styles/composer.css'
 
 const MAX_TEXTAREA_HEIGHT = 220
+
+/**
+ * 抓屏能力检测。Safari 早期版本、http（非 localhost）页面、以及内嵌 webview
+ * 里都没有 `getDisplayMedia` —— 按 DESIGN 的规矩，用不了的按钮不该出现在
+ * 界面上灰着，直接不渲染。
+ */
+const CAN_CAPTURE_SCREEN =
+  typeof navigator !== 'undefined' && typeof navigator.mediaDevices?.getDisplayMedia === 'function'
 
 interface MentionCandidate {
   /** Includes the leading '@' — this is exactly what gets inserted into the text. */
@@ -19,13 +28,6 @@ interface MentionCandidate {
   desc: string
   avatarUrl: string
 }
-
-// `@agent` and `@butler` both resolve to the same path server-side (see
-// AGENT_MENTION / BUTLER_MENTION in the protocol) — the butler is the only
-// front door now, so the picker shows one merged entry instead of two.
-const SPECIAL_CANDIDATES: MentionCandidate[] = [
-  { token: AGENT_MENTION, kind: 'special', desc: '让管家安排（推荐）', avatarUrl: BUTLER_AVATAR_URL },
-]
 
 export default function Composer(): React.ReactElement {
   const { state, actions } = useApp()
@@ -83,13 +85,25 @@ export default function Composer(): React.ReactElement {
   }, [text])
 
   const candidates = useMemo<MentionCandidate[]>(() => {
+    /*
+     * 管家在菜单里用**它自己的名字**：`@小柯`。
+     * `@agent` / `@butler` / `@小柯` 服务端解析到同一条路（见协议末尾的
+     * 「Addressing rules」），所以这里插哪一个都能跑 —— 但界面上应该出现的
+     * 是一个同事的名字，而不是一个角色代号。它是这个群里的一个人，不是一个 API。
+     */
+    const butler: MentionCandidate = {
+      token: `@${AGENT_SENDER_NAME}`,
+      kind: 'special',
+      desc: `让${AGENT_SENDER_NAME}安排（推荐）`,
+      avatarUrl: butlerAvatarUrl(theme),
+    }
     const agentCandidates: MentionCandidate[] = roomAgents.map((a) => ({
       token: `@${a.name}`,
       kind: 'agent',
       desc: '直接找 TA 追加要求',
       avatarUrl: avatarUrlForId(a.id, theme),
     }))
-    const all = [...SPECIAL_CANDIDATES, ...agentCandidates]
+    const all = [butler, ...agentCandidates]
     const q = mentionQuery.trim().toLowerCase()
     if (!q) return all
     return all.filter((c) => c.token.slice(1).toLowerCase().includes(q) || c.desc.toLowerCase().includes(q))
@@ -245,6 +259,80 @@ export default function Composer(): React.ReactElement {
     }
   }
 
+  /* ------------------------------------------------------------------
+   * 截图：粘贴即发 / 抓屏 → 标注编辑器 → 上传
+   * ------------------------------------------------------------------
+   * 上传走的是**同一个**端点，所以服务端会像对待任何文件一样，把它变成一条
+   * 带 file 载荷的真消息广播回来 —— 这里不需要任何乐观渲染，图会自己出现。
+   */
+  const [pendingImage, setPendingImage] = useState<Blob | null>(null)
+  const [captureError, setCaptureError] = useState<string | null>(null)
+
+  /** 剪贴板里有图就拦下来进标注器；纯文本粘贴照常走浏览器默认行为。 */
+  function handlePaste(e: React.ClipboardEvent<HTMLTextAreaElement>): void {
+    const items = e.clipboardData?.items
+    if (!items) return
+    for (const item of items) {
+      if (item.kind !== 'file' || !item.type.startsWith('image/')) continue
+      const blob = item.getAsFile()
+      if (!blob) continue
+      e.preventDefault()
+      setCaptureError(null)
+      setPendingImage(blob)
+      return
+    }
+  }
+
+  /**
+   * 抓屏：由**浏览器**弹出窗口/区域选择器（我们既不该也不能替用户选），
+   * 取到流之后只留一帧就立刻停掉轨道 —— 不停的话标签页上会一直挂着
+   * "正在共享屏幕"的指示，而我们要的只是一张图。
+   */
+  async function handleCaptureScreen(): Promise<void> {
+    setCaptureError(null)
+    let stream: MediaStream | null = null
+    try {
+      stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false })
+      const video = document.createElement('video')
+      video.srcObject = stream
+      video.muted = true
+      await video.play()
+      // 第一帧有时还是黑的（合成器还没送上来），等一帧再抓。
+      await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
+      const canvas = document.createElement('canvas')
+      canvas.width = video.videoWidth
+      canvas.height = video.videoHeight
+      const ctx = canvas.getContext('2d')
+      if (!ctx || !canvas.width || !canvas.height) throw new Error('没有抓到画面')
+      ctx.drawImage(video, 0, 0)
+      video.pause()
+      video.srcObject = null
+      const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob((b) => resolve(b), 'image/png'))
+      if (!blob) throw new Error('截屏失败')
+      setPendingImage(blob)
+    } catch (err) {
+      // 用户点了"取消"也会走到这里，那不是错误，不该报出来。
+      const name = err instanceof Error ? err.name : ''
+      if (name !== 'NotAllowedError' && name !== 'AbortError') {
+        setCaptureError(err instanceof Error ? err.message : String(err))
+      }
+    } finally {
+      stream?.getTracks().forEach((t) => t.stop())
+    }
+  }
+
+  async function handleSendImage(blob: Blob, filename: string): Promise<void> {
+    setPendingImage(null)
+    setUploading(true)
+    try {
+      await actions.uploadFile(new File([blob], filename, { type: blob.type || 'image/png' }))
+    } catch {
+      // 同上：失败走全局错误横幅
+    } finally {
+      setUploading(false)
+    }
+  }
+
   const canSend = text.trim().length > 0
 
   return (
@@ -288,6 +376,7 @@ export default function Composer(): React.ReactElement {
             onChange={handleChange}
             onSelect={handleSelect}
             onKeyDown={handleKeyDown}
+            onPaste={handlePaste}
             onFocus={() => setFocused(true)}
             onBlur={() => {
               setFocused(false)
@@ -308,6 +397,18 @@ export default function Composer(): React.ReactElement {
               >
                 <IconPaperclip size={17} />
               </button>
+              {CAN_CAPTURE_SCREEN && (
+                <button
+                  type="button"
+                  className="composer-icon-btn"
+                  onClick={() => void handleCaptureScreen()}
+                  disabled={uploading}
+                  title="截屏并标注"
+                  aria-label="截屏并标注"
+                >
+                  <IconCapture size={17} />
+                </button>
+              )}
               <button
                 type="button"
                 className="composer-icon-btn"
@@ -318,6 +419,7 @@ export default function Composer(): React.ReactElement {
                 <IconAt size={17} />
               </button>
               {uploading && <span className="composer-uploading">上传中…</span>}
+              {captureError && <span className="composer-uploading">截屏失败：{captureError}</span>}
               <input ref={fileInputRef} type="file" className="composer-file-input" onChange={handleFileChange} />
             </div>
 
@@ -345,8 +447,16 @@ export default function Composer(): React.ReactElement {
 
         {/* 消失式微提示：只在聚焦且还没开始打字时出现，不常驻占一行 */}
         <div className={`composer-hint${focused && !canSend ? ' composer-hint-visible' : ''}`} aria-hidden>
-          Enter 发送 · Shift + Enter 换行 · @ 呼叫 agent
+          Enter 发送 · Shift + Enter 换行 · @ 呼叫 agent · 可直接粘贴截图
         </div>
+
+        {pendingImage && (
+          <ImageAnnotator
+            source={pendingImage}
+            onSend={(blob, filename) => void handleSendImage(blob, filename)}
+            onCancel={() => setPendingImage(null)}
+          />
+        )}
       </div>
     </div>
   )

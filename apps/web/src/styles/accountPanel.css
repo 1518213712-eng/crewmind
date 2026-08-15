@@ -265,3 +265,134 @@
     padding: var(--space-4);
   }
 }
+
+/* ==========================================================================
+ * 个人资料（v4.1）—— 名字与头像
+ * ==========================================================================
+ * 头像的三种形态（上传图 / 预置图 / 首字牌）共用同一个盒子，所以尺寸、
+ * 圆角、边都写在 `.ap-profile-avatar` 上，`-initial` 只补"把字居中"。
+ */
+
+/* UserAvatar 在图片分支下会把同一个 class 挂到 <img> 上 —— 补一句
+   object-fit，非方图才不会被拉变形。 */
+img.ap-avatar,
+img.ap-profile-avatar {
+  object-fit: cover;
+}
+
+.ap-avatar-initial,
+.ap-profile-avatar-initial {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.ap-profile-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+.ap-profile-avatar {
+  flex-shrink: 0;
+  width: 56px;
+  height: 56px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-sunken);
+  border: 1px solid var(--rule-hairline);
+  font-family: var(--font-sans);
+  font-size: var(--text-subtitle);
+  font-weight: var(--font-weight-semibold);
+  color: var(--ink-secondary);
+}
+
+.ap-profile-avatar-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+.ap-mini-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  flex-shrink: 0;
+  white-space: nowrap;
+  padding: var(--chip-pad-y) var(--chip-pad-x);
+  border: 1px solid transparent;
+  border-radius: var(--radius-outline-btn);
+  font-family: var(--font-sans);
+  font-size: var(--ui-sm);
+  color: var(--ink-secondary);
+}
+
+.ap-mini-btn:disabled {
+  opacity: 0.5;
+}
+
+/* 「保存」在这一小节里是次级实心（面板的唯一 Clay 归「确认修改密码」）。
+   底色在 glass.css，这里只管形状。 */
+.ap-mini-btn-solid {
+  border-radius: var(--radius-fill-btn);
+}
+
+.ap-file-input {
+  display: none;
+}
+
+.ap-name-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.ap-name-row .ap-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.ap-preset-grid {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: var(--space-2);
+}
+
+.ap-preset {
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius-pill);
+  background: var(--surface-sunken);
+  box-shadow: var(--ring-hairline);
+  overflow: hidden;
+  line-height: 0;
+  aspect-ratio: 1;
+  transition: box-shadow var(--transition-crisp);
+}
+
+.ap-preset img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.ap-preset:hover:not(:disabled) {
+  box-shadow: var(--ring);
+}
+
+.ap-preset-on {
+  box-shadow: var(--ring-ink);
+}
+
+.ap-hint-ok {
+  margin: 0;
+  font-family: var(--font-sans);
+  font-size: var(--ui-sm);
+  color: var(--ink-secondary);
+}
+
+@media (max-width: 900px) {
+  .ap-preset-grid {
+    grid-template-columns: repeat(4, 1fr);
+  }
+}

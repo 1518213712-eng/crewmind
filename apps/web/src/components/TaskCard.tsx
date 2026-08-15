@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import type { AgentEvent, AgentMember, ChatMessage, FileVersion, TaskStatus, User, WorkspaceFile } from '@shared/protocol'
+import { AGENT_SENDER_NAME } from '@shared/protocol'
 import type { TaskGroup, TaskStep } from '../utils/timeline'
 import { buildTaskView } from '../utils/timeline'
 import { useApp, useRoomData, useRoomTasks } from '../store/AppContext'
@@ -7,7 +8,7 @@ import { downloadFile } from '../api'
 import * as agentApi from '../agentApi'
 import { formatBytes, formatCost, formatDuration, truncate } from '../utils/format'
 import ThreadComposer from './ThreadComposer'
-import { artProps, avatarUrlForId, BUTLER_AVATAR_URL } from '../avatars'
+import { artProps, avatarUrlForId, butlerAvatarUrl } from '../avatars'
 import { useResolvedTheme } from '../theme'
 import FileBadge from './FileBadge'
 import {
@@ -388,7 +389,7 @@ export default function TaskCard({ task }: { task: TaskGroup }): React.ReactElem
   const settled = status === 'done' || status === 'cancelled'
   const expanded = expandOverride ?? !settled
   const agentName = summary?.agentName ?? butlerPlan?.agentName
-  const agentAvatar = summary?.agentMemberId ? avatarUrlForId(summary.agentMemberId, theme) : BUTLER_AVATAR_URL
+  const agentAvatar = summary?.agentMemberId ? avatarUrlForId(summary.agentMemberId, theme) : butlerAvatarUrl(theme)
 
   function toggleRaw(key: string): void {
     setRawOpenKeys((prev) => {
@@ -474,7 +475,7 @@ export default function TaskCard({ task }: { task: TaskGroup }): React.ReactElem
           <img className="task-card-avatar" src={agentAvatar} alt="" draggable={false} />
           <div className="task-card-header-main">
             <div className="task-card-line">
-              <span className="task-card-agent">{agentName ?? '管家'}</span>
+              <span className="task-card-agent">{agentName ?? AGENT_SENDER_NAME}</span>
               <span className={`task-status-badge task-status-badge-${status}`}>
                 {(status === 'running' || status === 'planning') && <WorkingDots />}
                 {/* 干完了 —— 一道光划出的对勾（DESIGN.md v3「签名时刻」） */}

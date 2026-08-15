@@ -235,6 +235,84 @@ export function IconHandoff({ size = 16, className }: IconProps): React.ReactEle
   )
 }
 
+/** 合并转发：一支箭头绕过一叠记录。 */
+export function IconForward({ size = 16, className }: IconProps): React.ReactElement {
+  return (
+    <svg {...svgProps(size, className)}>
+      <path d="M13 6l5 4.5-5 4.5" />
+      <path d="M18 10.5H9.5A4.5 4.5 0 005 15v3" />
+    </svg>
+  )
+}
+
+/** 复制：两张叠在一起的纸。 */
+export function IconCopy({ size = 16, className }: IconProps): React.ReactElement {
+  return (
+    <svg {...svgProps(size, className)}>
+      <rect x="9" y="9" width="11" height="11" rx="1.5" />
+      <path d="M15 6.5v-1A1.5 1.5 0 0013.5 4h-8A1.5 1.5 0 004 5.5v8A1.5 1.5 0 005.5 15h1" />
+    </svg>
+  )
+}
+
+/** 多选：一个带勾的方框。 */
+export function IconCheckSquare({ size = 16, className }: IconProps): React.ReactElement {
+  return (
+    <svg {...svgProps(size, className)}>
+      <path d="M20 12v6.5A1.5 1.5 0 0118.5 20h-13A1.5 1.5 0 014 18.5v-13A1.5 1.5 0 015.5 4H15" />
+      <path d="M8.5 11.5l3 3L20 6" />
+    </svg>
+  )
+}
+
+/** 截屏：一个取景框。 */
+export function IconCapture({ size = 16, className }: IconProps): React.ReactElement {
+  return (
+    <svg {...svgProps(size, className)}>
+      <path d="M4 8.5V5.5A1.5 1.5 0 015.5 4h3M15.5 4h3A1.5 1.5 0 0120 5.5v3M20 15.5v3a1.5 1.5 0 01-1.5 1.5h-3M8.5 20h-3A1.5 1.5 0 014 18.5v-3" />
+      <path d="M9 12h6" />
+    </svg>
+  )
+}
+
+/** 标注工具：矩形框。 */
+export function IconRect({ size = 16, className }: IconProps): React.ReactElement {
+  return (
+    <svg {...svgProps(size, className)}>
+      <rect x="4" y="6" width="16" height="12" rx="1.5" />
+    </svg>
+  )
+}
+
+/** 标注工具：箭头。 */
+export function IconArrowTool({ size = 16, className }: IconProps): React.ReactElement {
+  return (
+    <svg {...svgProps(size, className)}>
+      <path d="M5 19L19 5" />
+      <path d="M11 5h8v8" />
+    </svg>
+  )
+}
+
+/** 标注工具：文字。 */
+export function IconTextTool({ size = 16, className }: IconProps): React.ReactElement {
+  return (
+    <svg {...svgProps(size, className)}>
+      <path d="M5 6h14M12 6v13M9 19h6" />
+    </svg>
+  )
+}
+
+/** 撤销：一支回转箭头。 */
+export function IconUndo({ size = 16, className }: IconProps): React.ReactElement {
+  return (
+    <svg {...svgProps(size, className)}>
+      <path d="M8 9H5V6" />
+      <path d="M5.5 9.2A7 7 0 1112 19" />
+    </svg>
+  )
+}
+
 /** 运行中的三点脉动。CSS 在 global.css 的 .cm-dots。 */
 export function WorkingDots({ className }: { className?: string }): React.ReactElement {
   return (

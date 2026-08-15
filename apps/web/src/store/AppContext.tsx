@@ -6,6 +6,7 @@ import type { AuthUser, NewProviderInput, ProviderPatchInput, ProviderPreset, Pr
 import { CrewmindSocket, type WsStatus } from '../ws'
 import { dedupeEvents, dedupeMessages } from '../utils/timeline'
 import * as notifications from '../notifications'
+import { clearAuthImageCache } from '../authImage'
 
 const STORAGE_KEY = 'crewmind_auth'
 
@@ -34,6 +35,15 @@ interface AppState {
   roomData: Record<string, RoomData>
   /** Live task lists per room, kept in sync via room_tasks (full replace) + task_update (upsert). */
   roomTasks: Record<string, TaskSummary[]>
+  /**
+   * Every user this client knows about, by id — the ONLY place a display
+   * avatar comes from. Messages carry `senderName` (an IM-style snapshot of
+   * the name at send time) but never an avatar, so a rename/re-avatar has to
+   * be picked up from a live source: seeded from GET /api/users on sign-in,
+   * then kept current by every `presence` frame (the server re-broadcasts
+   * presence to all of a user's rooms after PATCH /api/me — see wsHub.ts).
+   */
+  users: Record<string, User>
   /**
    * conflict_prompt events addressed to the current user (askedOfId === user.id)
    * that have not yet been resolved. ConflictDialog renders the earliest one.
@@ -71,6 +81,8 @@ type Action =
   | { type: 'ADD_MESSAGE'; message: ChatMessage }
   | { type: 'ADD_EVENT'; event: AgentEvent }
   | { type: 'SET_PRESENCE'; roomId: string; users: User[] }
+  /** Folds users into the id→User directory. Never removes: absent ≠ gone, just not in this frame. */
+  | { type: 'MERGE_USERS'; users: User[] }
   | { type: 'SET_ERROR'; error: string | null }
   | { type: 'SET_PROVIDERS'; providers: Provider[]; presets: ProviderPreset[] }
   | { type: 'SET_MODELS'; models: ModelChoice[] }
@@ -102,6 +114,7 @@ function reducer(state: AppState, action: Action): AppState {
         ...state,
         token: action.token,
         user: action.user,
+        users: { ...state.users, [action.user.id]: action.user },
         isAdmin: action.isAdmin ?? state.isAdmin,
         authStatus: 'authenticated',
         lastError: null,
@@ -118,6 +131,7 @@ function reducer(state: AppState, action: Action): AppState {
         currentRoomId: null,
         roomData: {},
         roomTasks: {},
+        users: {},
         activeConflicts: [],
         resolvedConflictInfo: {},
         unreadCounts: {},
@@ -213,10 +227,21 @@ function reducer(state: AppState, action: Action): AppState {
     case 'SET_PRESENCE': {
       const roomData = ensureRoom(state, action.roomId)
       const existing = roomData[action.roomId]!
+      // A presence frame is also the freshest name/avatar we will ever get for
+      // the people in it — fold it into the directory in the same reducer pass
+      // so a rename shows up everywhere at once, not just in this room.
+      const users = { ...state.users }
+      for (const u of action.users) users[u.id] = u
       return {
         ...state,
+        users,
         roomData: { ...roomData, [action.roomId]: { ...existing, presence: action.users } },
       }
+    }
+    case 'MERGE_USERS': {
+      const users = { ...state.users }
+      for (const u of action.users) users[u.id] = u
+      return { ...state, users }
     }
     case 'SET_ERROR':
       return { ...state, lastError: action.error }
@@ -335,6 +360,7 @@ function initialState(): AppState {
     currentRoomId: null,
     roomData: {},
     roomTasks: {},
+    users: cached?.user ? { [cached.user.id]: cached.user } : {},
     activeConflicts: [],
     resolvedConflictInfo: {},
     unreadCounts: {},
@@ -370,6 +396,10 @@ interface AppActions {
   /** Consumes the transient "how did this conflict resolve" note once ConflictDialog has shown it. */
   clearResolvedConflictInfo: (promptId: string) => void
   uploadFile: (file: File) => Promise<void>
+  /** Rename and/or pick a preset avatar. Rejects with ApiError(409) on a name collision. */
+  updateProfile: (patch: { name?: string; avatar?: string | null }) => Promise<User>
+  /** Replace the avatar with an uploaded image (≤2MB, png/jpeg/webp). */
+  uploadAvatar: (file: Blob) => Promise<User>
   dismissError: () => void
   currentRoomData: () => RoomData
   loadProviders: () => Promise<void>
@@ -407,6 +437,9 @@ export function AppProvider({ children }: { children: React.ReactNode }): React.
    */
   const forceSignOut = useCallback(() => {
     clearAuth()
+    // Blob URLs minted from the previous account's bearer token must not
+    // survive the sign-out — they are that account's bytes.
+    clearAuthImageCache()
     socketRef.current?.close()
     dispatch({ type: 'LOGOUT' })
   }, [])
@@ -569,8 +602,13 @@ export function AppProvider({ children }: { children: React.ReactNode }): React.
       .getMe(token)
       .then(({ user }) => {
         if (cancelled) return
-        persistAuth(token, { id: user.id, name: user.name }, user.isAdmin)
-        dispatch({ type: 'SET_AUTH', token, user: { id: user.id, name: user.name }, isAdmin: user.isAdmin })
+        // `avatar` rides along: it is part of the protocol User shape and the
+        // only way this device knows what to draw before the first presence
+        // frame arrives. `isAdmin` is the one field that stays out of the
+        // chat-surface User (see AuthUser in api.ts).
+        const me: User = { id: user.id, name: user.name, avatar: user.avatar }
+        persistAuth(token, me, user.isAdmin)
+        dispatch({ type: 'SET_AUTH', token, user: me, isAdmin: user.isAdmin })
       })
       .catch(() => {
         // Any failure here (401, or a server that isn't reachable) leaves the
@@ -592,6 +630,18 @@ export function AppProvider({ children }: { children: React.ReactNode }): React.
       .catch(reportError)
   }, [state.authStatus, state.token, reportError])
 
+  // Seed the id→User directory once authenticated. This is what lets a message
+  // row draw the sender's CURRENT avatar even for people who aren't online
+  // right now (presence frames only cover who's connected). Best-effort: a
+  // failure just means everyone falls back to the initial-letter tile.
+  useEffect(() => {
+    if (state.authStatus !== 'authenticated' || !state.token) return
+    api
+      .listUsers(state.token)
+      .then(({ users }) => dispatch({ type: 'MERGE_USERS', users }))
+      .catch(() => {})
+  }, [state.authStatus, state.token])
+
   // Load unread counts once authenticated. Per-room counts are then kept
   // live locally (incremented on inbound messages, cleared on room entry)
   // rather than re-polled.
@@ -610,8 +660,9 @@ export function AppProvider({ children }: { children: React.ReactNode }): React.
   }, [state.authStatus, state.token])
 
   const applyAuth = useCallback((token: string, user: AuthUser) => {
-    persistAuth(token, { id: user.id, name: user.name }, user.isAdmin)
-    dispatch({ type: 'SET_AUTH', token, user: { id: user.id, name: user.name }, isAdmin: user.isAdmin })
+    const me: User = { id: user.id, name: user.name, avatar: user.avatar }
+    persistAuth(token, me, user.isAdmin)
+    dispatch({ type: 'SET_AUTH', token, user: me, isAdmin: user.isAdmin })
   }, [])
 
   const login = useCallback(
@@ -644,6 +695,7 @@ export function AppProvider({ children }: { children: React.ReactNode }): React.
     // depend on the network, and the token is being discarded regardless.
     if (token) void api.logout(token).catch(() => {})
     clearAuth()
+    clearAuthImageCache()
     socketRef.current?.close()
     dispatch({ type: 'LOGOUT' })
   }, [])
@@ -722,21 +774,47 @@ export function AppProvider({ children }: { children: React.ReactNode }): React.
     dispatch({ type: 'CONFLICT_PROMPT_REMOVE', promptId })
   }, [])
 
+  /**
+   * Uploading is now message-first: the server turns the upload into a real
+   * `ChatMessage` carrying `file` and broadcasts it (see the upload route), so
+   * the sender gets the same file message as everybody else, over the socket,
+   * within the same tick. The old optimistic 「已上传文件「X」」 system line is
+   * gone — it existed only because `file_uploaded` was an EVENT with no
+   * message behind it, and keeping it now would show the same upload twice.
+   */
   const uploadFile = useCallback(async (file: File) => {
     const token = stateRef.current.token
     const roomId = stateRef.current.currentRoomId
     if (!token || !roomId) return
-    const { file: uploaded } = await api.uploadFile(token, roomId, file)
-    const localMessage: ChatMessage = {
-      id: `local-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-      roomId,
-      kind: 'system',
-      senderId: 'system',
-      senderName: '系统',
-      text: `已上传文件「${uploaded.name}」`,
-      createdAt: Date.now(),
-    }
-    dispatch({ type: 'ADD_MESSAGE', message: localMessage })
+    await api.uploadFile(token, roomId, file)
+  }, [])
+
+  /**
+   * Own profile edit. The returned User is authoritative (the server may have
+   * normalized the name, and an uploaded avatar comes back with a fresh `?v=`
+   * cache-buster), so it replaces both `state.user` and this device's cached
+   * auth blob. Everyone else learns about it from the presence frames the
+   * server pushes to all of this user's rooms.
+   */
+  const updateProfile = useCallback(async (patch: { name?: string; avatar?: string | null }) => {
+    const token = stateRef.current.token
+    if (!token) throw new Error('未登录')
+    const { user } = await api.updateProfile(token, patch)
+    persistAuth(token, user)
+    dispatch({ type: 'SET_AUTH', token, user })
+    return user
+  }, [])
+
+  const uploadAvatar = useCallback(async (file: Blob) => {
+    const token = stateRef.current.token
+    if (!token) throw new Error('未登录')
+    const { user } = await api.uploadAvatar(token, file)
+    // A re-upload reuses the same path with a new `?v=`, so the old blob in
+    // the image cache is dead weight, not a conflict — the new URL misses and
+    // fetches fresh. Nothing to invalidate by hand.
+    persistAuth(token, user)
+    dispatch({ type: 'SET_AUTH', token, user })
+    return user
   }, [])
 
   const dismissError = useCallback(() => dispatch({ type: 'SET_ERROR', error: null }), [])
@@ -815,6 +893,8 @@ export function AppProvider({ children }: { children: React.ReactNode }): React.
       dismissConflict,
       clearResolvedConflictInfo,
       uploadFile,
+      updateProfile,
+      uploadAvatar,
       dismissError,
       currentRoomData,
       loadProviders,
@@ -838,6 +918,8 @@ export function AppProvider({ children }: { children: React.ReactNode }): React.
       dismissConflict,
       clearResolvedConflictInfo,
       uploadFile,
+      updateProfile,
+      uploadAvatar,
       dismissError,
       currentRoomData,
       loadProviders,

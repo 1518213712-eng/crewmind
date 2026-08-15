@@ -1,0 +1,228 @@
+/*
+ * 截图标注编辑器。
+ *
+ * 整个面板围绕**画布**排：工具在上、图在中、发送在下。画布本身是唯一
+ * 不受主题令牌管的一块 —— 它显示的是用户自己的截图，我们不能在上面
+ * 铺任何底色或滤镜（那会改变他要给别人看的东西）。
+ */
+
+.ann-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-modal);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-5);
+  background: var(--color-overlay);
+  animation: cm-fade-in var(--dur-normal) var(--ease-out) both;
+}
+
+.ann-panel {
+  display: flex;
+  flex-direction: column;
+  max-width: 100%;
+  max-height: 92vh;
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-card);
+  animation: cm-pop-in var(--dur-normal) var(--ease-out) both;
+}
+
+.ann-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border-bottom: 1px solid var(--rule-hairline);
+}
+
+.ann-tools {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex: 1;
+  flex-wrap: wrap;
+}
+
+.ann-tool {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  flex-shrink: 0;
+  white-space: nowrap;
+  padding: var(--chip-pad-y) var(--chip-pad-x);
+  border: 1px solid transparent;
+  border-radius: var(--radius-outline-btn);
+  font-family: var(--font-sans);
+  font-size: var(--ui-sm);
+  color: var(--ink-secondary);
+}
+
+.ann-tool:disabled {
+  opacity: 0.45;
+}
+
+/* 选中的工具走全站统一的「选中态」（2 档玻璃 + 墨色 ring），
+   底色在 glass.css 的选中组里写了一次，这里只管字色与字重。 */
+.ann-tool-on {
+  color: var(--ink-primary);
+  font-weight: var(--font-weight-semibold);
+}
+
+.ann-sep {
+  width: 1px;
+  height: 18px;
+  flex-shrink: 0;
+  background: var(--rule-hairline);
+}
+
+/* 墨水色板：色块本身就是它的标签，不配文字（红和陶土一眼分得出）。 */
+.ann-ink {
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-pill);
+  background: var(--ann-ink);
+  box-shadow: var(--ring-hairline);
+  transition: box-shadow var(--transition-crisp);
+}
+
+.ann-ink-on {
+  box-shadow: var(--ring-ink), 0 0 0 3px var(--surface-canvas) inset;
+}
+
+.ann-close {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius-outline-btn);
+  background: transparent;
+  color: var(--ink-tertiary);
+}
+
+.ann-close:hover {
+  color: var(--ink-primary);
+}
+
+.ann-stage {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-4);
+  background: var(--surface-sunken);
+}
+
+.ann-stage-skeleton {
+  display: block;
+  width: 480px;
+  height: 300px;
+  max-width: 100%;
+}
+
+.ann-canvas-wrap {
+  position: relative;
+  flex-shrink: 0;
+  box-shadow: var(--ring-hairline);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+}
+
+.ann-canvas {
+  display: block;
+  touch-action: none;
+}
+
+/* 画布上的指针要说清楚"现在这一笔会画出什么"。
+   §11.5 的自绘指针只管界面 chrome，画布是工作区，用标准的十字/文本光标
+   反而更准确 —— 这里要的是精度，不是一致性。 */
+.ann-canvas-rect,
+.ann-canvas-arrow {
+  cursor: crosshair;
+}
+
+.ann-canvas-text {
+  cursor: text;
+}
+
+.ann-text-input {
+  position: absolute;
+  min-width: 120px;
+  padding: 0 2px;
+  border: none;
+  border-bottom: 1.5px dashed currentColor;
+  background: rgba(255, 255, 255, 0.72);
+  font-family: var(--font-sans);
+  font-weight: var(--font-weight-semibold);
+  line-height: 1.15;
+  outline: none;
+}
+
+.ann-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  padding: var(--space-3) var(--space-4);
+  border-top: 1px solid var(--rule-hairline);
+}
+
+.ann-hint {
+  font-family: var(--font-sans);
+  font-size: var(--ui-sm);
+  color: var(--ink-tertiary);
+}
+
+.ann-foot-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.ann-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-shrink: 0;
+  white-space: nowrap;
+  padding: var(--space-2) var(--space-4);
+  border: 1px solid transparent;
+  border-radius: var(--radius-outline-btn);
+  font-family: var(--font-sans);
+  font-size: var(--ui-md);
+  color: var(--ink-secondary);
+}
+
+/* 「标注后发送」是这个面板唯一的主行动 —— 一个面板最多一个 Clay。
+   底色在 glass.css。 */
+.ann-btn-primary {
+  border-radius: var(--radius-fill-btn);
+}
+
+.ann-btn:disabled {
+  opacity: 0.5;
+}
+
+@media (max-width: 900px) {
+  .ann-overlay {
+    padding: var(--space-3);
+  }
+
+  .ann-foot {
+    flex-wrap: wrap;
+  }
+
+  .ann-hint {
+    order: 2;
+    width: 100%;
+  }
+}

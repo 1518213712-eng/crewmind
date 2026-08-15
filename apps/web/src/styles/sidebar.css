@@ -471,3 +471,14 @@
 .sidebar-delete-cancel:disabled {
   opacity: 0.55;
 }
+
+/* 侧栏自己的头像现在可能是一张真图（上传 / 预置），也可能是首字牌。 */
+img.sidebar-avatar {
+  object-fit: cover;
+}
+
+.sidebar-avatar-initial {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}

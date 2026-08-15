@@ -6,7 +6,8 @@ import { SEARCH_HL_END, SEARCH_HL_START } from '../searchApi'
 import { formatClock } from '../utils/format'
 import { IconBook, IconClose, IconDocument, IconMessage, IconSearch, IconTask, IconUsers } from './Icons'
 import { IconRooms } from './CollabIcons'
-import { artProps, avatarUrlForId, humanInitial } from '../avatars'
+import { artProps, avatarUrlForId } from '../avatars'
+import UserAvatar from './UserAvatar'
 import { useResolvedTheme } from '../theme'
 import '../styles/searchPanel.css'
 
@@ -276,7 +277,13 @@ export default function SearchPanel({ onClose }: SearchPanelProps): React.ReactE
                           // agent 同事用它自己的博物版画头像 —— 和聊天里、同事栏里是同一张脸
                           <img className="sp-result-avatar" src={avatarUrlForId(hit.refId, theme)} alt="" />
                         ) : isMember ? (
-                          <span className="sp-result-initial">{humanInitial(hit.title)}</span>
+                          // 人类成员：refId 就是 user id，头像从 store 的 users 目录里取当前值
+                          <UserAvatar
+                            name={hit.title}
+                            avatar={state.users[hit.refId]?.avatar}
+                            className="sp-result-avatar"
+                            initialClassName="sp-result-initial"
+                          />
                         ) : (
                           React.createElement(KIND_ICON[hit.kind], { size: 16 })
                         )}

@@ -180,3 +180,8 @@
     height: 30px;
   }
 }
+
+/* 人类发的文件消息现在也可能带一张真头像（上传 / 预置）。 */
+img.fm-avatar-human {
+  object-fit: cover;
+}

@@ -11,6 +11,13 @@
  * agent 发的和人发的用的是同一个组件、同一套样式，唯一的区别是发送者是谁 ——
  * 这正是"agent 就像一个个真实的人"这句话在界面上的样子。
  *
+ * v4.1 补了两件事，都没有新增形态：
+ *   · **数据源多了一路**：上传现在产生带 `file` 载荷的**真消息**（协议里的
+ *     `ChatMessage.file`），不再只有 `file_uploaded` 事件。两路都渲染成这里
+ *     的同一种行 —— 历史回放里两种都在，用户不该看出区别。
+ *   · **图片内联显示**：扩展名是图片时，"那件东西"是图本身而不是文件卡
+ *     （见 ImageBubble）。仍然是文件消息，只是长得像张图。
+ *
  * 下载走 api.downloadFile：downloadUrl 也要 Bearer 鉴权，一个裸 <a href> 带不上
  * 凭证（见 api.ts 的注释），所以这里取字节再交给浏览器保存。
  */
@@ -21,14 +28,22 @@ import { downloadFile } from '../api'
 import { formatBytes, formatTime } from '../utils/format'
 import { IconDownload } from './Icons'
 import FileBadge from './FileBadge'
+import ImageBubble, { isImageFile } from './ImageBubble'
+import UserAvatar from './UserAvatar'
 import '../styles/fileMessage.css'
 
 export interface FileMessageSender {
-  /** 决定头像形态：agent 是圆形标记，人是姓名首字字母牌。 */
+  /** 决定头像形态：agent 是几何动物标记，人是自己的头像 / 姓名首字牌。 */
   kind: 'agent' | 'user'
   name: string
-  /** agent 才有；人类用 name 的首字。 */
+  /** agent 才有；人类的头像按 userId 从 store 里查当前值。 */
   avatarUrl?: string
+  /**
+   * 人类发送者的 id。有它才能画出这个人**当前**的头像 —— 消息里只快照了
+   * 发送时的名字，没有头像（见 store 的 `users` 注释）。老的 `file_uploaded`
+   * 事件只记了名字没记 id，所以这里是可选的。
+   */
+  userId?: string
 }
 
 export interface FileMessageProps {
@@ -72,6 +87,10 @@ export default function FileMessage({
     }
   }
 
+  const asImage = isImageFile(name)
+  // 名字是快照，头像是活的：按 id 取当前档案，取不到才退回消息里的名字。
+  const senderUser = sender.userId ? state.users[sender.userId] : undefined
+
   return (
     <div className={`fm-row cm-enter${startsGroup ? '' : ' fm-row-cont'}`}>
       <div className="fm-avatar-slot">
@@ -79,7 +98,12 @@ export default function FileMessage({
           (sender.kind === 'agent' && sender.avatarUrl ? (
             <img className="fm-avatar" src={sender.avatarUrl} alt="" draggable={false} />
           ) : (
-            <span className="fm-avatar fm-avatar-human">{sender.name.trim().slice(0, 1).toUpperCase()}</span>
+            <UserAvatar
+              name={sender.name}
+              avatar={senderUser?.avatar}
+              className="fm-avatar"
+              initialClassName="fm-avatar-human"
+            />
           ))}
       </div>
 
@@ -91,34 +115,38 @@ export default function FileMessage({
           </div>
         )}
 
-        {/* 文件卡本体：类型徽章 + 文件名 + 机器信息 + 下载 */}
-        {/*
-          cm-sheen：hover 时一道暖白斜光扫过卡面，**只播一次**。
-          文件卡是主流里唯一"物件感"最强的东西，值得这一下；
-          消息气泡不给（几十上百条同时扫光会乱）。
-        */}
-        <div className="fm-card cm-sheen">
-          <FileBadge name={name} className="fm-badge" />
-          <div className="fm-info">
-            <div className="fm-name" title={relPath}>
-              {name}
+        {asImage ? (
+          <ImageBubble name={name} downloadUrl={downloadUrl} />
+        ) : (
+          /*
+            文件卡本体：类型徽章 + 文件名 + 机器信息 + 下载。
+            cm-sheen：hover 时一道暖白斜光扫过卡面，**只播一次**。
+            文件卡是主流里唯一"物件感"最强的东西，值得这一下；
+            消息气泡不给（几十上百条同时扫光会乱）。
+          */
+          <div className="fm-card cm-sheen">
+            <FileBadge name={name} className="fm-badge" />
+            <div className="fm-info">
+              <div className="fm-name" title={relPath}>
+                {name}
+              </div>
+              <div className="fm-meta">
+                <span className="fm-size">{formatBytes(size)}</span>
+                {version !== undefined && <span className="fm-version">v{version}</span>}
+                {error && <span className="fm-error">下载失败：{error}</span>}
+              </div>
             </div>
-            <div className="fm-meta">
-              <span className="fm-size">{formatBytes(size)}</span>
-              {version !== undefined && <span className="fm-version">v{version}</span>}
-              {error && <span className="fm-error">下载失败：{error}</span>}
-            </div>
+            <button
+              className="fm-download"
+              onClick={handleDownload}
+              disabled={!token || busy}
+              title={`下载 ${name}`}
+            >
+              <IconDownload size={14} />
+              {busy ? '下载中…' : '下载'}
+            </button>
           </div>
-          <button
-            className="fm-download"
-            onClick={handleDownload}
-            disabled={!token || busy}
-            title={`下载 ${name}`}
-          >
-            <IconDownload size={14} />
-            {busy ? '下载中…' : '下载'}
-          </button>
-        </div>
+        )}
       </div>
     </div>
   )

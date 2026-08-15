@@ -791,7 +791,7 @@
 }
 
 .ac-select {
-  cursor: pointer;
+  cursor: var(--cursor-hand), var(--cursor-hand-fallback), pointer;
 }
 
 .ac-header-select {
@@ -812,7 +812,7 @@
   font-family: var(--font-sans);
   font-size: var(--ui-md);
   color: var(--ink-primary);
-  cursor: pointer;
+  cursor: var(--cursor-hand), var(--cursor-hand-fallback), pointer;
 }
 
 .ac-checkbox input {
@@ -875,7 +875,7 @@
   position: relative;
   flex-shrink: 0;
   display: inline-flex;
-  cursor: pointer;
+  cursor: var(--cursor-hand), var(--cursor-hand-fallback), pointer;
 }
 
 .ac-toggle input {
@@ -884,7 +884,7 @@
   width: 100%;
   height: 100%;
   margin: 0;
-  cursor: pointer;
+  cursor: var(--cursor-hand), var(--cursor-hand-fallback), pointer;
 }
 
 .ac-toggle-track {

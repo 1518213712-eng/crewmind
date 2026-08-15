@@ -377,3 +377,15 @@
     padding-right: var(--space-4);
   }
 }
+
+/* UserAvatar 的图片分支复用 .mp-avatar 的盒子 —— 补 object-fit，
+   首字牌分支的居中挪到 -initial 上（图片不需要 flex 居中）。 */
+img.mp-avatar {
+  object-fit: cover;
+}
+
+.mp-avatar-initial {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}

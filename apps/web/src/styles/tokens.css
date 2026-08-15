@@ -433,6 +433,23 @@
   --ambient-size: 24px 24px, 24px 24px, 120px 120px, 120px 120px, 100% 100%, 100% 100%;
 
   /*
+   * 浅色的「呼吸光」—— 挂在 body::after 的独立漂移层（网格永远静止，
+   * 动的只有这两团比 ambient-field 里更淡的光）。用户点名浅色也要有
+   * 生命感，前提是不晃眼：透明度 ≤0.05、周期 52s、位移 ≤2%。
+   */
+  --ambient-drift:
+    radial-gradient(
+      70% 55% at 30% 20%,
+      rgba(var(--glow-warm-rgb), 0.5) 0%,
+      rgba(var(--glow-warm-rgb), 0) 65%
+    ),
+    radial-gradient(
+      55% 45% at 78% 85%,
+      rgba(var(--glow-accent-rgb), 0.045) 0%,
+      rgba(var(--glow-accent-rgb), 0) 60%
+    );
+
+  /*
    * 主区左沿的刻度尺（见 layout.css）。**静态**，不动 ——
    * 工作画布在浅色下没有任何持续运动的背景，见 global.css 顶部的
    * 「背景运动强度分级」。深色主题下它退场（那边的边界语言是光膜）。
@@ -475,15 +492,18 @@
   /* ------------------------------------------------------------------
    * B.5 自绘指针 —— 「原生控件清剿」的第一件（见 DESIGN.md §11.5）
    * ------------------------------------------------------------------
-   * 浅色是**细线风**：空心的几何箭头，炭灰 1.5px 描边 + 纸白填充，
-   * 像制图仪器上的一个游标。可点时尾部多一枚陶土**方**点（方形而不是
-   * 圆点 —— 方向 01 的形状语言里没有圆）。
-   * 热点校准到箭尖 (2,1)，和系统箭头一致，点击落点不会漂。
+   * 协作光标风（用户钦定，参照多人协作工具的指针语言）：
+   * 圆润实色箭头 + 白描边。浅色用 Clay 本色，hand 态加深一档。
+   * 热点校准到箭尖 (3,2)，点击落点不漂。Safari 走 PNG 兜底。
    * ------------------------------------------------------------------ */
-  --cursor-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Cpath d='M2.6 1.6 L2.6 16.4 L6.5 12.9 L9.1 18.7 L11.7 17.6 L9.1 12 L14 11.8 Z' fill='%23fbfbf9' stroke='%2317171a' stroke-width='1.5' stroke-linejoin='round'/%3E%3C/svg%3E")
-    2 1;
-  --cursor-hand: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Cpath d='M2.6 1.6 L2.6 16.4 L6.5 12.9 L9.1 18.7 L11.7 17.6 L9.1 12 L14 11.8 Z' fill='%23fbfbf9' stroke='%2317171a' stroke-width='1.5' stroke-linejoin='round'/%3E%3Crect x='14.6' y='15.6' width='5.6' height='5.6' fill='%23d97757' stroke='%2317171a' stroke-width='1.2'/%3E%3C/svg%3E")
-    2 1;
+
+  --cursor-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Cpath d='M3.0 2.0 L3.0 16.8 L7.0 13.4 L9.6 19.2 L12.4 18.0 L9.9 12.5 L14.8 12.3 Z' fill='%23d97757' stroke='%23ffffff' stroke-width='1.8' stroke-linejoin='round'/%3E%3C/svg%3E")
+    3 2;
+  /* Safari 不支持 SVG 指针 —— PNG 兜底（PIL 8x 超采样渲染），热点同 2 1 */
+  --cursor-arrow-fallback: url("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAYAAADgdz34AAAB/ElEQVR4nNWVv2sUQRTHv2/m7kzIiRclRiGC4D+gf4CdCNpqZZ0/QGwt1Ea0s0gjERtBBCGNELSwiwTEwkJjEw40xCXnr6Ccd7O7M1+ZvYmsuYXb3F0KHwzsvt15n/m+eW8GyBlJRVKwH0ZS5Z7HBlG5YEdJ3vUgEWEeOJLtAEg2fFSSy1EUTQWfHidgmuRWhrD2Ncm54K+ME/CdaZL2GHaDxpwZGfIXsP0xA5jme0ZLD5Kg5BeT5MIokL6NFKXx7flj/fnJgoNSdVQqy6kx8yLilem9Vlhhpeh6Az9XX6iN+7ec7f52ulZbJNMbImKDmtIVVvgjnYU+2EB77Y36tHBd4q+RBfRNkotepIi4shVWvBKlepD6IZjNpmw+vKOTH1+6AOYB94zklFdTJl2FANdpw3U7zjlLOAdVraI6PTMRplwE8IHk6UztAEhfZbjY4Mi5S25yYlK3Xi5Bz86hdvxkCuAegDaALR8XwDEReTtQRV8fmE6vD+J4vb3+rmVj41Ph7cqgdAwGWNsK9b9C8jDJ2/7VOecbr+lzT7IaRrlK2qXA2yOSBzJfZ/sUya5Hhm+X99x0OcAsyas5fxaE5NMQ3KfuVfANf9J6YBhZ15I8y3/t/NAn7e5JOXWrJNdIXiN5YmcRQ6soAMz4jR05YAlgZV/ubI4rJf+l/QFNFtg7aZTwaQAAAABJRU5ErkJggg==") 3 2;
+  --cursor-hand: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Cpath d='M3.0 2.0 L3.0 16.8 L7.0 13.4 L9.6 19.2 L12.4 18.0 L9.9 12.5 L14.8 12.3 Z' fill='%23c6613f' stroke='%23ffffff' stroke-width='1.8' stroke-linejoin='round'/%3E%3C/svg%3E")
+    3 2;
+  --cursor-hand-fallback: url("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAYAAADgdz34AAACBUlEQVR4nNWVvWsUURTFz503m2wSiTF+RTBa6B+gf0BaQQsrKxubNFaKha2CIqQJtppKLUUCCimtjILgB4hZDCqsCusGCQtudmec996RN77IuBnYye6m8MKDmTsz9zfnvnNngEyQDEgKdiJIBpnjgUGCTLEDJOccSESYBfYVmwCSE64qaZZqtdqYz6lBAvaQrKcIY16SPOzz4SAB69SJ9pCvjOOTfUP+AqrVFNCsvOane/OJb9fPJElO9wPZspEShqg+uqNW7960gOwKw3BJx+1ZEXHK1HYdluuU0vgk6k8Xg/dzl6xuNa0aKi9Q62siYryawg7LvZHGYGj3Xqy/eR68u3FR2vVvBkpdJ7ngRIqILeqwXIAEQQopjU9go/pBKvNXVfTjewRgFrBPSI45NUXalQvQrSZM1LI0lrQWqjSM8r6psn/kDIAKyROp2i6QLc4wcYTpsxdseWREfXl8H6OHjmL0yHEN4DaADQB1VxfAlIi87aqicw5M1ErnQP+KPzZWXq3pOHKtcHG+Wzu6A4xZ+2N/84zkJMlb7tRa6wbvs+s9yZJfxZzUocDFA3J12OXajcYxkpFD+mvntj10GcBBkpcz+bQIyYe+uGvdss/1/qV1QL/SqSU5w3/jVM9f2s6HMupekFwheYXk9OZL9KwiB7DfbWzfBQsAwx35Z3NQLfkv4zcB6teebHZNWAAAAABJRU5ErkJggg==") 3 2;
 
   /* 头像 / 素材的主题目录后缀。见 avatars.ts。 */
   --art-variant: 'light';
@@ -693,19 +713,25 @@
 
   --scrim-sticky-alpha: 0.72;
   --banner-media-opacity: 0.85;
-  --stamp-chip-bg: rgba(255, 255, 255, 0.06);
+  /* 挡板取消后消息会从胶囊底下穿过 —— 底色换成预合成的不透明档，
+   * 仍是"暗底上点一盏小灯"的亮度，但字永远不会和穿过的消息叠影。 */
+  --stamp-chip-bg: var(--color-d4);
   --stamp-chip-ring: var(--ring-hairline);
   --heat-mid: #b4562f;
 
   /*
    * 深色是**发光点风**：实心的浅色箭头（暗底上空心箭头会消失），
    * 描边换成画布色好让它在任何亮度的星云上都切得出来；
-   * 可点时尾部一枚会发光的陶土圆点 —— 深色的形状语言是圆和光。
+   * 深色用提亮的 Clay（#ff8a5f 族），同一枚协作光标风箭头，hand 态加深一档。
    */
-  --cursor-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Cpath d='M2.6 1.6 L2.6 16.4 L6.5 12.9 L9.1 18.7 L11.7 17.6 L9.1 12 L14 11.8 Z' fill='%23f1efec' stroke='%230b0b0d' stroke-width='1.4' stroke-linejoin='round'/%3E%3C/svg%3E")
-    2 1;
-  --cursor-hand: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Cdefs%3E%3CradialGradient id='g'%3E%3Cstop offset='40%25' stop-color='%23ff8a5f'/%3E%3Cstop offset='100%25' stop-color='%23ff8a5f' stop-opacity='0'/%3E%3C/radialGradient%3E%3C/defs%3E%3Ccircle cx='17.6' cy='18.4' r='5.4' fill='url(%23g)'/%3E%3Cpath d='M2.6 1.6 L2.6 16.4 L6.5 12.9 L9.1 18.7 L11.7 17.6 L9.1 12 L14 11.8 Z' fill='%23f1efec' stroke='%230b0b0d' stroke-width='1.4' stroke-linejoin='round'/%3E%3Ccircle cx='17.6' cy='18.4' r='2.6' fill='%23ff8a5f'/%3E%3C/svg%3E")
-    2 1;
+
+  --cursor-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Cpath d='M3.0 2.0 L3.0 16.8 L7.0 13.4 L9.6 19.2 L12.4 18.0 L9.9 12.5 L14.8 12.3 Z' fill='%23ff8a5f' stroke='%23ffffff' stroke-width='1.8' stroke-linejoin='round'/%3E%3C/svg%3E")
+    3 2;
+  /* Safari 不支持 SVG 指针 —— PNG 兜底（PIL 8x 超采样渲染），热点同 2 1 */
+  --cursor-arrow-fallback: url("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAYAAADgdz34AAAB5UlEQVR4nNWVPWsVQRSG39ndROMVEz+igh+Nf0BbwVbQxsbKOj9A/AOKhWIjtpJGSGERG1ECFjbBIKSJjabxg5Ai3iAaEXOzd3fmkdk7kTV34W7uvSk8MLBzZuc8+545Z1YqGRABRnthQFR6HhokKgU7DjzwIGMMZeBAtg0AJnxUYI61tUbwxcMEHAaaBcLaReB08CfDBHwnz/MAWSVNLwwM+QvYWOkAVpfh1ZOsky37iyy7Mgik+yCjWJqfjfXysZOig0qSOdJ0yhjjlcW7rbDqSmmMS0uvIz2975RuOo2OTkN+2xhjg5raFVb9orMdyKelSDN3jX58tVJ8B5iWZIwxrm6FVQNMJGGlA4ek5hejZw9j/fy2JWlK0gug4dXUSVc1IN2U2i0naxFOSkak8WP7w+pVScvAeT/pBemujCyVLl5zGhuLtfBcOnpKmjybS3ok6bekpo8r6aQx5l1PFV190G51+iBrf2Tl/TpZ6lPh7UavdPQGWLsemuwNcAS4V8yd877PPvfASBj1KmmHAm8zwL7C19o4B2x5ZFi7vuumKwFOADdL/iIIMBuC+9QtBF//N60HhlF0LXCJf+1y3zftzk0ldW+BD8At4Mz2R/StogIw6Q924IA1gMme/LMZVkr+S/sD/inGraFgcJkAAAAASUVORK5CYII=") 3 2;
+  --cursor-hand: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Cpath d='M3.0 2.0 L3.0 16.8 L7.0 13.4 L9.6 19.2 L12.4 18.0 L9.9 12.5 L14.8 12.3 Z' fill='%23e5623a' stroke='%23ffffff' stroke-width='1.8' stroke-linejoin='round'/%3E%3C/svg%3E")
+    3 2;
+  --cursor-hand-fallback: url("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAYAAADgdz34AAAB+0lEQVR4nNWVv2sUQRTHv29mPXMkRBN/RYggiL3+AbaCFlZWlhIrG9E/QAUR1EI7i2tES0ljIKVVRBBFq0REhCPFeTEcB0kuu+7MfGX2JrLmFm5zdyl8MLD7duZ99vvmvRkgZyQVScF+GEmVex4ZROWCHSf5yINEhHngULYDIHnYRyXtYqPRGA8+PUrAFMlml2E/kJwN/miUgBZNaroMu8okOT805C+gXs8A5usntl4+SUO6Npiml4aB9Gyk6Agb8891q3bfATKBKFo0yfaciHhleq8VVlgpanIanbfzav3xTec6m05Xxmo05q6I2KCmdIUVT7QG+tARxJ+X1K8HNyRtrlpofY9kzYsUEVe2wooBSoHWQk1OwdRXpPX0jjbrP2MAc4BbIDnu1ZRJVyGAnU24uONoHeEcVKWC6OjMWFhyGcAKyXPZ3D6Qnspgso2JK9ddtVrV7TcvICdPQ8+eNQCeAdgC0PTTAMyIyJe+Knr6IN7q9sHv5Hu8/HHNJrFPhbdr/dLRH2DtWujkJZLTJB/6V+ecb7wfPvckD4RRrpJ2KfD2ivx2MPO122dIxh4Zvl3dc9PlACdI3sr5syAkX4fgPnXvgm/wk9YDw8i6luQF/msXBz5pdy/KqXtPcpnkbZKndn5iYBUFgGN+Y4cOWAIY7cudzVGl5L+0P/P61jAXAxsdAAAAAElFTkSuQmCC") 3 2;
 
   --art-variant: 'dark';
 }

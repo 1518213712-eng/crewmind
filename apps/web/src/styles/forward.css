@@ -1,0 +1,416 @@
+/*
+ * 合并转发：收缩卡 · 记录查看器 · 目标群选择器。
+ *
+ * 收缩卡的形态刻意**不像消息气泡**：它是一件被搬进来的东西，不是这个群里
+ * 说的话。所以它是一张有边、有页脚计数的卡，而不是一段正文。
+ */
+
+/* ============================ 收缩卡 ============================ */
+
+.fwd-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  width: 100%;
+  max-width: 320px;
+  padding: var(--space-3);
+  border: 1px solid transparent;
+  border-radius: var(--radius-card);
+  background: var(--surface-raised);
+  box-shadow: var(--ring-hairline);
+  text-align: left;
+  transition:
+    box-shadow var(--transition-crisp),
+    transform var(--transition-crisp);
+}
+
+.fwd-card:hover {
+  box-shadow: var(--ring);
+  transform: translateY(-1px);
+}
+
+.fwd-card:active {
+  transform: translateY(1px);
+}
+
+.fwd-card-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--ink-secondary);
+}
+
+.fwd-card-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-sans);
+  font-size: var(--ui-md);
+  font-weight: var(--font-weight-semibold);
+  color: var(--ink-primary);
+}
+
+.fwd-card-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.fwd-card-line {
+  display: flex;
+  gap: var(--space-1);
+  min-width: 0;
+  font-family: var(--font-sans);
+  font-size: var(--ui-sm);
+  color: var(--ink-tertiary);
+  line-height: var(--line-height-tight);
+}
+
+/* 名字定长、正文变长 —— DESIGN §14.2 第三条的「同行挤压式」。 */
+.fwd-card-line-who {
+  flex-shrink: 0;
+  white-space: nowrap;
+  max-width: 6em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.fwd-card-line-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fwd-card-foot {
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--rule-hairline);
+  font-family: var(--font-sans);
+  font-size: var(--ui-xs);
+  color: var(--ink-tertiary);
+}
+
+/* ============================ 查看器 / 选择器的共用外壳 ============================ */
+
+.fwd-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-modal);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-6);
+  background: var(--color-overlay);
+  animation: cm-fade-in var(--dur-normal) var(--ease-out) both;
+}
+
+.fwd-panel,
+.fwd-picker {
+  display: flex;
+  flex-direction: column;
+  width: min(var(--layout-modal-width), 100%);
+  max-height: min(76vh, 720px);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-card);
+  animation: cm-pop-in var(--dur-normal) var(--ease-out) both;
+}
+
+.fwd-picker {
+  width: min(420px, 100%);
+  max-height: min(70vh, 560px);
+}
+
+.fwd-panel-head {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  padding: var(--space-5);
+  border-bottom: 1px solid var(--rule-hairline);
+}
+
+.fwd-panel-title-wrap {
+  min-width: 0;
+  flex: 1;
+}
+
+.fwd-panel-title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-sans);
+  font-size: var(--text-subtitle);
+  font-weight: var(--font-weight-semibold);
+  color: var(--ink-primary);
+}
+
+.fwd-panel-sub {
+  margin: var(--space-1) 0 0;
+  font-family: var(--font-sans);
+  font-size: var(--ui-sm);
+  color: var(--ink-tertiary);
+}
+
+.fwd-panel-close {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius-outline-btn);
+  background: transparent;
+  color: var(--ink-tertiary);
+  transition: color var(--transition-crisp);
+}
+
+.fwd-panel-close:hover {
+  color: var(--ink-primary);
+}
+
+/* ============================ 记录列表 ============================ */
+
+.fwd-panel-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--space-4) var(--space-5) var(--space-6);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.fwd-record {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.fwd-record-head {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.fwd-record-who {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-sans);
+  font-size: var(--ui-md);
+  font-weight: var(--font-weight-semibold);
+  color: var(--ink-primary);
+}
+
+.fwd-record-tag,
+.fwd-record-time {
+  flex-shrink: 0;
+  white-space: nowrap;
+  font-family: var(--font-sans);
+  font-size: var(--ui-xs);
+  color: var(--ink-tertiary);
+}
+
+.fwd-record-tag {
+  padding: var(--chip-pad-y-sm) var(--chip-pad-x-sm);
+  border-radius: var(--radius-chip-sm);
+  box-shadow: var(--ring-hairline);
+}
+
+.fwd-record-text {
+  font-family: var(--font-sans);
+  font-size: var(--text-body-sm);
+  line-height: var(--line-height-normal);
+  color: var(--ink-primary);
+  overflow-wrap: anywhere;
+}
+
+.fwd-record-system {
+  align-self: center;
+  font-family: var(--font-sans);
+  font-size: var(--ui-sm);
+  color: var(--ink-tertiary);
+}
+
+.fwd-record-file {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid transparent;
+  border-radius: var(--radius-card);
+  background: var(--surface-raised);
+  box-shadow: var(--ring-hairline);
+}
+
+/* `.cm-file-badge` 自己不带尺寸（它按容器撑开），所以每个用它的地方都要给一次。
+   照抄文件消息里的 32px —— 同一枚徽章在两处该一样大。 */
+.fwd-record-badge {
+  flex-shrink: 0;
+  width: 32px;
+  height: 32px;
+}
+
+.fwd-record-file-info {
+  min-width: 0;
+  flex: 1;
+}
+
+.fwd-record-file-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-sans);
+  font-size: var(--ui-md);
+  color: var(--ink-primary);
+}
+
+.fwd-record-file-meta {
+  display: flex;
+  gap: var(--space-2);
+  font-family: var(--font-mono);
+  font-size: var(--ui-xs);
+  color: var(--ink-tertiary);
+}
+
+.fwd-record-file-error {
+  font-family: var(--font-sans);
+  color: var(--state-error);
+}
+
+.fwd-record-download {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  white-space: nowrap;
+  padding: var(--chip-pad-y) var(--chip-pad-x);
+  border: 1px solid transparent;
+  border-radius: var(--radius-outline-btn);
+  font-family: var(--font-sans);
+  font-size: var(--ui-sm);
+  color: var(--ink-secondary);
+}
+
+/* ============================ 目标群选择器 ============================ */
+
+.fwd-picker-search {
+  padding: var(--space-4) var(--space-5) 0;
+}
+
+.fwd-picker-input {
+  width: 100%;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid transparent;
+  border-radius: var(--radius-field);
+  background: var(--surface-sunken);
+  box-shadow: var(--ring-hairline), var(--shadow-inset-slot);
+  font-family: var(--font-sans);
+  font-size: var(--text-body-sm);
+  color: var(--ink-primary);
+}
+
+.fwd-picker-input:focus {
+  outline: none;
+  box-shadow: var(--ring), var(--glass-focus-ring);
+}
+
+.fwd-picker-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--space-3) var(--space-3) var(--space-5);
+}
+
+.fwd-picker-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  text-align: left;
+  transition: background var(--transition-crisp);
+}
+
+.fwd-picker-row:hover:not(:disabled) {
+  background: var(--surface-sunken);
+}
+
+.fwd-picker-mark {
+  flex-shrink: 0;
+  display: grid;
+  place-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-sunken);
+  box-shadow: var(--ring-hairline);
+  font-family: var(--font-sans);
+  font-size: var(--ui-md);
+  font-weight: var(--font-weight-semibold);
+  color: var(--ink-secondary);
+}
+
+.fwd-picker-name {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-sans);
+  font-size: var(--text-body-sm);
+  color: var(--ink-primary);
+}
+
+.fwd-picker-tag {
+  flex-shrink: 0;
+  white-space: nowrap;
+  padding: var(--chip-pad-y-sm) var(--chip-pad-x-sm);
+  border-radius: var(--radius-chip-sm);
+  box-shadow: var(--ring-hairline);
+  font-family: var(--font-sans);
+  font-size: var(--ui-xs);
+  color: var(--ink-tertiary);
+}
+
+.fwd-picker-empty,
+.fwd-picker-busy {
+  padding: var(--space-5);
+  text-align: center;
+  font-family: var(--font-sans);
+  font-size: var(--ui-md);
+  color: var(--ink-tertiary);
+}
+
+.fwd-picker-error {
+  margin: var(--space-3) var(--space-5) 0;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-sm);
+  background: var(--state-error-surface);
+  font-family: var(--font-sans);
+  font-size: var(--ui-sm);
+  color: var(--state-error);
+}
+
+@media (max-width: 900px) {
+  .fwd-overlay {
+    padding: var(--space-4);
+  }
+
+  .fwd-card {
+    max-width: 100%;
+  }
+}

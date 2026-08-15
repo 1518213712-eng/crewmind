@@ -1,0 +1,196 @@
+/*
+ * 消息的右键菜单、多选态与底部操作条 —— 合并转发的入口。
+ *
+ * 版式上的一条纪律：**外壳绝不改变消息本身的间距。**
+ * `.tl-row` 默认是个不带 padding / border 的块，所以里面消息的上下外边距
+ * 照旧穿透它与相邻行合并（margin collapsing）—— 包一层不该让整条时间线
+ * 的呼吸节奏变一次。多选态只加 `padding-left`（左内边距不参与纵向外边距
+ * 合并），所以进出多选时消息**不会上下跳**。
+ */
+
+.tl-row {
+  position: relative;
+}
+
+/*
+ * 右键菜单挂在 body 上、按**视口坐标**定位（position: fixed）：
+ * 时间线是个 overflow 滚动容器，菜单留在里面会被裁掉半截。
+ * 落点与翻转由 Timeline.tsx 量完再给，这里只负责材质。
+ */
+.tl-row-menu {
+  position: fixed;
+  z-index: var(--z-popover);
+  padding: var(--space-1);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-card);
+  animation: cm-pop-in var(--dur-normal) var(--ease-out) both;
+}
+
+.tl-row-menu-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  padding: var(--chip-pad-y) var(--space-3);
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--ink-secondary);
+  font-family: var(--font-sans);
+  font-size: var(--ui-md);
+  white-space: nowrap;
+  text-align: left;
+  transition:
+    background var(--transition-crisp),
+    color var(--transition-crisp);
+}
+
+/* 高亮跟着 data/class 走而不是 :hover —— 用方向键移到第三项时，
+   鼠标停在第一项上不该同时亮两行（照抄 <Dropdown> 的规矩）。 */
+.tl-row-menu-item-active,
+.tl-row-menu-item:focus-visible {
+  background: var(--surface-sunken);
+  color: var(--ink-primary);
+  outline: none;
+}
+
+.tl-toast {
+  position: fixed;
+  left: 50%;
+  bottom: 112px;
+  transform: translateX(-50%);
+  z-index: var(--z-toast);
+  padding: var(--space-2) var(--space-4);
+  border-radius: var(--radius-card);
+  background: var(--surface-inverted);
+  color: var(--ink-inverted);
+  font-family: var(--font-sans);
+  font-size: var(--ui-md);
+  white-space: nowrap;
+  box-shadow: var(--shadow-ambient-lg);
+}
+
+/* --- 多选态 --------------------------------------------------------- */
+
+.tl-row-selectable {
+  padding-left: 28px;
+}
+
+.tl-check {
+  position: absolute;
+  left: 0;
+  top: 12px;
+  display: inline-grid;
+  place-content: center;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: var(--surface-sunken);
+  box-shadow: var(--ring), var(--glass-highlight-soft);
+  transition:
+    background var(--transition-crisp),
+    box-shadow var(--transition-crisp);
+}
+
+/* 勾照抄 global.css 里重绘原生 checkbox 的那一枚：一个转 45° 的直角。
+   两处必须长得一模一样，否则"同一个动作两种勾"会立刻被看出来。 */
+.tl-check::before {
+  content: '';
+  width: 4px;
+  height: 8px;
+  margin-top: -2px;
+  border: solid var(--ink-inverted);
+  border-width: 0 1.6px 1.6px 0;
+  transform: rotate(45deg) scale(0);
+  transition: transform var(--transition-crisp);
+}
+
+.tl-check-on {
+  background: var(--action-solid);
+  box-shadow: var(--ring-ink);
+}
+
+.tl-check-on::before {
+  transform: rotate(45deg) scale(1);
+}
+
+.tl-row-checked .tl-row-body {
+  /* 选中的行整条微微下陷，像被"拣出来"了一样。不描边、不加色 ——
+     一屏可能有十几条被选中，任何强调都会把时间线搅乱。 */
+  background: var(--state-done-surface);
+  border-radius: var(--radius-card);
+}
+
+/* --- 底部操作条：多选期间顶掉 composer -------------------------------- */
+
+.sel-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  width: min(var(--layout-reading-column), 100%);
+  margin: 0 auto;
+  padding: var(--space-3) var(--space-5) var(--space-5);
+}
+
+.sel-bar-count {
+  font-family: var(--font-sans);
+  font-size: var(--ui-md);
+  color: var(--ink-secondary);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.sel-bar-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.sel-bar-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-4);
+  border: 1px solid transparent;
+  border-radius: var(--radius-outline-btn);
+  font-family: var(--font-sans);
+  font-size: var(--ui-md);
+  color: var(--ink-secondary);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+/* 「转发」是这条操作条上唯一的主行动 —— Clay 纪律允许的那一个。
+   底色与阴影写在 glass.css（组件 CSS 不写第二套），这里只管形状。 */
+.sel-bar-btn-primary {
+  border-radius: var(--radius-fill-btn);
+}
+
+.sel-bar-btn-primary:disabled {
+  opacity: 0.5;
+}
+
+.sel-toast {
+  position: absolute;
+  left: 50%;
+  bottom: 88px;
+  transform: translateX(-50%);
+  z-index: var(--z-toast);
+  padding: var(--space-2) var(--space-4);
+  border-radius: var(--radius-card);
+  background: var(--surface-inverted);
+  color: var(--ink-inverted);
+  font-family: var(--font-sans);
+  font-size: var(--ui-md);
+  white-space: nowrap;
+  box-shadow: var(--shadow-ambient-lg);
+}
+
+@media (max-width: 900px) {
+  .sel-bar {
+    padding: var(--space-2) var(--space-3) var(--space-4);
+  }
+}

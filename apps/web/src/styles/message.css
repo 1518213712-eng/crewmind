@@ -39,15 +39,10 @@
   justify-content: center;
   padding: var(--space-2) 0;
   /*
-   * 粘顶时下面的消息要能从它底下穿过而不透出来。
-   * 强度是主题的一部分：浅色近乎不透明（挡板），深色降到 0.72 让
-   * 星云光场透得过来 —— 不然它就是一坨浮在光上的死黑。
+   * 不画全宽挡板 —— 深色下那条 0.72 的渐变带在星云底上是一截边缘可见的
+   * 死黑条（用户截图点名）。改成微信式：只有日期胶囊自己不透明，
+   * 消息从整行下面穿过，穿过胶囊以外的区域就让它露着。
    */
-  background: linear-gradient(
-    to bottom,
-    rgba(var(--scrim-canvas-rgb), var(--scrim-sticky-alpha)) 60%,
-    rgba(var(--scrim-canvas-rgb), 0) 100%
-  );
   pointer-events: none;
 }
 

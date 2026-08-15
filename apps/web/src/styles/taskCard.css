@@ -74,7 +74,7 @@
   align-items: center;
   gap: var(--space-3);
   padding: var(--space-3) var(--space-4);
-  cursor: pointer;
+  cursor: var(--cursor-hand), var(--cursor-hand-fallback), pointer;
   transition: background var(--transition-fast);
 }
 
@@ -433,7 +433,7 @@
   font-family: var(--font-sans);
   font-size: var(--ui-sm);
   color: var(--ink-secondary);
-  cursor: pointer;
+  cursor: var(--cursor-hand), var(--cursor-hand-fallback), pointer;
   list-style: none;
 }
 
@@ -491,7 +491,7 @@
 }
 
 .task-step-tool-line:disabled {
-  cursor: default;
+  cursor: var(--cursor-arrow), var(--cursor-arrow-fallback), default;
 }
 
 .task-step-caret {

@@ -13,3 +13,6 @@ workspaces/
 .idea/
 .vscode/
 coverage/
+
+# 运行时数据：用户上传的头像
+/avatars/

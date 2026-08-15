@@ -8,11 +8,15 @@ import Composer from './Composer'
 import FilesPanel from './FilesPanel'
 import ColleagueRail from './ColleagueRail'
 import TaskProcessPanel, { OPEN_TASK_PROCESS_EVENT } from './TaskProcessPanel'
-import { IconFolder } from './Icons'
-import { avatarUrlForId, BUTLER_AVATAR_URL } from '../avatars'
+import ForwardPicker from './ForwardPicker'
+import type { TimelineSelection } from './Timeline'
+import { IconClose, IconFolder, IconForward } from './Icons'
+import { avatarUrlForId, butlerAvatarUrl } from '../avatars'
+import { AGENT_SENDER_NAME } from '@shared/protocol'
 import { useResolvedTheme } from '../theme'
 import '../styles/room.css'
 import '../styles/modelPicker.css'
+import '../styles/messageSelect.css'
 
 /*
  * 同事栏折叠是纯粹的窗口偏好，不属于任何一个房间 —— 换群不该把它抖回去，
@@ -75,9 +79,88 @@ export default function RoomView({ roomId }: { roomId: string }): React.ReactEle
     })
   }, [])
 
+  /* ------------------------------------------------------------------
+   * 多选 + 合并转发（微信式）
+   * ------------------------------------------------------------------
+   * 状态住在这里而不是 Timeline 里：操作条要浮在 composer 上方、目标群选择器
+   * 要读全局房间列表，这两件事都在 Timeline 的作用域之外。Timeline 只管
+   * "画复选框、把点击报上来"。
+   */
+  const [selectMode, setSelectMode] = useState(false)
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set())
+  const [pickerOpen, setPickerOpen] = useState(false)
+  const [forwarding, setForwarding] = useState(false)
+  const [forwardError, setForwardError] = useState<string | null>(null)
+  const [forwardDone, setForwardDone] = useState<string | null>(null)
+
+  const exitSelect = useCallback(() => {
+    setSelectMode(false)
+    setSelectedIds(new Set())
+    setPickerOpen(false)
+    setForwardError(null)
+  }, [])
+
+  const selection = useMemo<TimelineSelection>(
+    () => ({
+      active: selectMode,
+      selected: selectedIds,
+      onToggle: (id: string) =>
+        setSelectedIds((prev) => {
+          const next = new Set(prev)
+          if (next.has(id)) next.delete(id)
+          else next.add(id)
+          return next
+        }),
+      onEnter: (id: string) => {
+        setSelectMode(true)
+        setSelectedIds(new Set([id]))
+      },
+      /*
+       * 「转发这一条」= 多选一条 + 直接跳到选目标群。
+       * 走的是同一条路而不是另开一个单条转发接口：转发在协议里本来就是
+       * 「一包记录」，一条也是一包。
+       */
+      onForwardOne: (id: string) => {
+        setSelectMode(true)
+        setSelectedIds(new Set([id]))
+        setForwardError(null)
+        setPickerOpen(true)
+      },
+    }),
+    [selectMode, selectedIds],
+  )
+
+  async function handleForward(targetRoomId: string): Promise<void> {
+    if (!state.token || selectedIds.size === 0) return
+    setForwarding(true)
+    setForwardError(null)
+    try {
+      await api.forwardMessages(state.token, roomId, targetRoomId, [...selectedIds])
+      const target = state.rooms.find((r) => r.id === targetRoomId)
+      setForwardDone(`已转发到「${target?.name ?? '群聊'}」`)
+      exitSelect()
+    } catch (err) {
+      setForwardError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setForwarding(false)
+    }
+  }
+
+  // 转发成功的提示是一次性的，几秒后自己消失 —— 它不是状态，是回执。
+  useEffect(() => {
+    if (!forwardDone) return
+    const timer = window.setTimeout(() => setForwardDone(null), 3200)
+    return () => window.clearTimeout(timer)
+  }, [forwardDone])
+
   // 换群时收起过程浮层 —— 它挂的是这个群里的一条任务，跟着走会说错话。
+  // 多选态同理：选中的是**这个群**的消息 id，带到别的群里一转发就是 400。
   useEffect(() => {
     setProcessTaskId(null)
+    setSelectMode(false)
+    setSelectedIds(new Set())
+    setPickerOpen(false)
+    setForwardError(null)
   }, [roomId])
 
   /*
@@ -129,11 +212,11 @@ export default function RoomView({ roomId }: { roomId: string }): React.ReactEle
     (taskId: string) => {
       const task = roomTasks.find((t) => t.taskId === taskId)
       return {
-        name: task?.agentName ?? '管家',
-        avatarUrl: task?.agentMemberId ? avatarUrlForId(task.agentMemberId, theme) : BUTLER_AVATAR_URL,
+        name: task?.agentName ?? AGENT_SENDER_NAME,
+        avatarUrl: task?.agentMemberId ? avatarUrlForId(task.agentMemberId, theme) : butlerAvatarUrl(theme),
       }
     },
-    [roomTasks],
+    [roomTasks, theme],
   )
 
   return (
@@ -190,9 +273,55 @@ export default function RoomView({ roomId }: { roomId: string }): React.ReactEle
       */}
       <div className={`room-body${filesOpen ? ' room-body-files-open' : ''}`}>
         <div className="room-main">
-          <Timeline items={timeline} events={roomData.events} typing={typing} identityFor={identityFor} />
-          <Composer />
+          <Timeline
+            items={timeline}
+            events={roomData.events}
+            typing={typing}
+            identityFor={identityFor}
+            roomId={roomId}
+            selection={selection}
+          />
+          {/*
+            多选时操作条**顶掉** composer：这两件事互斥 —— 正在挑要转发哪些
+            记录的人不会同时想打字，而两个都占着底部只会互相打架。
+          */}
+          {selectMode ? (
+            <div className="sel-bar" role="toolbar" aria-label="多选操作">
+              <span className="sel-bar-count">已选 {selectedIds.size} 条</span>
+              <div className="sel-bar-actions">
+                <button
+                  type="button"
+                  className="sel-bar-btn sel-bar-btn-primary"
+                  onClick={() => {
+                    setForwardError(null)
+                    setPickerOpen(true)
+                  }}
+                  disabled={selectedIds.size === 0}
+                >
+                  <IconForward size={14} />
+                  转发
+                </button>
+                <button type="button" className="sel-bar-btn" onClick={exitSelect}>
+                  <IconClose size={14} />
+                  取消
+                </button>
+              </div>
+            </div>
+          ) : (
+            <Composer />
+          )}
+          {forwardDone && <div className="sel-toast cm-enter">{forwardDone}</div>}
         </div>
+        {pickerOpen && (
+          <ForwardPicker
+            rooms={state.rooms.filter((r) => r.id !== roomId)}
+            count={selectedIds.size}
+            busy={forwarding}
+            error={forwardError}
+            onPick={(target) => void handleForward(target)}
+            onClose={() => setPickerOpen(false)}
+          />
+        )}
         {filesOpen && <FilesPanel roomId={roomId} onClose={() => setFilesOpen(false)} />}
         <ColleagueRail roomId={roomId} collapsed={railCollapsed} onToggleCollapsed={toggleRail} />
       </div>
