@@ -151,6 +151,11 @@
   color: var(--ink-primary);
 }
 
+/* 两档版（@我提示音 开/关）：同一套分段控件语言，只是两列 */
+.ap-segment-2 {
+  grid-template-columns: repeat(2, 1fr);
+}
+
 .ap-theme-hint {
   font-family: var(--font-sans);
   font-size: var(--ui-sm);

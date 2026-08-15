@@ -184,6 +184,28 @@
   color: var(--ink-secondary);
 }
 
+/* 状态 + 计时同一行：状态（可变长）让，计时（定长）绝不折行（§14.2） */
+.cr-item-status-row {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.cr-item-status-row .cr-item-status {
+  min-width: 0;
+}
+
+/* 计时是机器读数：mono + tabular */
+.cr-item-clock {
+  flex-shrink: 0;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: var(--ui-xs);
+  color: var(--ink-tertiary);
+}
+
 /* ---- 招募：描边按钮，收在栏底 ---- */
 
 .cr-hire {

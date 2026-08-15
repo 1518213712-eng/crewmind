@@ -1,9 +1,11 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import type { AgentEvent } from '@shared/protocol'
-import { AGENT_SENDER_NAME } from '@shared/protocol'
+import type { AgentEvent, ChatMessage } from '@shared/protocol'
+import { AGENT_SENDER_NAME, RECALL_WINDOW_MS } from '@shared/protocol'
 import type { TimelineItem } from '../utils/timeline'
+import { useApp, useRoomData, useRoomTasks } from '../store/AppContext'
 import ChatMessageBubble from './ChatMessageBubble'
+import ElapsedClock from './ElapsedClock'
 import FileMessage, { type FileMessageSender } from './FileMessage'
 import { type RoomFileEvent } from './FileEventCard'
 import { openTaskProcess } from './TaskProcessPanel'
@@ -11,9 +13,34 @@ import { IconCheckSquare, IconCopy, IconForward, IconTask, WorkingDots } from '.
 import { artProps, butlerAvatarUrl } from '../avatars'
 import { useResolvedTheme } from '../theme'
 import { roomFileDownloadUrl } from '../api'
+import { recallSysLine } from '../utils/preview'
+import { textMentionsUser } from '../notifications'
 import '../styles/message.css'
 import '../styles/timelineEvents.css'
 import '../styles/messageSelect.css'
+
+/**
+ * 撤回图标 —— 内联画（Icons.tsx 归另一条施工线，本轮不碰）。
+ * 24 视窗、1.5 描边、圆头圆角、currentColor，与全站图标线宽一致。
+ */
+function IconRecallInline({ size = 14 }: { size?: number }): React.ReactElement {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.5}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden
+    >
+      <path d="M9 14 4 9l5-5" />
+      <path d="M4 9h10a6 6 0 0 1 0 12h-3" />
+    </svg>
+  )
+}
 
 /** 中文日期分隔线的文案：今天 / 昨天 / 8月15日 / 2025年8月15日 */
 function formatDayLabel(ts: number): string {
@@ -104,6 +131,8 @@ type Row =
   | { kind: 'item'; key: string; item: MessageItem; startsGroup: boolean }
   | { kind: 'fileMsg'; key: string; msg: FileMsgEntry; startsGroup: boolean }
   | { kind: 'sysLine'; key: string; text: string }
+  /** 「以下是新消息」分隔线 —— 进群那一刻定格，不随 mark_read 移动。 */
+  | { kind: 'unread'; key: string }
 
 /**
  * 一条文件消息的全部渲染材料。来源有三路，长相完全一样：
@@ -126,7 +155,7 @@ interface FileMsgEntry {
   messageId?: string
 }
 
-type Entry = { sortKey: number } & (
+type Entry = { sortKey: number; msgId?: string } & (
   | { type: 'item'; item: MessageItem }
   | { type: 'fileMsg'; msg: FileMsgEntry }
   | { type: 'sysLine'; text: string }
@@ -178,6 +207,9 @@ function buildRows(
   events: AgentEvent[],
   identityFor: (taskId: string) => TaskIdentity,
   roomId: string | null,
+  ownUserId: string | null,
+  /** 「以下是新消息」插在这条消息前面。null = 本次进群没有未读。 */
+  unreadAnchorId: string | null,
 ): Row[] {
   const fileEvents = events.filter(isRoomFileEvent)
   const uploads: FileUploadRef[] = fileEvents
@@ -209,6 +241,21 @@ function buildRows(
     }
 
     /*
+     * 撤回的消息留在原位，但换成一行居中的系统字（协议：recalledAt 置位、
+     * 内容已被服务端清空）。历史回放与实时 message_recalled 走的是同一条路。
+     */
+    const m0 = item.message
+    if (m0.kind !== 'system' && m0.recalledAt) {
+      entries.push({
+        sortKey: item.sortKey,
+        msgId: m0.id,
+        type: 'sysLine',
+        text: recallSysLine(m0.senderId, m0.senderName, ownUserId),
+      })
+      continue
+    }
+
+    /*
      * 新契约：上传产生的是一条**带 file 载荷的真消息**（协议
      * `ChatMessage.file`），不再是一个旁路事件。它在群里就是一条文件消息，
      * 和 agent 产出的、和老的 file_uploaded 事件长得一模一样 ——
@@ -221,6 +268,7 @@ function buildRows(
     if (fileOnMessage && roomId) {
       entries.push({
         sortKey: item.sortKey,
+        msgId: item.message.id,
         type: 'fileMsg',
         msg: {
           sortKey: item.sortKey,
@@ -239,7 +287,7 @@ function buildRows(
       continue
     }
 
-    entries.push({ sortKey: item.sortKey, type: 'item', item })
+    entries.push({ sortKey: item.sortKey, msgId: item.message.id, type: 'item', item })
   }
 
   for (const event of fileEvents) {
@@ -275,6 +323,7 @@ function buildRows(
   let lastSenderKey: string | null = null
   let lastTs = 0
   let seq = 0
+  let unreadDividerDone = false
 
   for (const entry of entries) {
     seq += 1
@@ -282,6 +331,13 @@ function buildRows(
     if (day !== lastDay) {
       rows.push({ kind: 'day', key: `day-${day}`, label: formatDayLabel(entry.sortKey) })
       lastDay = day
+      lastSenderKey = null
+    }
+
+    // 「以下是新消息」插在第一条未读的前面（日期分隔之后），且打断合并分组
+    if (!unreadDividerDone && unreadAnchorId !== null && entry.msgId === unreadAnchorId) {
+      rows.push({ kind: 'unread', key: 'unread-divider' })
+      unreadDividerDone = true
       lastSenderKey = null
     }
 
@@ -514,6 +570,8 @@ function SelectableRow({
   messageId,
   copyText,
   taskId,
+  recall,
+  className,
   selection,
   children,
 }: {
@@ -523,11 +581,20 @@ function SelectableRow({
   copyText?: string
   /** agent 的任务汇报才有 —— 菜单里多一项「查看过程」。 */
   taskId?: string
+  /**
+   * 自己的消息才有 —— 菜单里多一项「撤回」，且只在 `until`（发出后
+   * RECALL_WINDOW_MS）之前出现；菜单开着跨过期限时那一项就地消失。
+   */
+  recall?: { until: number; onRecall: () => void }
+  /** 附加在 .tl-row 上的修饰类（@我 的淡高亮底）。 */
+  className?: string
   selection?: TimelineSelection
   children: React.ReactNode
 }): React.ReactElement {
   const [anchor, setAnchor] = useState<MenuAnchor | null>(null)
   const [copied, setCopied] = useState<string | null>(null)
+  // 让「撤回」在窗口过期的那一秒从打开着的菜单里消失
+  const [, setRecallTick] = useState(0)
 
   useEffect(() => {
     if (!copied) return
@@ -535,7 +602,16 @@ function SelectableRow({
     return () => window.clearTimeout(timer)
   }, [copied])
 
-  if (!selection || !messageId) return <div className="tl-row">{children}</div>
+  useEffect(() => {
+    if (!anchor || !recall) return
+    const remain = recall.until - Date.now()
+    if (remain <= 0) return
+    const timer = window.setTimeout(() => setRecallTick((n) => n + 1), remain + 50)
+    return () => window.clearTimeout(timer)
+  }, [anchor, recall])
+
+  const extraClass = className ? ` ${className}` : ''
+  if (!selection || !messageId) return <div className={`tl-row${extraClass}`}>{children}</div>
 
   const checked = selection.selected.has(messageId)
 
@@ -561,6 +637,10 @@ function SelectableRow({
     { key: 'select', label: '多选', icon: <IconCheckSquare size={14} />, onSelect: () => selection!.onEnter(messageId!) },
     { key: 'forward', label: '转发', icon: <IconForward size={14} />, onSelect: () => selection!.onForwardOne(messageId!) },
   )
+  // 「撤回」只给自己的消息，且只在 RECALL_WINDOW_MS 内出现（过期即消失）
+  if (recall && Date.now() < recall.until) {
+    items.push({ key: 'recall', label: '撤回', icon: <IconRecallInline size={14} />, onSelect: recall.onRecall })
+  }
   if (taskId) {
     items.push({
       key: 'process',
@@ -576,7 +656,7 @@ function SelectableRow({
 
   return (
     <div
-      className={`tl-row${selection.active ? ' tl-row-selectable' : ''}${checked ? ' tl-row-checked' : ''}`}
+      className={`tl-row${extraClass}${selection.active ? ' tl-row-selectable' : ''}${checked ? ' tl-row-checked' : ''}`}
       onContextMenu={(e) => {
         // 多选态下右键没有意义（该做的事都在底部操作条上），让系统菜单照常出来。
         if (selection.active) return
@@ -601,6 +681,31 @@ function SelectableRow({
   )
 }
 
+/**
+ * 「以下是新消息」的锚点：lastRead 之后第一条会出现在主流里的消息。
+ * lastRead 为 null（从没读过）= 从第一条起全是新的（协议语义）。
+ */
+function computeUnreadAnchor(messages: ChatMessage[], lastRead: string | null): string | null {
+  if (messages.length === 0) return null
+  let start = 0
+  if (lastRead !== null) {
+    const idx = messages.findIndex((m) => m.id === lastRead)
+    // 找不到 = 标记比本地历史窗口更老，全部当未读
+    start = idx === -1 ? 0 : idx + 1
+  }
+  for (let i = start; i < messages.length; i++) {
+    const m = messages[i]!
+    if (m.id.startsWith('local-')) continue
+    // 线程内的人类追加指令渲染在任务卡里，不在主流 —— 锚不上
+    if (m.threadId && m.kind !== 'agent') continue
+    return m.id
+  }
+  return null
+}
+
+/** mark_read 的节流间隔。 */
+const MARK_READ_THROTTLE_MS = 1000
+
 export default function Timeline({
   items,
   events = NO_EVENTS,
@@ -610,7 +715,48 @@ export default function Timeline({
   selection,
 }: TimelineProps): React.ReactElement {
   const scrollRef = useRef<HTMLDivElement>(null)
+  const bottomSentinelRef = useRef<HTMLDivElement>(null)
   const theme = useResolvedTheme()
+  const { state, actions } = useApp()
+  const roomData = useRoomData(roomId)
+  const tasks = useRoomTasks(roomId)
+  const me = state.user
+
+  /* ------------------------------------------------------------------
+   * 进群定位未读：分隔线锚点在「进群 + 历史到达」那一刻定格（微信语义），
+   * 之后的 mark_read 不移动它；切走再进才重算。
+   * ------------------------------------------------------------------ */
+  const lastRead = roomId ? state.lastReadAtJoin[roomId] : undefined
+  const historyStamp = roomId ? (state.historyStamp[roomId] ?? 0) : 0
+  const historyStampRef = useRef(historyStamp)
+  historyStampRef.current = historyStamp
+  const [unreadAnchorId, setUnreadAnchorId] = useState<string | null>(null)
+  const anchorRef = useRef<{ roomId: string | null; decided: boolean; scrolled: boolean; entryStamp: number }>({
+    roomId: null,
+    decided: false,
+    scrolled: false,
+    entryStamp: 0,
+  })
+
+  useEffect(() => {
+    if (anchorRef.current.roomId === roomId) return
+    // entryStamp 记下进房那一刻已有的 room_history 次数：重进已缓存的房间时
+    // historyLoaded/lastReadAtJoin 都还是上次的旧值，必须等到本次 join 换回
+    // 的新帧（stamp 增长）才能定格锚点，否则分隔线会画在过期的读态上。
+    anchorRef.current = { roomId, decided: false, scrolled: false, entryStamp: historyStampRef.current }
+    setUnreadAnchorId(null)
+  }, [roomId])
+
+  useEffect(() => {
+    const a = anchorRef.current
+    if (a.roomId !== roomId || a.decided) return
+    // 等本次 join 的 room_history：它同时带来完整消息与 lastReadMessageId。
+    // 服务端没实现该字段时 lastRead 永远是 undefined —— 不出分隔线，照旧滚底。
+    if (!roomId || lastRead === undefined || !roomData.historyLoaded) return
+    if (historyStamp <= a.entryStamp) return
+    a.decided = true
+    setUnreadAnchorId(computeUnreadAnchor(roomData.messages, lastRead))
+  }, [roomId, lastRead, roomData.historyLoaded, roomData.messages, historyStamp])
 
   const fallbackIdentity = useMemo<TaskIdentity>(
     () => ({ name: AGENT_SENDER_NAME, avatarUrl: butlerAvatarUrl(theme) }),
@@ -618,15 +764,147 @@ export default function Timeline({
   )
   const resolveIdentity = identityFor ?? (() => fallbackIdentity)
   const rows = useMemo(
-    () => buildRows(items, events, resolveIdentity, roomId),
-    [items, events, resolveIdentity, roomId],
+    () => buildRows(items, events, resolveIdentity, roomId, me?.id ?? null, unreadAnchorId),
+    [items, events, resolveIdentity, roomId, me?.id, unreadAnchorId],
   )
 
+  /* 乐观发送队列：pending 气泡渲染在最尾（它们就是刚发的最新消息）。 */
+  const pendings = useMemo(
+    () => (roomId ? (state.pendingMessages[roomId] ?? []).filter((p) => !p.threadId) : []),
+    [roomId, state.pendingMessages],
+  )
+
+  /* 长任务时间感：打字指示旁的 mm:ss（起点 = 跑得最久的运行中任务）。 */
+  const runningSince = useMemo(() => {
+    let min: number | null = null
+    for (const t of tasks) {
+      if (t.status !== 'running') continue
+      if (min === null || t.createdAt < min) min = t.createdAt
+    }
+    return min
+  }, [tasks])
+
+  /* ------------------------------------------------------------------
+   * 滚动：进群且有未读 → 定位到「以下是新消息」；其余照旧滚到底。
+   * ------------------------------------------------------------------ */
   useEffect(() => {
     const el = scrollRef.current
     if (!el) return
+    const a = anchorRef.current
+    if (a.roomId === roomId && a.decided && unreadAnchorId !== null && !a.scrolled) {
+      const divider = el.querySelector<HTMLElement>('[data-unread-divider]')
+      if (divider) {
+        a.scrolled = true
+        const elRect = el.getBoundingClientRect()
+        const dRect = divider.getBoundingClientRect()
+        el.scrollTop += dRect.top - elRect.top - 72
+        return
+      }
+    }
     el.scrollTop = el.scrollHeight
-  }, [rows.length, typing?.names.length])
+  }, [rows.length, typing?.names.length, pendings.length, unreadAnchorId, roomId])
+
+  /* ------------------------------------------------------------------
+   * 已读上报：active 房间 + 页面可见 + 最新消息进入视口 → 节流 mark_read。
+   * 视口判定用滚动容器底部的哨兵元素（最新消息可见 ⇔ 已滚到底）。
+   * 切房（组件对该房间的最后一刻）与失焦恢复时补发。
+   * ------------------------------------------------------------------ */
+  const newestId = useMemo(() => {
+    for (let i = roomData.messages.length - 1; i >= 0; i--) {
+      const m = roomData.messages[i]!
+      if (!m.id.startsWith('local-')) return m.id
+    }
+    return null
+  }, [roomData.messages])
+
+  const readReportRef = useRef({
+    bottomVisible: false,
+    lastSentId: null as string | null,
+    lastSentAt: 0,
+    timer: null as number | null,
+    /**
+     * 最近一次满足"可上报"条件的 (roomId, id)。切房补发只认这一对 ——
+     * 换房时渲染先于 cleanup，裸的 newest ref 那一刻已经指向新房间的
+     * 消息了，直接用会把旧房间和新房间的 id 配错对。
+     */
+    candidate: null as { roomId: string; id: string } | null,
+  })
+  const newestRef = useRef<{ roomId: string | null; id: string | null }>({ roomId: null, id: null })
+  newestRef.current = { roomId, id: newestId }
+
+  const maybeReportRead = useCallback(() => {
+    if (!roomId) return
+    const r = readReportRef.current
+    // 只认当前房间的 newest（渲染与回调之间可能已经换房）
+    const id = newestRef.current.roomId === roomId ? newestRef.current.id : null
+    if (!id || !r.bottomVisible || document.hidden) return
+    if (r.lastSentId === id) return
+    r.candidate = { roomId, id }
+    const now = Date.now()
+    const fire = (): void => {
+      const cur = readReportRef.current
+      const c = cur.candidate
+      if (!c || c.roomId !== roomId || cur.lastSentId === c.id) return
+      cur.lastSentId = c.id
+      cur.lastSentAt = Date.now()
+      actions.markRead(c.roomId, c.id)
+    }
+    if (now - r.lastSentAt >= MARK_READ_THROTTLE_MS) {
+      fire()
+    } else if (r.timer === null) {
+      r.timer = window.setTimeout(() => {
+        readReportRef.current.timer = null
+        // 定时器醒来时重查条件（可能已切房 / 失焦）
+        if (readReportRef.current.bottomVisible && !document.hidden) fire()
+      }, MARK_READ_THROTTLE_MS - (now - r.lastSentAt))
+    }
+  }, [roomId, actions])
+
+  useEffect(() => {
+    // 换房间：上报状态清零（上一个房间的收尾在下面 cleanup 里做）
+    readReportRef.current.bottomVisible = false
+    readReportRef.current.lastSentId = null
+    readReportRef.current.candidate = null
+    const el = scrollRef.current
+    const sentinel = bottomSentinelRef.current
+    if (!el || !sentinel || typeof IntersectionObserver === 'undefined') return
+    const io = new IntersectionObserver(
+      (entries) => {
+        readReportRef.current.bottomVisible = entries[0]?.isIntersecting ?? false
+        maybeReportRead()
+      },
+      // 哨兵只有 1px 高、贴在滚动内容的最末端 —— 分数像素下"刚好滚到底"
+      // 可能被判成差半像素不相交，给底沿留 24px 余量兜住这个边界。
+      { root: el, rootMargin: '0px 0px 24px 0px' },
+    )
+    io.observe(sentinel)
+    const onVisibility = (): void => {
+      if (!document.hidden) maybeReportRead()
+    }
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => {
+      io.disconnect()
+      document.removeEventListener('visibilitychange', onVisibility)
+      const r = readReportRef.current
+      if (r.timer !== null) {
+        window.clearTimeout(r.timer)
+        r.timer = null
+      }
+      // 切房补发：离开前把这个房间里已经看到的最新一条报出去（绕过节流）。
+      // candidate 是 (roomId, id) 成对记录的，换房后的渲染不会污染它。
+      const c = r.candidate
+      if (c && c.roomId === roomId && r.lastSentId !== c.id) {
+        actions.markRead(c.roomId, c.id)
+      }
+      r.candidate = null
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [roomId, maybeReportRead])
+
+  // 新消息到达且正停在底部 → 随看随报
+  useEffect(() => {
+    maybeReportRead()
+  }, [newestId, maybeReportRead])
 
   return (
     <div className="timeline" ref={scrollRef}>
@@ -657,12 +935,30 @@ export default function Timeline({
               </div>
             )
           }
+          if (row.kind === 'unread') {
+            // 「以下是新消息」—— 与日期分隔线区分：不用胶囊，用两侧实线 + 墨色小字
+            return (
+              <div className="timeline-unread" data-unread-divider key={row.key}>
+                <span className="timeline-unread-label">以下是新消息</span>
+              </div>
+            )
+          }
           if (row.kind === 'fileMsg') {
+            const fmSender = row.msg.sender
+            const fmOwn = !!me && fmSender.kind === 'user' && fmSender.userId === me.id
             return (
               <SelectableRow
                 key={row.key}
                 messageId={row.msg.messageId}
                 copyText={row.msg.name}
+                recall={
+                  fmOwn && row.msg.messageId && roomId
+                    ? {
+                        until: row.msg.sortKey + RECALL_WINDOW_MS,
+                        onRecall: () => actions.recallMessage(roomId, row.msg.messageId!),
+                      }
+                    : undefined
+                }
                 selection={selection}
               >
                 <FileMessage
@@ -682,6 +978,10 @@ export default function Timeline({
           // 本地占位消息也不可选（它没有服务端 id，转发接口会 400）。
           const m = row.item.message
           const selectableId = m.kind === 'system' || m.id.startsWith('local-') ? undefined : m.id
+          // @我 的消息给一个淡淡的高亮底 —— 提示，不是警报
+          const mentionsMe =
+            !!me && m.kind !== 'system' && m.senderId !== me.id && !m.forward && textMentionsUser(m.text, me.name)
+          const ownRecallable = !!me && m.kind === 'user' && m.senderId === me.id && !!selectableId
           return (
             <SelectableRow
               key={row.key}
@@ -689,12 +989,41 @@ export default function Timeline({
               // 转发卡没有可复制的"正文"（text 是给老客户端的兜底串），复制它没意义
               copyText={m.forward ? undefined : m.text}
               taskId={m.kind === 'agent' ? m.taskId : undefined}
+              recall={
+                ownRecallable && roomId
+                  ? { until: m.createdAt + RECALL_WINDOW_MS, onRecall: () => actions.recallMessage(roomId, m.id) }
+                  : undefined
+              }
+              className={mentionsMe ? 'tl-row-mention' : undefined}
               selection={selection}
             >
               <ChatMessageBubble message={m} startsGroup={row.startsGroup} />
             </SelectableRow>
           )
         })}
+
+        {/*
+          乐观发送的 pending 气泡：刚发出去、还没等到回执的消息。
+          收到带同一 clientMsgId 的 message 帧后从这里出列，绝不显示两条。
+        */}
+        {me &&
+          pendings.map((p) => (
+            <div className="tl-row" key={`pending-${p.clientMsgId}`}>
+              <ChatMessageBubble
+                message={{
+                  id: `pending-${p.clientMsgId}`,
+                  roomId: p.roomId,
+                  kind: 'user',
+                  senderId: me.id,
+                  senderName: me.name,
+                  text: p.text,
+                  createdAt: p.createdAt,
+                }}
+                startsGroup
+                pending={{ status: p.status, onRetry: () => actions.retryPending(p.clientMsgId) }}
+              />
+            </div>
+          ))}
 
         {/*
           打字指示 —— 活人感的关键一招。
@@ -706,8 +1035,13 @@ export default function Timeline({
               <WorkingDots />
             </span>
             <span className="timeline-typing-label">{typingLabel(typing.names)}</span>
+            {/* 长任务的时间感：mm:ss 每秒只更新这一个小组件，不牵动整条时间线 */}
+            {runningSince !== null && <ElapsedClock since={runningSince} className="timeline-typing-clock" />}
           </div>
         )}
+
+        {/* 底部哨兵：它可见 ⇔ 最新消息在视口里 —— 已读上报的判据 */}
+        <div ref={bottomSentinelRef} className="timeline-bottom-sentinel" aria-hidden />
       </div>
     </div>
   )

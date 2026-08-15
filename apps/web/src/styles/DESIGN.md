@@ -701,6 +701,7 @@ v3 说"全站只有一处深色反转面：侧栏底部的工具带 `.sidebar-to
 | **`cm-halo-breathe`** | 8s / 11s 循环 | 登录页光晕呼吸，慢到几乎察觉不到（v3） |
 | **`cm-send-converge`** | `--dur-slow` | ★ 签名时刻：发送 = 光点汇入（v3） |
 | **`cm-check-draw` / `-glow`** | 420 / 620ms | ★ 签名时刻：一道光划出的对勾（v3） |
+| **`cm-login-converge` / `cm-login-pass-out`** | 500 / 220ms | 登录过场：一圈光从四沿收拢，随后整层淡出（2026-08-16）。只在登录 / 注册成功那一刻由 `JoinPage.tsx` 触发，autologin 不播；reduced-motion 下 JS 直接不生成节点 |
 
 **过渡**（不是 keyframes）：
 

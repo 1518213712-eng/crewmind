@@ -1,10 +1,25 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef } from 'react'
-import type { AgentEvent, ChatMessage, ConflictChoice, ModelChoice, Provider, Room, TaskSummary, User } from '@shared/protocol'
+import type {
+  AgentEvent,
+  ChatMessage,
+  ConflictChoice,
+  ModelChoice,
+  Provider,
+  Room,
+  RoomListMeta,
+  RoomWithMeta,
+  TaskSummary,
+  User,
+} from '@shared/protocol'
 import * as api from '../api'
 import { ApiError } from '../api'
-import type { AuthUser, NewProviderInput, ProviderPatchInput, ProviderPreset, ProviderTestResult, UnreadCount } from '../api'
+import type { AuthUser, NewProviderInput, ProviderPatchInput, ProviderPreset, ProviderTestResult } from '../api'
 import { CrewmindSocket, type WsStatus } from '../ws'
 import { dedupeEvents, dedupeMessages } from '../utils/timeline'
+import { newClientMsgId, sendClientFrame } from '../utils/clientFrames'
+import { messageDigestText, RECALL_DIGEST_TEXT } from '../utils/preview'
+import { applyTabUnread } from '../utils/favicon'
+import { playMentionChime } from '../utils/mentionSound'
 import * as notifications from '../notifications'
 import { clearAuthImageCache } from '../authImage'
 
@@ -21,6 +36,19 @@ interface RoomData {
   presence: User[]
   historyLoaded: boolean
 }
+
+/** 发送中 / 失败的乐观消息（协议 clientMsgId 语义）。收到回执即从队列删除。 */
+export interface PendingMessage {
+  clientMsgId: string
+  roomId: string
+  text: string
+  threadId?: string
+  createdAt: number
+  status: 'sending' | 'failed'
+}
+
+/** 无回执判定失败的等待窗口。 */
+const SEND_TIMEOUT_MS = 10_000
 
 interface AppState {
   token: string | null
@@ -56,8 +84,27 @@ interface AppState {
    * default while I was away" and say so instead of just vanishing.
    */
   resolvedConflictInfo: Record<string, { choice: ConflictChoice; resolvedBy: string | null }>
-  /** Unread message counts per room, keyed by roomId. Absent = 0/unknown. */
-  unreadCounts: Record<string, { unread: number; mentioned: boolean }>
+  /**
+   * Per-room 群列表 meta（微信式预览）：最近一条摘要 + 本人的未读数。
+   * 权威来源是 GET /api/rooms 的 RoomWithMeta 与 room_preview 帧；
+   * 服务端帧没到位时由本地 message 帧尽力推导，帧一到就整体覆盖。
+   */
+  roomMeta: Record<string, RoomListMeta>
+  /**
+   * 进群那一刻服务端报的 lastReadMessageId（room_history 帧）。
+   * null = 从没读过；键不存在 = 服务端没给（功能未上线）。
+   * 「以下是新消息」分隔线只认这个快照，不随后续 mark_read 移动（微信语义）。
+   */
+  lastReadAtJoin: Record<string, string | null>
+  /**
+   * 每房收到 ws `room_history` 帧的次数。Timeline 用它区分「进房时留在
+   * store 里的旧历史」与「本次 join 换回来的新历史」——重进已缓存的房间时
+   * historyLoaded 一直是 true、lastReadAtJoin 还是上次的值，若不等新帧就
+   * 定格锚点，「以下是新消息」会按过期读态画在早已读过的消息上。
+   */
+  historyStamp: Record<string, number>
+  /** 各房间的乐观发送队列（协议 clientMsgId 语义）。 */
+  pendingMessages: Record<string, PendingMessage[]>
   lastError: string | null
   providers: Provider[]
   providerPresets: ProviderPreset[]
@@ -73,12 +120,17 @@ type Action =
   | { type: 'SET_AUTH'; token: string; user: User; isAdmin?: boolean }
   | { type: 'LOGOUT' }
   | { type: 'SET_WS_STATUS'; status: WsStatus }
-  | { type: 'SET_ROOMS'; rooms: Room[] }
+  | { type: 'SET_ROOMS'; rooms: RoomWithMeta[] }
   | { type: 'ADD_ROOM'; room: Room }
   | { type: 'SELECT_ROOM'; roomId: string }
   | { type: 'PRELOAD_ROOM'; roomId: string; messages: ChatMessage[]; events: AgentEvent[] }
-  | { type: 'ROOM_HISTORY'; roomId: string; messages: ChatMessage[]; events: AgentEvent[] }
+  | { type: 'ROOM_HISTORY'; roomId: string; messages: ChatMessage[]; events: AgentEvent[]; lastReadMessageId?: string | null }
   | { type: 'ADD_MESSAGE'; message: ChatMessage }
+  | { type: 'MESSAGE_RECALLED'; roomId: string; messageId: string; senderId: string; senderName: string; recalledAt: number }
+  | { type: 'ROOM_PREVIEW'; roomId: string; meta: RoomListMeta }
+  | { type: 'CLEAR_ROOM_UNREAD'; roomId: string }
+  | { type: 'PENDING_ADD'; message: PendingMessage }
+  | { type: 'PENDING_STATUS'; roomId: string; clientMsgId: string; status: PendingMessage['status'] }
   | { type: 'ADD_EVENT'; event: AgentEvent }
   | { type: 'SET_PRESENCE'; roomId: string; users: User[] }
   /** Folds users into the id→User directory. Never removes: absent ≠ gone, just not in this frame. */
@@ -89,14 +141,11 @@ type Action =
   | { type: 'UPSERT_PROVIDER'; provider: Provider }
   | { type: 'REMOVE_PROVIDER'; id: string }
   | { type: 'UPDATE_ROOM'; room: Room }
-  | { type: 'ROOM_UPSERT'; room: Room }
+  | { type: 'ROOM_UPSERT'; room: RoomWithMeta }
   | { type: 'ROOM_TASKS'; roomId: string; tasks: TaskSummary[] }
   | { type: 'TASK_UPDATE'; task: TaskSummary }
   | { type: 'CONFLICT_PROMPT_REMOVE'; promptId: string }
   | { type: 'CLEAR_RESOLVED_CONFLICT_INFO'; promptId: string }
-  | { type: 'SET_UNREAD'; counts: Record<string, { unread: number; mentioned: boolean }> }
-  | { type: 'INCREMENT_UNREAD'; roomId: string; mentioned: boolean }
-  | { type: 'CLEAR_UNREAD'; roomId: string }
 
 function emptyRoomData(): RoomData {
   return { messages: [], events: [], presence: [], historyLoaded: false }
@@ -105,6 +154,20 @@ function emptyRoomData(): RoomData {
 function ensureRoom(state: AppState, roomId: string): Record<string, RoomData> {
   if (state.roomData[roomId]) return state.roomData
   return { ...state.roomData, [roomId]: emptyRoomData() }
+}
+
+const EMPTY_META: RoomListMeta = { unreadCount: 0, unreadMention: false }
+
+/**
+ * 从 RoomWithMeta 上剥出 meta。旧服务端不带这些字段时（运行时 undefined，
+ * 类型上却是 required），兜到"没有未读"。
+ */
+function metaOfRoom(room: RoomWithMeta): RoomListMeta {
+  return {
+    lastMessage: room.lastMessage,
+    unreadCount: typeof room.unreadCount === 'number' ? room.unreadCount : 0,
+    unreadMention: room.unreadMention === true,
+  }
 }
 
 function reducer(state: AppState, action: Action): AppState {
@@ -134,7 +197,10 @@ function reducer(state: AppState, action: Action): AppState {
         users: {},
         activeConflicts: [],
         resolvedConflictInfo: {},
-        unreadCounts: {},
+        roomMeta: {},
+        lastReadAtJoin: {},
+        historyStamp: {},
+        pendingMessages: {},
         providers: [],
         providerPresets: [],
         providersLoaded: false,
@@ -143,8 +209,12 @@ function reducer(state: AppState, action: Action): AppState {
       }
     case 'SET_WS_STATUS':
       return { ...state, wsStatus: action.status }
-    case 'SET_ROOMS':
-      return { ...state, rooms: action.rooms, roomsLoaded: true }
+    case 'SET_ROOMS': {
+      // 每个房间随身带着本人的未读 / 预览 meta —— 一次拉取种满整个侧栏
+      const roomMeta = { ...state.roomMeta }
+      for (const room of action.rooms) roomMeta[room.id] = metaOfRoom(room)
+      return { ...state, rooms: action.rooms, roomsLoaded: true, roomMeta }
+    }
     case 'ADD_ROOM':
       return { ...state, rooms: state.rooms.some((r) => r.id === action.room.id) ? state.rooms : [...state.rooms, action.room] }
     case 'SELECT_ROOM':
@@ -170,6 +240,16 @@ function reducer(state: AppState, action: Action): AppState {
       const existing = roomData[action.roomId]!
       return {
         ...state,
+        historyStamp: {
+          ...state.historyStamp,
+          [action.roomId]: (state.historyStamp[action.roomId] ?? 0) + 1,
+        },
+        // 服务端没实现 lastReadMessageId 时字段是 undefined —— 不写键，
+        // Timeline 据此区分"没未读"与"服务端没给"。
+        lastReadAtJoin:
+          action.lastReadMessageId !== undefined
+            ? { ...state.lastReadAtJoin, [action.roomId]: action.lastReadMessageId }
+            : state.lastReadAtJoin,
         roomData: {
           ...roomData,
           [action.roomId]: {
@@ -182,13 +262,114 @@ function reducer(state: AppState, action: Action): AppState {
       }
     }
     case 'ADD_MESSAGE': {
-      const roomId = action.message.roomId
+      const message = action.message
+      const roomId = message.roomId
+      // 回执：带相同 clientMsgId 的真消息到达 → 乐观气泡出列（翻转为已发送）
+      let pendingMessages = state.pendingMessages
+      if (message.clientMsgId) {
+        const queue = pendingMessages[roomId]
+        if (queue?.some((p) => p.clientMsgId === message.clientMsgId)) {
+          pendingMessages = {
+            ...pendingMessages,
+            [roomId]: queue.filter((p) => p.clientMsgId !== message.clientMsgId),
+          }
+        }
+      }
       const roomData = ensureRoom(state, roomId)
       const existing = roomData[roomId]!
-      if (existing.messages.some((m) => m.id === action.message.id)) return { ...state, roomData }
+      if (existing.messages.some((m) => m.id === message.id)) {
+        return { ...state, roomData, pendingMessages }
+      }
+      // 本地推导群列表 meta（服务端 room_preview 到位后会整体覆盖这个估计）：
+      // 摘要永远更新；未读只在"别人发的 + 不是当前正看着的房间"时 +1。
+      const own = state.user !== null && message.senderId === state.user.id
+      const isActive = roomId === state.currentRoomId
+      const prevMeta = state.roomMeta[roomId] ?? EMPTY_META
+      const mentioned =
+        !own && state.user !== null && message.kind !== 'system' && notifications.textMentionsUser(message.text, state.user.name)
+      const countsAsUnread = !own && !isActive && message.kind !== 'system'
+      const nextMeta: RoomListMeta = {
+        lastMessage: {
+          senderId: message.senderId,
+          senderName: message.senderName,
+          kind: message.kind,
+          text: messageDigestText(message),
+          createdAt: message.createdAt,
+          ...(message.recalledAt ? { recalled: true as const } : {}),
+        },
+        unreadCount: countsAsUnread ? Math.min(prevMeta.unreadCount + 1, 99) : prevMeta.unreadCount,
+        unreadMention: prevMeta.unreadMention || (countsAsUnread && mentioned),
+      }
       return {
         ...state,
-        roomData: { ...roomData, [roomId]: { ...existing, messages: [...existing.messages, action.message] } },
+        pendingMessages,
+        roomMeta: { ...state.roomMeta, [roomId]: nextMeta },
+        roomData: { ...roomData, [roomId]: { ...existing, messages: [...existing.messages, message] } },
+      }
+    }
+    case 'MESSAGE_RECALLED': {
+      const roomData = ensureRoom(state, action.roomId)
+      const existing = roomData[action.roomId]!
+      // 原位改写：置 recalledAt、清空内容 —— 渲染层据此换成居中系统行
+      const messages = existing.messages.map((m) =>
+        m.id === action.messageId
+          ? { ...m, recalledAt: action.recalledAt, text: '', file: undefined, forward: undefined }
+          : m,
+      )
+      // 撤回的是最新一条时，群列表摘要跟着改（服务端 room_preview 会再覆盖一次）
+      let roomMeta = state.roomMeta
+      const prevMeta = roomMeta[action.roomId]
+      const newest = existing.messages.length > 0 ? existing.messages[existing.messages.length - 1] : null
+      if (prevMeta?.lastMessage && newest && newest.id === action.messageId) {
+        roomMeta = {
+          ...roomMeta,
+          [action.roomId]: {
+            ...prevMeta,
+            lastMessage: {
+              senderId: action.senderId,
+              senderName: action.senderName,
+              kind: newest.kind,
+              text: RECALL_DIGEST_TEXT,
+              createdAt: prevMeta.lastMessage.createdAt,
+              recalled: true,
+            },
+          },
+        }
+      }
+      return {
+        ...state,
+        roomMeta,
+        roomData: { ...roomData, [action.roomId]: { ...existing, messages } },
+      }
+    }
+    case 'ROOM_PREVIEW':
+      return { ...state, roomMeta: { ...state.roomMeta, [action.roomId]: action.meta } }
+    case 'CLEAR_ROOM_UNREAD': {
+      const prev = state.roomMeta[action.roomId] ?? EMPTY_META
+      if (prev.unreadCount === 0 && !prev.unreadMention) return state
+      return {
+        ...state,
+        roomMeta: { ...state.roomMeta, [action.roomId]: { ...prev, unreadCount: 0, unreadMention: false } },
+      }
+    }
+    case 'PENDING_ADD': {
+      const queue = state.pendingMessages[action.message.roomId] ?? []
+      return {
+        ...state,
+        pendingMessages: { ...state.pendingMessages, [action.message.roomId]: [...queue, action.message] },
+      }
+    }
+    case 'PENDING_STATUS': {
+      const queue = state.pendingMessages[action.roomId]
+      if (!queue?.some((p) => p.clientMsgId === action.clientMsgId && p.status !== action.status)) return state
+      return {
+        ...state,
+        pendingMessages: {
+          ...state.pendingMessages,
+          [action.roomId]: queue.map((p) =>
+            p.clientMsgId === action.clientMsgId ? { ...p, status: action.status } : p,
+          ),
+        },
       }
     }
     case 'ADD_EVENT': {
@@ -274,6 +455,8 @@ function reducer(state: AppState, action: Action): AppState {
       return {
         ...state,
         rooms: exists ? state.rooms.map((r) => (r.id === action.room.id ? action.room : r)) : [...state.rooms, action.room],
+        // room_upsert 随身带本人的 meta，侧栏行到达即完整
+        roomMeta: { ...state.roomMeta, [action.room.id]: metaOfRoom(action.room) },
       }
     }
     case 'ROOM_TASKS':
@@ -293,20 +476,6 @@ function reducer(state: AppState, action: Action): AppState {
       delete next[action.promptId]
       return { ...state, resolvedConflictInfo: next }
     }
-    case 'SET_UNREAD':
-      return { ...state, unreadCounts: action.counts }
-    case 'INCREMENT_UNREAD': {
-      const existing = state.unreadCounts[action.roomId] ?? { unread: 0, mentioned: false }
-      return {
-        ...state,
-        unreadCounts: {
-          ...state.unreadCounts,
-          [action.roomId]: { unread: existing.unread + 1, mentioned: existing.mentioned || action.mentioned },
-        },
-      }
-    }
-    case 'CLEAR_UNREAD':
-      return { ...state, unreadCounts: { ...state.unreadCounts, [action.roomId]: { unread: 0, mentioned: false } } }
     default:
       return state
   }
@@ -363,7 +532,10 @@ function initialState(): AppState {
     users: cached?.user ? { [cached.user.id]: cached.user } : {},
     activeConflicts: [],
     resolvedConflictInfo: {},
-    unreadCounts: {},
+    roomMeta: {},
+    lastReadAtJoin: {},
+    historyStamp: {},
+    pendingMessages: {},
     lastError: null,
     providers: [],
     providerPresets: [],
@@ -387,6 +559,12 @@ interface AppActions {
   createRoom: (name: string) => Promise<Room>
   /** `threadId` addresses an existing task's agent; omit it to start a new task. */
   sendMessage: (text: string, threadId?: string) => void
+  /** 点失败气泡旁的红色感叹号 → 用同一个 clientMsgId 重发。 */
+  retryPending: (clientMsgId: string) => void
+  /** 撤回自己的消息（服务端校验身份与 RECALL_WINDOW_MS 窗口）。 */
+  recallMessage: (roomId: string, messageId: string) => void
+  /** 「看到最新一条了」的已读上报（节流由调用方 Timeline 负责）。 */
+  markRead: (roomId: string, messageId: string) => void
   cancelTask: (taskId: string) => void
   /** Re-sends a failed/cancelled task's prompt into its own thread, reusing the same agent's context. */
   retryTask: (taskId: string) => void
@@ -528,18 +706,23 @@ export function AppProvider({ children }: { children: React.ReactNode }): React.
           notifications.ensurePermission()
           break
         case 'room_history':
-          dispatch({ type: 'ROOM_HISTORY', roomId: frame.roomId, messages: frame.messages, events: frame.events })
+          dispatch({
+            type: 'ROOM_HISTORY',
+            roomId: frame.roomId,
+            messages: frame.messages,
+            events: frame.events,
+            lastReadMessageId: frame.lastReadMessageId,
+          })
           break
         case 'message': {
+          // 未读计数 / 摘要的本地推导在 ADD_MESSAGE reducer 里（active 房间不增）
           dispatch({ type: 'ADD_MESSAGE', message: frame.message })
           const cur = stateRef.current
-          if (cur.user && frame.message.senderId !== cur.user.id) {
+          if (cur.user && frame.message.senderId !== cur.user.id && frame.message.kind !== 'system') {
             const mentioned = notifications.textMentionsUser(frame.message.text, cur.user.name)
-            // Badge updates regardless of visibility — it's the room list, not a popup.
-            if (frame.message.roomId !== cur.currentRoomId) {
-              dispatch({ type: 'INCREMENT_UNREAD', roomId: frame.message.roomId, mentioned })
-            }
             if (mentioned) {
+              // @我提示音：任何房间（含当前房间）。开关与 ≥2s 节流在 mentionSound 里。
+              playMentionChime()
               notifyIfNeeded({
                 roomId: frame.message.roomId,
                 title: `${frame.message.senderName} 提到了你`,
@@ -548,6 +731,33 @@ export function AppProvider({ children }: { children: React.ReactNode }): React.
               })
             }
           }
+          break
+        }
+        case 'message_recalled':
+          dispatch({
+            type: 'MESSAGE_RECALLED',
+            roomId: frame.roomId,
+            messageId: frame.messageId,
+            senderId: frame.senderId,
+            senderName: frame.senderName,
+            recalledAt: frame.recalledAt,
+          })
+          break
+        case 'room_preview': {
+          const cur = stateRef.current
+          const prevMeta = cur.roomMeta[frame.roomId]
+          // unreadMention 从假变真且最新一条是别人发的 → @我提示音
+          // （覆盖"没收到该房间 message 帧"的场景；与 message 路径的双触发由节流合并）
+          if (
+            cur.user &&
+            frame.meta.unreadMention &&
+            !prevMeta?.unreadMention &&
+            frame.meta.lastMessage &&
+            frame.meta.lastMessage.senderId !== cur.user.id
+          ) {
+            playMentionChime()
+          }
+          dispatch({ type: 'ROOM_PREVIEW', roomId: frame.roomId, meta: frame.meta })
           break
         }
         case 'agent_event':
@@ -642,22 +852,20 @@ export function AppProvider({ children }: { children: React.ReactNode }): React.
       .catch(() => {})
   }, [state.authStatus, state.token])
 
-  // Load unread counts once authenticated. Per-room counts are then kept
-  // live locally (incremented on inbound messages, cleared on room entry)
-  // rather than re-polled.
+  // 未读数不再从旧的 /api/unread 拉：协议定稿后 GET /api/rooms 的
+  // RoomWithMeta + room_preview 帧是唯一权威。（实测旧接口还在但已经
+  // 与 rooms meta 脱节 —— 返回全 0 且没有摘要，拿它兜底反而把真数据洗掉。）
+
+  // 浏览器标签页：总未读 → 标题 (N) Crewmind + favicon 红点。
+  // 当前正看着的房间不计入（随看随读）。
   useEffect(() => {
-    if (state.authStatus !== 'authenticated' || !state.token) return
-    api
-      .getUnreadCounts(state.token)
-      .then(({ counts }: { counts: UnreadCount[] }) => {
-        const map: Record<string, { unread: number; mentioned: boolean }> = {}
-        for (const c of counts) map[c.roomId] = { unread: c.unread, mentioned: c.mentioned }
-        dispatch({ type: 'SET_UNREAD', counts: map })
-      })
-      .catch(() => {
-        // Unread badges are a nice-to-have; a failed fetch just leaves them empty.
-      })
-  }, [state.authStatus, state.token])
+    let total = 0
+    for (const [roomId, meta] of Object.entries(state.roomMeta)) {
+      if (roomId === state.currentRoomId) continue
+      total += meta.unreadCount || 0
+    }
+    applyTabUnread(total)
+  }, [state.roomMeta, state.currentRoomId])
 
   const applyAuth = useCallback((token: string, user: AuthUser) => {
     const me: User = { id: user.id, name: user.name, avatar: user.avatar }
@@ -706,7 +914,7 @@ export function AppProvider({ children }: { children: React.ReactNode }): React.
       // Entering a room reads it: clear the badge immediately (optimistic —
       // this room's messages are about to be visible) and tell the server so
       // the count stays correct across reloads/other devices.
-      dispatch({ type: 'CLEAR_UNREAD', roomId })
+      dispatch({ type: 'CLEAR_ROOM_UNREAD', roomId })
       socketRef.current?.joinRoom(roomId)
       const token = stateRef.current.token
       if (!token) return
@@ -716,9 +924,8 @@ export function AppProvider({ children }: { children: React.ReactNode }): React.
       } catch (err) {
         reportError(err)
       }
-      api.markRoomRead(token, roomId).catch(() => {
-        // Best-effort — a failed mark-read just means the badge may reappear on next load.
-      })
+      // 已读上报统一走 ws 的 mark_read 帧（哨兵进视口触发）；
+      // 旧的时间戳版 POST /api/rooms/:id/read 已随 /api/unread 一起下线。
     },
     [reportError],
   )
@@ -733,12 +940,119 @@ export function AppProvider({ children }: { children: React.ReactNode }): React.
     return room
   }, [])
 
-  const sendMessage = useCallback((text: string, threadId?: string) => {
-    const roomId = stateRef.current.currentRoomId
-    if (!roomId) return
-    const trimmed = text.trim()
-    if (!trimmed) return
-    socketRef.current?.sendMessage(roomId, trimmed, threadId)
+  /* ------------------------------------------------------------------
+   * 发送状态（协议 clientMsgId 语义）
+   * ------------------------------------------------------------------
+   * 发消息 = 本地乐观插入 pending 气泡 + 发帧。收到带同一 clientMsgId 的
+   * message 帧即回执（ADD_MESSAGE reducer 里出列）；10 秒无回执或断线
+   * → 失败态（气泡旁红色感叹，点击用同一 id 重试）；重连成功后整个
+   * pending 队列自动重发 —— 服务端若已收到过，同 id 幂等去重是它的事，
+   * 客户端这边收到回执时按 clientMsgId 出列，永远不会显示两条。
+   */
+  const pendingTimersRef = useRef<Map<string, number>>(new Map())
+
+  const armPendingTimer = useCallback((clientMsgId: string, roomId: string) => {
+    const timers = pendingTimersRef.current
+    const old = timers.get(clientMsgId)
+    if (old !== undefined) window.clearTimeout(old)
+    timers.set(
+      clientMsgId,
+      window.setTimeout(() => {
+        timers.delete(clientMsgId)
+        const queue = stateRef.current.pendingMessages[roomId]
+        if (queue?.some((p) => p.clientMsgId === clientMsgId && p.status === 'sending')) {
+          dispatch({ type: 'PENDING_STATUS', roomId, clientMsgId, status: 'failed' })
+        }
+      }, SEND_TIMEOUT_MS),
+    )
+  }, [])
+
+  const sendPendingFrame = useCallback((p: PendingMessage) => {
+    sendClientFrame(socketRef.current, {
+      type: 'send_message',
+      roomId: p.roomId,
+      text: p.text,
+      ...(p.threadId ? { threadId: p.threadId } : {}),
+      clientMsgId: p.clientMsgId,
+    })
+  }, [])
+
+  const sendMessage = useCallback(
+    (text: string, threadId?: string) => {
+      const roomId = stateRef.current.currentRoomId
+      if (!roomId) return
+      const trimmed = text.trim()
+      if (!trimmed) return
+      const pending: PendingMessage = {
+        clientMsgId: newClientMsgId(),
+        roomId,
+        text: trimmed,
+        threadId,
+        createdAt: Date.now(),
+        status: 'sending',
+      }
+      dispatch({ type: 'PENDING_ADD', message: pending })
+      sendPendingFrame(pending)
+      armPendingTimer(pending.clientMsgId, roomId)
+    },
+    [armPendingTimer, sendPendingFrame],
+  )
+
+  const retryPending = useCallback(
+    (clientMsgId: string) => {
+      const cur = stateRef.current
+      for (const [roomId, queue] of Object.entries(cur.pendingMessages)) {
+        const p = queue.find((x) => x.clientMsgId === clientMsgId)
+        if (!p) continue
+        dispatch({ type: 'PENDING_STATUS', roomId, clientMsgId, status: 'sending' })
+        sendPendingFrame(p)
+        armPendingTimer(clientMsgId, roomId)
+        return
+      }
+    },
+    [armPendingTimer, sendPendingFrame],
+  )
+
+  // 断线 → 发送中的全部转失败；重连成功 → pending 队列自动重发（同一批 id）。
+  useEffect(() => {
+    const cur = stateRef.current
+    if (state.wsStatus === 'open') {
+      for (const [roomId, queue] of Object.entries(cur.pendingMessages)) {
+        for (const p of queue) {
+          if (p.status === 'failed') {
+            dispatch({ type: 'PENDING_STATUS', roomId, clientMsgId: p.clientMsgId, status: 'sending' })
+          }
+          sendPendingFrame(p)
+          armPendingTimer(p.clientMsgId, roomId)
+        }
+      }
+    } else if (state.wsStatus === 'reconnecting' || state.wsStatus === 'closed') {
+      for (const [roomId, queue] of Object.entries(cur.pendingMessages)) {
+        for (const p of queue) {
+          if (p.status === 'sending') {
+            dispatch({ type: 'PENDING_STATUS', roomId, clientMsgId: p.clientMsgId, status: 'failed' })
+          }
+          const timer = pendingTimersRef.current.get(p.clientMsgId)
+          if (timer !== undefined) {
+            window.clearTimeout(timer)
+            pendingTimersRef.current.delete(p.clientMsgId)
+          }
+        }
+      }
+    }
+  }, [state.wsStatus, armPendingTimer, sendPendingFrame])
+
+  const recallMessage = useCallback((roomId: string, messageId: string) => {
+    // 服务端校验身份 / 窗口 / 是否已撤回，失败走 error 帧 → 错误横幅；
+    // 成功以 message_recalled 广播回来（含发起者自己），本地不做乐观改写。
+    sendClientFrame(socketRef.current, { type: 'recall_message', roomId, messageId })
+  }, [])
+
+  const markRead = useCallback((roomId: string, messageId: string) => {
+    sendClientFrame(socketRef.current, { type: 'mark_read', roomId, messageId })
+    // 本地把该房间的未读清零（上报的语义就是"最新一条我看到了"）。
+    // 「以下是新消息」分隔线不受影响 —— 它认的是进群那一刻的快照。
+    dispatch({ type: 'CLEAR_ROOM_UNREAD', roomId })
   }, [])
 
   const cancelTask = useCallback((taskId: string) => {
@@ -887,6 +1201,9 @@ export function AppProvider({ children }: { children: React.ReactNode }): React.
       selectRoom,
       createRoom,
       sendMessage,
+      retryPending,
+      recallMessage,
+      markRead,
       cancelTask,
       retryTask,
       resolveConflict,
@@ -912,6 +1229,9 @@ export function AppProvider({ children }: { children: React.ReactNode }): React.
       selectRoom,
       createRoom,
       sendMessage,
+      retryPending,
+      recallMessage,
+      markRead,
       cancelTask,
       retryTask,
       resolveConflict,

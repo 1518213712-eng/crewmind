@@ -20,6 +20,7 @@ import { IconClose, IconMoon, IconSun, IconThemeAuto } from './Icons'
 import { PRESET_AVATARS, presetAssetUrl, type PresetAvatarId } from '../avatars'
 import UserAvatar from './UserAvatar'
 import { setThemePref, THEME_OPTIONS, useThemePref, type ThemePref } from '../theme'
+import { setMentionSoundEnabled, useMentionSoundPref } from '../utils/mentionSound'
 import '../styles/accountPanel.css'
 
 const THEME_ICON: Record<ThemePref, (props: { size?: number }) => React.ReactElement> = {
@@ -65,6 +66,46 @@ function ThemeSetting(): React.ReactElement {
       </div>
       <p className="ap-theme-hint">
         「跟随系统」会跟着你电脑的深色模式实时切换，不用回来改第二次。
+      </p>
+    </section>
+  )
+}
+
+/**
+ * @我提示音 —— 默认关。
+ *
+ * 沿用外观那套分段控件语言（两档：关闭 / 开启）。偏好只存 localStorage
+ * （utils/mentionSound.ts），和主题一样是纯本机 UI 偏好，不进协议。
+ * 用户点「开启」这下本身就是浏览器要的那次交互 —— 顺手把音频上下文解锁。
+ */
+function MentionSoundSetting(): React.ReactElement {
+  const on = useMentionSoundPref()
+
+  return (
+    <section className="ap-section">
+      <span className="ap-label">@我提示音</span>
+      <div className="ap-theme-segment ap-segment-2" role="radiogroup" aria-label="@我提示音">
+        <button
+          type="button"
+          role="radio"
+          aria-checked={!on}
+          className={`ap-theme-option${!on ? ' ap-theme-option-on' : ''}`}
+          onClick={() => setMentionSoundEnabled(false)}
+        >
+          关闭
+        </button>
+        <button
+          type="button"
+          role="radio"
+          aria-checked={on}
+          className={`ap-theme-option${on ? ' ap-theme-option-on' : ''}`}
+          onClick={() => setMentionSoundEnabled(true)}
+        >
+          开启
+        </button>
+      </div>
+      <p className="ap-theme-hint">
+        开启后，任何群里有人 @ 你时会极轻地响一声，页面在后台也响。只在这台设备生效。
       </p>
     </section>
   )
@@ -382,6 +423,7 @@ export default function AccountPanel({ onClose }: { onClose: () => void }): Reac
             <p className="ap-success">已修改密码。你在其他设备上的登录已经失效，需要重新登录。</p>
             <ProfileSection />
             <ThemeSetting />
+            <MentionSoundSetting />
             <div className="ap-actions">
               <button type="button" className="ap-submit" onClick={onClose}>
                 完成
@@ -392,6 +434,7 @@ export default function AccountPanel({ onClose }: { onClose: () => void }): Reac
           <form className="ap-body" onSubmit={handleSubmit}>
             <ProfileSection />
             <ThemeSetting />
+            <MentionSoundSetting />
 
             <p className="ap-lede">
               改完之后，除了当前这台设备，其他地方的登录都会被踢掉。

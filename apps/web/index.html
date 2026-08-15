@@ -5,6 +5,17 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Crewmind</title>
     <!--
+      favicon：首帧先给一枚中性灰的 C 字标（深浅两种浏览器 chrome 上都读得出），
+      应用启动后由 src/utils/favicon.ts 接管这个 link —— 按浏览器的
+      prefers-color-scheme 重画墨色/纸色两态，有未读时叠一颗红点。
+    -->
+    <link
+      id="crewmind-favicon"
+      rel="icon"
+      type="image/svg+xml"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cpath d='M49 18a21 21 0 1 0 0 28' fill='none' stroke='%238a8880' stroke-width='9' stroke-linecap='round'/%3E%3C/svg%3E"
+    />
+    <!--
       主题的首帧无闪变（v4「双主题」）。
 
       这段脚本必须**同步**、必须在 <body> 之前、必须在任何样式表之后不依赖

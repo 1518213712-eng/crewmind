@@ -17,6 +17,12 @@ interface ChatMessageBubbleProps {
    * 头像与名字由该组的首条承担（Timeline 负责判断）。
    */
   startsGroup?: boolean
+  /**
+   * 乐观发送的状态标记（只出现在自己的 pending 气泡上）：
+   * sending = 气泡淡态 + 极小的脉动点；failed = 红色感叹标记，点它重试。
+   * 是气泡的附属小记号，不是第五种主流形态。
+   */
+  pending?: { status: 'sending' | 'failed'; onRetry: () => void }
 }
 
 /*
@@ -85,7 +91,7 @@ function TaskStamp({ taskId }: { taskId: string }): React.ReactElement {
  *                   （群聊要分得清是谁在说话，这点比"人类一律靠右"更重要）。
  *   系统        —— 居中、小号、无衬线的灰字，不占视觉重量。
  */
-export default function ChatMessageBubble({ message, startsGroup = true }: ChatMessageBubbleProps): React.ReactElement {
+export default function ChatMessageBubble({ message, startsGroup = true, pending }: ChatMessageBubbleProps): React.ReactElement {
   const { state } = useApp()
   const theme = useResolvedTheme()
 
@@ -169,13 +175,36 @@ export default function ChatMessageBubble({ message, startsGroup = true }: ChatM
           `text = "[聊天记录] …"` 作为老客户端的兜底，两个一起显示等于
           把同一件事说两遍 —— 所以这里是 if/else，不是并列。
         */}
-        {message.forward ? (
-          <ForwardCard bundle={message.forward} roomId={message.roomId} />
-        ) : (
-          <div className="msg-card">
-            <div className="msg-prose">{message.text}</div>
-          </div>
-        )}
+        {(() => {
+          const card = message.forward ? (
+            <ForwardCard bundle={message.forward} roomId={message.roomId} />
+          ) : (
+            <div className={`msg-card${pending?.status === 'sending' ? ' msg-card-pending' : ''}`}>
+              <div className="msg-prose">{message.text}</div>
+            </div>
+          )
+          if (!pending) return card
+          // 状态标记贴在气泡左侧（自己的消息靠右）：发送中 = 脉动小点；
+          // 失败 = 红色感叹，点击用同一 clientMsgId 重试。
+          return (
+            <div className="msg-card-line">
+              {pending.status === 'sending' ? (
+                <span className="msg-send-pending" role="status" aria-label="发送中" title="发送中" />
+              ) : (
+                <button
+                  type="button"
+                  className="msg-send-failed"
+                  onClick={pending.onRetry}
+                  title="发送失败，点击重试"
+                  aria-label="发送失败，点击重试"
+                >
+                  !
+                </button>
+              )}
+              {card}
+            </div>
+          )
+        })()}
       </div>
     </div>
   )

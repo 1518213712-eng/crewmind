@@ -11,6 +11,7 @@ import type {
   Provider,
   ProviderKind,
   Room,
+  RoomWithMeta,
   SubscriptionRuntime,
   TaskSummary,
   UsageRecord,
@@ -205,7 +206,12 @@ export function roomFileDownloadUrl(roomId: string, relPath: string): string {
   return `/api/rooms/${encodeURIComponent(roomId)}/files/download?path=${encodeURIComponent(relPath)}`
 }
 
-export function listRooms(token: string): Promise<{ rooms: Room[] }> {
+/**
+ * 协议定稿后（2026-08）每个房间都带调用者自己的未读 / 预览 meta
+ * （RoomWithMeta）。服务端旧版本还没实现 meta 时这些字段在运行时是
+ * undefined —— 调用方要按"没有未读、没有摘要"兜底，不要假定值一定在。
+ */
+export function listRooms(token: string): Promise<{ rooms: RoomWithMeta[] }> {
   return request('/api/rooms', {}, token)
 }
 
@@ -302,25 +308,8 @@ export async function downloadFile(token: string, downloadUrl: string, suggested
   URL.revokeObjectURL(url)
 }
 
-// --- Unread ---
-
-export interface UnreadCount {
-  roomId: string
-  unread: number
-  mentioned: boolean
-}
-
-export function getUnreadCounts(token: string): Promise<{ counts: UnreadCount[] }> {
-  return request('/api/unread', {}, token)
-}
-
-export function markRoomRead(token: string, roomId: string, at?: number): Promise<{ ok: true }> {
-  return request(
-    `/api/rooms/${encodeURIComponent(roomId)}/read`,
-    { method: 'POST', body: JSON.stringify(at !== undefined ? { at } : {}) },
-    token,
-  )
-}
+// （旧的 /api/unread 与 POST /api/rooms/:id/read 已下线：未读一律来自
+//  GET /api/rooms 的 RoomListMeta 与 room_preview 帧，已读上报走 mark_read 帧。）
 
 // --- Preview & version history ---
 

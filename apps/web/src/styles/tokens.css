@@ -278,6 +278,13 @@
   --state-idle: var(--color-n6-faint); /* 状态点是图形不是文字，可以更淡 */
   --state-idle-surface: var(--color-n4);
 
+  /*
+   * @我 的消息在时间线里的淡高亮底（2026-08 未读定位一揽子）。
+   * 是提示不是警报：极低透明度的陶土洗，整行铺底，克制到扫一眼才注意到。
+   * 语义名说角色 —— 「这行提到了你」，两个主题各给值（§C 同名）。
+   */
+  --surface-mention: rgba(217, 119, 87, 0.07);
+
   --scrollbar-thumb: var(--color-n5);
   --scrollbar-thumb-hover: var(--color-n6);
 
@@ -581,6 +588,9 @@
   --state-error-surface: rgba(255, 138, 95, 0.16);
   --state-idle: rgba(241, 239, 236, 0.38); /* 状态点是图形不是文字，可以更淡 */
   --state-idle-surface: rgba(255, 255, 255, 0.05);
+
+  /* @我 的淡高亮底：暗底上用提亮的陶土，透明度同样压到"提示"档 */
+  --surface-mention: rgba(255, 138, 95, 0.08);
 
   --scrollbar-thumb: rgba(255, 255, 255, 0.14);
   --scrollbar-thumb-hover: rgba(255, 255, 255, 0.26);

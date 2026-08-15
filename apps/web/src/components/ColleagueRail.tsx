@@ -21,6 +21,7 @@ import { useResolvedTheme } from '../theme'
 import { truncate } from '../utils/format'
 import { IconPanelRight } from './CollabIcons'
 import ColleagueProfile from './ColleagueProfile'
+import ElapsedClock from './ElapsedClock'
 import HireAgentDialog from './HireAgentDialog'
 import '../styles/colleagueRail.css'
 
@@ -203,7 +204,13 @@ export default function ColleagueRail({ roomId, collapsed, onToggleCollapsed }: 
               </span>
               <span className="cr-item-main">
                 <span className="cr-item-name">{agent.name}</span>
-                <span className={`cr-item-status cr-item-status-${activity.kind}`}>{label}</span>
+                <span className="cr-item-status-row">
+                  <span className={`cr-item-status cr-item-status-${activity.kind}`}>{label}</span>
+                  {/* 长任务的时间感：具体状态旁再报个时长（mm:ss，机器读数走 mono） */}
+                  {activity.kind === 'running' && (
+                    <ElapsedClock since={activity.task.createdAt} className="cr-item-clock" />
+                  )}
+                </span>
               </span>
             </button>
           )

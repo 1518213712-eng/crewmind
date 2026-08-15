@@ -81,6 +81,49 @@
   left: 100%;
 }
 
+/* ---- 「以下是新消息」分隔线（进群定位未读，2026-08）----
+ * 与日期分隔线刻意区分：日期是"胶囊里的小灰字"，这条是两侧实线 + 墨色
+ * 小字 —— 普通墨色，不用 Clay（Clay 纪律不给它豁免）。
+ * 进群那一刻定格位置，不随 mark_read 移动（微信语义，见 Timeline.tsx）。 */
+
+.timeline-unread {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-1) 0;
+}
+
+.timeline-unread::before,
+.timeline-unread::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--rule-strong);
+}
+
+.timeline-unread-label {
+  flex-shrink: 0;
+  white-space: nowrap;
+  font-family: var(--font-sans);
+  font-size: var(--ui-sm);
+  letter-spacing: var(--ui-tracking-wide);
+  color: var(--ink-secondary);
+}
+
+/* ---- @我 的淡高亮底：整行一层极淡的陶土洗，是提示不是警报 ---- */
+
+.tl-row-mention {
+  background: var(--surface-mention);
+  border-radius: var(--radius-card);
+}
+
+/* ---- 已读上报的底部哨兵：零高度，只给 IntersectionObserver 用 ---- */
+
+.timeline-bottom-sentinel {
+  height: 1px;
+  flex-shrink: 0;
+}
+
 /* ---- 空态 ---- */
 
 .timeline-empty {
@@ -331,6 +374,58 @@
 }
 
 /* ====================================================================
+ * 发送状态（乐观 pending 气泡的附属小记号，2026-08）
+ * --------------------------------------------------------------------
+ * 不是第五种形态：气泡还是那张象牙卡，只是发送中整卡淡一档、旁边一个
+ * 脉动小点；失败换成红色感叹（--state-error），点它用同一 clientMsgId
+ * 重试。动画复用 global.css 的 cm-breathe，不新造 keyframes。
+ * ==================================================================== */
+
+.msg-card-line {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.msg-card-pending {
+  opacity: 0.6;
+}
+
+.msg-send-pending {
+  flex-shrink: 0;
+  width: 7px;
+  height: 7px;
+  border-radius: var(--radius-pill);
+  background: var(--ink-tertiary);
+  animation: cm-breathe 1.9s var(--ease-out) infinite;
+}
+
+.msg-send-failed {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-pill);
+  background: var(--state-error);
+  color: var(--ink-on-clay);
+  font-family: var(--font-sans);
+  font-size: var(--ui-sm);
+  font-weight: var(--font-weight-semibold);
+  line-height: 1;
+  transition: opacity var(--transition-crisp);
+}
+
+.msg-send-failed:hover {
+  opacity: 0.85;
+}
+
+/* ====================================================================
  * 系统消息：居中、小号、无衬线
  * ==================================================================== */
 
@@ -379,6 +474,16 @@
 .timeline-typing-label {
   font-size: var(--ui-md);
   letter-spacing: var(--ui-tracking);
+}
+
+/* 长任务的时间感：mm:ss 是机器读数 —— mono + tabular（DESIGN.md §3） */
+.timeline-typing-clock {
+  flex-shrink: 0;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: var(--ui-xs);
+  color: var(--ink-tertiary);
 }
 
 /* ====================================================================

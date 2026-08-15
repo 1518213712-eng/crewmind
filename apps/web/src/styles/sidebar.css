@@ -277,12 +277,19 @@
   height: 60%;
 }
 
+/*
+ * 微信式两行行版式（2026-08）：
+ *   第一行  群名（可变长，让）+ 时间（定长，右上，绝不折行）
+ *   第二行  一行摘要（ellipsis）+ 未读徽章（nowrap + flex-shrink: 0）
+ * 中文文本纪律（DESIGN.md §14.2）逐条落实：摘要 min-width: 0 + 裁切，
+ * 时间与徽章 nowrap + 不许被挤扁。
+ */
 .sidebar-room-item {
   flex: 1;
   min-width: 0;
   display: flex;
-  align-items: center;
-  gap: var(--space-2);
+  flex-direction: column;
+  gap: 2px;
   padding: var(--space-2) var(--space-3);
   text-align: left;
   font-family: var(--font-sans);
@@ -294,7 +301,13 @@
 
 .sidebar-room-item-active {
   color: var(--ink-primary);
-  font-weight: var(--font-weight-semibold);
+}
+
+.sidebar-room-line1 {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  min-width: 0;
 }
 
 .sidebar-room-name {
@@ -303,6 +316,39 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.sidebar-room-item-active .sidebar-room-name {
+  color: var(--ink-primary);
+  font-weight: var(--font-weight-semibold);
+}
+
+/* 时间是机器读数：mono + tabular，小一号、淡一档 */
+.sidebar-room-time {
+  flex-shrink: 0;
+  white-space: nowrap;
+  margin-left: auto;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: var(--ui-xs);
+  color: var(--ink-tertiary);
+}
+
+.sidebar-room-line2 {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.sidebar-room-digest {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--ui-sm);
+  color: var(--ink-tertiary);
 }
 
 /* ---- 未读徽标：唯一允许 spring 曲线的地方 ---- */

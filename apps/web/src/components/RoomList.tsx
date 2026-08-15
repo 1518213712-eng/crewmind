@@ -10,6 +10,7 @@ import { artProps } from '../avatars'
 import UserAvatar from './UserAvatar'
 import { useResolvedTheme } from '../theme'
 import { formatClock } from '../utils/format'
+import { formatListTime, roomDigestLabel } from '../utils/preview'
 import '../styles/sidebar.css'
 import '../styles/roomArchive.css'
 
@@ -246,22 +247,42 @@ export default function RoomList({ hiddenRoomIds, onManageMembers, onOpenAccount
         )}
         {visibleRooms.map((room) => {
           const isActive = room.id === state.currentRoomId
-          const unread = state.unreadCounts[room.id]
+          const meta = state.roomMeta[room.id]
+          const unread = meta?.unreadCount ?? 0
+          const mentioned = meta?.unreadMention ?? false
           // The room you're already looking at never shows a badge — you can see it's read.
-          const showBadge = !isActive && !!unread && unread.unread > 0
+          const showBadge = !isActive && unread > 0
+          /*
+           * 微信式两行：群名 + 时间（右上）/ 一行摘要 + 未读徽章（下）。
+           * 摘要来自 rooms REST 的 meta 与 room_preview 帧（store 里的 roomMeta）；
+           * 撤回 / 文件 / 转发的摘要文案由服务端备好，这里只拼发送者前缀。
+           */
+          const digest = meta?.lastMessage ? roomDigestLabel(meta.lastMessage, state.user?.id ?? null) : null
+          const timeLabel = meta?.lastMessage ? formatListTime(meta.lastMessage.createdAt) : null
           return (
             <div key={room.id} className={`sidebar-room-row${isActive ? ' sidebar-room-row-active' : ''}`}>
               <button
                 className={`sidebar-room-item${isActive ? ' sidebar-room-item-active' : ''}`}
                 onClick={() => actions.selectRoom(room.id)}
               >
-                <span className="sidebar-room-name">{room.name}</span>
-                {showBadge && (
-                  <span
-                    className={`sidebar-room-badge${unread.mentioned ? ' sidebar-room-badge-mention' : ''}`}
-                    title={unread.mentioned ? '有人提到了你' : `${unread.unread} 条未读消息`}
-                  >
-                    {unread.mentioned ? '@' : unread.unread > 99 ? '99+' : unread.unread}
+                <span className="sidebar-room-line1">
+                  <span className="sidebar-room-name">{room.name}</span>
+                  {timeLabel && <span className="sidebar-room-time">{timeLabel}</span>}
+                </span>
+                {(digest || showBadge) && (
+                  <span className="sidebar-room-line2">
+                    <span className="sidebar-room-digest" title={digest ?? undefined}>
+                      {digest ?? ''}
+                    </span>
+                    {showBadge && (
+                      <span
+                        className={`sidebar-room-badge${mentioned ? ' sidebar-room-badge-mention' : ''}`}
+                        title={mentioned ? '有人 @ 你' : `${unread} 条未读消息`}
+                      >
+                        {/* 服务端封顶在 99：数到顶=可能溢出，所以 99 本身就显示 99+ */}
+                        {mentioned ? '@' : unread >= 99 ? '99+' : unread}
+                      </span>
+                    )}
                   </span>
                 )}
               </button>
