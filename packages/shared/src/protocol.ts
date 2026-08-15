@@ -112,12 +112,22 @@ export interface RoomLastMessage {
    */
   text: string
   createdAt: number
+  /**
+   * Set when the digested message was recalled. Clients MUST branch on this,
+   * not on the digest text — someone typing the literal words «撤回了一条消息»
+   * must not be rendered as a recall.
+   */
+  recalled?: true
 }
 
 /** Per-user room-list metadata. Every field derives from server read state. */
 export interface RoomListMeta {
   lastMessage?: RoomLastMessage
-  /** Messages after this user's last-read marker. Capped server-side at 99. */
+  /**
+   * Messages after this user's last-read marker. Capped server-side at 99;
+   * clients render the cap value itself as «99+» (a count that reaches the
+   * cap is indistinguishable from one that exceeded it).
+   */
   unreadCount: number
   /** True when any UNREAD message @-mentions this user (drives the Clay badge). */
   unreadMention: boolean
