@@ -1,0 +1,264 @@
+/*
+ * 侧栏底部的「已归档」折叠区 + 删除群聊确认框（前缀 ra-）。
+ *
+ * 为什么这两块不写进 sidebar.css：那个文件一期已经定稿，不归这次施工动。
+ * 这里只加新的类，形态照旧遵循全站规范 —— 发丝线分隔、无阴影、
+ * 描边按钮 12px 圆角、实心按钮只有下方两角圆。
+ *
+ * 删除确认框的实心按钮是**墨色**不是 Clay：删除不是这个界面"必须做"的事，
+ * 它只是你已经选了要做的事（Clay 只给唯一主行动，见 DESIGN.md §1）。
+ */
+
+.ra-section {
+  flex-shrink: 0;
+  border-top: 1px solid var(--rule-hairline);
+}
+
+.ra-toggle {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  padding: var(--space-3) var(--space-4);
+  border: none;
+  background: transparent;
+  color: var(--ink-tertiary);
+  font-family: var(--font-sans);
+  font-size: var(--ui-md);
+  letter-spacing: var(--ui-tracking);
+  text-align: left;
+  transition: color var(--transition-fast), background var(--transition-fast);
+}
+
+.ra-toggle:hover {
+  color: var(--ink-primary);
+  background: var(--color-bg-hover);
+}
+
+.ra-caret {
+  display: flex;
+  transition: transform var(--transition-normal);
+}
+
+.ra-caret-open {
+  transform: rotate(90deg);
+}
+
+.ra-toggle-label {
+  flex: 1;
+  min-width: 0;
+}
+
+.ra-count {
+  font-family: var(--font-sans);
+  font-size: var(--ui-sm);
+  color: var(--ink-tertiary);
+}
+
+.ra-list {
+  max-height: 30vh;
+  overflow-y: auto;
+  padding: 0 var(--space-3) var(--space-3);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  animation: cm-enter-up var(--dur-slow) var(--ease-out) both;
+}
+
+.ra-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2);
+  border-radius: var(--radius-outline-btn);
+  transition: background var(--transition-fast);
+}
+
+.ra-row:hover {
+  background: var(--color-bg-hover);
+}
+
+.ra-row-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+/* 群名是内容 —— 衬线 */
+.ra-row-name {
+  font-family: var(--font-serif);
+  font-size: var(--text-body-sm);
+  color: var(--ink-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ra-row-time {
+  font-family: var(--font-mono);
+  font-size: var(--ui-xs);
+  color: var(--ink-tertiary);
+}
+
+.ra-restore {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--radius-outline-btn);
+  background: transparent;
+  padding: 2px var(--space-2);
+  color: var(--ink-secondary);
+  font-family: var(--font-sans);
+  font-size: var(--ui-sm);
+  letter-spacing: var(--ui-tracking);
+  white-space: nowrap;
+  transition: background var(--transition-fast), color var(--transition-fast), border-color var(--transition-fast),
+    transform var(--transition-fast);
+}
+
+.ra-restore:hover:not(:disabled) {
+  background: var(--color-oat-warm);
+  color: var(--ink-primary);
+  border-color: var(--ink-primary);
+}
+
+.ra-restore:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.ra-restore:disabled {
+  opacity: 0.55;
+}
+
+.ra-empty {
+  padding: var(--space-2);
+  font-family: var(--font-serif);
+  font-size: var(--text-body-sm);
+  line-height: var(--line-height-normal);
+  color: var(--ink-tertiary);
+}
+
+.ra-error {
+  padding: var(--space-2);
+  font-family: var(--font-sans);
+  font-size: var(--ui-sm);
+  letter-spacing: var(--ui-tracking);
+  color: var(--state-error);
+}
+
+.ra-skeletons {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-2);
+}
+
+.ra-skeleton-line {
+  height: 10px;
+  border-radius: var(--radius-sm);
+}
+
+.ra-skeleton-line:nth-child(2) {
+  width: 66%;
+}
+
+/* ---- 删除确认框 ---- */
+
+.ra-modal-overlay {
+  position: fixed;
+  inset: 0;
+  background: var(--color-overlay);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-6);
+  z-index: var(--z-modal);
+  animation: cm-fade-in var(--dur-normal) var(--ease-out) both;
+}
+
+.ra-modal {
+  width: min(420px, 100%);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding: var(--space-6);
+  background: var(--surface-raised);
+  border: 1px solid var(--rule-hairline);
+  border-radius: var(--radius-card);
+  animation: cm-pop-in var(--dur-normal) var(--ease-out) both;
+}
+
+.ra-modal-title {
+  font-family: var(--font-serif);
+  font-size: var(--text-subtitle);
+  font-weight: var(--font-weight-normal);
+  color: var(--ink-primary);
+}
+
+.ra-modal-body {
+  font-family: var(--font-serif);
+  font-size: var(--text-body-sm);
+  line-height: var(--line-height-normal);
+  color: var(--ink-secondary);
+}
+
+.ra-modal-strong {
+  color: var(--ink-primary);
+  font-weight: var(--font-weight-semibold);
+}
+
+.ra-modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-3);
+}
+
+.ra-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-4);
+  font-family: var(--font-sans);
+  font-size: var(--ui-md);
+  letter-spacing: var(--ui-tracking);
+  transition: background var(--transition-fast), color var(--transition-fast), border-color var(--transition-fast),
+    transform var(--transition-fast);
+}
+
+.ra-btn:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.ra-btn:disabled {
+  opacity: 0.55;
+}
+
+.ra-btn-outline {
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--radius-outline-btn);
+  background: transparent;
+  color: var(--ink-secondary);
+}
+
+.ra-btn-outline:hover:not(:disabled) {
+  background: var(--color-oat-warm);
+  color: var(--ink-primary);
+  border-color: var(--ink-primary);
+}
+
+/* 次级实心：墨色 + 签名圆角 */
+.ra-btn-solid {
+  border: 1px solid var(--color-slate-dark);
+  border-radius: var(--radius-fill-btn);
+  background: var(--color-slate-dark);
+  color: var(--ink-inverted);
+}
+
+.ra-btn-solid:hover:not(:disabled) {
+  background: var(--color-slate-medium);
+  border-color: var(--color-slate-medium);
+}

@@ -1,0 +1,151 @@
+/*
+ * 主流里的房间级事件 —— 文件上传 / 文件编辑卡，以及任务卡的跳转锚点。
+ *
+ * 这两张卡是"有事发生了"的记录，不是有人在说话：所以它们既不是消息气泡，
+ * 也不是任务卡，而是一条安静的、限宽在阅读列里的小卡片 ——
+ * 语汇沿用任务卡里的文件行（细笔画图标 + 无衬线文件名 + 等宽机器信息 +
+ * 一个描边下载按钮），只是外面套了一层能独立站住的边框。
+ */
+
+.fe-card {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--rule-hairline);
+  border-radius: var(--radius-outline-btn);
+  background: var(--surface-raised);
+}
+
+.fe-icon {
+  flex-shrink: 0;
+  display: flex;
+  color: var(--ink-secondary);
+}
+
+.fe-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.fe-line {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-2);
+  min-width: 0;
+}
+
+/* 谁做的是内容（人名）—— 衬线 */
+.fe-actor {
+  font-family: var(--font-serif);
+  font-size: var(--text-body-sm);
+  color: var(--ink-primary);
+}
+
+.fe-verb {
+  font-family: var(--font-serif);
+  font-size: var(--text-body-sm);
+  color: var(--ink-secondary);
+}
+
+/* 文件名是机器世界的标识 —— 无衬线中号加粗，和任务卡里的文件行一致 */
+.fe-name {
+  font-family: var(--font-sans);
+  font-size: var(--ui-md);
+  font-weight: var(--font-weight-medium);
+  letter-spacing: var(--ui-tracking);
+  color: var(--ink-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 100%;
+}
+
+/* 版本号是直角徽标 */
+.fe-version {
+  flex-shrink: 0;
+  padding: 1px var(--space-2);
+  border-radius: var(--radius-badge);
+  background: var(--surface-sunken);
+  color: var(--ink-secondary);
+  font-family: var(--font-mono);
+  font-size: var(--ui-xs);
+  white-space: nowrap;
+}
+
+.fe-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  font-family: var(--font-sans);
+  font-size: var(--ui-sm);
+  letter-spacing: var(--ui-tracking);
+  color: var(--ink-tertiary);
+}
+
+.fe-size,
+.fe-time {
+  font-family: var(--font-mono);
+  font-size: var(--ui-sm);
+}
+
+.fe-error {
+  color: var(--state-error);
+  font-family: var(--font-sans);
+}
+
+/* 描边按钮 */
+.fe-download {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--radius-outline-btn);
+  background: transparent;
+  padding: 2px var(--space-3);
+  color: var(--ink-secondary);
+  font-family: var(--font-sans);
+  font-size: var(--ui-sm);
+  letter-spacing: var(--ui-tracking);
+  transition: background var(--transition-fast), color var(--transition-fast), border-color var(--transition-fast),
+    transform var(--transition-fast);
+}
+
+.fe-download:hover:not(:disabled) {
+  background: var(--color-oat-warm);
+  color: var(--ink-primary);
+  border-color: var(--ink-primary);
+}
+
+.fe-download:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.fe-download:disabled {
+  opacity: 0.5;
+}
+
+/* ==========================================================================
+ * 任务卡锚点 —— 任务中心点一条就滚到这里。
+ *
+ * 高亮用一圈会淡出的描边，而不是新的 keyframes：全站动效清单是封闭的
+ * （DESIGN.md §7），过渡不算新增动效，而且 prefers-reduced-motion 的全局
+ * 兜底本来就把过渡一并压掉了。
+ * ========================================================================== */
+
+.task-anchor {
+  border-radius: var(--radius-card);
+  outline: 2px solid transparent;
+  outline-offset: 4px;
+  scroll-margin: var(--space-8) 0;
+  transition: outline-color var(--transition-slow) var(--ease-out);
+}
+
+.task-anchor-flash {
+  outline-color: var(--rule-strong);
+}

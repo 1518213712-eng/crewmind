@@ -1,65 +1,143 @@
 /*
- * Crewmind 设计令牌
+ * Crewmind 设计令牌 —— "科学考察笔记 / 研究出版物"
  * ------------------------------------------------------------------
- * 全站唯一的可调外观入口：所有颜色 / 圆角 / 间距 / 字体 / 阴影都定义在这里。
+ * 全站唯一的可调外观入口：所有颜色 / 圆角 / 间距 / 字体 / 动效都在这里。
  * 组件 CSS 一律通过 var(--xxx) 引用，不允许写死颜色或尺寸字面量。
- * 想要整体换肤，只需要改这一个文件。
+ *
+ * 三条铁律（详见 DESIGN.md）：
+ *   1. 没有 box-shadow —— 层次靠"表面色阶 + 1px 发丝线"表达。
+ *   2. 没有渐变 / 光晕 / 彩色水洗背景 / 纯白 / 冷灰 / 蓝色系。
+ *   3. Clay(#d97757) 是全站唯一的彩色强调，只给"必须行动"的主按钮，
+ *      图标、hover、装饰一律不许用。
+ *
+ * 下半部分保留了大量旧变量名（--color-accent、--color-bg-elevated…），
+ * 它们现在只是新色板的别名 —— 目的是让还没重做的二期面板自动继承新皮肤，
+ * 而不是散落一地的冷灰。新写的组件请直接用上半部分的原语与语义令牌。
  * ------------------------------------------------------------------
  */
 
 :root {
-  /* ---- 色板：中性灰底 + 单一强调色 ---- */
-  --color-accent: #4f6bff;
-  --color-accent-hover: #3d56e8;
-  --color-accent-soft: #eef1ff;
-  --color-accent-contrast: #ffffff;
+  /* ==================================================================
+   * 1. 色板原语 —— 唯一的颜色真值来源
+   * ================================================================== */
 
-  --color-bg: #f5f6f8;
-  --color-bg-elevated: #ffffff;
-  --color-bg-sunken: #eceef2;
-  --color-bg-hover: #eef0f4;
-  --color-bg-active: #e4e7ee;
+  /* 墨色：主文字 / 标题 / 深色反转面。永远不用纯黑。 */
+  --color-slate-dark: #141413;
+  /* 深底之上的内部描边 */
+  --color-slate-medium: #3d3d3a;
 
-  --color-border: #e2e4ea;
-  --color-border-strong: #d2d5dd;
+  /* 象牙：页面画布 → 卡片面 */
+  --color-ivory-medium: #f0eee6;
+  --color-ivory-light: #faf9f5;
 
-  --color-text-primary: #1c1e26;
-  --color-text-secondary: #6b6f7b;
-  --color-text-tertiary: #9a9ea8;
-  --color-text-on-accent: #ffffff;
+  /* 云灰：次要文字 / 描边按钮边框（暖调，不是冷灰） */
+  --color-cloud-medium: #b0aea5;
+  --color-cloud-dark: #87867f;
 
-  /* 消息气泡：人类 / agent / 系统 明确区分 */
-  --color-bubble-user-bg: var(--color-accent);
-  --color-bubble-user-text: #ffffff;
-  --color-bubble-agent-bg: #ffffff;
-  --color-bubble-agent-text: var(--color-text-primary);
-  --color-bubble-agent-border: #e6e2f7;
-  --color-bubble-agent-accent: #7c5cff;
-  --color-bubble-system-bg: transparent;
-  --color-bubble-system-text: var(--color-text-tertiary);
+  /* 石色：发丝线边框与分隔线 */
+  --color-stone: #cccbc8;
 
-  /* 任务卡片 */
-  --color-card-bg: #ffffff;
-  --color-card-border: #e6e8ee;
-  --color-card-header-bg: #fafbfd;
-  --color-status-running: #f2a71b;
-  --color-status-running-bg: #fef6e6;
-  --color-status-done: #1fa971;
-  --color-status-done-bg: #e8f8f1;
-  --color-status-error: #e0483f;
-  --color-status-error-bg: #fdecec;
+  /* 暖面：次级底 / 特写卡背景 */
+  --color-oat-warm: #e3dacc;
+  --color-manilla: #f5e3c7;
 
-  --color-success: #1fa971;
-  --color-danger: #e0483f;
-  --color-warning: #f2a71b;
+  /* 陶土：全站唯一彩色强调 = 最重要的 CTA */
+  --color-clay: #d97757;
+  --color-clay-deep: #c6613f;
 
-  /* ---- 圆角 ---- */
-  --radius-sm: 6px;
-  --radius-md: 10px;
-  --radius-lg: 16px;
-  --radius-pill: 999px;
+  /* ==================================================================
+   * 2. 语义层 —— 组件应该优先引用这一层
+   * ================================================================== */
 
-  /* ---- 间距刻度 ---- */
+  /* --- 表面色阶：三级台阶，代替阴影 --- */
+  --surface-canvas: var(--color-ivory-medium);   /* 最底：页面画布 */
+  --surface-raised: var(--color-ivory-light);    /* 抬起：卡片、composer、面板 */
+  --surface-feature: var(--color-manilla);       /* 特写：需要被单独看见的一小块 */
+  --surface-sunken: var(--color-oat-warm);       /* 下陷：输入槽、进度条底 */
+  --surface-inverted: var(--color-slate-dark);   /* 反转：收尾性深色带 */
+
+  /* --- 线 --- */
+  --rule-hairline: var(--color-stone);           /* 1px 发丝线，全站分隔的默认 */
+  --rule-strong: var(--color-cloud-dark);        /* 描边按钮 / 聚焦态边框 */
+  --rule-inverted: var(--color-slate-medium);    /* 深底之上的分隔 */
+
+  /* --- 文字 --- */
+  --ink-primary: var(--color-slate-dark);
+  --ink-secondary: var(--color-cloud-dark);
+  --ink-tertiary: var(--color-cloud-medium);
+  --ink-inverted: var(--color-ivory-light);
+  --ink-on-clay: var(--color-ivory-light);
+
+  /* --- 行动 --- */
+  --action-primary: var(--color-clay);
+  --action-primary-hover: var(--color-clay-deep);
+
+  /* --- 状态：不引入新色相，全部落在墨/土/云三色里 --- */
+  --state-running: var(--color-clay);            /* 运行中 = 唯一需要盯着的状态 */
+  --state-running-surface: var(--color-manilla);
+  --state-done: var(--color-cloud-dark);
+  --state-done-surface: var(--color-oat-warm);
+  --state-error: var(--color-clay-deep);
+  --state-error-surface: #f2ddd4;
+  --state-idle: var(--color-cloud-medium);
+  --state-idle-surface: var(--color-oat-warm);
+
+  /* ==================================================================
+   * 3. 字体 —— 衬线正文是整套设计的灵魂
+   * ================================================================== */
+
+  /* 正文与标题：编辑部衬线。中文回落到宋体系，与西文衬线同气质。 */
+  --font-serif: 'Source Serif 4', 'Source Serif Pro', 'Iowan Old Style', Georgia,
+    'Songti SC', 'Noto Serif CJK SC', 'Times New Roman', serif;
+  /* UI chrome：导航、按钮、徽标、元信息。只在小字号出现。 */
+  --font-sans: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC',
+    'Hiragino Sans GB', 'Microsoft YaHei', Arial, sans-serif;
+  /* 只给代码与命令 */
+  --font-mono: 'SF Mono', 'JetBrains Mono', Menlo, Consolas, 'Courier New', monospace;
+
+  /* 正文尺度（衬线）—— 聊天应用尺度，比营销页收敛 */
+  --text-body: 16px;
+  --text-body-sm: 15px;
+  --text-display: 34px;   /* 登录页 / 空状态大标题 */
+  --text-title: 22px;     /* 房间名 */
+  --text-subtitle: 18px;
+
+  /* UI chrome 尺度（无衬线，微收字距） */
+  --ui-lg: 14px;
+  --ui-md: 13px;
+  --ui-sm: 12px;
+  --ui-xs: 11px;
+  --ui-tracking: 0.01em;
+  --ui-tracking-wide: 0.06em;  /* 徽标 / 全大写小标签 */
+
+  --font-weight-normal: 400;
+  --font-weight-medium: 500;
+  --font-weight-semibold: 600;
+
+  --line-height-normal: 1.6;   /* 衬线正文需要更宽的行距 */
+  --line-height-tight: 1.25;
+
+  /* ==================================================================
+   * 4. 形状 —— 签名细节都在这里
+   * ================================================================== */
+
+  --radius-card: 24px;        /* 卡片 */
+  --radius-outline-btn: 12px; /* 描边按钮 */
+  --radius-field: 12px;       /* 输入框 */
+  --radius-badge: 0px;        /* 徽标：直角 */
+  --radius-sm: 6px;           /* 极小的内嵌元素（下拉项等） */
+  --radius-pill: 999px;       /* 只给头像等真圆形，不给按钮 */
+
+  /*
+   * 填充按钮的签名圆角：只有下方两角是圆的，像从纸堆里抽出来的一张标签。
+   * 用法： border-radius: var(--radius-fill-btn);
+   */
+  --radius-fill-btn: 0 0 8px 8px;
+
+  /* ==================================================================
+   * 5. 间距刻度
+   * ================================================================== */
+
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;
@@ -68,36 +146,103 @@
   --space-6: 24px;
   --space-7: 32px;
   --space-8: 40px;
+  --space-9: 56px;
 
-  /* ---- 字体 ---- */
-  --font-sans: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Helvetica Neue', 'Segoe UI',
-    'Microsoft YaHei', Arial, sans-serif;
-  --font-mono: 'SF Mono', 'JetBrains Mono', Menlo, Consolas, 'Courier New', monospace;
+  /* ==================================================================
+   * 6. 动效 —— 一律 130-220ms、ease-out，克制到几乎察觉不到
+   * ================================================================== */
 
-  --font-size-xs: 12px;
-  --font-size-sm: 13px;
-  --font-size-md: 14px;
-  --font-size-lg: 16px;
-  --font-size-xl: 20px;
+  --ease-out: cubic-bezier(0.22, 0.61, 0.36, 1);
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);  /* 只给未读徽章弹入 */
 
-  --font-weight-normal: 400;
-  --font-weight-medium: 500;
-  --font-weight-semibold: 600;
+  --dur-fast: 130ms;
+  --dur-normal: 170ms;
+  --dur-slow: 220ms;
 
-  --line-height-normal: 1.5;
-  --line-height-tight: 1.3;
+  --transition-fast: var(--dur-fast) var(--ease-out);
+  --transition-normal: var(--dur-normal) var(--ease-out);
+  --transition-slow: var(--dur-slow) var(--ease-out);
 
-  /* ---- 阴影 ---- */
-  --shadow-sm: 0 1px 2px rgba(20, 22, 30, 0.06);
-  --shadow-md: 0 4px 16px rgba(20, 22, 30, 0.08);
-  --shadow-lg: 0 12px 32px rgba(20, 22, 30, 0.14);
+  /* ==================================================================
+   * 7. 布局尺寸
+   * ================================================================== */
 
-  /* ---- 过渡 ---- */
-  --transition-fast: 120ms ease;
-  --transition-normal: 200ms ease;
+  /* claude.ai 式居中内容列：消息流限宽，两侧留白呼吸 */
+  --layout-reading-column: 47rem;
+  --layout-sidebar-width: 264px;
+  --layout-files-panel-width: 300px;
+  --layout-header-height: 60px;
+  --layout-preview-pane-width: clamp(320px, 34vw, 560px);
+  --layout-editor-pane-width: clamp(480px, 60vw, 960px);
+  --layout-chat-min-width: 360px;
+  --layout-modal-width: 640px;
+  --layout-hire-dialog-width: 560px;
+  --layout-mention-menu-width: 320px;
+  --layout-search-panel-width: 640px;
+  --layout-principles-textarea-height: 320px;
 
-  /* ---- 布局尺寸 ---- */
-  --layout-sidebar-width: 260px;
-  --layout-files-panel-width: 280px;
-  --layout-header-height: 56px;
+  /* ==================================================================
+   * 8. 层级
+   * ================================================================== */
+
+  --z-dropdown: 30;
+  --z-modal: 100;
+  --z-toast: 110;
+
+  /* ==================================================================
+   * 9. 素材目录
+   * ================================================================== */
+
+  --art-path: '/art';
+
+  /* ==================================================================
+   * 10. 兼容别名
+   * ------------------------------------------------------------------
+   * 以下全部是旧名字到新色板的映射。二期面板（FilesPanel、MemberPanel、
+   * UsageDashboard…）还在引用它们，保留别名让那些界面立刻
+   * 变暖，而不用等重做。重做时请改用上面的语义令牌，并删掉对应别名。
+   * ================================================================== */
+
+  --color-accent: var(--color-clay);
+  --color-accent-soft: var(--color-manilla);
+
+  --color-bg-elevated: var(--surface-raised);
+  --color-bg-hover: #e9e6dc;
+
+  --color-border: var(--rule-hairline);
+  --color-border-strong: var(--rule-strong);
+
+  --color-text-primary: var(--ink-primary);
+  --color-text-secondary: var(--ink-secondary);
+  --color-text-tertiary: var(--ink-tertiary);
+
+  /* 阴影令牌保留但全部置空 —— 任何残留的 var(--shadow-*) 都不再产生阴影 */
+  --shadow-sm: none;
+  --shadow-md: none;
+  --shadow-lg: none;
+
+  --font-size-xs: var(--ui-sm);
+  --font-size-sm: var(--ui-md);
+
+  --radius-md: var(--radius-outline-btn);
+
+
+  --color-status-error: var(--state-error);
+
+  --color-overlay: rgba(20, 20, 19, 0.36);
+  --color-badge-subscription-bg: var(--color-oat-warm);
+  --color-badge-subscription-text: var(--ink-secondary);
+
+
+
+
+
+
+
+
+  --color-badge-unread-bg: var(--color-slate-dark);
+  --color-badge-unread-text: var(--ink-inverted);
+
+
+
 }

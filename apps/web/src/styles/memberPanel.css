@@ -1,0 +1,379 @@
+/*
+ * 群设置弹窗（前缀 mp-）—— 页签式：成员 / 群记忆 / 定时任务。
+ *
+ * 二期重做：旧版本用的是兼容别名（--color-bg-elevated / --color-accent…）加
+ * box-shadow 的一路滚到底长表单，这里全部换成 §2.2 的语义令牌，
+ * 层次靠表面色阶 + 发丝线，没有阴影。Clay 一个都不用 ——
+ * 这个弹窗里没有"唯一必须行动"，添加/确认都是墨色实心的次级动作。
+ */
+
+.mp-overlay {
+  position: fixed;
+  inset: 0;
+  background: var(--color-overlay);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: var(--z-modal);
+  padding: var(--space-6);
+  animation: cm-fade-in var(--dur-normal) var(--ease-out) both;
+}
+
+.mp-panel {
+  width: min(var(--layout-modal-width), 100%);
+  max-height: min(760px, 100%);
+  display: flex;
+  flex-direction: column;
+  background: var(--surface-raised);
+  border: 1px solid var(--rule-hairline);
+  border-radius: var(--radius-card);
+  overflow: hidden;
+  animation: cm-pop-in var(--dur-normal) var(--ease-out) both;
+}
+
+/* ---- 页眉 ---- */
+
+.mp-header {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-5) var(--space-6);
+  border-bottom: 1px solid var(--rule-hairline);
+}
+
+/* 群名是内容 —— 衬线标题 */
+.mp-title {
+  font-family: var(--font-serif);
+  font-size: var(--text-subtitle);
+  font-weight: var(--font-weight-normal);
+  color: var(--ink-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mp-close {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border: none;
+  background: transparent;
+  border-radius: var(--radius-sm);
+  color: var(--ink-tertiary);
+  transition: background var(--transition-fast), color var(--transition-fast);
+}
+
+.mp-close:hover {
+  background: var(--color-oat-warm);
+  color: var(--ink-primary);
+}
+
+/* ---- 页签：下缘一条墨线标记当前页，不用底色块 ---- */
+
+.mp-tabs {
+  flex-shrink: 0;
+  display: flex;
+  gap: var(--space-1);
+  padding: 0 var(--space-6);
+  border-bottom: 1px solid var(--rule-hairline);
+}
+
+.mp-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-3);
+  border: none;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--ink-tertiary);
+  font-family: var(--font-sans);
+  font-size: var(--ui-md);
+  letter-spacing: var(--ui-tracking);
+  transition: color var(--transition-fast), border-color var(--transition-fast);
+}
+
+.mp-tab:hover {
+  color: var(--ink-secondary);
+}
+
+.mp-tab-active {
+  color: var(--ink-primary);
+  border-bottom-color: var(--ink-primary);
+  font-weight: var(--font-weight-medium);
+}
+
+.mp-tab-count {
+  padding: 0 var(--space-1);
+  min-width: 16px;
+  border-radius: var(--radius-badge);
+  background: var(--surface-sunken);
+  color: var(--ink-secondary);
+  font-size: var(--ui-xs);
+  line-height: 15px;
+  text-align: center;
+}
+
+/* ---- 主体 ---- */
+
+.mp-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--space-5) var(--space-6) var(--space-6);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+.mp-hint {
+  font-family: var(--font-sans);
+  font-size: var(--ui-md);
+  letter-spacing: var(--ui-tracking);
+  color: var(--ink-tertiary);
+}
+
+.mp-empty {
+  font-family: var(--font-serif);
+  font-size: var(--text-body-sm);
+  color: var(--ink-tertiary);
+  padding: var(--space-2) 0;
+}
+
+.mp-error {
+  font-family: var(--font-sans);
+  font-size: var(--ui-md);
+  letter-spacing: var(--ui-tracking);
+  color: var(--state-error);
+  background: var(--state-error-surface);
+  border-radius: var(--radius-outline-btn);
+  padding: var(--space-2) var(--space-3);
+}
+
+.mp-disabled-note,
+.mp-footnote {
+  font-family: var(--font-serif);
+  font-size: var(--text-body-sm);
+  line-height: var(--line-height-normal);
+  color: var(--ink-secondary);
+}
+
+.mp-disabled-note {
+  background: var(--surface-feature);
+  border-radius: var(--radius-outline-btn);
+  padding: var(--space-4);
+}
+
+.mp-footnote {
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--rule-hairline);
+  color: var(--ink-tertiary);
+}
+
+.mp-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.mp-section-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.mp-section-title {
+  color: var(--ink-tertiary);
+}
+
+/* ---- 成员 / 候选人行 ---- */
+
+.mp-member-list,
+.mp-candidate-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.mp-member-row,
+.mp-candidate-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-2);
+  border-bottom: 1px solid var(--rule-hairline);
+}
+
+.mp-member-row:last-child,
+.mp-candidate-row:last-child {
+  border-bottom: none;
+}
+
+.mp-member-main {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+/*
+ * 人类是姓名首字的暖底字母牌 —— 和 agent 的动物版画肖像一眼分得开
+ * （DESIGN.md §8）。这里不用 Clay 底，字母牌不是行动。
+ */
+.mp-avatar {
+  flex-shrink: 0;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-pill);
+  background: var(--color-oat-warm);
+  border: 1px solid var(--rule-hairline);
+  color: var(--ink-primary);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-serif);
+  font-size: var(--text-body-sm);
+}
+
+.mp-member-name {
+  font-family: var(--font-serif);
+  font-size: var(--text-body-sm);
+  color: var(--ink-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mp-badge-you {
+  flex-shrink: 0;
+  padding: 1px var(--space-2);
+  border-radius: var(--radius-badge);
+  background: var(--surface-sunken);
+  color: var(--ink-secondary);
+  font-family: var(--font-sans);
+  font-size: var(--ui-xs);
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: var(--ui-tracking-wide);
+}
+
+.mp-confirm-row {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.mp-confirm-text {
+  font-family: var(--font-sans);
+  font-size: var(--ui-sm);
+  letter-spacing: var(--ui-tracking);
+  color: var(--ink-secondary);
+  white-space: nowrap;
+}
+
+/* ---- 拉人 ---- */
+
+.mp-search-input {
+  border: 1px solid var(--rule-hairline);
+  border-radius: var(--radius-field);
+  padding: var(--space-2) var(--space-3);
+  font-family: var(--font-serif);
+  font-size: var(--text-body-sm);
+  background: var(--surface-canvas);
+  color: var(--ink-primary);
+  outline: none;
+  transition: border-color var(--transition-normal);
+}
+
+.mp-search-input:focus {
+  border-color: var(--rule-strong);
+}
+
+.mp-skeletons {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-2) 0;
+}
+
+.mp-skeleton-line {
+  height: 10px;
+  border-radius: var(--radius-sm);
+}
+
+.mp-skeleton-line:nth-child(2) {
+  width: 76%;
+}
+
+.mp-skeleton-line:nth-child(3) {
+  width: 52%;
+}
+
+/* ---- 按钮：描边（多数）与墨色实心（确认类） ---- */
+
+.mp-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-1) var(--space-3);
+  font-family: var(--font-sans);
+  font-size: var(--ui-sm);
+  letter-spacing: var(--ui-tracking);
+  white-space: nowrap;
+  transition: background var(--transition-fast), color var(--transition-fast), border-color var(--transition-fast),
+    transform var(--transition-fast);
+}
+
+.mp-btn:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.mp-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.mp-btn-outline {
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--radius-outline-btn);
+  background: transparent;
+  color: var(--ink-secondary);
+}
+
+.mp-btn-outline:hover:not(:disabled) {
+  background: var(--color-oat-warm);
+  color: var(--ink-primary);
+  border-color: var(--ink-primary);
+}
+
+/* 次级实心：墨色 + 签名圆角（只有下方两角） */
+.mp-btn-solid {
+  border: 1px solid var(--color-slate-dark);
+  border-radius: var(--radius-fill-btn);
+  background: var(--color-slate-dark);
+  color: var(--ink-inverted);
+}
+
+.mp-btn-solid:hover:not(:disabled) {
+  background: var(--color-slate-medium);
+  border-color: var(--color-slate-medium);
+}
+
+@media (max-width: 900px) {
+  .mp-overlay {
+    padding: var(--space-3);
+  }
+
+  .mp-header,
+  .mp-tabs,
+  .mp-body {
+    padding-left: var(--space-4);
+    padding-right: var(--space-4);
+  }
+}

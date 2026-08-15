@@ -1,0 +1,446 @@
+/*
+ * 同事栏 —— 群聊右侧常驻的窄栏。
+ *
+ * 它是聊天区旁边的一条"名册边栏"，不是浮层：所以没有圆角卡片框，
+ * 只用一条发丝线把它和对话分开，像书页外侧的边注栏。
+ * 层次一律靠表面色阶 + 发丝线，全篇无 box-shadow（DESIGN.md §1）。
+ */
+
+/*
+ * 三个写法上的选择，都是为了让下面的"收起"规则能稳稳地覆盖掉这里的展开宽度：
+ *
+ * 1. 宽度走 flex-basis 而不是 width —— 这一栏是 .room-body 这个 flex 行里的
+ *    一项，定宽 flex 项的尺寸真值是 flex-basis，写 width 等于绕远路。
+ * 2. 写成 flex-grow / flex-shrink / flex-basis 三条长写，不用 `flex:` 简写 ——
+ *    简写里带 var() 时求值要推迟到计算值阶段，容易和后面按特异性覆盖
+ *    flex-basis 的规则纠缠不清，长写没有这个含糊地带。
+ * 3. overflow: hidden —— 232 → 60 的过渡途中，栏内的名字和按钮不许先探出
+ *    边界去撑宽页面（DESIGN.md §9：任何宽度下都不许横向溢出）。
+ */
+.cr-rail {
+  --cr-width: 232px;
+  --cr-collapsed-width: 60px;
+
+  flex-grow: 0;
+  flex-shrink: 0;
+  flex-basis: var(--cr-width);
+  min-width: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-left: 1px solid var(--rule-hairline);
+  background: var(--surface-canvas);
+  transition: flex-basis var(--transition-normal);
+}
+
+/* ---- 页眉 ---- */
+
+.cr-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--layout-header-height);
+  flex-shrink: 0;
+  padding: var(--space-3) var(--space-3) var(--space-3) var(--space-4);
+  border-bottom: 1px solid var(--rule-hairline);
+}
+
+.cr-head-label {
+  color: var(--ink-tertiary);
+}
+
+.cr-head-count {
+  font-family: var(--font-sans);
+  font-size: var(--ui-sm);
+  letter-spacing: var(--ui-tracking);
+  color: var(--ink-tertiary);
+}
+
+.cr-toggle {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border: none;
+  background: transparent;
+  border-radius: var(--radius-sm);
+  color: var(--ink-tertiary);
+  transition: background var(--transition-fast), color var(--transition-fast);
+}
+
+.cr-toggle:hover {
+  background: var(--color-oat-warm);
+  color: var(--ink-primary);
+}
+
+/* ---- 名单 ---- */
+
+.cr-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: var(--space-3) var(--space-2);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.cr-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  padding: var(--space-2);
+  border: 1px solid transparent;
+  border-radius: var(--radius-outline-btn);
+  background: transparent;
+  text-align: left;
+  transition: background var(--transition-fast), border-color var(--transition-fast);
+}
+
+.cr-item:hover {
+  background: var(--surface-raised);
+  border-color: var(--rule-hairline);
+}
+
+.cr-item-open {
+  background: var(--surface-feature);
+  border-color: var(--rule-hairline);
+}
+
+/* 版画勋章：圆形裁切后轻微放大主体，才填得满外圈那点羊皮纸 */
+.cr-avatar-wrap {
+  position: relative;
+  flex-shrink: 0;
+  width: 34px;
+  height: 34px;
+}
+
+.cr-avatar {
+  width: 100%;
+  height: 100%;
+  border-radius: var(--radius-pill);
+  object-fit: cover;
+  transform: scale(1.04);
+  border: 1px solid var(--rule-hairline);
+  background: var(--color-oat-warm);
+  display: block;
+}
+
+/*
+ * 在忙的标记：右下角一个呼吸的点。这是同事栏里唯一动的东西，
+ * 也是 Clay 在这一栏唯一的合法出场（等同于任务卡的运行中竖条）。
+ */
+.cr-avatar-busy {
+  position: absolute;
+  right: -1px;
+  bottom: -1px;
+  width: 9px;
+  height: 9px;
+  border-radius: var(--radius-pill);
+  background: var(--state-running);
+  border: 2px solid var(--surface-canvas);
+  animation: cm-breathe 1.9s var(--ease-out) infinite;
+}
+
+.cr-item-main {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+/* 名字是内容（人名），所以是衬线 */
+.cr-item-name {
+  font-family: var(--font-serif);
+  font-size: var(--text-body-sm);
+  color: var(--ink-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 状态是 UI 语汇，所以是无衬线小字 */
+.cr-item-status {
+  font-family: var(--font-sans);
+  font-size: var(--ui-sm);
+  letter-spacing: var(--ui-tracking);
+  color: var(--ink-tertiary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cr-item-status-running {
+  color: var(--ink-secondary);
+  font-weight: var(--font-weight-medium);
+}
+
+.cr-item-status-queued {
+  color: var(--ink-secondary);
+}
+
+/* ---- 招募：描边按钮，收在栏底 ---- */
+
+.cr-hire {
+  flex-shrink: 0;
+  margin: var(--space-2) var(--space-3) var(--space-4);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--radius-outline-btn);
+  background: transparent;
+  color: var(--ink-secondary);
+  font-family: var(--font-sans);
+  font-size: var(--ui-md);
+  letter-spacing: var(--ui-tracking);
+  transition: background var(--transition-fast), color var(--transition-fast), border-color var(--transition-fast),
+    transform var(--transition-fast);
+}
+
+.cr-hire:hover:not(:disabled) {
+  background: var(--color-oat-warm);
+  color: var(--ink-primary);
+  border-color: var(--ink-primary);
+}
+
+.cr-hire:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.cr-hire:disabled {
+  opacity: 0.5;
+}
+
+.cr-hire-plus {
+  font-family: var(--font-sans);
+  font-size: var(--ui-lg);
+  line-height: 1;
+}
+
+/* ---- 空态 / 加载 / 提示 ---- */
+
+.cr-empty {
+  padding: var(--space-4) var(--space-2);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: var(--space-2);
+  animation: cm-enter-up var(--dur-slow) var(--ease-out) both;
+}
+
+.cr-empty-plate {
+  width: 108px;
+  height: 108px;
+  border-radius: var(--radius-pill);
+  object-fit: cover;
+  border: 1px solid var(--rule-hairline);
+  background: var(--color-oat-warm);
+}
+
+.cr-empty-title {
+  font-family: var(--font-serif);
+  font-size: var(--text-subtitle);
+  color: var(--ink-primary);
+}
+
+.cr-empty-body {
+  font-family: var(--font-serif);
+  font-size: var(--text-body-sm);
+  line-height: var(--line-height-normal);
+  color: var(--ink-secondary);
+}
+
+.cr-empty-body code {
+  font-family: var(--font-mono);
+  font-size: var(--ui-sm);
+  background: var(--color-oat-warm);
+  border-radius: var(--radius-sm);
+  padding: 1px 4px;
+}
+
+.cr-note {
+  padding: var(--space-3) var(--space-2);
+  font-family: var(--font-sans);
+  font-size: var(--ui-sm);
+  letter-spacing: var(--ui-tracking);
+  color: var(--ink-tertiary);
+  line-height: var(--line-height-normal);
+}
+
+.cr-note-error {
+  color: var(--state-error);
+}
+
+.cr-skeletons {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-2);
+}
+
+.cr-skeleton-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.cr-skeleton-avatar {
+  width: 34px;
+  height: 34px;
+  border-radius: var(--radius-pill);
+  flex-shrink: 0;
+}
+
+.cr-skeleton-lines {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.cr-skeleton-line {
+  height: 9px;
+  width: 100%;
+  border-radius: var(--radius-sm);
+}
+
+.cr-skeleton-line-short {
+  width: 60%;
+}
+
+/* ==========================================================================
+ * 收起态：只剩一列头像。
+ *
+ * 三个触发条件走同一套规则：
+ *   1. 人手动收起（.cr-rail-collapsed）
+ *   2. 窄窗口自动收起（下面的媒体查询）
+ *   3. 右侧开着宽面板 —— 文件预览或在线编辑器
+ *
+ * 第 3 条是硬要求而不是偏好：编辑器面板最窄也要 420px，加上侧栏 264px
+ * 和阅读列的下限，同事栏再占 232px 就会把页面顶出横向滚动条
+ * （DESIGN.md §9：任何宽度下都不许横向溢出）。用 :has() 就地判断，
+ * 不需要 FilesPanel 把"预览开着"这件事回传给 RoomView —— 那是另一条施工线的文件。
+ * ========================================================================== */
+
+.cr-rail-collapsed,
+.room-body:has(.file-preview-pane) .cr-rail,
+.room-body:has(.office-editor-pane) .cr-rail {
+  flex-basis: var(--cr-collapsed-width);
+}
+
+:is(.cr-rail-collapsed, .room-body:has(.file-preview-pane) .cr-rail, .room-body:has(.office-editor-pane) .cr-rail)
+  :is(.cr-head-label, .cr-head-count, .cr-item-main, .cr-hire-text, .cr-empty-title, .cr-empty-body, .cr-note, .cr-skeleton-lines) {
+  display: none;
+}
+
+:is(.cr-rail-collapsed, .room-body:has(.file-preview-pane) .cr-rail, .room-body:has(.office-editor-pane) .cr-rail)
+  .cr-head {
+  padding: var(--space-3) var(--space-2);
+  justify-content: center;
+}
+
+:is(.cr-rail-collapsed, .room-body:has(.file-preview-pane) .cr-rail, .room-body:has(.office-editor-pane) .cr-rail)
+  .cr-toggle {
+  margin-left: 0;
+}
+
+:is(.cr-rail-collapsed, .room-body:has(.file-preview-pane) .cr-rail, .room-body:has(.office-editor-pane) .cr-rail)
+  :is(.cr-item, .cr-skeleton-row) {
+  justify-content: center;
+  padding: var(--space-2) 0;
+}
+
+:is(.cr-rail-collapsed, .room-body:has(.file-preview-pane) .cr-rail, .room-body:has(.office-editor-pane) .cr-rail)
+  .cr-hire {
+  margin: var(--space-2) var(--space-2) var(--space-4);
+  padding: var(--space-2) 0;
+}
+
+:is(.cr-rail-collapsed, .room-body:has(.file-preview-pane) .cr-rail, .room-body:has(.office-editor-pane) .cr-rail)
+  .cr-empty {
+  padding: var(--space-3) 0;
+}
+
+:is(.cr-rail-collapsed, .room-body:has(.file-preview-pane) .cr-rail, .room-body:has(.office-editor-pane) .cr-rail)
+  .cr-empty-plate {
+  width: 40px;
+  height: 40px;
+}
+
+/*
+ * 1100px 以下，连 60px 的头像条都腾不出来：侧栏 264 + 编辑器 420 已经吃掉
+ * 一个 1000px 视口的大半。这时同事栏整条退场 —— 你正在编辑文档，
+ * "谁在忙" 不是当下要回答的问题，关掉编辑器它就回来。
+ */
+@media (max-width: 1100px) {
+  .room-body:has(.file-preview-pane) .cr-rail,
+  .room-body:has(.office-editor-pane) .cr-rail {
+    display: none;
+  }
+}
+
+@media (max-width: 900px) {
+  /* 窄窗口一律收成头像列 —— 阅读列的宽度比这一栏的字重要 */
+  .cr-rail {
+    flex-basis: var(--cr-collapsed-width);
+  }
+
+  .cr-head-label,
+  .cr-head-count,
+  .cr-item-main,
+  .cr-hire-text,
+  .cr-empty-title,
+  .cr-empty-body,
+  .cr-note,
+  .cr-skeleton-lines {
+    display: none;
+  }
+
+  .cr-head {
+    padding: var(--space-3) var(--space-2);
+    justify-content: center;
+  }
+
+  .cr-toggle {
+    margin-left: 0;
+  }
+
+  .cr-item,
+  .cr-skeleton-row {
+    justify-content: center;
+    padding: var(--space-2) 0;
+  }
+
+  .cr-hire {
+    margin: var(--space-2) var(--space-2) var(--space-4);
+    padding: var(--space-2) 0;
+  }
+
+  .cr-empty {
+    padding: var(--space-3) 0;
+  }
+
+  .cr-empty-plate {
+    width: 40px;
+    height: 40px;
+  }
+
+  /*
+   * 文件面板 300px + 同事栏 60px + 阅读列下限 360px 在窄窗口里挤不下，
+   * 硬要并排就会横向溢出破版（DESIGN.md §9 的硬要求）。
+   * 这时让同事栏先退场：你正在看文件，同事栏不是当下要回答的问题。
+   */
+  .room-body-files-open .cr-rail {
+    display: none;
+  }
+}

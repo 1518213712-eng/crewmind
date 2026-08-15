@@ -1,0 +1,354 @@
+/*
+ * 管理员后台外壳 —— nav column + content column, a peer of the chat shell.
+ *
+ * The console is its own surface, so it gets its own single dark closing band
+ * (bottom of the nav), exactly as the chat sidebar does. That is the second and
+ * last inverted panel in the product; DESIGN.md allows one per surface as a
+ * closing strip, never as a large dark region.
+ *
+ * Shared primitives (cards, buttons, forms, lists) live in panelKit.css;
+ * page-specific pieces live in adminPages.css and usage.css.
+ */
+
+/*
+ * Two sizes only this surface needs. They are declared here rather than in
+ * tokens.css because tokens.css is the shared palette and this workstream's
+ * mandate there is deletion-only — a scoped custom property keeps the rules
+ * below free of bare literals without reaching into a file it does not own.
+ */
+.ac-shell {
+  --layout-admin-nav-width: 244px;
+  /* Wide enough for a two-column bucket grid, narrow enough to stay readable. */
+  --layout-admin-content-width: 62rem;
+
+  display: flex;
+  height: 100%;
+  min-height: 0;
+  background: var(--surface-canvas);
+}
+
+/* ==========================================================================
+ * Nav column
+ * ========================================================================== */
+
+.ac-nav {
+  flex-shrink: 0;
+  width: var(--layout-admin-nav-width);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-right: 1px solid var(--rule-hairline);
+  background: var(--surface-canvas);
+}
+
+.ac-nav-head {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-5) var(--space-4);
+  border-bottom: 1px solid var(--rule-hairline);
+}
+
+.ac-nav-mark {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border: 1px solid var(--rule-hairline);
+  border-radius: var(--radius-sm);
+  background: var(--surface-feature);
+  color: var(--ink-primary);
+}
+
+.ac-nav-headings {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.ac-nav-title {
+  font-family: var(--font-serif);
+  font-size: var(--text-subtitle);
+  line-height: var(--line-height-tight);
+  color: var(--ink-primary);
+}
+
+.ac-nav-subtitle {
+  font-family: var(--font-sans);
+  font-size: var(--ui-xs);
+  color: var(--ink-tertiary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ac-nav-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--space-3) var(--space-2);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+/*
+ * 选中态和聊天侧栏的房间行同构：暖面 + 左侧墨色竖线，
+ * 竖线在切换时从 0 长出来。链接不带下划线是有意的 —— 这是导航控件，
+ * 不是正文里的引用链接。
+ */
+.ac-nav-item {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  border-radius: var(--radius-outline-btn);
+  color: var(--ink-secondary);
+  text-decoration: none;
+  transition: background var(--transition-fast), color var(--transition-fast);
+}
+
+.ac-nav-item::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: 2px;
+  height: 0;
+  background: var(--ink-primary);
+  border-radius: var(--radius-pill);
+  transform: translateY(-50%);
+  transition: height var(--transition-normal);
+}
+
+.ac-nav-item:hover {
+  background: var(--color-bg-hover);
+  color: var(--ink-primary);
+}
+
+.ac-nav-item-active {
+  background: var(--color-oat-warm);
+  color: var(--ink-primary);
+}
+
+.ac-nav-item-active::before {
+  height: 62%;
+}
+
+.ac-nav-icon {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  height: 19px;
+  color: currentColor;
+}
+
+.ac-nav-text {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.ac-nav-label {
+  font-family: var(--font-sans);
+  font-size: var(--ui-lg);
+  letter-spacing: var(--ui-tracking);
+}
+
+.ac-nav-item-active .ac-nav-label {
+  font-weight: var(--font-weight-semibold);
+}
+
+.ac-nav-blurb {
+  font-family: var(--font-sans);
+  font-size: var(--ui-xs);
+  line-height: 1.4;
+  color: var(--ink-tertiary);
+}
+
+/* ---- 深色收尾带：本界面唯一一处 ---- */
+
+.ac-nav-foot {
+  flex-shrink: 0;
+  background: var(--surface-inverted);
+  padding: var(--space-2);
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.ac-foot-btn {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-outline-btn);
+  font-family: var(--font-sans);
+  font-size: var(--ui-md);
+  letter-spacing: var(--ui-tracking);
+  color: var(--color-cloud-medium);
+  text-align: left;
+  transition: background var(--transition-fast), color var(--transition-fast);
+}
+
+.ac-foot-btn:hover {
+  background: var(--rule-inverted);
+  color: var(--ink-inverted);
+}
+
+/* ==========================================================================
+ * Content column
+ * ========================================================================== */
+
+.ac-content {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+
+.ac-content-inner {
+  max-width: var(--layout-admin-content-width);
+  margin: 0 auto;
+  padding: var(--space-8) var(--space-7) var(--space-9);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+}
+
+/* ==========================================================================
+ * 无权限页
+ * ========================================================================== */
+
+.ac-shell-denied {
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-6);
+}
+
+.ac-denied {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: var(--space-3);
+  max-width: 34rem;
+  animation: cm-enter-up var(--dur-slow) var(--ease-out) both;
+}
+
+.ac-denied-figure {
+  margin: 0 0 var(--space-3);
+  width: min(24rem, 100%);
+}
+
+.ac-denied-plate {
+  display: block;
+  width: 100%;
+  border-radius: var(--radius-card);
+  border: 1px solid var(--rule-hairline);
+}
+
+.ac-denied-title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  font-family: var(--font-serif);
+  font-size: var(--text-title);
+  color: var(--ink-primary);
+}
+
+.ac-denied-body {
+  font-family: var(--font-serif);
+  font-size: var(--text-body-sm);
+  line-height: var(--line-height-normal);
+  color: var(--ink-secondary);
+  margin-bottom: var(--space-2);
+}
+
+/* ==========================================================================
+ * Narrow windows
+ * ========================================================================== */
+
+@media (max-width: 900px) {
+  .ac-nav {
+    width: 200px;
+  }
+
+  .ac-nav-blurb {
+    display: none;
+  }
+
+  .ac-nav-head {
+    padding: var(--space-4) var(--space-3);
+  }
+
+  .ac-content-inner {
+    padding: var(--space-5) var(--space-4) var(--space-8);
+    gap: var(--space-5);
+  }
+
+  .ac-denied-title {
+    font-size: var(--text-subtitle);
+  }
+}
+
+/*
+ * Phone-width: a 200px nav beside a 175px page is not a layout, it is two
+ * gutters. Below 640px the console stacks — the nav becomes a horizontal strip
+ * of tabs that scrolls sideways on its own, and the page gets the full width.
+ */
+@media (max-width: 640px) {
+  .ac-shell {
+    flex-direction: column;
+  }
+
+  .ac-nav {
+    width: 100%;
+    flex-shrink: 0;
+    border-right: none;
+    border-bottom: 1px solid var(--rule-hairline);
+  }
+
+  .ac-nav-head {
+    display: none;
+  }
+
+  .ac-nav-list {
+    flex-direction: row;
+    overflow-x: auto;
+    overflow-y: hidden;
+    padding: var(--space-2);
+    gap: var(--space-1);
+  }
+
+  .ac-nav-item {
+    padding: var(--space-2) var(--space-3);
+    white-space: nowrap;
+  }
+
+  /* 竖线选中标记在横排里没有意义，交给暖面底 */
+  .ac-nav-item::before {
+    display: none;
+  }
+
+  .ac-nav-foot {
+    flex-direction: row;
+    gap: var(--space-2);
+  }
+
+  .ac-foot-btn {
+    width: auto;
+  }
+
+  .ac-content {
+    flex: 1;
+    min-height: 0;
+  }
+}

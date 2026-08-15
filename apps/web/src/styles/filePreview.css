@@ -1,0 +1,314 @@
+/*
+ * 文件预览抽屉：pdf / text / image 三形态 + 版本历史。
+ * 形态遵循 DESIGN.md §6.3：单一表面色阶、发丝线分区、无阴影。
+ */
+
+.file-preview-pane {
+  /* A touch narrower than --layout-preview-pane-width: at common desktop
+     widths the sidebar + minimum chat column + roster rail already claim
+     most of the viewport, and the wider token pushed the page into
+     horizontal overflow once those are all expanded at once. */
+  width: clamp(300px, 32vw, 560px);
+  flex-shrink: 0;
+  height: 100%;
+  border-left: 1px solid var(--rule-hairline);
+  background: var(--surface-raised);
+  display: flex;
+  flex-direction: column;
+  animation: cm-pop-in var(--dur-normal) var(--ease-out) both;
+}
+
+.file-preview-header {
+  min-height: var(--layout-header-height);
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-4);
+  border-bottom: 1px solid var(--rule-hairline);
+}
+
+.file-preview-header-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.file-preview-name {
+  font-family: var(--font-sans);
+  font-size: var(--ui-lg);
+  font-weight: var(--font-weight-semibold);
+  color: var(--ink-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.file-preview-meta {
+  margin-top: 2px;
+  font-family: var(--font-sans);
+  font-size: var(--ui-xs);
+  color: var(--ink-tertiary);
+}
+
+/* 编辑是这个抽屉里最常用的次级行动：描边按钮 */
+.file-preview-edit {
+  flex-shrink: 0;
+  border: 1px solid var(--rule-strong);
+  background: transparent;
+  border-radius: var(--radius-outline-btn);
+  padding: var(--space-1) var(--space-3);
+  font-family: var(--font-sans);
+  font-size: var(--ui-sm);
+  color: var(--ink-secondary);
+  white-space: nowrap;
+  transition: background var(--transition-fast), color var(--transition-fast), border-color var(--transition-fast);
+}
+
+.file-preview-edit:hover {
+  background: var(--color-oat-warm);
+  color: var(--ink-primary);
+  border-color: var(--ink-primary);
+}
+
+.file-preview-close {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-sm);
+  color: var(--ink-tertiary);
+  transition: background var(--transition-fast), color var(--transition-fast);
+}
+
+.file-preview-close:hover {
+  background: var(--color-oat-warm);
+  color: var(--ink-primary);
+}
+
+.file-preview-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
+}
+
+.file-preview-hint {
+  padding: var(--space-6) var(--space-4);
+  font-family: var(--font-sans);
+  font-size: var(--ui-sm);
+  color: var(--ink-tertiary);
+  text-align: center;
+}
+
+.file-preview-error {
+  color: var(--state-error);
+}
+
+/* ---- 骨架屏：替代"加载中…" ---- */
+
+.file-preview-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-5) var(--space-4);
+}
+
+/* ---- pdf ---- */
+
+.file-preview-pdf {
+  flex: 1;
+  width: 100%;
+  height: 100%;
+  border: none;
+}
+
+/* ---- image ---- */
+
+.file-preview-image-wrap {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-4);
+  overflow: auto;
+}
+
+.file-preview-image {
+  max-width: 100%;
+  max-height: 100%;
+  border-radius: var(--radius-outline-btn);
+  border: 1px solid var(--rule-hairline);
+}
+
+/* ---- text ---- */
+
+.file-preview-text {
+  flex: 1;
+  margin: 0;
+  padding: var(--space-4);
+  font-family: var(--font-mono);
+  font-size: var(--ui-sm);
+  line-height: var(--line-height-normal);
+  color: var(--ink-primary);
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow: auto;
+}
+
+/* ---- none: 不支持预览，直接给下载入口 ---- */
+
+.file-preview-none {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-3);
+  padding: var(--space-6);
+}
+
+.file-preview-download-btn {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  border: 1px solid var(--rule-strong);
+  background: transparent;
+  border-radius: var(--radius-outline-btn);
+  padding: var(--space-2) var(--space-4);
+  font-family: var(--font-sans);
+  font-size: var(--ui-md);
+  color: var(--ink-secondary);
+  transition: background var(--transition-fast), color var(--transition-fast), border-color var(--transition-fast);
+}
+
+.file-preview-download-btn:hover {
+  background: var(--color-oat-warm);
+  color: var(--ink-primary);
+  border-color: var(--ink-primary);
+}
+
+.file-preview-download-btn:active {
+  transform: translateY(1px);
+}
+
+/* ---- 版本历史 ---- */
+
+.file-preview-history {
+  flex-shrink: 0;
+  border-top: 1px solid var(--rule-hairline);
+}
+
+.file-preview-history-toggle {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  font-family: var(--font-sans);
+  font-size: var(--ui-sm);
+  font-weight: var(--font-weight-medium);
+  color: var(--ink-secondary);
+  transition: color var(--transition-fast);
+}
+
+.file-preview-history-toggle:hover {
+  color: var(--ink-primary);
+}
+
+.file-preview-history-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  padding: 0 5px;
+  border-radius: var(--radius-pill);
+  background: var(--color-oat-warm);
+  font-size: var(--ui-xs);
+  color: var(--ink-tertiary);
+}
+
+.file-preview-history-list {
+  max-height: 220px;
+  overflow-y: auto;
+  padding: 0 var(--space-2) var(--space-3);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  animation: cm-enter-up var(--dur-fast) var(--ease-out) both;
+}
+
+.file-preview-history-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-2);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  transition: background var(--transition-fast);
+}
+
+.file-preview-history-row:hover {
+  background: var(--color-oat-warm);
+}
+
+.file-preview-history-row-active {
+  background: var(--surface-feature);
+}
+
+.file-preview-history-version {
+  flex-shrink: 0;
+  font-family: var(--font-mono);
+  font-size: var(--ui-sm);
+  color: var(--ink-primary);
+}
+
+.file-preview-history-time {
+  flex: 1;
+  min-width: 0;
+  font-family: var(--font-sans);
+  font-size: var(--ui-xs);
+  color: var(--ink-tertiary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.file-preview-history-size {
+  flex-shrink: 0;
+  font-family: var(--font-mono);
+  font-size: var(--ui-xs);
+  color: var(--ink-tertiary);
+}
+
+.file-preview-history-download {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: var(--radius-sm);
+  color: var(--ink-tertiary);
+  transition: background var(--transition-fast), color var(--transition-fast);
+}
+
+.file-preview-history-download:hover {
+  background: var(--surface-raised);
+  color: var(--ink-primary);
+}
+
+.file-preview-history-hint {
+  padding: var(--space-2) var(--space-2) 0;
+  font-family: var(--font-sans);
+  font-size: var(--ui-xs);
+  color: var(--ink-tertiary);
+}
+
+@media (max-width: 900px) {
+  .file-preview-pane {
+    width: min(300px, 78vw);
+  }
+}

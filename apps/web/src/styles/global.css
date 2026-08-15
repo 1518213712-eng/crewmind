@@ -1,3 +1,8 @@
+/*
+ * 全局基底 + 全站共享的动效库。
+ * 组件 CSS 只引用这里定义的 @keyframes，不要各自再造一遍。
+ */
+
 *,
 *::before,
 *::after {
@@ -12,12 +17,15 @@ body,
 
 body {
   margin: 0;
-  font-family: var(--font-sans);
-  font-size: var(--font-size-md);
+  /* 正文是衬线 —— 这是整套设计的 DNA，不要改成无衬线 */
+  font-family: var(--font-serif);
+  font-size: var(--text-body);
   line-height: var(--line-height-normal);
-  color: var(--color-text-primary);
-  background: var(--color-bg);
+  color: var(--ink-primary);
+  background: var(--surface-canvas);
   -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
 }
 
 h1,
@@ -27,33 +35,263 @@ p {
   margin: 0;
 }
 
-button {
-  font-family: inherit;
-  font-size: inherit;
-  cursor: pointer;
+h1,
+h2,
+h3 {
+  font-family: var(--font-serif);
+  font-weight: var(--font-weight-normal);
+  line-height: var(--line-height-tight);
+  letter-spacing: -0.01em;
 }
 
+/* UI chrome 一律无衬线、小字号、微收字距 */
+button,
 input,
+select,
 textarea,
-button {
-  font-family: inherit;
+label,
+kbd {
+  font-family: var(--font-sans);
+  font-size: var(--ui-md);
+  letter-spacing: var(--ui-tracking);
   color: inherit;
 }
 
+button {
+  cursor: pointer;
+  background: none;
+  border: none;
+  padding: 0;
+}
+
+button:disabled {
+  cursor: not-allowed;
+}
+
+code,
+pre,
+kbd {
+  font-family: var(--font-mono);
+}
+
+/* 印刷惯例：链接始终带下划线，不做 hover 才出现 */
+a {
+  color: var(--ink-primary);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.18em;
+  text-decoration-color: var(--color-cloud-medium);
+  transition: text-decoration-color var(--transition-fast);
+}
+
+a:hover {
+  text-decoration-color: var(--ink-primary);
+}
+
+::selection {
+  background: var(--color-manilla);
+  color: var(--ink-primary);
+}
+
 ::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
+  width: 10px;
+  height: 10px;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: var(--color-border-strong);
+  background: var(--color-stone);
   border-radius: var(--radius-pill);
+  border: 3px solid transparent;
+  background-clip: content-box;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--color-cloud-medium);
+  background-clip: content-box;
 }
 
 ::-webkit-scrollbar-track {
   background: transparent;
 }
 
-a {
-  color: var(--color-accent);
+/*
+ * 聚焦环用墨色而不是 Clay —— Clay 只属于"必须行动"的主按钮，
+ * 键盘焦点不是行动。墨色 2px 在暖底上同样醒目。
+ */
+:focus-visible {
+  outline: 2px solid var(--ink-primary);
+  outline-offset: 2px;
+}
+
+/* 文本输入自己已经用边框加深表达聚焦，再套一圈外环就吵了 */
+input:focus-visible,
+textarea:focus-visible {
+  outline: none;
+}
+
+/* ====================================================================
+ * 共享动效库
+ * 全部 130-220ms、ease-out。新增动效请加在这里而不是组件文件里。
+ * ==================================================================== */
+
+/* 消息 / 卡片入场：淡入 + 4px 上移 */
+@keyframes cm-enter-up {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* 面板 / 弹窗：淡入 + 2% 缩放 */
+@keyframes cm-pop-in {
+  from {
+    opacity: 0;
+    transform: scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes cm-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* 未读徽章弹入：唯一允许用 spring 曲线的地方 */
+@keyframes cm-badge-in {
+  from {
+    opacity: 0;
+    transform: scale(0.4);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+/* 工作中：三点脉动 */
+@keyframes cm-pulse-dot {
+  0%,
+  70%,
+  100% {
+    opacity: 0.22;
+    transform: translateY(0);
+  }
+  35% {
+    opacity: 1;
+    transform: translateY(-2px);
+  }
+}
+
+/* 运行中任务卡左侧细竖条呼吸 */
+@keyframes cm-breathe {
+  0%,
+  100% {
+    opacity: 0.32;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+/* 骨架屏：暖色 shimmer */
+@keyframes cm-shimmer {
+  from {
+    background-position: 200% 0;
+  }
+  to {
+    background-position: -200% 0;
+  }
+}
+
+/* 发送按钮点击确认 */
+@keyframes cm-send-confirm {
+  0% {
+    transform: scale(1);
+  }
+  40% {
+    transform: scale(0.9);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes cm-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* --- 可复用的动效工具类 --- */
+
+.cm-enter {
+  animation: cm-enter-up var(--dur-slow) var(--ease-out) both;
+}
+
+/* 暖色骨架屏，替代"加载中…"文字 */
+.cm-skeleton {
+  background: linear-gradient(
+    90deg,
+    var(--color-oat-warm) 0%,
+    var(--color-ivory-light) 45%,
+    var(--color-oat-warm) 90%
+  );
+  background-size: 200% 100%;
+  animation: cm-shimmer 1.4s linear infinite;
+  border-radius: var(--radius-sm);
+  min-height: 0.75em;
+}
+
+/* 三点脉动，用于"某某正在工作…" */
+.cm-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.cm-dots > i {
+  width: 4px;
+  height: 4px;
+  border-radius: var(--radius-pill);
+  background: currentColor;
+  animation: cm-pulse-dot 1.25s var(--ease-out) infinite;
+}
+
+.cm-dots > i:nth-child(2) {
+  animation-delay: 0.16s;
+}
+
+.cm-dots > i:nth-child(3) {
+  animation-delay: 0.32s;
+}
+
+/* 全大写小标签（AGENT 徽标、分组标题） */
+.cm-label {
+  font-family: var(--font-sans);
+  font-size: var(--ui-xs);
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: var(--ui-tracking-wide);
+  text-transform: uppercase;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
 }

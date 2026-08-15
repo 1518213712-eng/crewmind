@@ -1,164 +1,476 @@
-.task-card {
-  width: 100%;
-  max-width: 560px;
-  background: var(--color-card-bg);
-  border: 1px solid var(--color-card-border);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-sm);
-  overflow: hidden;
+/*
+ * 任务卡 —— 复刻 Claude 的工具调用卡气质：
+ *   可折叠、发丝线边框、等宽字体的步骤摘要、运行中有细腻的呼吸动效、
+ *   完成后安静收起为一行摘要。
+ *
+ * 它不是"消息"，所以不进 msg-* 那套形态；它是嵌在阅读列里的一个装置。
+ */
+
+.task-row {
+  display: block;
 }
 
+.task-card {
+  position: relative;
+  overflow: hidden;
+  background: var(--surface-raised);
+  border: 1px solid var(--rule-hairline);
+  border-radius: var(--radius-card);
+  transition: border-color var(--transition-normal);
+}
+
+.task-card-expanded {
+  background: var(--surface-raised);
+}
+
+.task-card-error {
+  border-color: var(--state-error);
+}
+
+/* 运行中：左侧一条细竖条呼吸。整张卡唯一的动效，也是 Clay 的少数合法用途 */
+.task-card-pulse {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 3px;
+  background: var(--color-clay);
+  animation: cm-breathe 1.9s var(--ease-out) infinite;
+}
+
+/* ---- 头部：折叠时它就是那一行摘要 ---- */
+
 .task-card-header {
-  width: 100%;
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: var(--space-3);
   padding: var(--space-3) var(--space-4);
-  background: var(--color-card-header-bg);
-  border: none;
-  border-bottom: 1px solid var(--color-card-border);
-  text-align: left;
+  cursor: pointer;
+  transition: background var(--transition-fast);
+}
+
+.task-card-header:hover {
+  background: var(--color-bg-hover);
+}
+
+.task-card-avatar {
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-pill);
+  object-fit: cover;
+  border: 1px solid var(--rule-hairline);
+  background: var(--color-oat-warm);
 }
 
 .task-card-header-main {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
+  flex: 1;
   min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
 }
 
+.task-card-line {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.task-card-agent {
+  font-family: var(--font-sans);
+  font-size: var(--ui-md);
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: var(--ui-tracking);
+  color: var(--ink-primary);
+}
+
+/* 提示词是内容，所以是衬线 */
 .task-card-prompt {
-  font-size: var(--font-size-sm);
-  color: var(--color-text-primary);
-  font-weight: var(--font-weight-medium);
+  font-family: var(--font-serif);
+  font-size: var(--text-body-sm);
+  color: var(--ink-secondary);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* ---- 状态徽标：直角，0px 圆角 ---- */
+
+.task-status-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-shrink: 0;
+  font-family: var(--font-sans);
+  font-size: var(--ui-xs);
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: var(--ui-tracking-wide);
+  text-transform: uppercase;
+  border-radius: var(--radius-badge);
+  padding: 2px var(--space-2);
+  background: var(--color-oat-warm);
+  color: var(--ink-secondary);
+}
+
+.task-status-badge-running,
+.task-status-badge-planning {
+  background: var(--state-running-surface);
+  color: var(--color-clay-deep);
+}
+
+.task-status-badge-error {
+  background: var(--state-error-surface);
+  color: var(--state-error);
+}
+
+.task-status-badge-done {
+  background: var(--color-oat-warm);
+  color: var(--ink-secondary);
 }
 
 .task-card-header-meta {
   display: flex;
   align-items: center;
-  gap: var(--space-2);
+  gap: var(--space-3);
   flex-shrink: 0;
+  font-family: var(--font-sans);
+  font-size: var(--ui-sm);
+  color: var(--ink-tertiary);
+  white-space: nowrap;
 }
 
-.task-card-requester {
-  font-size: var(--font-size-xs);
-  color: var(--color-text-tertiary);
+.task-card-requester,
+.task-card-model {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 12rem;
 }
 
 .task-card-chevron {
-  display: inline-block;
-  color: var(--color-text-tertiary);
-  transform: rotate(90deg);
-  transition: transform var(--transition-fast);
+  display: flex;
+  align-items: center;
+  color: var(--ink-tertiary);
+  transition: transform var(--transition-normal);
 }
 
 .task-card-chevron-open {
-  transform: rotate(-90deg);
+  transform: rotate(90deg);
 }
 
-.task-status-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-  font-size: var(--font-size-xs);
-  font-weight: var(--font-weight-semibold);
-  padding: 2px var(--space-2);
-  border-radius: var(--radius-pill);
-  flex-shrink: 0;
+/* ---- 终止 / 重试：描边按钮 ---- */
+
+.task-card-cancel-btn,
+.task-card-retry-btn {
+  border: 1px solid var(--rule-strong);
+  background: transparent;
+  border-radius: var(--radius-outline-btn);
+  padding: 3px var(--space-3);
+  font-family: var(--font-sans);
+  font-size: var(--ui-sm);
+  color: var(--ink-secondary);
+  transition: background var(--transition-fast), color var(--transition-fast), border-color var(--transition-fast),
+    transform var(--transition-fast);
 }
 
-.task-status-badge-running {
-  background: var(--color-status-running-bg);
-  color: var(--color-status-running);
+.task-card-cancel-btn:hover:not(:disabled) {
+  background: var(--state-error-surface);
+  color: var(--state-error);
+  border-color: var(--state-error);
 }
 
-.task-status-badge-done {
-  background: var(--color-status-done-bg);
-  color: var(--color-status-done);
+.task-card-retry-btn:hover:not(:disabled) {
+  background: var(--color-oat-warm);
+  color: var(--ink-primary);
+  border-color: var(--ink-primary);
 }
 
-.task-status-badge-error {
-  background: var(--color-status-error-bg);
-  color: var(--color-status-error);
+.task-card-cancel-btn:active:not(:disabled),
+.task-card-retry-btn:active:not(:disabled) {
+  transform: translateY(1px);
 }
 
-.task-status-spinner {
-  width: 8px;
-  height: 8px;
-  border-radius: var(--radius-pill);
-  background: var(--color-status-running);
-  animation: task-pulse 1s ease-in-out infinite;
+.task-card-cancel-btn:disabled,
+.task-card-retry-btn:disabled {
+  opacity: 0.5;
 }
 
-@keyframes task-pulse {
-  0%, 100% {
-    opacity: 1;
-    transform: scale(1);
-  }
-  50% {
-    opacity: 0.4;
-    transform: scale(0.7);
-  }
-}
+/* ---- 展开的主体 ---- */
 
 .task-card-body {
-  padding: var(--space-2) var(--space-4) var(--space-3);
+  border-top: 1px solid var(--rule-hairline);
+  padding: var(--space-4);
   display: flex;
   flex-direction: column;
-  gap: var(--space-1);
+  gap: var(--space-2);
+  animation: cm-expand var(--dur-slow) var(--ease-out) both;
+}
+
+/* 高度过渡：grid-template-rows 0fr→1fr 是唯一能对 auto 高度做过渡的干净写法 */
+@keyframes cm-expand {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
 }
 
 .task-card-empty {
-  font-size: var(--font-size-xs);
-  color: var(--color-text-tertiary);
+  font-family: var(--font-sans);
+  font-size: var(--ui-md);
+  color: var(--ink-tertiary);
   padding: var(--space-2) 0;
 }
+
+/* 等待中：一枚小小的过场版画（沙漏 / 星盘）配一句话 */
+.task-card-waiting {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2) 0;
+  font-family: var(--font-sans);
+  font-size: var(--ui-md);
+  color: var(--ink-secondary);
+}
+
+.task-card-waiting-plate {
+  flex-shrink: 0;
+  width: 40px;
+  height: 40px;
+  object-fit: cover;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--rule-hairline);
+  opacity: 0.85;
+}
+
+/* 已开跑但还没有第一条工具调用 */
+.task-card-skeletons {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-2) 0;
+}
+
+.task-card-skeleton-line {
+  display: block;
+  height: 10px;
+  width: 62%;
+}
+
+.task-card-skeleton-line-short {
+  width: 38%;
+}
+
+/* ---- 管家派单区块：特写卡（manilla 暖面） ---- */
+
+.task-butler-panel {
+  background: var(--surface-feature);
+  border: 1px solid var(--rule-hairline);
+  border-radius: var(--radius-outline-btn);
+  padding: var(--space-3) var(--space-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
+}
+
+.task-butler-title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.task-butler-title-label {
+  font-family: var(--font-sans);
+  font-size: var(--ui-xs);
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: var(--ui-tracking-wide);
+  text-transform: uppercase;
+  color: var(--ink-secondary);
+}
+
+.task-butler-title-choice {
+  font-family: var(--font-sans);
+  font-size: var(--ui-lg);
+  font-weight: var(--font-weight-semibold);
+  color: var(--ink-primary);
+}
+
+.task-butler-badge {
+  font-family: var(--font-sans);
+  font-size: var(--ui-xs);
+  letter-spacing: var(--ui-tracking);
+  border-radius: var(--radius-badge);
+  padding: 1px var(--space-2);
+  background: var(--color-oat-warm);
+  color: var(--ink-secondary);
+  border: 1px solid var(--rule-hairline);
+}
+
+.task-butler-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.task-butler-tag {
+  font-family: var(--font-mono);
+  font-size: var(--ui-sm);
+  color: var(--ink-secondary);
+  background: var(--surface-raised);
+  border: 1px solid var(--rule-hairline);
+  border-radius: var(--radius-badge);
+  padding: 1px var(--space-2);
+}
+
+.task-butler-reason {
+  font-family: var(--font-serif);
+  font-size: var(--text-body-sm);
+  line-height: var(--line-height-normal);
+  color: var(--ink-primary);
+}
+
+.task-butler-analysis {
+  font-family: var(--font-serif);
+  font-size: var(--text-body-sm);
+  color: var(--ink-secondary);
+}
+
+.task-butler-analysis summary {
+  font-family: var(--font-sans);
+  font-size: var(--ui-sm);
+  color: var(--ink-secondary);
+  cursor: pointer;
+  list-style: none;
+}
+
+.task-butler-analysis summary::-webkit-details-marker {
+  display: none;
+}
+
+.task-butler-analysis summary::before {
+  content: '▸ ';
+  color: var(--ink-tertiary);
+}
+
+.task-butler-analysis[open] summary::before {
+  content: '▾ ';
+}
+
+.task-butler-analysis p {
+  margin-top: var(--space-2);
+  line-height: var(--line-height-normal);
+}
+
+/* ====================================================================
+ * 步骤：工具调用 + 产出文件
+ * ==================================================================== */
 
 .task-step {
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  padding: var(--space-2) 0;
-  border-bottom: 1px dashed var(--color-border);
-  font-family: var(--font-mono);
-  font-size: var(--font-size-xs);
+  min-width: 0;
 }
 
-.task-step:last-child {
-  border-bottom: none;
+/* ---- 工具调用：默认只有人话摘要，点开才见原始命令 ---- */
+
+.task-step-tool {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0;
 }
 
-.task-step-tool-name {
-  flex-shrink: 0;
-  color: var(--color-accent);
-  font-weight: var(--font-weight-semibold);
-  background: var(--color-accent-soft);
+.task-step-tool-line {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  width: 100%;
+  text-align: left;
+  padding: 3px var(--space-1);
   border-radius: var(--radius-sm);
-  padding: 1px var(--space-2);
+  min-width: 0;
+  transition: background var(--transition-fast);
 }
 
-.task-step-tool-summary {
-  color: var(--color-text-secondary);
+.task-step-tool-line:hover:not(:disabled) {
+  background: var(--color-bg-hover);
+}
+
+.task-step-tool-line:disabled {
+  cursor: default;
+}
+
+.task-step-caret {
+  flex-shrink: 0;
+  width: 13px;
+  display: inline-flex;
+  align-items: center;
+  color: var(--ink-tertiary);
+  transition: transform var(--transition-fast);
+}
+
+.task-step-caret-open {
+  transform: rotate(90deg);
+}
+
+/* 动作是无衬线（这是 UI 语汇），对象是等宽（这是机器的东西） */
+.task-step-verb {
+  flex-shrink: 0;
+  font-family: var(--font-sans);
+  font-size: var(--ui-md);
+  color: var(--ink-primary);
+}
+
+.task-step-object {
+  font-family: var(--font-mono);
+  font-size: var(--ui-sm);
+  color: var(--ink-secondary);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   min-width: 0;
 }
 
+.task-step-raw {
+  margin: var(--space-1) 0 var(--space-2) var(--space-5);
+  padding: var(--space-3);
+  background: var(--color-oat-warm);
+  border: 1px solid var(--rule-hairline);
+  border-radius: var(--radius-sm);
+  font-family: var(--font-mono);
+  font-size: var(--ui-sm);
+  line-height: 1.55;
+  color: var(--ink-primary);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 18rem;
+  overflow-y: auto;
+  animation: cm-expand var(--dur-fast) var(--ease-out) both;
+}
+
+/* ---- 产出文件行 ---- */
+
 .task-step-file {
-  color: var(--color-text-secondary);
+  flex-wrap: wrap;
+  padding: var(--space-2) var(--space-1);
+  border-top: 1px solid var(--rule-hairline);
 }
 
 .task-step-file-icon {
   flex-shrink: 0;
+  color: var(--ink-secondary);
 }
 
 .task-step-file-name {
-  color: var(--color-text-primary);
+  font-family: var(--font-sans);
+  font-size: var(--ui-md);
+  font-weight: var(--font-weight-medium);
+  color: var(--ink-primary);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -166,38 +478,365 @@
 }
 
 .task-step-file-size {
-  flex-shrink: 0;
-  color: var(--color-text-tertiary);
+  font-family: var(--font-mono);
+  font-size: var(--ui-sm);
+  color: var(--ink-tertiary);
 }
 
-.task-step-file-download {
+.task-step-file-version-badge {
+  font-family: var(--font-mono);
+  font-size: var(--ui-xs);
+  border-radius: var(--radius-badge);
+  border: 1px solid var(--rule-hairline);
+  background: var(--color-oat-warm);
+  color: var(--ink-secondary);
+  padding: 1px var(--space-2);
+  transition: background var(--transition-fast), color var(--transition-fast);
+}
+
+.task-step-file-version-badge:hover {
+  background: var(--surface-feature);
+  color: var(--ink-primary);
+}
+
+.task-step-file-download,
+.task-step-file-handoff-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
   margin-left: auto;
-  flex-shrink: 0;
-  border: 1px solid var(--color-border-strong);
-  background: var(--color-bg-elevated);
-  border-radius: var(--radius-sm);
-  padding: 2px var(--space-2);
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--radius-outline-btn);
+  padding: 2px var(--space-3);
   font-family: var(--font-sans);
-  font-size: var(--font-size-xs);
-  color: var(--color-accent);
+  font-size: var(--ui-sm);
+  color: var(--ink-secondary);
+  transition: background var(--transition-fast), color var(--transition-fast), border-color var(--transition-fast),
+    transform var(--transition-fast);
 }
 
-.task-step-file-download:hover {
-  background: var(--color-accent-soft);
+.task-step-file-handoff-btn {
+  margin-left: 0;
+}
+
+.task-step-file-download:hover,
+.task-step-file-handoff-btn:hover {
+  background: var(--color-oat-warm);
+  color: var(--ink-primary);
+  border-color: var(--ink-primary);
+}
+
+.task-step-file-download:active,
+.task-step-file-handoff-btn:active {
+  transform: translateY(1px);
+}
+
+.task-step-file-handoff-wrap {
+  position: relative;
+}
+
+.task-step-handoff-menu {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + var(--space-1));
+  min-width: 12rem;
+  max-height: 15rem;
+  overflow-y: auto;
+  background: var(--surface-raised);
+  border: 1px solid var(--rule-hairline);
+  border-radius: var(--radius-outline-btn);
+  padding: var(--space-2);
+  z-index: var(--z-dropdown);
+  animation: cm-pop-in var(--dur-fast) var(--ease-out) both;
+  transform-origin: bottom right;
+}
+
+.task-step-handoff-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  padding: var(--space-2);
+  border-radius: var(--radius-sm);
+  text-align: left;
+  font-family: var(--font-sans);
+  font-size: var(--ui-md);
+  color: var(--ink-primary);
+  transition: background var(--transition-fast);
+}
+
+.task-step-handoff-item:hover {
+  background: var(--color-oat-warm);
+}
+
+.task-step-handoff-avatar {
+  width: 22px;
+  height: 22px;
+  border-radius: var(--radius-pill);
+  object-fit: cover;
+  border: 1px solid var(--rule-hairline);
+  background: var(--color-oat-warm);
+}
+
+.task-step-handoff-hint {
+  font-family: var(--font-sans);
+  font-size: var(--ui-sm);
+  color: var(--ink-tertiary);
+  padding: var(--space-2);
+}
+
+.task-step-handoff-error {
+  color: var(--state-error);
 }
 
 .task-step-error {
-  color: var(--color-status-error);
+  font-family: var(--font-mono);
+  font-size: var(--ui-sm);
+  line-height: 1.55;
+  color: var(--state-error);
+  background: var(--state-error-surface);
+  border: 1px solid var(--rule-hairline);
+  border-radius: var(--radius-sm);
+  padding: var(--space-3);
   white-space: pre-wrap;
-  word-break: break-word;
-  padding: var(--space-2) 0;
+  overflow-wrap: anywhere;
 }
+
+/* ====================================================================
+ * 横幅：文件争用 / agent 主动提示 / 冲突 / 已终止
+ * ==================================================================== */
+
+.task-warning-banner,
+.task-alert-banner,
+.task-conflict-hint,
+.task-cancelled-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  border-radius: var(--radius-outline-btn);
+  border: 1px solid var(--rule-hairline);
+  padding: var(--space-2) var(--space-3);
+  font-family: var(--font-sans);
+  font-size: var(--ui-md);
+  line-height: 1.5;
+}
+
+.task-warning-banner {
+  background: var(--surface-feature);
+  color: var(--ink-primary);
+}
+
+.task-warning-icon,
+.task-alert-icon {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.task-alert-banner-warning {
+  background: var(--state-error-surface);
+  border-color: var(--state-error);
+  color: var(--state-error);
+}
+
+.task-alert-banner-info {
+  background: var(--color-oat-warm);
+  color: var(--ink-secondary);
+}
+
+.task-alert-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.task-alert-agent {
+  font-weight: var(--font-weight-semibold);
+  color: var(--ink-primary);
+}
+
+.task-alert-message {
+  font-family: var(--font-serif);
+  font-size: var(--text-body-sm);
+  color: inherit;
+}
+
+.task-conflict-hint {
+  background: var(--color-oat-warm);
+  color: var(--ink-secondary);
+}
+
+.task-cancelled-banner {
+  background: var(--color-oat-warm);
+  color: var(--ink-secondary);
+}
+
+/* ---- 页脚：耗时 / 费用 ---- */
 
 .task-card-footer {
   display: flex;
   gap: var(--space-4);
   padding-top: var(--space-2);
+  border-top: 1px solid var(--rule-hairline);
   font-family: var(--font-mono);
-  font-size: var(--font-size-xs);
-  color: var(--color-text-tertiary);
+  font-size: var(--ui-sm);
+  color: var(--ink-tertiary);
+}
+
+/* ====================================================================
+ * 任务线程：卡片内的多人回复区
+ * ==================================================================== */
+
+.task-thread {
+  margin-top: var(--space-2);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--rule-hairline);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.task-thread-messages {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.task-thread-message {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+  padding: var(--space-2) var(--space-3);
+  background: var(--color-oat-warm);
+  border-radius: var(--radius-outline-btn);
+}
+
+.task-thread-message-agent {
+  background: var(--surface-feature);
+}
+
+.task-thread-message-system {
+  background: transparent;
+  color: var(--ink-tertiary);
+  justify-content: center;
+}
+
+.task-thread-sender {
+  flex-shrink: 0;
+  font-family: var(--font-sans);
+  font-size: var(--ui-sm);
+  font-weight: var(--font-weight-semibold);
+  color: var(--ink-primary);
+}
+
+.task-thread-text {
+  flex: 1;
+  min-width: 0;
+  font-family: var(--font-serif);
+  font-size: var(--text-body-sm);
+  line-height: var(--line-height-normal);
+  color: var(--ink-primary);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.task-thread-time {
+  flex-shrink: 0;
+  font-family: var(--font-sans);
+  font-size: var(--ui-xs);
+  color: var(--ink-tertiary);
+}
+
+.task-thread-composer {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--space-2);
+  background: var(--surface-raised);
+  border: 1px solid var(--rule-hairline);
+  border-radius: var(--radius-outline-btn);
+  padding: var(--space-2);
+  transition: border-color var(--transition-normal);
+}
+
+.task-thread-composer:focus-within {
+  border-color: var(--rule-strong);
+}
+
+.task-thread-input {
+  flex: 1;
+  min-width: 0;
+  resize: none;
+  border: none;
+  outline: none;
+  background: transparent;
+  font-family: var(--font-serif);
+  font-size: var(--text-body-sm);
+  line-height: var(--line-height-normal);
+  color: var(--ink-primary);
+  max-height: 96px;
+  padding: var(--space-1) var(--space-2);
+}
+
+.task-thread-input::placeholder {
+  color: var(--ink-tertiary);
+}
+
+/* 线程里的发送是次级行动 —— 不给 Clay，只给填充按钮的签名圆角 */
+.task-thread-send {
+  flex-shrink: 0;
+  border: none;
+  border-radius: var(--radius-fill-btn);
+  padding: var(--space-2) var(--space-4);
+  background: var(--color-slate-dark);
+  color: var(--ink-inverted);
+  font-family: var(--font-sans);
+  font-size: var(--ui-md);
+  transition: opacity var(--transition-fast), transform var(--transition-fast);
+}
+
+.task-thread-send:hover:not(:disabled) {
+  opacity: 0.86;
+}
+
+.task-thread-send:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.task-thread-send:disabled {
+  background: var(--color-cloud-medium);
+  opacity: 0.6;
+}
+
+.task-thread-toggle {
+  align-self: flex-start;
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--radius-outline-btn);
+  padding: 2px var(--space-3);
+  font-family: var(--font-sans);
+  font-size: var(--ui-sm);
+  color: var(--ink-secondary);
+  transition: background var(--transition-fast), color var(--transition-fast), border-color var(--transition-fast);
+}
+
+.task-thread-toggle:hover {
+  background: var(--color-oat-warm);
+  color: var(--ink-primary);
+  border-color: var(--ink-primary);
+}
+
+@media (max-width: 900px) {
+  .task-card-header {
+    flex-wrap: wrap;
+  }
+
+  .task-card-header-meta {
+    width: 100%;
+    justify-content: flex-end;
+  }
+
+  .task-card-requester,
+  .task-card-model {
+    max-width: 8rem;
+  }
 }

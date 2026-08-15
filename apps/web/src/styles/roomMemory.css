@@ -1,0 +1,108 @@
+/*
+ * 群记忆面板：安静的编辑部时间线。挂载在 MemberPanel 内部，
+ * 不自带表面色/边框——继承宿主面板的 surface-raised。前缀 rm-。
+ */
+
+.rm-root {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.rm-section-title {
+  color: var(--ink-tertiary);
+}
+
+.rm-intro {
+  font-family: var(--font-serif);
+  font-size: var(--text-body-sm);
+  color: var(--ink-secondary);
+  background: var(--surface-sunken);
+  border-radius: var(--radius-field);
+  padding: var(--space-3) var(--space-4);
+  line-height: var(--line-height-normal);
+}
+
+.rm-hint {
+  font-family: var(--font-sans);
+  font-size: var(--ui-sm);
+  color: var(--ink-tertiary);
+}
+
+.rm-empty {
+  font-family: var(--font-serif);
+  font-size: var(--text-body-sm);
+  color: var(--ink-tertiary);
+  padding: var(--space-2) 0;
+}
+
+.rm-error {
+  font-family: var(--font-sans);
+  font-size: var(--ui-sm);
+  color: var(--state-error);
+  background: var(--state-error-surface);
+  border-radius: var(--radius-sm);
+  padding: var(--space-2) var(--space-3);
+}
+
+.rm-skeletons {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.rm-skeleton-entry {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.rm-timeline {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  max-height: 360px;
+  overflow-y: auto;
+}
+
+.rm-entry {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: var(--space-3) 0;
+  border-bottom: 1px solid var(--rule-hairline);
+}
+
+.rm-entry:last-child {
+  border-bottom: none;
+}
+
+.rm-entry-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.rm-entry-author {
+  font-family: var(--font-sans);
+  font-size: var(--ui-md);
+  font-weight: var(--font-weight-semibold);
+  color: var(--ink-primary);
+}
+
+.rm-entry-time {
+  flex-shrink: 0;
+  font-family: var(--font-sans);
+  font-size: var(--ui-xs);
+  color: var(--ink-tertiary);
+}
+
+.rm-entry-summary {
+  font-family: var(--font-serif);
+  font-size: var(--text-body-sm);
+  color: var(--ink-secondary);
+  line-height: var(--line-height-normal);
+  white-space: pre-wrap;
+  word-break: break-word;
+}

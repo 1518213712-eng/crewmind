@@ -1,20 +1,26 @@
+/*
+ * 侧栏：用户身份 → 群聊列表 → （深色工具带在 layout.css）
+ *
+ * 选中态是一条 2px 的墨色竖线 + 暖面，切换房间时竖线滑动过去。
+ */
+
 .sidebar {
-  width: var(--layout-sidebar-width);
-  flex-shrink: 0;
-  height: 100%;
-  background: var(--color-bg-elevated);
-  border-right: 1px solid var(--color-border);
+  flex: 1;
+  min-height: 0;
   display: flex;
   flex-direction: column;
+  background: var(--surface-canvas);
 }
 
+/* ---- 头部：身份与连接状态 ---- */
+
 .sidebar-header {
+  flex-shrink: 0;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
+  gap: var(--space-3);
   padding: var(--space-4);
-  border-bottom: 1px solid var(--color-border);
+  border-bottom: 1px solid var(--rule-hairline);
 }
 
 .sidebar-user {
@@ -22,19 +28,23 @@
   align-items: center;
   gap: var(--space-3);
   min-width: 0;
+  flex: 1;
 }
 
 .sidebar-avatar {
-  width: 36px;
-  height: 36px;
+  flex-shrink: 0;
+  width: 34px;
+  height: 34px;
   border-radius: var(--radius-pill);
-  background: var(--color-accent);
-  color: var(--color-text-on-accent);
+  background: var(--color-oat-warm);
+  border: 1px solid var(--rule-hairline);
   display: flex;
   align-items: center;
   justify-content: center;
+  font-family: var(--font-sans);
+  font-size: var(--ui-lg);
   font-weight: var(--font-weight-semibold);
-  flex-shrink: 0;
+  color: var(--ink-secondary);
 }
 
 .sidebar-user-info {
@@ -42,164 +52,421 @@
 }
 
 .sidebar-user-name {
-  font-size: var(--font-size-sm);
-  font-weight: var(--font-weight-medium);
-  color: var(--color-text-primary);
-  white-space: nowrap;
+  font-family: var(--font-sans);
+  font-size: var(--ui-lg);
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: var(--ui-tracking);
+  color: var(--ink-primary);
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .sidebar-status {
   display: flex;
   align-items: center;
   gap: var(--space-1);
-  font-size: var(--font-size-xs);
-  color: var(--color-text-tertiary);
+  font-family: var(--font-sans);
+  font-size: var(--ui-xs);
+  color: var(--ink-tertiary);
 }
 
 .sidebar-status-dot {
-  width: 6px;
-  height: 6px;
+  width: 5px;
+  height: 5px;
   border-radius: var(--radius-pill);
-  background: var(--color-text-tertiary);
+  background: var(--color-cloud-medium);
 }
 
+/* 连上了才是墨色实心；连接中 / 重连中呼吸；断了是空心 */
 .sidebar-status-open .sidebar-status-dot {
-  background: var(--color-success);
+  background: var(--ink-primary);
 }
 
 .sidebar-status-connecting .sidebar-status-dot,
 .sidebar-status-reconnecting .sidebar-status-dot {
-  background: var(--color-warning);
+  background: var(--color-clay);
+  animation: cm-breathe 1.6s var(--ease-out) infinite;
 }
 
+/* 断开 = 空心点。用真边框，不用 inset box-shadow —— 全站禁止 box-shadow */
 .sidebar-status-closed .sidebar-status-dot {
-  background: var(--color-danger);
+  background: transparent;
+  border: 1px solid var(--color-cloud-medium);
 }
 
 .sidebar-logout {
-  background: none;
-  border: 1px solid var(--color-border-strong);
-  border-radius: var(--radius-sm);
-  color: var(--color-text-secondary);
-  font-size: var(--font-size-xs);
-  padding: var(--space-1) var(--space-2);
   flex-shrink: 0;
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--radius-outline-btn);
+  padding: 2px var(--space-3);
+  font-family: var(--font-sans);
+  font-size: var(--ui-sm);
+  color: var(--ink-secondary);
+  transition: background var(--transition-fast), color var(--transition-fast), border-color var(--transition-fast);
 }
 
 .sidebar-logout:hover {
-  background: var(--color-bg-hover);
+  background: var(--color-oat-warm);
+  color: var(--ink-primary);
+  border-color: var(--ink-primary);
 }
 
+/* ---- 「群聊」小标题 ---- */
+
 .sidebar-rooms-header {
+  flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: var(--space-4) var(--space-4) var(--space-2);
-  font-size: var(--font-size-xs);
+  padding: var(--space-5) var(--space-4) var(--space-2);
+  font-family: var(--font-sans);
+  font-size: var(--ui-xs);
   font-weight: var(--font-weight-semibold);
-  color: var(--color-text-tertiary);
+  letter-spacing: var(--ui-tracking-wide);
   text-transform: uppercase;
-  letter-spacing: 0.04em;
+  color: var(--ink-tertiary);
 }
 
 .sidebar-new-room-btn {
-  width: 20px;
-  height: 20px;
-  border-radius: var(--radius-sm);
-  border: none;
-  background: var(--color-bg-sunken);
-  color: var(--color-text-secondary);
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: var(--font-size-md);
+  width: 22px;
+  height: 22px;
+  border-radius: var(--radius-sm);
+  font-size: 16px;
   line-height: 1;
+  color: var(--ink-secondary);
+  transition: background var(--transition-fast), color var(--transition-fast);
 }
 
 .sidebar-new-room-btn:hover {
-  background: var(--color-accent-soft);
-  color: var(--color-accent);
+  background: var(--color-oat-warm);
+  color: var(--ink-primary);
 }
 
+/* ---- 新建群表单 ---- */
+
 .sidebar-new-room-form {
+  flex-shrink: 0;
   display: flex;
   gap: var(--space-2);
   padding: 0 var(--space-4) var(--space-3);
+  animation: cm-enter-up var(--dur-normal) var(--ease-out) both;
 }
 
 .sidebar-new-room-input {
   flex: 1;
   min-width: 0;
-  border: 1px solid var(--color-border-strong);
-  border-radius: var(--radius-sm);
+  border: 1px solid var(--rule-hairline);
+  border-radius: var(--radius-field);
+  background: var(--surface-raised);
   padding: var(--space-2) var(--space-3);
-  font-size: var(--font-size-sm);
-  background: var(--color-bg-sunken);
+  font-family: var(--font-sans);
+  font-size: var(--ui-md);
+  color: var(--ink-primary);
   outline: none;
+  transition: border-color var(--transition-normal);
 }
 
 .sidebar-new-room-input:focus {
-  border-color: var(--color-accent);
-  background: var(--color-bg-elevated);
+  border-color: var(--rule-strong);
 }
 
+/* 填充按钮的签名圆角：只有下方两角是圆的 */
 .sidebar-new-room-submit {
-  border: none;
-  border-radius: var(--radius-sm);
-  padding: 0 var(--space-3);
-  background: var(--color-accent);
-  color: var(--color-text-on-accent);
-  font-size: var(--font-size-sm);
-  font-weight: var(--font-weight-medium);
+  flex-shrink: 0;
+  border-radius: var(--radius-fill-btn);
+  padding: var(--space-2) var(--space-3);
+  background: var(--color-slate-dark);
+  color: var(--ink-inverted);
+  font-family: var(--font-sans);
+  font-size: var(--ui-sm);
+  transition: opacity var(--transition-fast), transform var(--transition-fast);
+}
+
+.sidebar-new-room-submit:hover:not(:disabled) {
+  opacity: 0.86;
+}
+
+.sidebar-new-room-submit:active:not(:disabled) {
+  transform: translateY(1px);
 }
 
 .sidebar-new-room-submit:disabled {
+  background: var(--color-cloud-medium);
   opacity: 0.6;
-  cursor: not-allowed;
 }
+
+/* ---- 房间列表 ---- */
 
 .sidebar-room-list {
   flex: 1;
+  min-height: 0;
   overflow-y: auto;
-  padding: 0 var(--space-2) var(--space-3);
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
+  padding: 0 var(--space-2) var(--space-4);
 }
 
 .sidebar-empty {
-  padding: var(--space-3);
-  font-size: var(--font-size-xs);
-  color: var(--color-text-tertiary);
+  padding: var(--space-4) var(--space-3);
+  font-family: var(--font-sans);
+  font-size: var(--ui-sm);
+  line-height: 1.6;
+  color: var(--ink-tertiary);
 }
 
-.sidebar-room-item {
+.sidebar-room-row {
+  position: relative;
   display: flex;
   align-items: center;
-  gap: var(--space-2);
-  padding: var(--space-3);
-  border: none;
-  border-radius: var(--radius-md);
-  background: transparent;
-  text-align: left;
-  color: var(--color-text-primary);
+  border-radius: var(--radius-outline-btn);
   transition: background var(--transition-fast);
 }
 
-.sidebar-room-item:hover {
+.sidebar-room-row:hover {
   background: var(--color-bg-hover);
 }
 
+/* 选中态：暖面 + 左侧墨色竖线。竖线用伪元素做，切换时高度从 0 长出来 */
+.sidebar-room-row-active {
+  background: var(--color-oat-warm);
+}
+
+.sidebar-room-row::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: 2px;
+  height: 0;
+  background: var(--ink-primary);
+  border-radius: var(--radius-pill);
+  transform: translateY(-50%);
+  transition: height var(--transition-normal);
+}
+
+.sidebar-room-row-active::before {
+  height: 60%;
+}
+
+.sidebar-room-item {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  text-align: left;
+  font-family: var(--font-sans);
+  font-size: var(--ui-lg);
+  letter-spacing: var(--ui-tracking);
+  color: var(--ink-secondary);
+  transition: color var(--transition-fast);
+}
+
 .sidebar-room-item-active {
-  background: var(--color-accent-soft);
-  color: var(--color-accent);
-  font-weight: var(--font-weight-medium);
+  color: var(--ink-primary);
+  font-weight: var(--font-weight-semibold);
 }
 
 .sidebar-room-name {
+  flex: 1;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* ---- 未读徽标：唯一允许 spring 曲线的地方 ---- */
+
+.sidebar-room-badge {
+  flex-shrink: 0;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: var(--radius-pill);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--color-badge-unread-bg);
+  color: var(--color-badge-unread-text);
+  font-family: var(--font-sans);
+  font-size: var(--ui-xs);
+  font-weight: var(--font-weight-semibold);
+  animation: cm-badge-in var(--dur-slow) var(--ease-spring) both;
+}
+
+/* 有人 @ 你才配得上 Clay */
+.sidebar-room-badge-mention {
+  background: var(--color-clay);
+  color: var(--ink-on-clay);
+}
+
+/* ---- 行内操作按钮：默认隐身，hover 或选中才出现 ---- */
+
+.sidebar-room-members-btn,
+.sidebar-room-menu-btn {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  margin-right: 2px;
+  border-radius: var(--radius-sm);
+  font-size: var(--ui-md);
+  line-height: 1;
+  color: var(--ink-tertiary);
+  opacity: 0;
+  transition: opacity var(--transition-fast), background var(--transition-fast), color var(--transition-fast);
+}
+
+.sidebar-room-row:hover .sidebar-room-members-btn,
+.sidebar-room-row:hover .sidebar-room-menu-btn,
+.sidebar-room-row-active .sidebar-room-members-btn,
+.sidebar-room-row-active .sidebar-room-menu-btn,
+.sidebar-room-menu-open .sidebar-room-menu-btn {
+  opacity: 1;
+}
+
+.sidebar-room-members-btn:hover,
+.sidebar-room-menu-btn:hover {
+  background: var(--surface-raised);
+  color: var(--ink-primary);
+}
+
+.sidebar-room-menu-wrap {
+  position: relative;
+}
+
+.sidebar-room-menu {
+  position: absolute;
+  right: 0;
+  top: calc(100% + var(--space-1));
+  min-width: 10rem;
+  background: var(--surface-raised);
+  border: 1px solid var(--rule-hairline);
+  border-radius: var(--radius-outline-btn);
+  padding: var(--space-1);
+  z-index: var(--z-dropdown);
+  animation: cm-pop-in var(--dur-fast) var(--ease-out) both;
+  transform-origin: top right;
+}
+
+.sidebar-room-menu-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-sm);
+  text-align: left;
+  font-family: var(--font-sans);
+  font-size: var(--ui-md);
+  color: var(--ink-primary);
+  transition: background var(--transition-fast);
+}
+
+.sidebar-room-menu-item:hover {
+  background: var(--color-oat-warm);
+}
+
+.sidebar-room-menu-item-danger {
+  color: var(--state-error);
+}
+
+.sidebar-room-menu-item-danger:hover {
+  background: var(--state-error-surface);
+}
+
+/* ---- 删除确认弹层 ---- */
+
+.sidebar-delete-overlay {
+  position: fixed;
+  inset: 0;
+  background: var(--color-overlay);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-6);
+  z-index: var(--z-modal);
+  animation: cm-fade-in var(--dur-normal) var(--ease-out) both;
+}
+
+.sidebar-delete-panel {
+  width: min(26rem, 100%);
+  background: var(--surface-raised);
+  border: 1px solid var(--rule-hairline);
+  border-radius: var(--radius-card);
+  padding: var(--space-6);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  animation: cm-pop-in var(--dur-normal) var(--ease-out) both;
+}
+
+.sidebar-delete-title {
+  font-family: var(--font-serif);
+  font-size: var(--text-subtitle);
+  color: var(--ink-primary);
+}
+
+.sidebar-delete-body {
+  font-family: var(--font-serif);
+  font-size: var(--text-body-sm);
+  line-height: var(--line-height-normal);
+  color: var(--ink-secondary);
+}
+
+.sidebar-delete-error {
+  font-family: var(--font-sans);
+  font-size: var(--ui-md);
+  color: var(--state-error);
+}
+
+.sidebar-delete-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+
+.sidebar-delete-cancel {
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--radius-outline-btn);
+  padding: var(--space-2) var(--space-4);
+  font-family: var(--font-sans);
+  font-size: var(--ui-md);
+  color: var(--ink-secondary);
+  transition: background var(--transition-fast), color var(--transition-fast);
+}
+
+.sidebar-delete-cancel:hover:not(:disabled) {
+  background: var(--color-oat-warm);
+  color: var(--ink-primary);
+}
+
+/* 删除是破坏性的，但不是"最重要的主行动"——不给 Clay，给墨色实心 */
+.sidebar-delete-confirm {
+  border-radius: var(--radius-fill-btn);
+  padding: var(--space-2) var(--space-4);
+  background: var(--color-slate-dark);
+  color: var(--ink-inverted);
+  font-family: var(--font-sans);
+  font-size: var(--ui-md);
+  transition: opacity var(--transition-fast), transform var(--transition-fast);
+}
+
+.sidebar-delete-confirm:hover:not(:disabled) {
+  opacity: 0.86;
+}
+
+.sidebar-delete-confirm:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.sidebar-delete-confirm:disabled,
+.sidebar-delete-cancel:disabled {
+  opacity: 0.55;
 }

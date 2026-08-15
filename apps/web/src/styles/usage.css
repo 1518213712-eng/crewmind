@@ -1,0 +1,590 @@
+/*
+ * 用量视图 —— shared by the member-facing overlay (`.ud-*`) and the admin
+ * console page. The overlay chrome is here too, because it exists only to host
+ * this view.
+ *
+ * Built on panelKit.css; nothing below redefines a button, card or field.
+ */
+
+/* ==========================================================================
+ * 1. Member-facing overlay
+ * ========================================================================== */
+
+.ud-overlay {
+  position: fixed;
+  inset: 0;
+  background: var(--color-overlay);
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 6vh var(--space-6) var(--space-6);
+  z-index: var(--z-modal);
+  animation: cm-fade-in var(--dur-normal) var(--ease-out) both;
+}
+
+.ud-panel {
+  width: min(58rem, 100%);
+  max-height: 88vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--surface-raised);
+  border: 1px solid var(--rule-hairline);
+  border-radius: var(--radius-card);
+  overflow: hidden;
+  animation: cm-pop-in var(--dur-normal) var(--ease-out) both;
+}
+
+.ud-header {
+  flex-shrink: 0;
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-4);
+  padding: var(--space-5) var(--space-6);
+  border-bottom: 1px solid var(--rule-hairline);
+}
+
+.ud-heading {
+  flex: 1;
+  min-width: 0;
+}
+
+.ud-title {
+  font-family: var(--font-serif);
+  font-size: var(--text-title);
+  color: var(--ink-primary);
+}
+
+.ud-lede {
+  margin-top: var(--space-1);
+  font-family: var(--font-serif);
+  font-size: var(--text-body-sm);
+  line-height: var(--line-height-normal);
+  color: var(--ink-secondary);
+}
+
+.ud-close {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-sm);
+  color: var(--ink-tertiary);
+  transition: background var(--transition-fast), color var(--transition-fast);
+}
+
+.ud-close:hover {
+  background: var(--color-oat-warm);
+  color: var(--ink-primary);
+}
+
+.ud-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  /* 画布色，让里面的卡片仍然是"抬起"的那一层 */
+  background: var(--surface-canvas);
+  padding: var(--space-5) var(--space-6) var(--space-7);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+/*
+ * The scroll container is itself the flex column, so its children would
+ * otherwise be squeezed to fit the viewport instead of overflowing it — the
+ * quota card and the calendar collapse to a hairline. Cards keep their own
+ * height and the container scrolls.
+ */
+.ud-body > * {
+  flex-shrink: 0;
+}
+
+/* ==========================================================================
+ * 2. Provider quota
+ * ========================================================================== */
+
+.ac-quota-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.ac-quota-row {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4) 0;
+  border-bottom: 1px solid var(--rule-hairline);
+}
+
+.ac-quota-row:last-child {
+  border-bottom: none;
+  padding-bottom: 0;
+}
+
+.ac-quota-row:first-child {
+  padding-top: 0;
+}
+
+.ac-quota-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+}
+
+.ac-quota-name {
+  font-family: var(--font-sans);
+  font-size: var(--ui-lg);
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: var(--ui-tracking);
+  color: var(--ink-primary);
+}
+
+.ac-quota-used {
+  margin-left: auto;
+  font-family: var(--font-sans);
+  font-size: var(--ui-sm);
+  color: var(--ink-tertiary);
+}
+
+.ac-quota-windows {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
+  gap: var(--space-4);
+}
+
+.ac-quota-window {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.ac-quota-window-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.ac-quota-window-label {
+  font-family: var(--font-sans);
+  font-size: var(--ui-md);
+  color: var(--ink-secondary);
+}
+
+.ac-quota-window-pct {
+  font-family: var(--font-mono);
+  font-size: var(--ui-sm);
+  color: var(--ink-primary);
+}
+
+.ac-quota-window-reset {
+  font-family: var(--font-sans);
+  font-size: var(--ui-xs);
+  color: var(--ink-tertiary);
+}
+
+.ac-quota-balance {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  font-family: var(--font-sans);
+  font-size: var(--ui-md);
+  color: var(--ink-secondary);
+}
+
+.ac-quota-balance-amount {
+  font-family: var(--font-mono);
+  font-size: var(--text-subtitle);
+  font-weight: var(--font-weight-normal);
+  color: var(--ink-primary);
+}
+
+.ac-quota-note {
+  font-family: var(--font-sans);
+  font-size: var(--ui-sm);
+  line-height: 1.5;
+  color: var(--ink-tertiary);
+}
+
+/* ==========================================================================
+ * 3. Heat map
+ * ==========================================================================
+ *
+ * The ramp is a warm data gradient: parchment -> oat -> clay. Clay is legal
+ * here because these squares ARE the data — the rule it lives under bans clay
+ * as decoration, and a heat scale is the opposite of decoration. Level 2 is the
+ * one bespoke value in the whole stylesheet: the midpoint between oat (#e3dacc)
+ * and clay (#d97757), which has no palette primitive of its own. It is declared
+ * once, here, so no rule below carries a bare literal.
+ */
+
+.ac-heatmap {
+  --heat-1: var(--color-oat-warm);
+  --heat-2: #dea891;
+  --heat-3: var(--color-clay);
+  --heat-4: var(--color-clay-deep);
+
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.ac-heatmap-controls {
+  display: flex;
+  min-width: 0;
+}
+
+/* 供应商很多时切换器会变长 —— 让它自己横滚，绝不推宽页面 */
+.ac-heatmap-tabs {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  padding-bottom: var(--space-1);
+}
+
+.ac-heatmap-select {
+  width: auto;
+  max-width: 100%;
+}
+
+.ac-heatmap-grid-wrap {
+  position: relative;
+  min-width: 0;
+}
+
+.ac-heatmap-months {
+  display: flex;
+  margin-bottom: var(--space-1);
+}
+
+.ac-heatmap-month {
+  flex-shrink: 0;
+  font-family: var(--font-sans);
+  font-size: var(--ui-xs);
+  color: var(--ink-tertiary);
+  white-space: nowrap;
+  overflow: visible;
+}
+
+.ac-heatmap-body {
+  display: flex;
+  align-items: flex-start;
+  min-width: 0;
+}
+
+.ac-heatmap-gutter {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.ac-heatmap-weekday {
+  font-family: var(--font-sans);
+  font-size: var(--ui-xs);
+  color: var(--ink-tertiary);
+}
+
+.ac-heatmap-grid {
+  display: flex;
+  min-width: 0;
+}
+
+.ac-heatmap-col {
+  display: flex;
+  flex-direction: column;
+}
+
+.ac-heat-cell {
+  flex-shrink: 0;
+  border-radius: 3px;
+  border: 1px solid transparent;
+}
+
+/* 零用量 = 空格：只有一圈发丝线，不上色 */
+.ac-heat-l0 {
+  background: transparent;
+  border-color: var(--rule-hairline);
+}
+
+.ac-heat-l1 {
+  background: var(--heat-1);
+}
+
+.ac-heat-l2 {
+  background: var(--heat-2);
+}
+
+.ac-heat-l3 {
+  background: var(--heat-3);
+}
+
+.ac-heat-l4 {
+  background: var(--heat-4);
+}
+
+/* 未来的日子：占位但不画，保住最后一列的形状 */
+.ac-heat-cell-future {
+  background: transparent;
+  border-color: transparent;
+}
+
+.ac-heat-tip {
+  position: absolute;
+  z-index: var(--z-dropdown);
+  transform: translate(-50%, calc(-100% - 8px));
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 9rem;
+  padding: var(--space-2) var(--space-3);
+  background: var(--surface-inverted);
+  border: 1px solid var(--rule-inverted);
+  border-radius: var(--radius-outline-btn);
+  animation: cm-fade-in var(--dur-fast) var(--ease-out) both;
+}
+
+.ac-heat-tip-date {
+  font-family: var(--font-sans);
+  font-size: var(--ui-xs);
+  color: var(--color-cloud-medium);
+  white-space: nowrap;
+}
+
+.ac-heat-tip-main {
+  font-family: var(--font-sans);
+  font-size: var(--ui-md);
+  font-weight: var(--font-weight-semibold);
+  color: var(--ink-inverted);
+  white-space: nowrap;
+}
+
+.ac-heat-tip-meta {
+  font-family: var(--font-sans);
+  font-size: var(--ui-xs);
+  color: var(--color-cloud-medium);
+  white-space: nowrap;
+}
+
+/* 深色小浮层里的成本文字要跟着反转 */
+.ac-heat-tip .ac-cost {
+  font-size: var(--ui-xs);
+  color: var(--ink-inverted);
+}
+
+.ac-heat-tip .ac-cost-plan {
+  color: var(--color-cloud-medium);
+  border-bottom-color: var(--rule-inverted);
+}
+
+.ac-heatmap-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+.ac-heatmap-summary,
+.ac-heatmap-legend {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-family: var(--font-sans);
+  font-size: var(--ui-xs);
+  color: var(--ink-tertiary);
+}
+
+.ac-heat-swatch {
+  width: 11px;
+  height: 11px;
+}
+
+/* ==========================================================================
+ * 4. Buckets
+ * ========================================================================== */
+
+.ac-bucket-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(19rem, 1fr));
+  gap: var(--space-5);
+}
+
+.ac-bucket-card {
+  background: var(--surface-raised);
+  border: 1px solid var(--rule-hairline);
+  border-radius: var(--radius-card);
+  padding: var(--space-5);
+  min-width: 0;
+  animation: cm-enter-up var(--dur-slow) var(--ease-out) both;
+}
+
+.ac-bucket-title {
+  font-family: var(--font-serif);
+  font-size: var(--text-subtitle);
+  color: var(--ink-primary);
+  padding-bottom: var(--space-3);
+  border-bottom: 1px solid var(--rule-hairline);
+}
+
+.ac-bucket-empty {
+  padding-top: var(--space-4);
+  font-family: var(--font-sans);
+  font-size: var(--ui-md);
+  color: var(--ink-tertiary);
+}
+
+.ac-bucket-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.ac-bucket-row {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3) 0;
+  border-bottom: 1px solid var(--rule-hairline);
+}
+
+.ac-bucket-row:last-child {
+  border-bottom: none;
+  padding-bottom: 0;
+}
+
+.ac-bucket-row-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.ac-bucket-label {
+  min-width: 0;
+  font-family: var(--font-sans);
+  font-size: var(--ui-md);
+  color: var(--ink-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ac-bucket-tokens {
+  flex-shrink: 0;
+  font-family: var(--font-mono);
+  font-size: var(--ui-sm);
+  color: var(--ink-primary);
+}
+
+.ac-bucket-row-meta {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
+  font-family: var(--font-sans);
+  font-size: var(--ui-sm);
+  color: var(--ink-tertiary);
+}
+
+/* ==========================================================================
+ * 5. Budgets
+ * ========================================================================== */
+
+.ac-budget-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.ac-budget-row {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-4) 0;
+  border-bottom: 1px solid var(--rule-hairline);
+}
+
+.ac-budget-row:last-child {
+  border-bottom: none;
+  padding-bottom: 0;
+}
+
+.ac-budget-row:first-child {
+  padding-top: 0;
+}
+
+.ac-budget-top {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+}
+
+.ac-budget-label {
+  font-family: var(--font-sans);
+  font-size: var(--ui-lg);
+  color: var(--ink-primary);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.ac-budget-period {
+  font-family: var(--font-sans);
+  font-size: var(--ui-sm);
+  color: var(--ink-tertiary);
+}
+
+.ac-budget-top .ac-btn {
+  margin-left: auto;
+}
+
+.ac-budget-meta {
+  font-family: var(--font-mono);
+  font-size: var(--ui-sm);
+  color: var(--ink-secondary);
+}
+
+/* ==========================================================================
+ * 6. Narrow windows
+ * ========================================================================== */
+
+@media (max-width: 900px) {
+  .ud-overlay {
+    padding: 0;
+  }
+
+  .ud-panel {
+    width: 100%;
+    max-height: 100%;
+    height: 100%;
+    border: none;
+    border-radius: 0;
+  }
+
+  .ud-header,
+  .ud-body {
+    padding-left: var(--space-4);
+    padding-right: var(--space-4);
+  }
+
+  .ud-title {
+    font-size: var(--text-subtitle);
+  }
+
+  .ac-bucket-grid {
+    grid-template-columns: 1fr;
+    gap: var(--space-4);
+  }
+
+  .ac-bucket-card {
+    padding: var(--space-4);
+  }
+
+  .ac-quota-used {
+    margin-left: 0;
+    width: 100%;
+  }
+}

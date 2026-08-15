@@ -1,9 +1,75 @@
+/*
+ * 应用外壳：侧栏 + 主区。
+ * 侧栏底部是全站唯一一处深色反转面（#141413）——「工具」与「对话」的分界。
+ */
+
 .app-shell {
   height: 100%;
   display: flex;
   position: relative;
-  background: var(--color-bg);
+  background: var(--surface-canvas);
 }
+
+.sidebar-wrap {
+  flex-shrink: 0;
+  width: var(--layout-sidebar-width);
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-right: 1px solid var(--rule-hairline);
+  background: var(--surface-canvas);
+}
+
+.sidebar-wrap-rooms {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* ---- 深色收尾带 ---- */
+
+.sidebar-tools {
+  flex-shrink: 0;
+  background: var(--surface-inverted);
+  padding: var(--space-2);
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.sidebar-tool-btn {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-outline-btn);
+  font-family: var(--font-sans);
+  font-size: var(--ui-md);
+  letter-spacing: var(--ui-tracking);
+  color: var(--color-cloud-medium);
+  text-align: left;
+  transition: background var(--transition-fast), color var(--transition-fast);
+}
+
+.sidebar-tool-btn:hover {
+  background: var(--rule-inverted);
+  color: var(--ink-inverted);
+}
+
+.sidebar-tool-kbd {
+  margin-left: auto;
+  font-family: var(--font-sans);
+  font-size: var(--ui-xs);
+  color: var(--color-cloud-dark);
+  border: 1px solid var(--rule-inverted);
+  border-radius: var(--radius-sm);
+  padding: 0 4px;
+}
+
+/* ---- 主区 ---- */
 
 .app-main {
   flex: 1;
@@ -13,25 +79,54 @@
   height: 100%;
 }
 
+/* ---- 空态：一张博物插画 + 衬线大标题 ---- */
+
 .app-empty {
   flex: 1;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: var(--space-2);
-  color: var(--color-text-tertiary);
+  gap: var(--space-3);
+  padding: var(--space-8) var(--space-6);
+  text-align: center;
+  animation: cm-enter-up var(--dur-slow) var(--ease-out) both;
+}
+
+.app-empty-figure {
+  margin: 0 0 var(--space-4);
+  width: min(30rem, 100%);
+}
+
+.app-empty-plate {
+  display: block;
+  width: 100%;
+  border-radius: var(--radius-card);
+  border: 1px solid var(--rule-hairline);
 }
 
 .app-empty-title {
-  font-size: var(--font-size-lg);
-  font-weight: var(--font-weight-medium);
-  color: var(--color-text-secondary);
+  font-family: var(--font-serif);
+  font-size: var(--text-display);
+  color: var(--ink-primary);
 }
 
 .app-empty-subtitle {
-  font-size: var(--font-size-sm);
+  max-width: 32rem;
+  font-family: var(--font-serif);
+  font-size: var(--text-body-sm);
+  line-height: var(--line-height-normal);
+  color: var(--ink-secondary);
 }
+
+.app-empty-subtitle code {
+  font-size: 0.9em;
+  background: var(--color-oat-warm);
+  padding: 1px 5px;
+  border-radius: var(--radius-sm);
+}
+
+/* ---- 错误横幅 ---- */
 
 .error-banner {
   position: absolute;
@@ -41,21 +136,45 @@
   display: flex;
   align-items: center;
   gap: var(--space-3);
-  background: var(--color-status-error-bg);
-  color: var(--color-status-error);
-  border: 1px solid var(--color-status-error);
-  border-radius: var(--radius-md);
-  padding: var(--space-2) var(--space-4);
-  font-size: var(--font-size-sm);
-  box-shadow: var(--shadow-md);
-  z-index: 50;
+  background: var(--surface-inverted);
+  color: var(--ink-inverted);
+  border: 1px solid var(--rule-inverted);
+  border-radius: var(--radius-outline-btn);
+  padding: var(--space-3) var(--space-4);
+  font-family: var(--font-sans);
+  font-size: var(--ui-md);
+  max-width: min(40rem, calc(100vw - var(--space-8)));
+  z-index: var(--z-toast);
+  animation: cm-enter-up var(--dur-slow) var(--ease-out) both;
 }
 
 .error-banner-close {
-  background: none;
-  border: none;
-  color: inherit;
-  font-size: var(--font-size-lg);
-  line-height: 1;
-  padding: 0;
+  display: flex;
+  align-items: center;
+  color: var(--color-cloud-medium);
+  transition: color var(--transition-fast);
+}
+
+.error-banner-close:hover {
+  color: var(--ink-inverted);
+}
+
+/* ---- 窄窗口：侧栏收窄，不允许横向溢出 ---- */
+
+@media (max-width: 900px) {
+  .sidebar-wrap {
+    width: 200px;
+  }
+
+  .app-empty {
+    padding: var(--space-6) var(--space-4);
+  }
+
+  .app-empty-figure {
+    width: min(22rem, 100%);
+  }
+
+  .app-empty-title {
+    font-size: var(--text-title);
+  }
 }

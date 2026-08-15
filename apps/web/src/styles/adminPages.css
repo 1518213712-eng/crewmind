@@ -1,0 +1,215 @@
+/*
+ * Pieces that belong to exactly one admin page. Everything reusable is in
+ * panelKit.css; the usage view (heat map, buckets, budgets, quota) is in
+ * usage.css.
+ */
+
+/* ==========================================================================
+ * 模型供给：the baseUrl-per-wire explainer
+ * ==========================================================================
+ *
+ * The two wire formats disagree about whether the base URL includes the
+ * version segment, and pasting the wrong form fails as a 404 that reads like a
+ * bad key. So the rule gets a whole block rather than a line of grey hint text,
+ * and the live preview underneath shows the URL that will actually be called.
+ */
+
+.ac-wire-table {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
+  gap: 1px;
+  background: var(--rule-hairline);
+  border: 1px solid var(--rule-hairline);
+  border-radius: var(--radius-outline-btn);
+  overflow: hidden;
+}
+
+.ac-wire-rule {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-3) var(--space-4);
+  background: var(--surface-raised);
+}
+
+/* 当前选中的那一种：manilla 特写底，一眼看出"现在按这条规则填" */
+.ac-wire-rule-active {
+  background: var(--surface-feature);
+}
+
+.ac-wire-name {
+  font-family: var(--font-sans);
+  font-size: var(--ui-xs);
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: var(--ui-tracking-wide);
+  text-transform: uppercase;
+  color: var(--ink-tertiary);
+}
+
+.ac-wire-rule-active .ac-wire-name {
+  color: var(--ink-primary);
+}
+
+.ac-wire-text {
+  font-family: var(--font-serif);
+  font-size: var(--text-body-sm);
+  color: var(--ink-primary);
+}
+
+.ac-wire-example {
+  color: var(--ink-secondary);
+  overflow-wrap: anywhere;
+}
+
+.ac-wire-suffix {
+  font-family: var(--font-sans);
+  font-size: var(--ui-xs);
+  color: var(--ink-tertiary);
+}
+
+.ac-url-preview {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+.ac-url-preview-muted {
+  color: var(--ink-tertiary);
+}
+
+.ac-url-suffix {
+  color: var(--ink-tertiary);
+}
+
+.ac-url-preview-warn .ac-url-warn-text {
+  display: block;
+  font-style: normal;
+  font-family: var(--font-sans);
+  color: var(--state-error);
+}
+
+/* ---- 预设卡片 ---- */
+
+.ac-preset-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr));
+  gap: var(--space-2);
+}
+
+.ac-preset {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: var(--space-3);
+  border: 1px solid var(--rule-hairline);
+  border-radius: var(--radius-outline-btn);
+  background: transparent;
+  text-align: left;
+  transition: background var(--transition-fast), border-color var(--transition-fast);
+}
+
+.ac-preset:hover {
+  background: var(--color-oat-warm);
+  border-color: var(--rule-strong);
+}
+
+.ac-preset-selected,
+.ac-preset-selected:hover {
+  background: var(--surface-feature);
+  border-color: var(--ink-primary);
+}
+
+.ac-preset-name {
+  font-family: var(--font-sans);
+  font-size: var(--ui-md);
+  font-weight: var(--font-weight-medium);
+  color: var(--ink-primary);
+}
+
+.ac-preset-kind {
+  font-family: var(--font-sans);
+  font-size: var(--ui-xs);
+  letter-spacing: var(--ui-tracking-wide);
+  text-transform: uppercase;
+  color: var(--ink-tertiary);
+}
+
+/* ==========================================================================
+ * 工作准则：the editor
+ * ========================================================================== */
+
+.ac-principles-textarea {
+  width: 100%;
+  min-height: var(--layout-principles-textarea-height);
+  resize: vertical;
+  border: 1px solid var(--rule-hairline);
+  border-radius: var(--radius-field);
+  background: var(--surface-canvas);
+  padding: var(--space-4);
+  /* 这是要读的正文，不是一段配置 —— 用衬线 */
+  font-family: var(--font-serif);
+  font-size: var(--text-body-sm);
+  line-height: var(--line-height-normal);
+  color: var(--ink-primary);
+  outline: none;
+  transition: border-color var(--transition-normal);
+}
+
+.ac-principles-textarea:focus {
+  border-color: var(--rule-strong);
+}
+
+.ac-principles-foot {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+}
+
+.ac-principles-foot-spacer {
+  flex: 1;
+}
+
+.ac-principles-count {
+  font-family: var(--font-mono);
+  font-size: var(--ui-sm);
+  color: var(--ink-tertiary);
+}
+
+.ac-principles-count-over {
+  color: var(--state-error);
+}
+
+.ac-principles-saved {
+  font-family: var(--font-sans);
+  font-size: var(--ui-sm);
+  color: var(--ink-secondary);
+  animation: cm-fade-in var(--dur-normal) var(--ease-out) both;
+}
+
+/* ==========================================================================
+ * 工作习惯
+ * ========================================================================== */
+
+/* 习惯描述是人话，不是控件文案 */
+.ac-habit-pattern {
+  font-family: var(--font-serif);
+  font-size: var(--text-body-sm);
+  font-weight: var(--font-weight-normal);
+  line-height: var(--line-height-normal);
+}
+
+/* ==========================================================================
+ * Narrow windows
+ * ========================================================================== */
+
+@media (max-width: 900px) {
+  .ac-wire-table,
+  .ac-preset-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .ac-principles-foot-spacer {
+    display: none;
+  }
+}

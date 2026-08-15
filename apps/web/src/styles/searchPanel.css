@@ -1,0 +1,351 @@
+/*
+ * 统一搜索（⌘K）浮层。
+ * 形态遵循全站弹层规范：24px 圆角、发丝线边框、淡入 + 2% 缩放进场、无阴影。
+ */
+
+.sp-overlay {
+  position: fixed;
+  inset: 0;
+  background: var(--color-overlay);
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  padding: 12vh var(--space-6) var(--space-6);
+  z-index: var(--z-modal);
+  animation: cm-fade-in var(--dur-normal) var(--ease-out) both;
+}
+
+.sp-panel {
+  width: min(var(--layout-search-panel-width), 100%);
+  max-height: 70vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--surface-raised);
+  border: 1px solid var(--rule-hairline);
+  border-radius: var(--radius-card);
+  overflow: hidden;
+  animation: cm-pop-in var(--dur-normal) var(--ease-out) both;
+}
+
+/* ---- 搜索行 ---- */
+
+.sp-search-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-4) var(--space-5);
+  border-bottom: 1px solid var(--rule-hairline);
+}
+
+.sp-search-icon {
+  flex-shrink: 0;
+  display: flex;
+  color: var(--ink-tertiary);
+  font-size: var(--ui-lg);
+}
+
+.sp-input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  outline: none;
+  background: transparent;
+  /* 搜索的是内容，所以用衬线 —— 和搜到的东西长一个样 */
+  font-family: var(--font-serif);
+  font-size: var(--text-subtitle);
+  color: var(--ink-primary);
+}
+
+.sp-input::placeholder {
+  color: var(--ink-tertiary);
+}
+
+.sp-close {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: var(--radius-sm);
+  font-size: var(--ui-lg);
+  color: var(--ink-tertiary);
+  transition: background var(--transition-fast), color var(--transition-fast);
+}
+
+.sp-close:hover {
+  background: var(--color-oat-warm);
+  color: var(--ink-primary);
+}
+
+/* ---- 过滤器：描边按钮，选中变墨色实心 ---- */
+
+.sp-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-5);
+  border-bottom: 1px solid var(--rule-hairline);
+}
+
+.sp-filter-btn {
+  border: 1px solid var(--rule-hairline);
+  border-radius: var(--radius-outline-btn);
+  padding: 2px var(--space-3);
+  font-family: var(--font-sans);
+  font-size: var(--ui-sm);
+  letter-spacing: var(--ui-tracking);
+  color: var(--ink-secondary);
+  transition: background var(--transition-fast), color var(--transition-fast), border-color var(--transition-fast);
+}
+
+.sp-filter-btn:hover {
+  background: var(--color-oat-warm);
+  color: var(--ink-primary);
+}
+
+.sp-filter-btn-active {
+  background: var(--color-slate-dark);
+  border-color: var(--color-slate-dark);
+  color: var(--ink-inverted);
+}
+
+.sp-filter-btn-active:hover {
+  background: var(--color-slate-medium);
+  color: var(--ink-inverted);
+}
+
+/* ---- 结果 ---- */
+
+.sp-results {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--space-2);
+}
+
+.sp-result {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  width: 100%;
+  padding: var(--space-3);
+  border-radius: var(--radius-outline-btn);
+  border-left: 2px solid transparent;
+  text-align: left;
+  transition: background var(--transition-fast), border-color var(--transition-fast);
+}
+
+.sp-result:hover {
+  background: var(--color-bg-hover);
+}
+
+.sp-result-active {
+  background: var(--color-oat-warm);
+  border-left-color: var(--ink-primary);
+}
+
+.sp-result-icon {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  font-size: var(--ui-lg);
+  line-height: 1.4;
+  color: var(--ink-secondary);
+}
+
+/*
+ * 成员命中：agent 用它自己的博物版画肖像，人类用姓名首字的暖底字母牌 ——
+ * 和聊天区、同事栏是同一套"人 / 非人"区分（DESIGN.md §8）。
+ */
+.sp-result-avatar {
+  width: 26px;
+  height: 26px;
+  border-radius: var(--radius-pill);
+  object-fit: cover;
+  transform: scale(1.04);
+  border: 1px solid var(--rule-hairline);
+  background: var(--color-oat-warm);
+}
+
+.sp-result-initial {
+  width: 26px;
+  height: 26px;
+  border-radius: var(--radius-pill);
+  background: var(--color-oat-warm);
+  border: 1px solid var(--rule-hairline);
+  color: var(--ink-primary);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-serif);
+  font-size: var(--ui-md);
+}
+
+/* ---- 分区：群聊 / 成员 / 消息 / 任务 / 文件 / 群知识 ---- */
+
+.sp-section {
+  padding-bottom: var(--space-2);
+  border-bottom: 1px solid var(--rule-hairline);
+}
+
+.sp-section:last-child {
+  border-bottom: none;
+  padding-bottom: 0;
+}
+
+.sp-section-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-3) var(--space-1);
+}
+
+.sp-section-label {
+  color: var(--ink-tertiary);
+}
+
+.sp-section-count {
+  font-family: var(--font-sans);
+  font-size: var(--ui-sm);
+  letter-spacing: var(--ui-tracking);
+  color: var(--ink-tertiary);
+}
+
+/* 成员命中标题后的小标记：直角徽标，无衬线 */
+.sp-result-tag {
+  margin-left: var(--space-2);
+  padding: 1px var(--space-2);
+  border-radius: var(--radius-badge);
+  background: var(--surface-sunken);
+  color: var(--ink-secondary);
+  font-family: var(--font-sans);
+  font-size: var(--ui-xs);
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: var(--ui-tracking-wide);
+  white-space: nowrap;
+}
+
+.sp-result-body {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.sp-result-title {
+  font-family: var(--font-serif);
+  font-size: var(--text-body-sm);
+  color: var(--ink-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sp-result-snippet {
+  font-family: var(--font-serif);
+  font-size: var(--text-body-sm);
+  color: var(--ink-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sp-result-meta {
+  font-family: var(--font-sans);
+  font-size: var(--ui-sm);
+  color: var(--ink-tertiary);
+}
+
+/* 命中高亮：manilla 底纸，不是荧光笔 */
+.sp-mark {
+  background: var(--color-manilla);
+  color: var(--ink-primary);
+  border-radius: 2px;
+  padding: 0 1px;
+}
+
+/* ---- 无结果：一张放大镜与蕨叶的博物插画 ---- */
+
+.sp-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: var(--space-2);
+  padding: var(--space-5) var(--space-5) var(--space-6);
+  animation: cm-enter-up var(--dur-slow) var(--ease-out) both;
+}
+
+.sp-empty-plate {
+  width: min(18rem, 80%);
+  border-radius: var(--radius-outline-btn);
+  border: 1px solid var(--rule-hairline);
+  margin-bottom: var(--space-2);
+}
+
+.sp-empty-title {
+  font-family: var(--font-serif);
+  font-size: var(--text-subtitle);
+  color: var(--ink-primary);
+}
+
+.sp-empty-body {
+  font-family: var(--font-serif);
+  font-size: var(--text-body-sm);
+  color: var(--ink-secondary);
+}
+
+/* ---- 骨架屏：替代"搜索中…"文字 ---- */
+
+.sp-skeletons {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding: var(--space-4) var(--space-3);
+}
+
+.sp-skeleton-row {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.sp-skeleton-line {
+  display: block;
+  height: 10px;
+  width: 100%;
+}
+
+.sp-skeleton-line-title {
+  width: 42%;
+  height: 12px;
+}
+
+.sp-hint,
+.sp-error {
+  padding: var(--space-5);
+  text-align: center;
+  font-family: var(--font-sans);
+  font-size: var(--ui-md);
+  color: var(--ink-tertiary);
+}
+
+.sp-error {
+  color: var(--state-error);
+}
+
+/* 侧栏那颗 ⌘K 键帽（历史类名，深色带里仍在用） */
+.sidebar-search-kbd {
+  margin-left: auto;
+  font-family: var(--font-sans);
+  font-size: var(--ui-xs);
+  color: var(--color-cloud-dark);
+  border: 1px solid var(--rule-inverted);
+  border-radius: var(--radius-sm);
+  padding: 0 4px;
+}

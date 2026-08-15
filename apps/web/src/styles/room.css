@@ -1,61 +1,133 @@
+/*
+ * 房间外壳：顶部一条发丝线的页眉 + 聊天主体。
+ * 页眉不用独立底色 —— 它和画布同色，只靠一条发丝线分开，像书页的书眉。
+ */
+
 .room-view {
   height: 100%;
   display: flex;
   flex-direction: column;
   min-width: 0;
+  background: var(--surface-canvas);
 }
 
 .room-header {
-  height: var(--layout-header-height);
+  min-height: var(--layout-header-height);
   flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 var(--space-5);
-  border-bottom: 1px solid var(--color-border);
-  background: var(--color-bg-elevated);
+  gap: var(--space-4);
+  padding: var(--space-3) var(--space-6);
+  border-bottom: 1px solid var(--rule-hairline);
+  background: var(--surface-canvas);
 }
 
 .room-header-title {
   display: flex;
   align-items: baseline;
-  gap: var(--space-3);
+  gap: var(--space-4);
   min-width: 0;
 }
 
+/* 房间名是衬线标题 —— 出版物的书眉 */
 .room-header-name {
-  font-size: var(--font-size-lg);
-  font-weight: var(--font-weight-semibold);
-  color: var(--color-text-primary);
+  font-family: var(--font-serif);
+  font-size: var(--text-title);
+  font-weight: var(--font-weight-normal);
+  color: var(--ink-primary);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.room-header-presence {
-  font-size: var(--font-size-xs);
-  color: var(--color-text-tertiary);
+/* 元信息是无衬线小字 */
+.room-header-meta {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-shrink: 0;
+  font-family: var(--font-sans);
+  font-size: var(--ui-sm);
+  letter-spacing: var(--ui-tracking);
+  color: var(--ink-tertiary);
+  white-space: nowrap;
+}
+
+.room-header-dot {
+  width: 3px;
+  height: 3px;
+  border-radius: var(--radius-pill);
+  background: var(--color-cloud-medium);
+}
+
+/* 运行中是唯一需要盯着的状态，但也只用墨色加粗，不动用 Clay */
+.room-header-running {
+  color: var(--ink-secondary);
+  font-weight: var(--font-weight-medium);
+}
+
+.room-header-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
   flex-shrink: 0;
 }
 
-.room-files-toggle {
-  border: 1px solid var(--color-border-strong);
-  background: var(--color-bg-elevated);
-  color: var(--color-text-secondary);
-  border-radius: var(--radius-md);
+/* 页眉动作：描边按钮，12px 圆角 */
+.room-header-btn {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  border: 1px solid var(--rule-strong);
+  background: transparent;
+  color: var(--ink-secondary);
+  border-radius: var(--radius-outline-btn);
   padding: var(--space-2) var(--space-4);
-  font-size: var(--font-size-sm);
-  transition: background var(--transition-fast), color var(--transition-fast), border-color var(--transition-fast);
+  font-family: var(--font-sans);
+  font-size: var(--ui-md);
+  letter-spacing: var(--ui-tracking);
+  white-space: nowrap;
+  transition: background var(--transition-fast), color var(--transition-fast), border-color var(--transition-fast),
+    transform var(--transition-fast);
 }
 
-.room-files-toggle:hover {
-  background: var(--color-bg-hover);
+.room-header-btn:hover {
+  background: var(--color-oat-warm);
+  color: var(--ink-primary);
 }
 
-.room-files-toggle-active {
-  background: var(--color-accent-soft);
-  color: var(--color-accent);
-  border-color: var(--color-accent);
+.room-header-btn:active {
+  transform: translateY(1px);
+}
+
+.room-header-btn-active {
+  background: var(--surface-feature);
+  color: var(--ink-primary);
+  border-color: var(--ink-primary);
+}
+
+/*
+ * 任务计数徽标：直角、无衬线、墨色实心 —— 它是计数不是通知，
+ * 不动用 Clay（Clay 只给"必须行动"的主按钮，见 DESIGN.md §1）。
+ */
+.room-task-wrap {
+  position: relative;
+  display: flex;
+}
+
+.room-task-count {
+  min-width: 18px;
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-badge);
+  background: var(--color-slate-dark);
+  color: var(--ink-inverted);
+  font-family: var(--font-sans);
+  font-size: var(--ui-xs);
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: var(--ui-tracking);
+  line-height: 16px;
+  text-align: center;
 }
 
 .room-body {
@@ -66,7 +138,38 @@
 
 .room-main {
   flex: 1;
-  min-width: 0;
+  /* 文件与预览面板同时打开时，聊天区仍然要可读 */
+  min-width: var(--layout-chat-min-width);
   display: flex;
   flex-direction: column;
+  min-height: 0;
+}
+
+/*
+ * 开着在线编辑器或文件预览时，阅读列的下限要让步。
+ *
+ * 算一遍最紧的那一档：视口 901px 时侧栏还是 264px，编辑器面板最窄 420px，
+ * 同事栏此时已整条退场（colleagueRail.css），留给聊天区的只有 217px。
+ * 阅读列若还咬住 360px 就必然把页面顶出横向滚动条 —— 而
+ * 「任何宽度下都不许横向溢出」是硬要求（DESIGN.md §9），
+ * 「聊天区舒服」只是偏好。所以这里让偏好先退。
+ */
+.room-body:has(.file-preview-pane) .room-main,
+.room-body:has(.office-editor-pane) .room-main {
+  min-width: 200px;
+}
+
+@media (max-width: 900px) {
+  .room-header {
+    padding: var(--space-3) var(--space-4);
+  }
+
+  .room-header-name {
+    font-size: var(--text-subtitle);
+  }
+
+  /* 窄窗口先牺牲在线人数这类元信息，保住房间名不被挤断 */
+  .room-header-meta {
+    display: none;
+  }
 }

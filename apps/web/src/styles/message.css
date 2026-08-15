@@ -1,110 +1,315 @@
+/*
+ * 时间线与消息形态 —— 复刻 claude.ai 的聊天形式，适配群聊。
+ *
+ * 核心是「居中内容列」：消息流限宽在 --layout-reading-column，居中于画布，
+ * 两侧留白呼吸。不是铺满宽度的窄卡片流。
+ */
+
 .timeline {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: var(--space-5) var(--space-6);
+  overflow-x: hidden;
+  padding: var(--space-6) var(--space-6) var(--space-4);
+  background: var(--surface-canvas);
+}
+
+.timeline-column {
+  width: 100%;
+  max-width: var(--layout-reading-column);
+  margin: 0 auto;
   display: flex;
   flex-direction: column;
-  gap: var(--space-4);
+  gap: var(--space-6);
 }
+
+/* ---- 日期分隔线：居中小字，随滚动粘顶 ---- */
+
+.timeline-day {
+  position: sticky;
+  top: calc(var(--space-6) * -1);
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-2) 0;
+  /* 粘顶时下面的消息要能从它底下穿过而不透出来 */
+  background: linear-gradient(var(--surface-canvas) 60%, transparent);
+  pointer-events: none;
+}
+
+.timeline-day-label {
+  font-family: var(--font-sans);
+  font-size: var(--ui-sm);
+  letter-spacing: var(--ui-tracking-wide);
+  color: var(--ink-tertiary);
+  background: var(--surface-canvas);
+  padding: 0 var(--space-3);
+  position: relative;
+}
+
+.timeline-day-label::before,
+.timeline-day-label::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  width: 40px;
+  height: 1px;
+  background: var(--rule-hairline);
+}
+
+.timeline-day-label::before {
+  right: 100%;
+}
+
+.timeline-day-label::after {
+  left: 100%;
+}
+
+/* ---- 空态 ---- */
 
 .timeline-empty {
   margin: auto;
-  color: var(--color-text-tertiary);
-  font-size: var(--font-size-sm);
-}
-
-.msg-row {
+  padding: var(--space-8) 0;
   display: flex;
-  justify-content: flex-start;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: var(--space-3);
+  max-width: 34rem;
+  animation: cm-enter-up var(--dur-slow) var(--ease-out) both;
 }
 
-.msg-row-own {
+.timeline-empty-plate {
+  width: 100%;
+  max-width: 22rem;
+  border-radius: var(--radius-card);
+  border: 1px solid var(--rule-hairline);
+  margin-bottom: var(--space-3);
+}
+
+.timeline-empty-title {
+  font-size: var(--text-display);
+  color: var(--ink-primary);
+}
+
+.timeline-empty-body {
+  font-size: var(--text-body-sm);
+  color: var(--ink-secondary);
+}
+
+.timeline-empty-body code {
+  font-size: 0.9em;
+  background: var(--color-oat-warm);
+  padding: 1px 5px;
+  border-radius: var(--radius-sm);
+}
+
+/* ====================================================================
+ * agent 消息：平铺在画布上，无气泡框
+ * ==================================================================== */
+
+.msg-agent {
+  display: flex;
+  gap: var(--space-4);
+  align-items: flex-start;
+}
+
+/* 合并组里的后续消息：贴紧上一条 */
+.msg-agent-cont,
+.msg-human-cont {
+  margin-top: calc(var(--space-6) * -1 + var(--space-2));
+}
+
+/* 头像列宽度固定，让合并组里的后续正文与首条严格对齐 */
+.msg-agent-gutter {
+  flex: 0 0 36px;
+  width: 36px;
+  display: flex;
+  justify-content: center;
+  padding-top: 2px;
+}
+
+.msg-avatar {
+  width: 36px;
+  height: 36px;
+  border-radius: var(--radius-pill);
+  object-fit: cover;
+  /* 版画勋章外圈还有一点羊皮纸留白，轻微放大让主体填满圆形 */
+  transform: scale(1.04);
+  border: 1px solid var(--rule-hairline);
+  background: var(--color-oat-warm);
+  user-select: none;
+}
+
+/* 人类没有版画头像，用姓名首字的字母牌 */
+.msg-avatar-initial {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transform: none;
+  font-family: var(--font-sans);
+  font-size: var(--ui-md);
+  font-weight: var(--font-weight-semibold);
+  color: var(--ink-secondary);
+  background: var(--color-oat-warm);
+}
+
+.msg-agent-main {
+  min-width: 0;
+  flex: 1;
+}
+
+.msg-meta {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  margin-bottom: var(--space-1);
+  font-family: var(--font-sans);
+  font-size: var(--ui-sm);
+  letter-spacing: var(--ui-tracking);
+}
+
+.msg-meta-name {
+  font-weight: var(--font-weight-semibold);
+  color: var(--ink-primary);
+}
+
+.msg-meta-role {
+  font-size: var(--ui-xs);
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: var(--ui-tracking-wide);
+  text-transform: uppercase;
+  color: var(--ink-secondary);
+  background: var(--color-oat-warm);
+  border-radius: var(--radius-badge);
+  padding: 1px 5px;
+}
+
+.msg-meta-time {
+  color: var(--ink-tertiary);
+  font-size: var(--ui-xs);
+}
+
+/* 正文永远是衬线 —— 这是整套设计的灵魂 */
+.msg-prose {
+  font-family: var(--font-serif);
+  font-size: var(--text-body);
+  line-height: var(--line-height-normal);
+  color: var(--ink-primary);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* ====================================================================
+ * 人类消息：浅象牙圆角卡片
+ * ==================================================================== */
+
+.msg-human {
+  display: flex;
+  gap: var(--space-4);
+  align-items: flex-start;
+}
+
+.msg-human-own {
   justify-content: flex-end;
 }
 
-.msg-row-system {
-  justify-content: center;
+.msg-human-main {
+  min-width: 0;
+  max-width: 82%;
 }
 
-.msg-group {
+.msg-human-own .msg-human-main {
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
-  max-width: 68%;
-}
-
-.msg-group-own {
   align-items: flex-end;
 }
 
-.msg-sender {
-  display: flex;
-  align-items: center;
-  gap: var(--space-1);
-  font-size: var(--font-size-xs);
-  color: var(--color-text-tertiary);
-  margin-bottom: var(--space-1);
-  padding: 0 var(--space-1);
+.msg-card {
+  background: var(--surface-raised);
+  border: 1px solid var(--rule-hairline);
+  border-radius: var(--radius-card);
+  padding: var(--space-3) var(--space-5);
 }
 
-.msg-agent-badge {
-  background: var(--color-bubble-agent-accent);
-  color: #fff;
-  font-size: 10px;
-  font-weight: var(--font-weight-semibold);
-  letter-spacing: 0.03em;
-  border-radius: var(--radius-sm);
-  padding: 1px var(--space-1);
-}
-
-.msg-bubble {
-  background: var(--color-bg-elevated);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
-  padding: var(--space-3) var(--space-4);
-  box-shadow: var(--shadow-sm);
-}
-
-.msg-bubble-own {
-  background: var(--color-bubble-user-bg);
-  color: var(--color-bubble-user-text);
-  border-color: var(--color-bubble-user-bg);
-  border-bottom-right-radius: var(--radius-sm);
-}
-
-.msg-bubble:not(.msg-bubble-own) {
-  border-bottom-left-radius: var(--radius-sm);
-}
-
-.msg-bubble-agent {
-  background: var(--color-bubble-agent-bg);
-  border-color: var(--color-bubble-agent-border);
-  box-shadow: 0 0 0 1px var(--color-bubble-agent-border) inset;
-}
-
-.msg-bubble-agent::before {
-  content: '';
-}
-
-.msg-text {
-  white-space: pre-wrap;
-  word-break: break-word;
-  font-size: var(--font-size-md);
-  line-height: var(--line-height-normal);
-}
-
-.msg-time {
-  font-size: var(--font-size-xs);
-  color: var(--color-text-tertiary);
+/* 合并组里的后续卡片贴近上一张，视觉上仍是同一段发言 */
+.msg-human-cont .msg-card {
   margin-top: var(--space-1);
-  padding: 0 var(--space-1);
+}
+
+/* ====================================================================
+ * 系统消息：居中、小号、无衬线
+ * ==================================================================== */
+
+.msg-system-row {
+  display: flex;
+  justify-content: center;
 }
 
 .msg-system {
-  font-size: var(--font-size-xs);
-  color: var(--color-bubble-system-text);
-  background: var(--color-bg-sunken);
-  border-radius: var(--radius-pill);
-  padding: var(--space-1) var(--space-3);
+  font-family: var(--font-sans);
+  font-size: var(--ui-sm);
+  letter-spacing: var(--ui-tracking);
+  color: var(--ink-tertiary);
+  text-align: center;
+  max-width: 32rem;
+}
+
+/* ====================================================================
+ * 尾部工作指示：「小云正在工作…」
+ * ==================================================================== */
+
+.timeline-working {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding-left: calc(36px + var(--space-4));
+  color: var(--ink-secondary);
+  animation: cm-fade-in var(--dur-slow) var(--ease-out) both;
+}
+
+.timeline-working-dots {
+  color: var(--color-clay);
+}
+
+.timeline-working-label {
+  font-family: var(--font-sans);
+  font-size: var(--ui-md);
+  letter-spacing: var(--ui-tracking);
+}
+
+/* ---- 窄窗口 ---- */
+
+@media (max-width: 900px) {
+  .timeline {
+    padding: var(--space-4) var(--space-4) var(--space-3);
+  }
+
+  .timeline-column {
+    gap: var(--space-5);
+  }
+
+  .msg-agent,
+  .msg-human {
+    gap: var(--space-3);
+  }
+
+  .msg-agent-gutter {
+    flex-basis: 30px;
+    width: 30px;
+  }
+
+  .msg-avatar {
+    width: 30px;
+    height: 30px;
+  }
+
+  .msg-human-main {
+    max-width: 90%;
+  }
+
+  .timeline-working {
+    padding-left: calc(30px + var(--space-3));
+  }
 }

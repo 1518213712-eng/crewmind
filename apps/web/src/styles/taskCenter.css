@@ -1,0 +1,257 @@
+/*
+ * 任务中心 —— 挂在房间页眉「任务」按钮下方的下拉面板。
+ *
+ * 它不是模态框（不遮罩、不锁滚动）：你打开它是为了在时间线里找一件事，
+ * 找到就该马上跳过去。形态照旧遵循弹层规范：24px 圆角、发丝线、
+ * cm-pop-in 进场、没有 box-shadow。
+ */
+
+.tc-panel {
+  position: absolute;
+  top: calc(100% + var(--space-2));
+  right: 0;
+  width: min(420px, calc(100vw - var(--space-6) * 2));
+  max-height: min(64vh, 560px);
+  display: flex;
+  flex-direction: column;
+  background: var(--surface-raised);
+  border: 1px solid var(--rule-hairline);
+  border-radius: var(--radius-card);
+  overflow: hidden;
+  z-index: var(--z-dropdown);
+  animation: cm-pop-in var(--dur-normal) var(--ease-out) both;
+}
+
+.tc-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-4) var(--space-5);
+  border-bottom: 1px solid var(--rule-hairline);
+  flex-shrink: 0;
+}
+
+.tc-title {
+  color: var(--ink-tertiary);
+}
+
+.tc-close {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border: none;
+  background: transparent;
+  border-radius: var(--radius-sm);
+  color: var(--ink-tertiary);
+  transition: background var(--transition-fast), color var(--transition-fast);
+}
+
+.tc-close:hover {
+  background: var(--color-oat-warm);
+  color: var(--ink-primary);
+}
+
+.tc-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+/* ---- 分组 ---- */
+
+.tc-group {
+  border-bottom: 1px solid var(--rule-hairline);
+}
+
+.tc-group:last-child {
+  border-bottom: none;
+}
+
+.tc-group-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-5) var(--space-2);
+}
+
+.tc-group-label {
+  color: var(--ink-tertiary);
+}
+
+.tc-group-count {
+  font-family: var(--font-sans);
+  font-size: var(--ui-sm);
+  letter-spacing: var(--ui-tracking);
+  color: var(--ink-tertiary);
+}
+
+.tc-list {
+  list-style: none;
+  padding-bottom: var(--space-2);
+}
+
+/* ---- 一条任务 ---- */
+
+.tc-item {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  width: 100%;
+  padding: var(--space-2) var(--space-5);
+  border: none;
+  background: transparent;
+  text-align: left;
+  transition: background var(--transition-fast);
+}
+
+.tc-item:hover {
+  background: var(--color-oat-warm);
+}
+
+.tc-item-top {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.tc-status {
+  flex-shrink: 0;
+  padding: 1px var(--space-2);
+  border-radius: var(--radius-badge);
+  background: var(--state-idle-surface);
+  color: var(--ink-secondary);
+  font-family: var(--font-sans);
+  font-size: var(--ui-xs);
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: var(--ui-tracking-wide);
+  white-space: nowrap;
+}
+
+/* 运行中是唯一需要盯着的状态 —— 用 manilla 特写底而不是彩色标签 */
+.tc-status-running {
+  background: var(--state-running-surface);
+  color: var(--ink-primary);
+}
+
+.tc-status-error {
+  background: var(--state-error-surface);
+  color: var(--state-error);
+}
+
+/* 任务的指令是内容 —— 衬线 */
+.tc-item-prompt {
+  min-width: 0;
+  font-family: var(--font-serif);
+  font-size: var(--text-body-sm);
+  line-height: var(--line-height-normal);
+  color: var(--ink-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tc-item-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  font-family: var(--font-sans);
+  font-size: var(--ui-sm);
+  letter-spacing: var(--ui-tracking);
+  color: var(--ink-tertiary);
+}
+
+/* 模型名与耗时是机器产物 —— 等宽 */
+.tc-item-model,
+.tc-item-time {
+  font-family: var(--font-mono);
+  font-size: var(--ui-sm);
+}
+
+.tc-item-warn {
+  font-family: var(--font-sans);
+  font-size: var(--ui-sm);
+  letter-spacing: var(--ui-tracking);
+  line-height: var(--line-height-normal);
+  color: var(--ink-secondary);
+}
+
+/* ---- 空态 / 骨架 ---- */
+
+.tc-empty {
+  padding: var(--space-6) var(--space-5) var(--space-7);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: var(--space-2);
+  animation: cm-enter-up var(--dur-slow) var(--ease-out) both;
+}
+
+.tc-empty-plate {
+  width: 120px;
+  height: 120px;
+  border-radius: var(--radius-pill);
+  object-fit: cover;
+  border: 1px solid var(--rule-hairline);
+  background: var(--color-oat-warm);
+}
+
+.tc-empty-title {
+  font-family: var(--font-serif);
+  font-size: var(--text-subtitle);
+  color: var(--ink-primary);
+}
+
+.tc-empty-body {
+  font-family: var(--font-serif);
+  font-size: var(--text-body-sm);
+  line-height: var(--line-height-normal);
+  color: var(--ink-secondary);
+  max-width: 26rem;
+}
+
+.tc-empty-body code {
+  font-family: var(--font-mono);
+  font-size: var(--ui-sm);
+  background: var(--color-oat-warm);
+  border-radius: var(--radius-sm);
+  padding: 1px 4px;
+}
+
+.tc-skeletons {
+  padding: var(--space-4) var(--space-5);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.tc-skeleton-line {
+  height: 10px;
+  border-radius: var(--radius-sm);
+}
+
+.tc-skeleton-line:nth-child(2) {
+  width: 80%;
+}
+
+.tc-skeleton-line:nth-child(3) {
+  width: 55%;
+}
+
+@media (max-width: 900px) {
+  .tc-panel {
+    width: min(340px, calc(100vw - var(--space-4) * 2));
+  }
+
+  .tc-header,
+  .tc-group-head,
+  .tc-item,
+  .tc-skeletons {
+    padding-left: var(--space-4);
+    padding-right: var(--space-4);
+  }
+}

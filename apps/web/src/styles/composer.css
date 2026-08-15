@@ -1,89 +1,307 @@
+/*
+ * Composer —— 复刻 claude.ai：底部一个大的圆角容器，多行自适应 textarea
+ * 自身无边框，容器内部下沿一排小控件。
+ *
+ * 层次靠表面色阶而不是阴影：画布(#f0eee6) → composer 面(#faf9f5) + 发丝线。
+ */
+
 .composer {
   flex-shrink: 0;
-  border-top: 1px solid var(--color-border);
-  background: var(--color-bg-elevated);
-  padding: var(--space-3) var(--space-6) var(--space-4);
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
+  background: var(--surface-canvas);
+  padding: var(--space-2) var(--space-6) var(--space-5);
 }
 
-.composer-toolbar {
+.composer-column {
+  position: relative;
+  width: 100%;
+  max-width: var(--layout-reading-column);
+  margin: 0 auto;
+}
+
+.composer-box {
+  background: var(--surface-raised);
+  border: 1px solid var(--rule-hairline);
+  border-radius: var(--radius-card);
+  padding: var(--space-4) var(--space-4) var(--space-2);
+  transition: border-color var(--transition-normal);
+}
+
+/* 聚焦时边框微妙加深 —— 不发光、不变色 */
+.composer-box-focused {
+  border-color: var(--rule-strong);
+}
+
+.composer-textarea {
+  display: block;
+  width: 100%;
+  resize: none;
+  border: none;
+  outline: none;
+  background: transparent;
+  /* 输入的是正文，所以用衬线，和发出去之后的样子一致 */
+  font-family: var(--font-serif);
+  font-size: var(--text-body);
+  line-height: var(--line-height-normal);
+  color: var(--ink-primary);
+  max-height: 220px;
+  overflow-y: auto;
+  padding: 0 var(--space-1);
+}
+
+.composer-textarea::placeholder {
+  color: var(--ink-tertiary);
+}
+
+/* ---- 容器内下沿的控件排 ---- */
+
+.composer-controls {
   display: flex;
   align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+}
+
+.composer-controls-left,
+.composer-controls-right {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.composer-controls-right {
   gap: var(--space-2);
 }
 
-.composer-mention-btn,
-.composer-upload-btn {
-  border: 1px solid var(--color-border-strong);
-  background: var(--color-bg-sunken);
-  color: var(--color-text-secondary);
-  border-radius: var(--radius-pill);
-  padding: var(--space-1) var(--space-3);
-  font-size: var(--font-size-xs);
-  transition: background var(--transition-fast), color var(--transition-fast);
+.composer-icon-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: var(--radius-outline-btn);
+  color: var(--ink-secondary);
+  transition: background var(--transition-fast), color var(--transition-fast), transform var(--transition-fast);
 }
 
-.composer-mention-btn:hover,
-.composer-upload-btn:hover {
-  background: var(--color-accent-soft);
-  color: var(--color-accent);
+.composer-icon-btn:hover:not(:disabled) {
+  background: var(--color-oat-warm);
+  color: var(--ink-primary);
 }
 
-.composer-upload-btn:disabled {
-  opacity: 0.6;
-  cursor: not-allowed;
+.composer-icon-btn:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.composer-icon-btn:disabled {
+  opacity: 0.45;
+}
+
+.composer-uploading {
+  font-family: var(--font-sans);
+  font-size: var(--ui-sm);
+  color: var(--ink-tertiary);
+  margin-left: var(--space-1);
 }
 
 .composer-file-input {
   display: none;
 }
 
-.composer-input-row {
-  display: flex;
-  align-items: flex-end;
-  gap: var(--space-3);
-}
-
-.composer-textarea {
-  flex: 1;
-  min-width: 0;
-  resize: none;
-  border: 1px solid var(--color-border-strong);
-  border-radius: var(--radius-md);
-  background: var(--color-bg-sunken);
-  color: var(--color-text-primary);
-  padding: var(--space-3) var(--space-4);
-  font-size: var(--font-size-md);
-  line-height: var(--line-height-normal);
-  max-height: 160px;
-  outline: none;
-  transition: border-color var(--transition-fast), background var(--transition-fast);
-}
-
-.composer-textarea:focus {
-  border-color: var(--color-accent);
-  background: var(--color-bg-elevated);
-}
+/* ---- 发送按钮：全站唯一允许用 Clay 的地方之一 ---- */
 
 .composer-send-btn {
   flex-shrink: 0;
-  border: none;
-  border-radius: var(--radius-md);
-  padding: var(--space-3) var(--space-5);
-  background: var(--color-accent);
-  color: var(--color-text-on-accent);
-  font-size: var(--font-size-md);
-  font-weight: var(--font-weight-medium);
-  transition: background var(--transition-fast);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-pill);
+  background: var(--action-primary);
+  color: var(--ink-on-clay);
+  transition: background var(--transition-fast), transform var(--transition-fast), opacity var(--transition-fast);
+  /* key 变化时重播一次点击确认动画 */
+  animation: cm-send-confirm var(--dur-slow) var(--ease-out);
 }
 
 .composer-send-btn:hover:not(:disabled) {
-  background: var(--color-accent-hover);
+  background: var(--action-primary-hover);
+}
+
+.composer-send-btn:active:not(:disabled) {
+  transform: translateY(1px);
 }
 
 .composer-send-btn:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
+  background: var(--color-cloud-medium);
+  opacity: 0.55;
+}
+
+/* ====================================================================
+ * 内嵌模型选择器（ModelPicker variant="inline"）
+ * 无边框、小号、无衬线，像一句元信息而不是一个按钮。
+ * 这里覆盖 modelPicker.css 的独立形态样式 —— 那个文件属于别的工期，不去动它。
+ * ==================================================================== */
+
+.model-picker-inline {
+  position: relative;
+  min-width: 0;
+}
+
+.model-picker-inline .model-picker-trigger {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  max-width: 15rem;
+  border: none;
+  background: transparent;
+  border-radius: var(--radius-outline-btn);
+  padding: var(--space-1) var(--space-2);
+  font-family: var(--font-sans);
+  font-size: var(--ui-sm);
+  letter-spacing: var(--ui-tracking);
+  color: var(--ink-secondary);
+  transition: background var(--transition-fast), color var(--transition-fast);
+}
+
+.model-picker-inline .model-picker-trigger:hover:not(:disabled),
+.model-picker-inline .model-picker-trigger-active {
+  background: var(--color-oat-warm);
+  color: var(--ink-primary);
+}
+
+.model-picker-inline .model-picker-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.model-picker-inline .model-picker-caret {
+  flex-shrink: 0;
+  font-size: 9px;
+  opacity: 0.7;
+}
+
+/* composer 贴着窗口底边，菜单必须向上开 */
+.model-picker-inline .model-picker-menu {
+  top: auto;
+  bottom: calc(100% + var(--space-2));
+  right: 0;
+  left: auto;
+  min-width: 17rem;
+  max-height: 320px;
+  overflow-y: auto;
+  background: var(--surface-raised);
+  border: 1px solid var(--rule-hairline);
+  border-radius: var(--radius-outline-btn);
+  padding: var(--space-2);
+  animation: cm-pop-in var(--dur-fast) var(--ease-out) both;
+  transform-origin: bottom right;
+  z-index: var(--z-dropdown);
+}
+
+/* ---- 消失式微提示 ---- */
+
+.composer-hint {
+  height: 18px;
+  padding: 2px var(--space-2) 0;
+  font-family: var(--font-sans);
+  font-size: var(--ui-xs);
+  letter-spacing: var(--ui-tracking);
+  color: var(--ink-tertiary);
+  text-align: center;
+  opacity: 0;
+  transform: translateY(-2px);
+  transition: opacity var(--transition-normal), transform var(--transition-normal);
+  pointer-events: none;
+}
+
+.composer-hint-visible {
+  opacity: 1;
+  transform: none;
+}
+
+/* ---- @ 提及候选列表 ---- */
+
+.composer-mention-menu {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + var(--space-2));
+  width: min(100%, var(--layout-mention-menu-width));
+  max-height: 280px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  background: var(--surface-raised);
+  border: 1px solid var(--rule-hairline);
+  border-radius: var(--radius-outline-btn);
+  padding: var(--space-2);
+  z-index: var(--z-dropdown);
+  animation: cm-pop-in var(--dur-fast) var(--ease-out) both;
+  transform-origin: bottom left;
+}
+
+.composer-mention-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  padding: var(--space-2);
+  border-radius: var(--radius-sm);
+  text-align: left;
+  transition: background var(--transition-fast);
+}
+
+.composer-mention-item:hover,
+.composer-mention-item-active {
+  background: var(--color-oat-warm);
+}
+
+.composer-mention-avatar {
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-pill);
+  object-fit: cover;
+  border: 1px solid var(--rule-hairline);
+  background: var(--color-oat-warm);
+}
+
+.composer-mention-text {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.composer-mention-name {
+  font-family: var(--font-sans);
+  font-size: var(--ui-md);
+  font-weight: var(--font-weight-semibold);
+  color: var(--ink-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.composer-mention-desc {
+  font-family: var(--font-sans);
+  font-size: var(--ui-sm);
+  color: var(--ink-tertiary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (max-width: 900px) {
+  .composer {
+    padding: var(--space-2) var(--space-4) var(--space-4);
+  }
+
+  .composer-box {
+    padding: var(--space-3) var(--space-3) var(--space-2);
+  }
 }

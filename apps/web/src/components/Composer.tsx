@@ -1,16 +1,69 @@
-import React, { useEffect, useRef, useState } from 'react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
+import type { AgentMember } from '@shared/protocol'
 import { AGENT_MENTION } from '@shared/protocol'
 import { useApp } from '../store/AppContext'
+import * as agentApi from '../agentApi'
+import ModelPicker from './ModelPicker'
+import { IconArrowUp, IconAt, IconPaperclip } from './Icons'
+import { avatarUrlForId, BUTLER_AVATAR_URL } from '../avatars'
 import '../styles/composer.css'
 
-const MAX_TEXTAREA_HEIGHT = 160
+const MAX_TEXTAREA_HEIGHT = 220
+
+interface MentionCandidate {
+  /** Includes the leading '@' — this is exactly what gets inserted into the text. */
+  token: string
+  kind: 'special' | 'agent'
+  desc: string
+  avatarUrl: string
+}
+
+// `@agent` and `@butler` both resolve to the same path server-side (see
+// AGENT_MENTION / BUTLER_MENTION in the protocol) — the butler is the only
+// front door now, so the picker shows one merged entry instead of two.
+const SPECIAL_CANDIDATES: MentionCandidate[] = [
+  { token: AGENT_MENTION, kind: 'special', desc: '让管家安排（推荐）', avatarUrl: BUTLER_AVATAR_URL },
+]
 
 export default function Composer(): React.ReactElement {
-  const { actions } = useApp()
+  const { state, actions } = useApp()
   const [text, setText] = useState('')
   const [uploading, setUploading] = useState(false)
+  const [focused, setFocused] = useState(false)
+  const [sendPulse, setSendPulse] = useState(0)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
+
+  const token = state.token
+  const roomId = state.currentRoomId
+
+  // Active agents for the @ mention dropdown. Best-effort: if the endpoint
+  // 404s (not implemented yet) or errors, the dropdown just falls back to
+  // the special entry instead of surfacing anything to the user.
+  const [roomAgents, setRoomAgents] = useState<AgentMember[]>([])
+  useEffect(() => {
+    if (!token || !roomId) {
+      setRoomAgents([])
+      return
+    }
+    let cancelled = false
+    agentApi
+      .listRoomAgents(token, roomId, 'active')
+      .then(({ agents }) => {
+        if (!cancelled) setRoomAgents(agents)
+      })
+      .catch(() => {
+        if (!cancelled) setRoomAgents([])
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [token, roomId])
+
+  const [mentionOpen, setMentionOpen] = useState(false)
+  const [mentionQuery, setMentionQuery] = useState('')
+  const [mentionIndex, setMentionIndex] = useState(0)
+  const [mentionStart, setMentionStart] = useState<number | null>(null)
 
   useEffect(() => {
     const el = textareaRef.current
@@ -19,24 +72,141 @@ export default function Composer(): React.ReactElement {
     el.style.height = `${Math.min(el.scrollHeight, MAX_TEXTAREA_HEIGHT)}px`
   }, [text])
 
+  const candidates = useMemo<MentionCandidate[]>(() => {
+    const agentCandidates: MentionCandidate[] = roomAgents.map((a) => ({
+      token: `@${a.name}`,
+      kind: 'agent',
+      desc: '直接找 TA 追加要求',
+      avatarUrl: avatarUrlForId(a.id),
+    }))
+    const all = [...SPECIAL_CANDIDATES, ...agentCandidates]
+    const q = mentionQuery.trim().toLowerCase()
+    if (!q) return all
+    return all.filter((c) => c.token.slice(1).toLowerCase().includes(q) || c.desc.toLowerCase().includes(q))
+  }, [roomAgents, mentionQuery])
+
+  useEffect(() => {
+    setMentionIndex(0)
+  }, [candidates.length, mentionQuery])
+
+  function updateMentionState(value: string, caret: number): void {
+    const before = value.slice(0, caret)
+    const match = before.match(/@([^\s@]*)$/)
+    if (match) {
+      setMentionStart(caret - match[0].length)
+      setMentionQuery(match[1] ?? '')
+      setMentionOpen(true)
+    } else {
+      setMentionOpen(false)
+      setMentionStart(null)
+    }
+  }
+
+  function closeMention(): void {
+    setMentionOpen(false)
+    setMentionStart(null)
+    setMentionQuery('')
+  }
+
+  function handleChange(e: React.ChangeEvent<HTMLTextAreaElement>): void {
+    const value = e.target.value
+    setText(value)
+    updateMentionState(value, e.target.selectionStart ?? value.length)
+  }
+
+  function handleSelect(e: React.SyntheticEvent<HTMLTextAreaElement>): void {
+    const el = e.currentTarget
+    updateMentionState(el.value, el.selectionStart ?? el.value.length)
+  }
+
+  function insertCandidate(candidate: MentionCandidate): void {
+    const el = textareaRef.current
+    const start = mentionStart
+    if (start === null) return
+    const caret = el?.selectionStart ?? text.length
+    const mentionText = `${candidate.token} `
+    const newValue = text.slice(0, start) + mentionText + text.slice(caret)
+    setText(newValue)
+    closeMention()
+    const pos = start + mentionText.length
+    requestAnimationFrame(() => {
+      el?.focus()
+      el?.setSelectionRange(pos, pos)
+    })
+  }
+
+  // The task card's 「交给…继续」 hands work to the next agent through the
+  // shared folder rather than an agent-to-agent message, so all it does is
+  // prefill this box — the human still reads it and presses send.
+  useEffect(() => {
+    function onPrefill(e: Event): void {
+      const detail = (e as CustomEvent<{ text: string }>).detail
+      if (!detail?.text) return
+      setText(detail.text)
+      requestAnimationFrame(() => {
+        const el = textareaRef.current
+        el?.focus()
+        el?.setSelectionRange(detail.text.length, detail.text.length)
+      })
+    }
+    window.addEventListener('crewmind:prefill', onPrefill)
+    return () => window.removeEventListener('crewmind:prefill', onPrefill)
+  }, [])
+
   function handleSend(): void {
     const trimmed = text.trim()
     if (!trimmed) return
     actions.sendMessage(trimmed)
     setText('')
+    closeMention()
+    // 短促的发送确认动画：重设 key 让 CSS 动画重新播放
+    setSendPulse((n) => n + 1)
   }
 
   function handleKeyDown(e: React.KeyboardEvent<HTMLTextAreaElement>): void {
+    if (mentionOpen && candidates.length > 0) {
+      if (e.key === 'ArrowDown') {
+        e.preventDefault()
+        setMentionIndex((i) => (i + 1) % candidates.length)
+        return
+      }
+      if (e.key === 'ArrowUp') {
+        e.preventDefault()
+        setMentionIndex((i) => (i - 1 + candidates.length) % candidates.length)
+        return
+      }
+      if (e.key === 'Enter') {
+        e.preventDefault()
+        const chosen = candidates[mentionIndex]
+        if (chosen) insertCandidate(chosen)
+        return
+      }
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        closeMention()
+        return
+      }
+    }
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault()
       handleSend()
     }
   }
 
-  function insertAgentMention(): void {
-    const mentionPrefix = `${AGENT_MENTION} `
-    setText((prev) => (prev.startsWith(mentionPrefix) ? prev : `${mentionPrefix}${prev}`))
-    textareaRef.current?.focus()
+  /** 工具栏的 @ 按钮打开同一份候选列表，顺手在正文里插入一个真实的 '@'。 */
+  function openMentionMenu(): void {
+    const el = textareaRef.current
+    const caret = el ? (el.selectionStart ?? text.length) : text.length
+    const before = text.slice(0, caret)
+    const needsAt = !/@$/.test(before)
+    const newValue = needsAt ? `${text.slice(0, caret)}@${text.slice(caret)}` : text
+    const newCaret = needsAt ? caret + 1 : caret
+    setText(newValue)
+    requestAnimationFrame(() => {
+      el?.focus()
+      el?.setSelectionRange(newCaret, newCaret)
+      updateMentionState(newValue, newCaret)
+    })
   }
 
   async function handleFileChange(e: React.ChangeEvent<HTMLInputElement>): Promise<void> {
@@ -53,36 +223,102 @@ export default function Composer(): React.ReactElement {
     }
   }
 
+  const canSend = text.trim().length > 0
+
   return (
     <div className="composer">
-      <div className="composer-toolbar">
-        <button type="button" className="composer-mention-btn" onClick={insertAgentMention} title="提及 agent">
-          @agent
-        </button>
-        <button
-          type="button"
-          className="composer-upload-btn"
-          onClick={() => fileInputRef.current?.click()}
-          disabled={uploading}
-          title="上传文件"
-        >
-          {uploading ? '上传中…' : '📎 文件'}
-        </button>
-        <input ref={fileInputRef} type="file" className="composer-file-input" onChange={handleFileChange} />
-      </div>
-      <div className="composer-input-row">
-        <textarea
-          ref={textareaRef}
-          className="composer-textarea"
-          placeholder="输入消息，Enter 发送，Shift+Enter 换行"
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          onKeyDown={handleKeyDown}
-          rows={1}
-        />
-        <button className="composer-send-btn" onClick={handleSend} disabled={!text.trim()}>
-          发送
-        </button>
+      <div className="composer-column">
+        {mentionOpen && candidates.length > 0 && (
+          <div className="composer-mention-menu" role="listbox" aria-label="提及 agent">
+            {candidates.map((c, i) => (
+              <button
+                type="button"
+                key={c.token}
+                className={`composer-mention-item${i === mentionIndex ? ' composer-mention-item-active' : ''}${
+                  c.kind === 'special' ? ' composer-mention-item-special' : ''
+                }`}
+                role="option"
+                aria-selected={i === mentionIndex}
+                // mousedown (not click), and prevented, so the textarea never
+                // blurs — selectionStart/mentionStart stay valid for the insert.
+                onMouseDown={(e) => {
+                  e.preventDefault()
+                  insertCandidate(c)
+                }}
+                onMouseEnter={() => setMentionIndex(i)}
+              >
+                <img className="composer-mention-avatar" src={c.avatarUrl} alt="" />
+                <span className="composer-mention-text">
+                  <span className="composer-mention-name">{c.token}</span>
+                  <span className="composer-mention-desc">{c.desc}</span>
+                </span>
+              </button>
+            ))}
+          </div>
+        )}
+
+        <div className={`composer-box${focused ? ' composer-box-focused' : ''}`}>
+          <textarea
+            ref={textareaRef}
+            className="composer-textarea"
+            placeholder="给团队或 agent 留言…"
+            value={text}
+            onChange={handleChange}
+            onSelect={handleSelect}
+            onKeyDown={handleKeyDown}
+            onFocus={() => setFocused(true)}
+            onBlur={() => {
+              setFocused(false)
+              closeMention()
+            }}
+            rows={1}
+          />
+
+          <div className="composer-controls">
+            <div className="composer-controls-left">
+              <button
+                type="button"
+                className="composer-icon-btn"
+                onClick={() => fileInputRef.current?.click()}
+                disabled={uploading}
+                title="上传文件"
+                aria-label="上传文件"
+              >
+                <IconPaperclip size={17} />
+              </button>
+              <button
+                type="button"
+                className="composer-icon-btn"
+                onClick={openMentionMenu}
+                title="呼叫 agent"
+                aria-label="呼叫 agent"
+              >
+                <IconAt size={17} />
+              </button>
+              {uploading && <span className="composer-uploading">上传中…</span>}
+              <input ref={fileInputRef} type="file" className="composer-file-input" onChange={handleFileChange} />
+            </div>
+
+            <div className="composer-controls-right">
+              {roomId && <ModelPicker roomId={roomId} variant="inline" />}
+              <button
+                key={sendPulse}
+                className="composer-send-btn"
+                onClick={handleSend}
+                disabled={!canSend}
+                title="发送（Enter）"
+                aria-label="发送"
+              >
+                <IconArrowUp size={17} />
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* 消失式微提示：只在聚焦且还没开始打字时出现，不常驻占一行 */}
+        <div className={`composer-hint${focused && !canSend ? ' composer-hint-visible' : ''}`} aria-hidden>
+          Enter 发送 · Shift + Enter 换行 · @ 呼叫 agent
+        </div>
       </div>
     </div>
   )

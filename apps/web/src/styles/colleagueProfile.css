@@ -1,0 +1,586 @@
+/*
+ * 同事档案抽屉 + 退休交接确认框 + 招募同事对话框。
+ *
+ * 三个都是弹层，形态统一遵循 DESIGN.md §6.3：24px 圆角、发丝线边框、
+ * cm-fade-in 遮罩 + cm-pop-in 面板、没有 box-shadow。
+ * 内部分区一律用 border-bottom 发丝线划分，不靠第四层底色。
+ */
+
+.cp-overlay {
+  position: fixed;
+  inset: 0;
+  background: var(--color-overlay);
+  display: flex;
+  justify-content: flex-end;
+  padding: var(--space-6);
+  z-index: var(--z-modal);
+  animation: cm-fade-in var(--dur-normal) var(--ease-out) both;
+}
+
+.cp-drawer {
+  width: min(var(--layout-modal-width), 100%);
+  max-height: 100%;
+  display: flex;
+  flex-direction: column;
+  background: var(--surface-raised);
+  border: 1px solid var(--rule-hairline);
+  border-radius: var(--radius-card);
+  overflow: hidden;
+  animation: cm-pop-in var(--dur-normal) var(--ease-out) both;
+}
+
+/* ---- 抽屉页眉 ---- */
+
+.cp-header {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--space-5) var(--space-6);
+  border-bottom: 1px solid var(--rule-hairline);
+  flex-shrink: 0;
+}
+
+.cp-avatar {
+  width: 52px;
+  height: 52px;
+  flex-shrink: 0;
+  border-radius: var(--radius-pill);
+  object-fit: cover;
+  transform: scale(1.04);
+  border: 1px solid var(--rule-hairline);
+  background: var(--color-oat-warm);
+}
+
+.cp-header-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.cp-name {
+  font-family: var(--font-serif);
+  font-size: var(--text-title);
+  font-weight: var(--font-weight-normal);
+  color: var(--ink-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cp-activity {
+  margin-top: 2px;
+  font-family: var(--font-sans);
+  font-size: var(--ui-md);
+  letter-spacing: var(--ui-tracking);
+  color: var(--ink-tertiary);
+}
+
+.cp-activity-running,
+.cp-activity-queued {
+  color: var(--ink-secondary);
+}
+
+.cp-close {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border: none;
+  background: transparent;
+  border-radius: var(--radius-sm);
+  color: var(--ink-tertiary);
+  transition: background var(--transition-fast), color var(--transition-fast);
+}
+
+.cp-close:hover {
+  background: var(--color-oat-warm);
+  color: var(--ink-primary);
+}
+
+/* ---- 分区 ---- */
+
+.cp-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.cp-section {
+  padding: var(--space-5) var(--space-6);
+  border-bottom: 1px solid var(--rule-hairline);
+}
+
+.cp-section:last-child {
+  border-bottom: none;
+}
+
+.cp-section-label {
+  display: block;
+  margin-bottom: var(--space-3);
+  color: var(--ink-tertiary);
+}
+
+/* ---- 档案事实表 ---- */
+
+.cp-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3) var(--space-7);
+  margin-bottom: var(--space-4);
+}
+
+.cp-fact {
+  min-width: 0;
+}
+
+.cp-fact dt {
+  font-family: var(--font-sans);
+  font-size: var(--ui-sm);
+  letter-spacing: var(--ui-tracking);
+  color: var(--ink-tertiary);
+  margin-bottom: 2px;
+}
+
+.cp-fact dd {
+  font-family: var(--font-serif);
+  font-size: var(--text-body-sm);
+  color: var(--ink-primary);
+}
+
+/* 模型名是机器的东西 —— 等宽 */
+.cp-fact-mono {
+  font-family: var(--font-mono) !important;
+  font-size: var(--ui-sm) !important;
+}
+
+/* ---- 上下文容量条：安静的一条，不是仪表盘 ---- */
+
+.cp-context-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-bottom: var(--space-2);
+}
+
+.cp-context-label {
+  font-family: var(--font-sans);
+  font-size: var(--ui-sm);
+  letter-spacing: var(--ui-tracking);
+  color: var(--ink-tertiary);
+}
+
+.cp-context-value {
+  font-family: var(--font-mono);
+  font-size: var(--ui-sm);
+  color: var(--ink-secondary);
+}
+
+.cp-context-value-tight {
+  color: var(--ink-primary);
+  font-weight: var(--font-weight-semibold);
+}
+
+.cp-context-track {
+  height: 6px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-sunken);
+  overflow: hidden;
+}
+
+.cp-context-fill {
+  height: 100%;
+  background: var(--color-cloud-dark);
+  transition: width var(--transition-normal);
+}
+
+/* 快满了才是"需要盯着"的状态 —— 这里允许 Clay，和运行中竖条同一条理由 */
+.cp-context-fill-tight {
+  background: var(--state-running);
+}
+
+.cp-context-hint {
+  margin-top: var(--space-2);
+  font-family: var(--font-serif);
+  font-size: var(--text-body-sm);
+  line-height: var(--line-height-normal);
+  color: var(--ink-secondary);
+}
+
+/* ---- 任务列表 ---- */
+
+.cp-task-list {
+  display: flex;
+  flex-direction: column;
+  list-style: none;
+}
+
+.cp-task {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: var(--space-1) var(--space-3);
+  padding: var(--space-3) 0;
+  border-bottom: 1px solid var(--rule-hairline);
+}
+
+.cp-task:last-child {
+  border-bottom: none;
+}
+
+.cp-task-status {
+  grid-row: 1;
+  align-self: baseline;
+  padding: 1px var(--space-2);
+  border-radius: var(--radius-badge);
+  background: var(--state-idle-surface);
+  color: var(--ink-secondary);
+  font-family: var(--font-sans);
+  font-size: var(--ui-xs);
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: var(--ui-tracking-wide);
+  white-space: nowrap;
+}
+
+.cp-task-status-running {
+  background: var(--state-running-surface);
+  color: var(--ink-primary);
+}
+
+.cp-task-status-error {
+  background: var(--state-error-surface);
+  color: var(--state-error);
+}
+
+.cp-task-prompt {
+  grid-row: 1;
+  min-width: 0;
+  font-family: var(--font-serif);
+  font-size: var(--text-body-sm);
+  line-height: var(--line-height-normal);
+  color: var(--ink-primary);
+}
+
+.cp-task-meta {
+  grid-column: 2;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  font-family: var(--font-sans);
+  font-size: var(--ui-sm);
+  letter-spacing: var(--ui-tracking);
+  color: var(--ink-tertiary);
+}
+
+.cp-task-time {
+  font-family: var(--font-mono);
+  font-size: var(--ui-sm);
+}
+
+/* ---- 表单 ---- */
+
+.cp-edit {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.cp-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.cp-field-label {
+  font-family: var(--font-sans);
+  font-size: var(--ui-sm);
+  letter-spacing: var(--ui-tracking);
+  color: var(--ink-tertiary);
+}
+
+.cp-input,
+.cp-select {
+  width: 100%;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--rule-hairline);
+  border-radius: var(--radius-field);
+  background: var(--surface-canvas);
+  color: var(--ink-primary);
+  font-family: var(--font-serif);
+  font-size: var(--text-body-sm);
+  transition: border-color var(--transition-normal);
+}
+
+.cp-select {
+  font-family: var(--font-sans);
+  font-size: var(--ui-md);
+}
+
+.cp-input:focus,
+.cp-select:focus {
+  outline: none;
+  border-color: var(--rule-strong);
+}
+
+.cp-edit-actions,
+.cp-modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-3);
+}
+
+/* ---- 按钮三档 ---- */
+
+.cp-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-4);
+  font-family: var(--font-sans);
+  font-size: var(--ui-md);
+  letter-spacing: var(--ui-tracking);
+  transition: background var(--transition-fast), color var(--transition-fast), border-color var(--transition-fast),
+    transform var(--transition-fast);
+}
+
+.cp-btn:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.cp-btn:disabled {
+  opacity: 0.55;
+}
+
+/* 描边：绝大多数按钮 */
+.cp-btn-outline {
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--radius-outline-btn);
+  background: transparent;
+  color: var(--ink-secondary);
+}
+
+.cp-btn-outline:hover:not(:disabled) {
+  background: var(--color-oat-warm);
+  color: var(--ink-primary);
+  border-color: var(--ink-primary);
+}
+
+.cp-btn-retire:hover:not(:disabled) {
+  background: var(--state-error-surface);
+  color: var(--state-error);
+  border-color: var(--state-error);
+}
+
+/*
+ * 次级实心：墨色，签名圆角（只有下方两角）。
+ * 档案里没有"唯一必须行动"，所以不动用 Clay。
+ */
+.cp-btn-solid {
+  border: 1px solid var(--color-slate-dark);
+  border-radius: var(--radius-fill-btn);
+  background: var(--color-slate-dark);
+  color: var(--ink-inverted);
+}
+
+.cp-btn-solid:hover:not(:disabled) {
+  background: var(--color-slate-medium);
+  border-color: var(--color-slate-medium);
+}
+
+.cp-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+/* ---- 提示 / 空 / 骨架 ---- */
+
+.cp-error {
+  font-family: var(--font-sans);
+  font-size: var(--ui-md);
+  letter-spacing: var(--ui-tracking);
+  color: var(--state-error);
+}
+
+.cp-error-block {
+  padding: var(--space-3) var(--space-6);
+}
+
+.cp-empty {
+  font-family: var(--font-serif);
+  font-size: var(--text-body-sm);
+  color: var(--ink-tertiary);
+}
+
+.cp-skeletons {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.cp-skeleton-line {
+  height: 10px;
+  width: 100%;
+  border-radius: var(--radius-sm);
+}
+
+.cp-skeleton-line:nth-child(2) {
+  width: 78%;
+}
+
+.cp-skeleton-line:nth-child(3) {
+  width: 54%;
+}
+
+/* ==========================================================================
+ * 退休交接 / 招募 —— 居中模态框
+ * ========================================================================== */
+
+.cp-modal-overlay {
+  position: fixed;
+  inset: 0;
+  background: var(--color-overlay);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-6);
+  z-index: var(--z-modal);
+  animation: cm-fade-in var(--dur-normal) var(--ease-out) both;
+}
+
+.cp-modal {
+  width: min(var(--layout-hire-dialog-width), 100%);
+  max-height: 100%;
+  display: flex;
+  flex-direction: column;
+  background: var(--surface-raised);
+  border: 1px solid var(--rule-hairline);
+  border-radius: var(--radius-card);
+  overflow: hidden;
+  animation: cm-pop-in var(--dur-normal) var(--ease-out) both;
+}
+
+.cp-modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-5) var(--space-6);
+  border-bottom: 1px solid var(--rule-hairline);
+}
+
+.cp-modal-title {
+  font-family: var(--font-serif);
+  font-size: var(--text-subtitle);
+  font-weight: var(--font-weight-normal);
+  color: var(--ink-primary);
+}
+
+.cp-modal-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--space-5) var(--space-6) var(--space-6);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.cp-modal-note,
+.cp-modal-intro {
+  font-family: var(--font-serif);
+  font-size: var(--text-body-sm);
+  line-height: var(--line-height-normal);
+  color: var(--ink-secondary);
+}
+
+.cp-modal-intro code {
+  font-family: var(--font-mono);
+  font-size: var(--ui-sm);
+  background: var(--color-oat-warm);
+  border-radius: var(--radius-sm);
+  padding: 1px 4px;
+}
+
+/* ---- 单选选项 ---- */
+
+.cp-options {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.cp-option {
+  display: flex;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--rule-hairline);
+  border-radius: var(--radius-outline-btn);
+  cursor: pointer;
+  transition: background var(--transition-fast), border-color var(--transition-fast);
+}
+
+.cp-option:hover {
+  border-color: var(--rule-strong);
+}
+
+.cp-option-selected {
+  background: var(--surface-feature);
+  border-color: var(--ink-primary);
+}
+
+.cp-option-disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.cp-option input {
+  margin-top: 3px;
+  accent-color: var(--color-slate-dark);
+}
+
+.cp-option-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.cp-option-title {
+  font-family: var(--font-serif);
+  font-size: var(--text-body-sm);
+  color: var(--ink-primary);
+}
+
+.cp-option-desc {
+  font-family: var(--font-sans);
+  font-size: var(--ui-sm);
+  letter-spacing: var(--ui-tracking);
+  line-height: var(--line-height-normal);
+  color: var(--ink-tertiary);
+}
+
+/* ---- 窄窗口 ---- */
+
+@media (max-width: 900px) {
+  .cp-overlay,
+  .cp-modal-overlay {
+    padding: var(--space-3);
+  }
+
+  .cp-section,
+  .cp-header,
+  .cp-modal-header {
+    padding-left: var(--space-4);
+    padding-right: var(--space-4);
+  }
+
+  .cp-modal-body {
+    padding-left: var(--space-4);
+    padding-right: var(--space-4);
+  }
+
+  .cp-error-block {
+    padding-left: var(--space-4);
+    padding-right: var(--space-4);
+  }
+}
