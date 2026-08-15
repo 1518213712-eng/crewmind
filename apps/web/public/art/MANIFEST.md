@@ -96,6 +96,10 @@ abstract faceted geometry, cinematic minimal, no text, no letters, no logos, no 
 
 ### 五、头像深色适配（`avatars-dark/`，与 `avatars/` 同文件名，供哈希映射直接复用）
 
+> **已被覆盖（2026-08-16）**：本节 18 张文件与浅色 `avatars/*.jpg` 已被下方
+> 「第四轮：几何徽章头像族」同名覆盖，文件内容已不是本节描述的第二轮线稿，
+> 下表尺寸/体积不再准确。文件名与数量未变，哈希映射不受影响。
+
 | 文件 | 尺寸 | 体积 |
 |---|---|---|
 | `avatars-dark/badger.jpg` | 512×512 | 40 KB |
@@ -239,6 +243,11 @@ Chrome 中使用用户已登录的 grok.com Imagine 视频生成功能产出，�
 
 ## 第三轮：人像与品牌记号（v4.1 web 功能包）
 
+> **已被覆盖（2026-08-16）**：本节全部 14 张文件（`presets/*.jpg` × 12、
+> `butler-light.jpg` / `butler-dark.jpg`）已被下方「第四轮：几何徽章头像族」
+> 同名覆盖，文件内容已不是本节描述的第三轮版本。文件名、数量与取用方式
+> （`presetAvatarUrl()` / `butlerAvatarUrl(theme)`）均未变。
+
 生成方式同上（grok CLI），风格词沿用第二轮**浅族「精密仪器」**那一段，
 只额外要求一件事：**背景是暖中性中调**（既不是纯白也不是纯黑）——
 这两类素材要同时挂在浅色和深色界面上，做两族等于把同一枚记号画两遍。
@@ -275,3 +284,95 @@ Chrome 中使用用户已登录的 grok.com Imagine 视频生成功能产出，�
 它是全站唯一一枚**器物**标记 —— 同事是动物，小柯是这台设备本身，
 一眼分得出「这不是同事之一」。取用走 `avatars.ts` 的 `butlerAvatarUrl(theme)`，
 文件名固定，**不要改名**（多处兜底图按这两个名字放着）。
+
+---
+
+## 第四轮：几何徽章头像族（2026-08-16）
+
+> 任务书原名「第三轮：几何徽章头像族」；因本文件已有一节「第三轮」，此处顺延编号为第四轮。
+
+把全站头像统一为一族「几何徽章」的三个变体，**全部同文件名覆盖**（哈希映射靠文件名，
+文件名与数量均未改动，`src/` 代码零改动）。生成方式：本机 grok CLI headless
+（`grok -p "…" --always-approve`，让其用 image generation 工具生成并保存到指定绝对路径），
+每批 3-6 张，逐张 Read 检查（无文字/物种母题可辨/风格同族/无写实细节）。
+50 张中仅 `presets/facet.jpg` 重生成过 1 次（首版陶土小记号形似字母），其余一次合格。
+
+族语言三要素：同样的细线线条感、圆形徽章框构图（居中 + 一致留白）、统一用色纪律
+（浅=米底墨/陶土线；深=炭黑底发光陶土线；presets=中调底墨线+少量陶土）。
+
+### 构图词全文（英文，追加在既有风格词之后使用）
+
+**1. agent 动物头像 · 浅色**（`avatars/*.jpg` × 18，512×512，JPEG q82）
+风格词逐字沿用第二轮浅族「precision engineering aesthetic, …」，追加：
+```
+geometric animal silhouette badge: <per-animal description>, constructed purely from
+minimal straight lines and circular arcs, centered inside a circular badge frame,
+bold simplified geometric shape, species clearly recognizable even at 36px thumbnail size
+```
+
+**2. agent 动物头像 · 深色**（`avatars-dark/*.jpg` × 18，512×512，JPEG q88）
+风格词逐字沿用第二轮「深色头像线稿变体（deep charcoal #0b0b0d background, glowing
+terracotta #ff8a5f linework, …）」，追加与浅色**完全相同的动物构图词**，仅多一句
+`drawn as glowing line art`（同一只动物两主题同构图语言，「灯下/暗处」关系）。
+
+每只动物的 per-animal description（两主题共用）：
+| 名 | 描述 |
+|---|---|
+| badger | a badger silhouette with its distinctive striped head band rendered as geometric lines |
+| bee | a bee silhouette with segmented striped abdomen and simple geometric wings |
+| beetle | a beetle silhouette seen from above with domed split wing-case |
+| crane | a standing crane bird silhouette with long neck, long legs and pointed beak |
+| deer | a deer head silhouette with branched geometric antlers |
+| fox | a fox silhouette with pointed ears and curled bushy tail |
+| hare | a hare silhouette with long upright ears |
+| hummingbird | a hovering hummingbird silhouette with long thin beak and swept-back wings |
+| lynx | a lynx head silhouette with tufted pointed ears and short cheek ruff |
+| moth | a moth silhouette with spread symmetrical wings and feathered antennae |
+| narwhal | a narwhal silhouette with a long straight spiral tusk |
+| octopus | an octopus silhouette with domed head and curling geometric arms |
+| otter | a swimming otter silhouette with long tapered body and tail |
+| owl | a front-facing owl silhouette with large round eyes and ear tufts |
+| pangolin | a curled pangolin silhouette with overlapping geometric scale plates |
+| raven | a raven silhouette in profile with heavy straight beak |
+| seahorse | a seahorse silhouette in profile with curled tail and ridged back |
+| tortoise | a tortoise silhouette in profile with domed patterned shell |
+
+**3. 人类预置头像**（`presets/*.jpg` × 12，单族，512×512，JPEG q82）
+风格词逐字沿用第二轮浅族，追加：
+```
+the background must be a warm neutral mid-tone #d8d5cd (neither white nor black),
+the linework is dark ink-colored with only a small terracotta accent, and each image
+is a pure geometric emblem badge with no animal and no object, the motif centered
+inside a circular badge frame, clearly readable at 36px thumbnail size.
+geometric emblem motif: <per-id motif>
+```
+per-id motif：arc=concentric circular arcs, one arc emphasized in terracotta；
+chevron=three nested chevrons decreasing in size；hex=a hexagonal lattice with one
+single cell filled in terracotta；orbit=an orbit ring with fine tick marks and a single
+terracotta dot at the center；wave=four parallel horizontal wave lines；prism=a triangle
+split by two straight inner lines；grid=a fine square grid with a small terracotta cross
+at the center；spiral=a geometric spiral built from straight line segments；facet=a diamond
+shape cut into four flat facets（重生成版另加 exactly one whole facet filled in solid
+terracotta, no other terracotta marks anywhere）；beam=a fan of straight rays spreading
+upward from the bottom；loop=two interlocking thin circles；nodes=five dots connected by
+thin lines like a constellation（成品为 8 点星座，母题可辨，判定合格）。
+
+**4. 小柯（管家）舵轮**（`butler-light.jpg` q82 / `butler-dark.jpg` q88，512×512）
+浅=浅族风格词、深=深色线稿变体风格词，共用构图词：
+```
+geometric ship helm wheel badge: a ship steering wheel constructed purely from minimal
+straight lines and circular arcs - one thin circular rim, six straight spokes, six short
+handle pegs on the outer rim, and a small solid terracotta square hub at the center,
+centered inside a circular badge frame, clearly recognizable as a ship steering wheel
+even at 36px thumbnail size
+```
+（深色版另加 drawn as glowing line art / glowing terracotta square hub。成品辐条为 8 根、
+握柄 6-8 枚，舵轮识别度极高，仍是全站唯一器物记号，与 18 动物一眼可分。）
+
+### 规格与覆盖清单
+
+- 全部 512×512，JPEG（sips 压缩）：浅色/presets q82，深色 q88（发光暗部无可见色带）。
+- 覆盖 50 张：`avatars/` 18 + `avatars-dark/` 18 + `presets/` 12 + `butler-light.jpg` +
+  `butler-dark.jpg`。文件名/数量与第二、三轮完全一致，未增删改名，`avatars.ts` 等代码零改动。
+- 第一/二/三轮的头像类文件内容已不存在（被本轮同名覆盖）；覆盖前原图备份于生成会话
+  scratchpad `avatar-backup/`（临时目录，会话清理后以 git 历史为准）。
