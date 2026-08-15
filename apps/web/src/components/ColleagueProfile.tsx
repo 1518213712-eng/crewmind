@@ -86,6 +86,13 @@ export default function ColleagueProfile({
   const [justCompacted, setJustCompacted] = useState(false)
   const [actionError, setActionError] = useState<string | null>(null)
   const [archiveOpen, setArchiveOpen] = useState(false)
+  /*
+   * 终止入口原来只在任务中心，撤掉任务按钮后迁到这里——它是这个抽屉
+   * 唯一能看到"这位同事正在办哪些事"的地方，终止自然该跟着搬过来。
+   * 只是本地的一枚"已点过"标记：任务真正的状态仍然来自 room_tasks 帧，
+   * 一旦它翻出 running/queued，按钮自己就消失，不需要手动清掉这个标记。
+   */
+  const [cancelingIds, setCancelingIds] = useState<Set<string>>(() => new Set())
 
   useDismissable(onClose, !archiveOpen)
 
@@ -191,6 +198,11 @@ export default function ColleagueProfile({
 
   function handleOverlayClick(e: React.MouseEvent<HTMLDivElement>): void {
     if (e.target === e.currentTarget) onClose()
+  }
+
+  function handleCancelTask(taskId: string): void {
+    actions.cancelTask(taskId)
+    setCancelingIds((prev) => new Set(prev).add(taskId))
   }
 
   return (
@@ -299,10 +311,14 @@ export default function ColleagueProfile({
               <ul className="cp-task-list">
                 {myTasks.map((task) => {
                   const duration = durations.get(task.taskId)
+                  const canCancel = task.status === 'queued' || task.status === 'running'
+                  const cancelRequested = cancelingIds.has(task.taskId)
                   return (
                     <li className="cp-task" key={task.taskId}>
                       <span className={`cp-task-status cp-task-status-${task.status}`}>
-                        {TASK_STATUS_LABEL[task.status]}
+                        {task.status === 'queued' && task.queuePosition
+                          ? `排队第 ${task.queuePosition}`
+                          : TASK_STATUS_LABEL[task.status]}
                       </span>
                       <span className="cp-task-prompt" title={task.prompt}>
                         {truncate(task.prompt, 60)}
@@ -311,6 +327,17 @@ export default function ColleagueProfile({
                         <span>{task.requestedBy} 发起</span>
                         <span className="cp-task-time">{formatClock(task.createdAt)}</span>
                         {duration !== undefined && <span className="cp-task-time">{formatDuration(duration)}</span>}
+                        {canCancel && (
+                          <button
+                            type="button"
+                            className="cp-task-cancel"
+                            onClick={() => handleCancelTask(task.taskId)}
+                            disabled={cancelRequested}
+                            title="终止这个任务"
+                          >
+                            {cancelRequested ? '终止中…' : '终止'}
+                          </button>
+                        )}
                       </span>
                     </li>
                   )

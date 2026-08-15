@@ -426,16 +426,27 @@ v2 的主流是一条**事件流看板**：任务卡、派单卡、工具 chip �
 **默认在主流里完全不出现**：派单卡（`butler_plan`）、工具 chip 轨迹、
 「思考了 N 秒」、耗时 / 费用 / 模型元信息、任务操作按钮。
 
-去处**只有一个**：任务中心（`<TaskCenter>`），点一条任务就地展开整张
-`<TaskCard>`——**一个字段都没少，审计不丢**。
-主流与审计之间唯一的那根线是 agent 消息时间戳旁那枚极小的
-「过程」章（`.msg-task-stamp`），点它 → 打开任务中心并展开这条任务。
+去处**有两个**，各答各的问题：
 
-> v2 时它叫「任务」且是就地滚到卡上；v3 卡已不在流里，所以改名「过程」
-> 并改为开抽屉——**名字要对得上它真正会做的事**。
+1. **单条任务的完整过程** —— agent 消息时间戳旁那枚极小的「过程」章
+   （`.msg-task-stamp`），点它 → 就地弹出一个独立浮层
+   （`<TaskProcessPanel>`），展开整张 `<TaskCard>`——**一个字段都没少，
+   审计不丢**。
+2. **这位同事手头有什么事** —— 同事栏点一位 agent 打开的档案
+   （`<ColleagueProfile>`），「做过的任务」一节列出它名下的全部任务，
+   运行中 / 排队的旁边就是**终止**按钮。
 
-排队 / 终止这类任务操作的入口也在任务中心与同事栏，**不在主流放按钮**。
-线程回复（在任务里追加指令）的入口跟着过程视图走。
+> v2 时「过程」章叫「任务」且是就地滚到卡上；v3 卡已不在流里，改名
+> 「过程」并改成开浮层。v3 早期版本一度把两个去处都收进一个「任务中心」
+> 面板（房间页眉的「任务」按钮），但那是整个群的任务列表，用户反馈
+> "没什么作用"——真正会问的两个问题（这条任务怎么办的 / 这位同事手头
+> 有什么事）分别已经有更直接的入口，「任务」按钮只是多绕一层。于是
+> 撤掉了按钮和 `<TaskCenter>`，「过程」章改直连 `<TaskProcessPanel>`，
+> 终止操作迁进 `<ColleagueProfile>`——**名字要对得上它真正会做的事**。
+
+排队 / 终止这类任务操作的入口在同事栏与同事档案，**不在主流放按钮，
+也不在页眉放任务列表入口**。线程回复（在任务里追加指令）的入口跟着
+过程浮层走。
 
 #### 打字指示
 
@@ -877,3 +888,96 @@ document.documentElement.scrollWidth === document.documentElement.clientWidth
 > **加新控件时的落点**：材质进 `glass.css` 的对应分组，
 > 形态用 `global.css` 的 `.cm-chip` / `.cm-glass-N`，
 > 数值只准来自 `tokens.css`。三个地方之外不要再有玻璃。
+
+---
+
+## 14. 中文文本纪律（v3 补录）
+
+用户原话：**"经常出现文字换行最后看不见"**。查下来不是个别组件写错了，
+是同一个 CSS 陷阱在全站重复出现，值得单独立一节记下来，新写小容器时
+照这张表过一遍。
+
+### 14.1 根因：中文没有词边界
+
+西文的自动换行只在空格处断；CJK 没有空格，浏览器的默认行为是**允许在
+任意两个汉字之间断行**（UAX#14 的行为，不是 bug）。这本身是对的——长段
+中文正文需要它才能在窄容器里正常折行。
+
+但它有一个副作用：**一个本不该换行的短标签，一旦被挤到比自己内容还窄，
+不会溢出、不会被裁切，而是把每个字拆成单独一行**，在垂直方向摞起来。
+两个字的徽章因此变成两行、每行一个字的窄条，读起来就像"字被裁没了"——
+这正是用户报的现象，而不是真的发生了裁切。
+
+**实锤案例**：composer 内嵌模型选择器展开后，「订阅」徽章
+（`.model-picker-badge`）跟供应商名（`.model-picker-group-label-text`，
+如 "Codex (ChatGPT subscription)"）同处一个默认 `flex-wrap: nowrap` 的行。
+供应商名一长，徽章被挤到只剩十几像素宽，「订阅」二字各占一行，
+在 34×31px 的框里挤成竖条。修法见 §14.2 第一条，代码见
+`components/ModelPicker.tsx` + `styles/modelPicker.css`。
+
+### 14.2 三条规矩
+
+1. **徽章 / chip / 短标签一律 `white-space: nowrap`**，宽度由内容撑开，
+   绝不允许自己内部折行。如果它是 flex 子项，**再加一条
+   `flex-shrink: 0`**——两条都要写，前者防内部折行，后者防被同行的
+   可变长度文字挤扁到触发前者都救不回来的宽度。这条适用于 DESIGN.md
+   里所有带"徽标 / 徽章 / chip / 标签 / 状态点"字样的组件：
+   `.model-picker-badge`、`.msg-meta-role`、`.msg-meta-time`、
+   `.msg-task-stamp`、`.task-status-badge`、`.task-card-agent`
+   （名字是变长的那个，也要保护）、`.fm-sender`、`.cp-task-cancel`……
+   新增时照抄这两行，不要假设"反正内容短就不会出事"——出事的从来不是
+   内容本身多长，是**它旁边的兄弟元素多长**。
+
+2. **长文本容器一律裁切 + 提示**：`overflow: hidden; text-overflow:
+   ellipsis; white-space: nowrap;`，同时给元素本身（不是只给父级）加
+   `min-width: 0`，再配一个 `title` 属性兜住看不全的情况。人名、房间名、
+   文件名、模型名、供应商名——任何用户可改或服务端返回、长度不可控的
+   文本，都算这一类。`min-width: 0` 为什么要写在元素自己身上而不只写在
+   父级：Flex 子项的自动最小宽度默认等于内容宽度，父级的 `min-width: 0`
+   只解决父级会不会被撑开，子项本身还是会拒绝缩到比文字更窄——除非子项
+   自己也声明 `overflow: hidden`（这本身会隐式把自动最小宽度归零）或显式
+   `min-width: 0`。两者选一个写就够，但**显式写 `min-width: 0`
+   更不容易在日后重构时被误删**。
+
+3. **flex 行里"定长标签 + 不定长文字"的组合，两种解法二选一，
+   但必须选一种，不能什么都不设**：
+   - **同行挤压式**（推荐，适合要保持单行高度的元信息行）：文字走
+     规矩 2，标签走规矩 1。
+   - **整行换行式**（适合本来就允许元信息换成两行的场景，如
+     `schedulePanel.css` 的 `.sch-row-top`）：整行设
+     `flex-wrap: wrap`，标签作为一个整体换到下一行，不在内部逐字拆开。
+   两种都能避免"标签被挤成竖排"；默认值（`flex-wrap: nowrap` 且标签没
+   保护）从来不是安全的默认值，写小容器时要显式选一种。
+
+### 14.3 允许换行的正文用什么
+
+消息正文、说明文字这类**本来就该多行**的内容，用
+`overflow-wrap: anywhere`（`message.css` 的 `.msg-prose`、
+`panelKit.css`、`taskCard.css` 的原始命令块已经这么写），不要用
+`word-break: break-all`——后者对西文单词、URL、数字也会硬切在字符中间，
+`anywhere` 只在实在找不到更好的断点（比如一长串没有空格的英文 token）
+时才介入，中西文混排下更不容易切得难看。CJK 字符本身不需要
+`word-break: break-word` 才能换行，那是给西文长单词准备的，纯中文场景
+加了没坏处但也没用。
+
+### 14.4 自查脚本
+
+怀疑某个徽章 / 标签被挤成竖排，在浏览器控制台跑：
+
+```js
+// 找出所有"文字被拆成多行"的短文本叶子节点（badge/chip 类不该出现在结果里）
+;[...document.querySelectorAll('body *')]
+  .filter((el) => el.children.length === 0 && el.textContent.trim().length <= 12)
+  .map((el) => {
+    const t = [...el.childNodes].find((n) => n.nodeType === 3 && n.textContent.trim())
+    if (!t) return null
+    const r = document.createRange()
+    r.selectNodeContents(t)
+    const tops = new Set([...r.getClientRects()].map((x) => Math.round(x.top)))
+    return tops.size > 1 ? { el, text: el.textContent.trim(), rows: tops.size } : null
+  })
+  .filter(Boolean)
+```
+
+结果不为空，且命中的是徽章 / chip / 短标签而不是本来就允许多行的正文，
+就是本节要防的 bug——按 §14.2 的两条规矩修。

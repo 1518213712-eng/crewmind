@@ -168,17 +168,30 @@
   align-items: baseline;
   gap: var(--space-2);
   margin-bottom: var(--space-1);
+  min-width: 0;
   font-family: var(--font-sans);
   font-size: var(--ui-sm);
   letter-spacing: var(--ui-tracking);
 }
 
+/*
+ * 名字是用户可改的（改名 / 换模型对话框最长 40 字），旁边跟着的角色徽标、
+ * 时间戳、「过程」章都是必须原样保留的短标签 —— 名字该让，短标签绝不能被
+ * 挤到自己内部断行（中文没有词边界，挤扁了会一字一行，读起来像裁没了）。
+ * 见 DESIGN.md 附录「中文文本纪律」。
+ */
 .msg-meta-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-weight: var(--font-weight-semibold);
   color: var(--ink-primary);
 }
 
 .msg-meta-role {
+  flex-shrink: 0;
+  white-space: nowrap;
   font-size: var(--ui-xs);
   font-weight: var(--font-weight-semibold);
   letter-spacing: var(--ui-tracking-wide);
@@ -190,6 +203,8 @@
 }
 
 .msg-meta-time {
+  flex-shrink: 0;
+  white-space: nowrap;
   color: var(--ink-tertiary);
   font-size: var(--ui-xs);
 }
@@ -202,6 +217,8 @@
 .msg-task-stamp {
   display: inline-flex;
   align-items: center;
+  flex-shrink: 0;
+  white-space: nowrap;
   gap: 3px;
   padding: 1px 6px;
   border-radius: var(--radius-badge);

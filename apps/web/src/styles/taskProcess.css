@@ -1,0 +1,100 @@
+/*
+ * 过程浮层（TaskProcessPanel）—— 挂在房间页眉下方的一条弹层，由消息旁的
+ * 「过程」章打开，就地展开这一条任务的完整 TaskCard。
+ *
+ * 不是模态框（不遮罩、不锁滚动）：你打开它是为了看一眼这件事怎么办的，
+ * 看完就该关掉。形态遵循弹层规范：24px 圆角、发丝线、cm-pop-in 进场，
+ * 没有 box-shadow。
+ */
+
+/*
+ * 定位父级是 `.room-popover-anchor`（room.css）——一条贴在页眉下沿的零高度行，
+ * 不是页眉本身：页眉开了 backdrop-filter，会把弹层锁进自己的层叠上下文，
+ * 导致面板被同事栏和消息流盖住（详见 RoomView.tsx 里的注释）。
+ */
+.tp-panel {
+  position: absolute;
+  top: var(--space-2);
+  right: var(--space-6);
+  width: min(420px, calc(100vw - var(--space-6) * 2));
+  max-height: min(calc(100vh - var(--layout-header-height) - var(--space-8)), 560px);
+  display: flex;
+  flex-direction: column;
+  background: var(--surface-raised);
+  border: 1px solid var(--rule-hairline);
+  border-radius: var(--radius-card);
+  overflow: hidden;
+  z-index: var(--z-dropdown);
+  animation: cm-pop-in var(--dur-normal) var(--ease-out) both;
+}
+
+.tp-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-4) var(--space-5);
+  border-bottom: 1px solid var(--rule-hairline);
+  flex-shrink: 0;
+}
+
+.tp-title {
+  color: var(--ink-tertiary);
+}
+
+.tp-close {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border: none;
+  background: transparent;
+  border-radius: var(--radius-sm);
+  color: var(--ink-tertiary);
+  transition: background var(--transition-fast), color var(--transition-fast);
+}
+
+.tp-close:hover {
+  background: var(--color-oat-warm);
+  color: var(--ink-primary);
+}
+
+.tp-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--space-2) var(--space-2) var(--space-4);
+}
+
+/* 过程视图里的任务卡不再需要自己的浮起感——它已经在一块面板里了 */
+.tp-body .task-card {
+  background: transparent;
+  box-shadow: none;
+}
+
+.tp-warn {
+  padding: var(--space-3) var(--space-3) 0;
+  font-family: var(--font-sans);
+  font-size: var(--ui-sm);
+  letter-spacing: var(--ui-tracking);
+  line-height: var(--line-height-normal);
+  color: var(--ink-secondary);
+}
+
+/*
+ * 窄窗口：退化成一张贴着两边内缩线的全宽下拉，理由同 v2 的任务中心——
+ * 420px 的浮层在 900px 以下会把同事栏和阅读列一起压住。
+ */
+@media (max-width: 900px) {
+  .tp-panel {
+    left: var(--space-4);
+    right: var(--space-4);
+    width: auto;
+  }
+
+  .tp-header {
+    padding-left: var(--space-4);
+    padding-right: var(--space-4);
+  }
+}

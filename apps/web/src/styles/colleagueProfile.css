@@ -275,6 +275,35 @@
   font-size: var(--ui-sm);
 }
 
+/*
+ * 终止：迁自任务中心（现已撤掉）的操作，摆进任务的元信息行——
+ * 小到不打扰列表，但运行中 / 排队的任务旁边一定看得见。
+ */
+.cp-task-cancel {
+  flex-shrink: 0;
+  white-space: nowrap;
+  margin-left: auto;
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--radius-sm);
+  padding: 0 var(--space-2);
+  font-family: var(--font-sans);
+  font-size: var(--ui-xs);
+  letter-spacing: var(--ui-tracking);
+  color: var(--ink-secondary);
+  background: transparent;
+  transition: background var(--transition-fast), color var(--transition-fast), border-color var(--transition-fast);
+}
+
+.cp-task-cancel:hover:not(:disabled) {
+  background: var(--state-error-surface);
+  color: var(--state-error);
+  border-color: var(--state-error);
+}
+
+.cp-task-cancel:disabled {
+  opacity: 0.55;
+}
+
 /* ---- 表单 ---- */
 
 .cp-edit {

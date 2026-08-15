@@ -55,16 +55,25 @@
   align-items: baseline;
   gap: var(--space-2);
   margin-bottom: var(--space-1);
+  min-width: 0;
   font-size: var(--ui-sm);
   letter-spacing: var(--ui-tracking);
 }
 
+/* 发送者名字可长（改名最长 40 字），时间戳是不许断行的短标签 ——
+   名字该让，见 DESIGN.md 附录「中文文本纪律」。 */
 .fm-sender {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-weight: var(--font-weight-semibold);
   color: var(--ink-primary);
 }
 
 .fm-time {
+  flex-shrink: 0;
+  white-space: nowrap;
   font-family: var(--font-mono);
   font-size: var(--ui-xs);
   color: var(--ink-tertiary);

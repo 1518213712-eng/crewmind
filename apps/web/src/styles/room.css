@@ -116,35 +116,12 @@
 }
 
 /*
- * 任务计数徽标：直角、无衬线、墨色实心 —— 它是计数不是通知，
- * 不动用 Clay（Clay 只给"必须行动"的主按钮，见 DESIGN.md §1）。
- */
-.room-task-wrap {
-  position: relative;
-  display: flex;
-}
-
-.room-task-count {
-  min-width: 18px;
-  padding: 0 var(--space-1);
-  border-radius: var(--radius-badge);
-  background: var(--color-slate-dark);
-  color: var(--ink-inverted);
-  font-family: var(--font-sans);
-  font-size: var(--ui-xs);
-  font-weight: var(--font-weight-semibold);
-  letter-spacing: var(--ui-tracking);
-  line-height: 16px;
-  text-align: center;
-}
-
-/*
  * 页眉弹层的锚点行 —— 零高度，紧贴页眉下沿。
  *
- * 它存在的唯一理由是给任务中心一个**页眉之外**的定位父级：页眉自己开了
- * backdrop-filter，那会同时造出层叠上下文和定位包含块，把弹层锁死在页眉内部
- * （详见 RoomView.tsx 里的注释）。这一行不占任何版面，却天然落在页眉下沿，
- * 页眉再高也对得齐。
+ * 它存在的唯一理由是给「过程」浮层（TaskProcessPanel）一个**页眉之外**的
+ * 定位父级：页眉自己开了 backdrop-filter，那会同时造出层叠上下文和定位
+ * 包含块，把弹层锁死在页眉内部（详见 RoomView.tsx 里的注释）。这一行不占
+ * 任何版面，却天然落在页眉下沿，页眉再高也对得齐。
  */
 .room-popover-anchor {
   position: relative;

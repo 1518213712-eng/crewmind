@@ -93,13 +93,22 @@
   padding: var(--space-1) var(--space-2);
 }
 
+.model-picker-group-label-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .model-picker-badge {
   display: inline-flex;
   align-items: center;
+  flex-shrink: 0;
   font-size: 10px;
   font-weight: var(--font-weight-semibold);
   text-transform: none;
   letter-spacing: normal;
+  white-space: nowrap;
   padding: 0 var(--space-2);
   border-radius: var(--radius-pill);
   background: var(--color-badge-subscription-bg);

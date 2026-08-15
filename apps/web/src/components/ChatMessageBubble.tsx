@@ -4,7 +4,7 @@ import { AGENT_SENDER_ID } from '@shared/protocol'
 import { useApp } from '../store/AppContext'
 import { formatTime } from '../utils/format'
 import { avatarUrlForId, BUTLER_AVATAR_URL, humanInitial } from '../avatars'
-import { openTaskProcess } from './TaskCenter'
+import { openTaskProcess } from './TaskProcessPanel'
 import { IconTask } from './Icons'
 
 interface ChatMessageBubbleProps {
@@ -21,10 +21,11 @@ interface ChatMessageBubbleProps {
  *
  * v3 把任务卡整张请出了主流：群里只剩同事说的话和发的文件。
  * 但过程不能就此失联 —— 这枚章就是主流与审计之间**唯一**的那根线：
- * 点它 → 打开任务中心并展开这条任务的完整过程（派单、工具轨迹、耗时）。
+ * 点它 → 就地弹出一个独立浮层（TaskProcessPanel），展开这条任务的完整
+ * 过程（派单、工具轨迹、耗时）。
  *
  * v2 时它叫「任务」且是就地滚到卡上；现在卡已不在流里，
- * 所以改名「过程」并改为开抽屉 —— 名字要对得上它真正会做的事。
+ * 所以改名「过程」并改为开浮层 —— 名字要对得上它真正会做的事。
  */
 function TaskStamp({ taskId }: { taskId: string }): React.ReactElement {
   return (

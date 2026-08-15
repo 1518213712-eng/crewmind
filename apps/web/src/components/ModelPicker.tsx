@@ -109,7 +109,9 @@ export default function ModelPicker({ roomId, variant = 'header' }: ModelPickerP
           {groups.map((group) => (
             <div className="model-picker-group" key={group.providerId}>
               <div className="model-picker-group-label">
-                {group.providerName}
+                <span className="model-picker-group-label-text" title={group.providerName}>
+                  {group.providerName}
+                </span>
                 {group.kind === 'subscription' && <span className="model-picker-badge">订阅</span>}
               </div>
               {group.items.map((m) => (
