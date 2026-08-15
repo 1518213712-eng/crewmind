@@ -1,0 +1,62 @@
+# Crewmind auxiliary services.
+#
+# Local development does NOT need this file: the file-preview pipeline
+# (apps/server/src/preview/converter.ts) falls back to the LibreOffice
+# binary already installed on the machine (`soffice`, see
+# CREWMIND_SOFFICE_BIN in .env.example) when CREWMIND_GOTENBERG_URL is
+# unset. That's the default and it's what `npm run dev:server` uses.
+#
+# In production, prefer running Gotenberg instead: it sandboxes the
+# LibreOffice conversion in its own container (no shared profile/lock
+# contention with anything else on the host) and scales horizontally.
+# To use it:
+#   docker compose up -d gotenberg
+#   export CREWMIND_GOTENBERG_URL=http://localhost:3000
+# then start the server as usual — converter.ts picks Gotenberg over
+# soffice automatically whenever CREWMIND_GOTENBERG_URL is set.
+#
+# NOTE: the Gotenberg path in converter.ts is implemented against the
+# documented API (https://gotenberg.dev/docs/routes#libreoffice) but has
+# not been exercised end-to-end in this environment (no Docker available
+# here) — verify it before relying on it in production.
+
+services:
+  gotenberg:
+    image: gotenberg/gotenberg:8
+    ports:
+      - '3000:3000'
+    restart: unless-stopped
+
+  # In-browser editing of Word/Excel/PowerPoint in the room's shared folder.
+  #
+  # Community Edition dropped its 20-concurrent-connection cap in 9.4 (May
+  # 2026), which is what makes it viable for team-scale self-hosting. It is
+  # AGPL: run it as its own service and talk to it over HTTP (as we do) so its
+  # licence stays contained to the container.
+  #
+  # Budget ~2GB RAM. JWT is ON by default in recent images; the server signs
+  # editor configs with the same secret via CREWMIND_ONLYOFFICE_JWT_SECRET.
+  #
+  #   docker compose up -d onlyoffice
+  #   export CREWMIND_ONLYOFFICE_URL=http://localhost:8080
+  #   export CREWMIND_ONLYOFFICE_JWT_SECRET=<same value as below>
+  #
+  # The document server calls back into Crewmind to save edits, so it must be
+  # able to reach the API host — set CREWMIND_PUBLIC_URL to an address that is
+  # routable from inside the container (not localhost, on Docker Desktop use
+  # http://host.docker.internal:8787).
+  onlyoffice:
+    image: onlyoffice/documentserver:latest
+    ports:
+      - '8080:80'
+    environment:
+      JWT_ENABLED: 'true'
+      JWT_SECRET: 'crewmind-local-dev-secret'
+    volumes:
+      - onlyoffice-data:/var/www/onlyoffice/Data
+      - onlyoffice-logs:/var/log/onlyoffice
+    restart: unless-stopped
+
+volumes:
+  onlyoffice-data:
+  onlyoffice-logs:

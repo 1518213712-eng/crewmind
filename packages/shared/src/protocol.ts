@@ -14,6 +14,13 @@ export interface Room {
   providerId?: string
   /** Model within that provider. Unset = provider default. */
   model?: string
+  /** Members who can see this room. A room is only ever returned to its members. */
+  memberIds: string[]
+  /**
+   * A personal workspace auto-created for one user on first login. It behaves
+   * like any other room but starts with a single member and its own name.
+   */
+  isPersonal?: boolean
 }
 
 export type MessageKind = 'user' | 'agent' | 'system'
@@ -27,6 +34,34 @@ export interface ChatMessage {
   text: string
   createdAt: number
   taskId?: string // present on agent messages produced by a task
+  /**
+   * Task threads are the unit of collaboration: a message with `threadId` set
+   * is addressed to that task's agent instead of starting a new task. The main
+   * chat flow (no threadId) is where new tasks begin.
+   */
+  threadId?: string
+}
+
+/**
+ * The room's shared folder is partitioned by ORIGIN, not by topic, so nobody
+ * has to file things by hand and agents know where to look and where to put
+ * what they make.
+ */
+export type FilePartition =
+  /** Material members uploaded. */
+  | 'uploads'
+  /** What agents produced. */
+  | 'outputs'
+  /** Finished work a human deliberately filed. */
+  | 'archive'
+
+/** Held while a human has the file open in the in-browser editor. */
+export interface FileLock {
+  userId: string
+  userName: string
+  since: number
+  /** Locks expire if the editor stops sending heartbeats. */
+  expiresAt: number
 }
 
 export interface WorkspaceFile {
@@ -35,26 +70,173 @@ export interface WorkspaceFile {
   size: number
   mtime: number
   downloadUrl: string // e.g. /api/rooms/:id/files/download?path=<relPath>
+  partition: FilePartition
+  /** Whether this room's editor can open it for real editing. */
+  editable?: boolean
+  /** Present while someone is editing; agents wait rather than overwrite. */
+  lock?: FileLock
+}
+
+/** Everything the client needs to mount the embedded document editor. */
+export interface EditorSession {
+  /** Document server script URL, e.g. http://localhost:8080/web-apps/apps/api/documents/api.js */
+  apiUrl: string
+  /** Editor config, already signed by the server when JWT is enabled. */
+  config: Record<string, unknown>
+}
+
+// ===========================================================================
+// Tasks — the unit of work AND the unit of collaboration
+// ===========================================================================
+//
+// A room runs several agent instances at once (up to a configured cap), one
+// per task. Independent work therefore never queues behind unrelated work:
+// two people asking for different things get two agents in parallel.
+// Collaboration means several people speaking into the SAME task thread, and
+// that is the only place instruction conflicts can arise.
+
+export type TaskStatus = 'queued' | 'running' | 'done' | 'error' | 'cancelled'
+
+/** Live state of one task thread (one agent instance working on one task). */
+export interface TaskSummary {
+  taskId: string
+  roomId: string
+  status: TaskStatus
+  prompt: string
+  requestedBy: string
+  requestedById: string
+  model: string
+  providerId?: string
+  createdAt: number
+  /** Which hired agent is doing this. One agent works one task at a time. */
+  agentMemberId?: string
+  agentName?: string
+  /** 1-based position while `status` is 'queued'; absent otherwise. */
+  queuePosition?: number
+}
+
+// ---------------------------------------------------------------------------
+// Why there is no agent-to-agent relay
+// ---------------------------------------------------------------------------
+//
+// Agents never message each other, and work is never handed between them
+// automatically. This is a product decision, not a missing feature.
+//
+// One agent finishes most office work on its own. When a job really is too big
+// for one, the handoff goes THROUGH THE SHARED FOLDER: the research agent
+// writes its findings to `outputs/`, and a human then asks the writing agent to
+// build on that file. The artifact is the interface.
+//
+// That is strictly better than message passing here: the intermediate result is
+// inspectable before anyone builds on it, it survives restarts, and every step
+// is attributable through the version history. It also removes an entire class
+// of failure — no reply loops, no chains burning budget unobserved, no "who
+// asked for this?" — without any of the counters, hop budgets and circuit
+// breakers that autonomous relay would have required.
+
+/** What to do when a new instruction lands in a task that is already running. */
+export type ConflictChoice =
+  /** Run it after the current instruction finishes. */
+  | 'queue'
+  /** Feed it to the running agent as an additional requirement. */
+  | 'merge'
+  /** Cancel what's running and do this instead. */
+  | 'replace'
+
+/**
+ * Events carrying a `taskId` belong to one task's card. The agent-lifecycle
+ * events at the end of the union are ROOM-level (hiring, retiring, context
+ * warnings) and deliberately have no task — use this guard before grouping.
+ */
+export function isTaskEvent(event: AgentEvent): event is Extract<AgentEvent, { taskId: string }> {
+  return 'taskId' in event
 }
 
 // --- Agent task lifecycle events. The client renders these as cards in the timeline. ---
 export type AgentEvent =
-  | { type: 'task_started'; taskId: string; roomId: string; prompt: string; requestedBy: string; model: string; createdAt: number }
+  | { type: 'task_started'; taskId: string; roomId: string; prompt: string; requestedBy: string; model: string; createdAt: number; providerId?: string }
   | { type: 'tool_use'; taskId: string; roomId: string; tool: string; summary: string; createdAt: number }
   | { type: 'file_output'; taskId: string; roomId: string; file: WorkspaceFile; createdAt: number }
-  | { type: 'task_done'; taskId: string; roomId: string; ok: boolean; resultText: string; costUsd: number | null; durationMs: number; createdAt: number; usage?: TokenUsage; providerId?: string; model?: string }
+  /** `costEstimated` distinguishes a vendor-reported cost from a local price-table guess. */
+  | { type: 'task_done'; taskId: string; roomId: string; ok: boolean; resultText: string; costUsd: number | null; durationMs: number; createdAt: number; usage?: TokenUsage; providerId?: string; model?: string; costEstimated?: boolean }
   | { type: 'task_error'; taskId: string; roomId: string; error: string; createdAt: number }
   /** The butler's routing decision, rendered as an assignment card above the task. */
-  | { type: 'butler_plan'; taskId: string; roomId: string; analysis: string; choice: ModelChoice; reason: string; createdAt: number }
+  /**
+   * The butler's decision, shown before the work starts: which colleague got
+   * it, on what model, with which skills and MCP servers switched on, and why.
+   * `fromHabit` marks a decision reused from routing memory rather than
+   * re-derived — that is the room's own accumulated practice being applied.
+   */
+  | { type: 'butler_plan'; taskId: string; roomId: string; analysis: string; choice: ModelChoice; reason: string; createdAt: number; agentMemberId?: string; agentName?: string; hiredNewAgent?: boolean; skillNames?: string[]; mcpServerNames?: string[]; fromHabit?: boolean }
   /** A new immutable version of a workspace file produced by a task. */
   | { type: 'file_version'; taskId: string; roomId: string; version: FileVersion; createdAt: number }
+  /**
+   * A human saved an edit from the in-browser editor. Separate from
+   * `file_version` because it has no task behind it — it belongs in the main
+   * flow ("小王 编辑了 方案.docx"), not inside a task card.
+   */
+  | { type: 'file_edited'; roomId: string; relPath: string; version: FileVersion; editedBy: string; createdAt: number }
+  /**
+   * A member uploaded a file to the shared folder. Surfaced in the main flow
+   * ("小王 上传了 方案.docx") so the room sees new material arrive and can act
+   * on it — without this, uploads are invisible outside the files panel.
+   */
+  | { type: 'file_uploaded'; roomId: string; file: WorkspaceFile; uploadedBy: string; createdAt: number }
+  /** The room hit its parallel-agent cap; this task waits its turn. */
+  | { type: 'task_queued'; taskId: string; roomId: string; prompt: string; requestedBy: string; queuePosition: number; createdAt: number }
+  /** Someone stopped a running task. Always attributed — cancelling is visible to the room. */
+  | { type: 'task_cancelled'; taskId: string; roomId: string; cancelledBy: string; createdAt: number }
+  /**
+   * A second instruction arrived for a task that is still running. The sender
+   * is asked how to proceed; if nobody answers by `expiresAt`, the server
+   * falls back to 'queue' so the room never stalls.
+   */
+  | { type: 'conflict_prompt'; promptId: string; taskId: string; roomId: string; askedOfId: string; runningPrompt: string; newPrompt: string; expiresAt: number; createdAt: number }
+  /** Resolution of a `conflict_prompt`, whether chosen by a human or defaulted. */
+  | { type: 'conflict_resolved'; promptId: string; taskId: string; roomId: string; choice: ConflictChoice; resolvedBy: string | null; createdAt: number }
+  /** Two running tasks touched the same file — a heads-up, not a block. */
+  | { type: 'file_contention'; taskId: string; roomId: string; relPath: string; otherTaskId: string; createdAt: number }
+  /**
+   * A human has the file open in the editor, so the agent is waiting. People
+   * win over agents here: an agent's work can be re-run, unsaved keystrokes
+   * cannot.
+   */
+  | { type: 'file_lock_wait'; taskId: string; roomId: string; relPath: string; heldBy: string; createdAt: number }
+  /** The wait ended — either the lock cleared or the agent gave up. */
+  | { type: 'file_lock_resolved'; taskId: string; roomId: string; relPath: string; proceeded: boolean; createdAt: number }
+  /** A new agent joined the room. */
+  | { type: 'agent_joined'; roomId: string; agent: AgentMember; invitedBy: string; createdAt: number }
+  /**
+   * An agent retired. It leaves a farewell and, when a successor was named,
+   * hands its packed summary over so the work continues rather than restarting.
+   */
+  | { type: 'agent_archived'; roomId: string; agentMemberId: string; agentName: string; farewell: string; successorId?: string; successorName?: string; archivedBy: string; createdAt: number }
+  /** An agent's context is filling up; offer compaction or retirement. */
+  | { type: 'agent_context_warning'; roomId: string; agentMemberId: string; agentName: string; contextUsage: number; createdAt: number }
+  /**
+   * Something the agent noticed while working that it judged worth raising on
+   * its own — a contradiction, a rule conflict, a stale figure. Rendered
+   * distinctly from a normal reply so it does not get lost in the text.
+   */
+  | { type: 'agent_alert'; roomId: string; taskId: string; agentMemberId?: string; agentName: string; severity: 'info' | 'warning'; message: string; createdAt: number }
 
 // --- WebSocket frames ---
 export type ClientFrame =
   | { type: 'auth'; token: string }
   | { type: 'join_room'; roomId: string }
   | { type: 'leave_room'; roomId: string }
-  | { type: 'send_message'; roomId: string; text: string }
+  /**
+   * `threadId` addresses an existing task's agent; omit it to start a new task
+   * (which runs in parallel with whatever else the room is doing).
+   */
+  /**
+   * `threadId` continues an existing task. `agentMemberId` opens a new task on
+   * a specific hired agent (the UI sets it; typing `@<agent name>` resolves to
+   * the same thing server-side).
+   */
+  | { type: 'send_message'; roomId: string; text: string; threadId?: string; agentMemberId?: string }
+  | { type: 'cancel_task'; roomId: string; taskId: string }
+  | { type: 'resolve_conflict'; promptId: string; choice: ConflictChoice }
 
 export type ServerFrame =
   | { type: 'authed'; user: User }
@@ -62,6 +244,11 @@ export type ServerFrame =
   | { type: 'message'; message: ChatMessage }
   | { type: 'agent_event'; event: AgentEvent }
   | { type: 'presence'; roomId: string; users: User[] }
+  /** Full task list for a room, sent on join and whenever a task changes state. */
+  | { type: 'room_tasks'; roomId: string; tasks: TaskSummary[] }
+  | { type: 'task_update'; task: TaskSummary }
+  /** A room the user was just added to (or whose membership changed). */
+  | { type: 'room_upsert'; room: Room }
   | { type: 'error'; error: string }
 
 // --- REST endpoints (JSON unless noted). Auth: `Authorization: Bearer <token>` from /api/join. ---
@@ -122,6 +309,219 @@ export interface ModelChoice {
 }
 
 // ===========================================================================
+// Agent roles — configurable specialties
+// ===========================================================================
+
+/**
+ * A reusable agent persona. Built-in roles ship with the product and may be
+ * edited but not deleted; teams can add their own.
+ */
+export interface AgentRole {
+  id: string
+  name: string
+  description: string
+  systemPrompt: string
+  /** Routing hints the butler scores against, e.g. 'reasoning-heavy'. */
+  preferredFeatures: string[]
+  /** Pins the role to a provider/model; unset lets the butler choose. */
+  defaultProviderId?: string
+  defaultModel?: string
+  /**
+   * Tool allow-list. Enforced only by the Claude runtime today — treat it as
+   * declared intent, not a security boundary.
+   */
+  allowedTools?: string[]
+  enabled: boolean
+  isBuiltin: boolean
+  createdAt: number
+}
+
+// ===========================================================================
+// Capabilities the butler can attach to a task: skills and MCP servers
+// ===========================================================================
+//
+// Agents have no specialities of their own — a modern model handles any of this
+// work. What differs per task is the RESOURCES it needs, and choosing those is
+// the butler's whole job: model, reasoning effort, skills, MCP servers.
+//
+// Attachment is PER TASK, not per agent. Tool definitions cost input tokens on
+// every call, so loading everything always would tax every task for capability
+// most of them never use. The butler attaches what this task needs and nothing
+// else.
+
+/** An Agent Skills package (SKILL.md format) available to attach. */
+export interface SkillPack {
+  id: string
+  name: string
+  /** What it is for. The butler matches tasks against this text. */
+  description: string
+  /** Where it is installed on the server. */
+  path: string
+  enabled: boolean
+  /** Set when the pack ships with Crewmind rather than being added by a team. */
+  isBuiltin: boolean
+  createdAt: number
+}
+
+/** An MCP server the butler can switch on for a task. */
+export interface McpServer {
+  id: string
+  name: string
+  /** What it gives the agent access to. The butler matches against this. */
+  description: string
+  /** stdio: a local command. http: a remote endpoint. */
+  transport: 'stdio' | 'http'
+  /** transport 'stdio' — the executable and its arguments. */
+  command?: string
+  args?: string[]
+  /** transport 'http' — the endpoint. */
+  url?: string
+  /** Names only; values are stored server-side and never serialized. */
+  envKeys?: string[]
+  enabled: boolean
+  createdAt: number
+}
+
+/**
+ * What the butler decided a task needs. Cached in the room's routing memory so
+ * a later task of the same shape reuses the decision instead of re-deriving it.
+ */
+export interface TaskPlan {
+  model: string
+  providerId?: string
+  /** Reasoning effort, when the provider exposes it. */
+  effort?: 'low' | 'medium' | 'high'
+  skillIds: string[]
+  mcpServerIds: string[]
+}
+
+/**
+ * A remembered routing decision — the team's accumulated "how we usually do
+ * this". The butler consults it before thinking, so repeat work is instant,
+ * consistent, and free. Humans can read and edit these, which is what keeps
+ * the butler from being a black box.
+ */
+export interface RoutingHabit {
+  id: string
+  roomId: string
+  /** Human-readable description of the kind of task this covers. */
+  pattern: string
+  /** Normalized signature the butler matches against. */
+  signature: string
+  plan: TaskPlan
+  /** How many times this habit has been applied. */
+  useCount: number
+  /** True when a human wrote or edited it, which protects it from being overwritten. */
+  pinned: boolean
+  createdAt: number
+  updatedAt: number
+}
+
+// ===========================================================================
+// Scheduled work
+// ===========================================================================
+//
+// A schedule is not an agent and not a special role — it is a standing
+// instruction delivered to the butler on a timer. Everything downstream then
+// behaves exactly as if a person had typed it: the butler picks the model,
+// attaches skills, reuses or hires a colleague, and the room sees the result.
+
+export interface Schedule {
+  id: string
+  roomId: string
+  /** What to send to the butler when it fires. */
+  prompt: string
+  /** Human-readable summary, e.g. 每周五 17:00. */
+  label: string
+  /** Standard 5-field cron expression, evaluated in `timezone`. */
+  cron: string
+  timezone: string
+  enabled: boolean
+  createdBy: string
+  createdByName: string
+  createdAt: number
+  lastRunAt?: number
+  /** Task id of the most recent run, so the UI can link to it. */
+  lastTaskId?: string
+  nextRunAt?: number
+}
+
+// ===========================================================================
+// Agent members — agents are colleagues in a room, not per-task spawns
+// ===========================================================================
+//
+// A role is a TEMPLATE (prompt, skills, plugins, division of labour). An agent
+// member is a NAMED, PERSISTENT hire in one room, backed by a role but holding
+// its own memory and its own model. "文档专员小王" in room A and the document
+// specialist in room B share a role and nothing else — different memory,
+// possibly a different model. They are two colleagues, not one agent in two
+// places.
+//
+// Work is assigned TO an agent, so one agent does one thing at a time (like a
+// person). Parallelism comes from hiring more agents, not from spawning them
+// per task. When an agent's context fills up, you either compact its memory or
+// retire it — handing its summary to a successor.
+
+export type AgentMemberStatus = 'active' | 'archived'
+
+export interface AgentMember {
+  id: string
+  roomId: string
+  /** The role template this agent was hired from. */
+  roleId: string
+  roleName: string
+  /** Display name, e.g. "文档专员小王". Members choose it. */
+  name: string
+  /** Emoji or short label used as the avatar. */
+  avatar?: string
+  providerId?: string
+  model: string
+  status: AgentMemberStatus
+  /**
+   * Rough share of the agent's context window in use, 0–1. Drives the "this
+   * one is getting full" hint that prompts compaction or retirement.
+   */
+  contextUsage: number
+  createdAt: number
+  archivedAt?: number
+  /** Parting summary written when the agent was retired. */
+  farewell?: string
+  /** The agent that inherited this one's summary, if any. */
+  successorId?: string
+}
+
+/**
+ * Body of the archive endpoint. Give it an existing colleague to inherit the
+ * work, or let it hire the successor in the same breath; with neither, the
+ * agent simply retires and its summary stays in the room's memory.
+ */
+export interface ArchiveAgentRequest {
+  /** An existing active agent in the same room. */
+  successorId?: string
+  /**
+   * Hire the successor as part of retiring this one. The server names and
+   * configures it — there is nothing to choose now that agents have no
+   * specialities, so this is a plain yes/no.
+   */
+  hireSuccessor?: boolean
+}
+
+/**
+ * The room's shared memory: a digest every agent in the room reads, so a new
+ * hire knows what its colleagues already did. Distinct from CREWMIND.md, which
+ * holds human-curated team norms rather than accumulated activity.
+ */
+export interface RoomMemoryEntry {
+  id: string
+  roomId: string
+  /** Which agent produced this entry (absent for human-written notes). */
+  agentMemberId?: string
+  authorName: string
+  summary: string
+  createdAt: number
+}
+
+// ===========================================================================
 // Usage accounting & budgets
 // ===========================================================================
 
@@ -170,6 +570,65 @@ export interface UsageSummary {
   byModel: UsageBucket[]
 }
 
+// ---------------------------------------------------------------------------
+// Provider quota — "用了多少，还剩多少", visible to EVERY member (not admin-only).
+//
+// Live remaining allowance is best-effort by nature: subscription runtimes
+// (Claude Code / Codex) expose rolling usage windows through their own local
+// state or account APIs, and some API vendors publish a balance endpoint
+// (e.g. DeepSeek). When nothing live is obtainable the UI falls back to
+// showing what WAS used — never a guessed remainder.
+// ---------------------------------------------------------------------------
+
+/** One rolling limit window reported by a subscription runtime. */
+export interface QuotaWindow {
+  /** Human label, e.g. '5 小时窗口' / '本周'. */
+  label: string
+  /** 0–100. What the vendor says is consumed of this window. */
+  usedPercent: number
+  /** Epoch ms when the window resets, when known. */
+  resetsAt?: number
+}
+
+export interface ProviderQuota {
+  providerId: string
+  providerName: string
+  kind: ProviderKind
+  /** Tokens attributed to this provider within the queried period. */
+  usedTokens: number
+  /** kind 'subscription': live windows, best-effort. */
+  windows?: QuotaWindow[]
+  /** kind 'api': live account balance, for vendors that expose one. */
+  balance?: { amount: number; currency: string }
+  /** Epoch ms of the successful live probe. Absent = nothing live fetched. */
+  fetchedAt?: number
+  /** Why live data is missing (not configured / vendor has no endpoint / fetch failed). */
+  unavailableReason?: string
+}
+
+// GET /api/usage/quota -> { quotas: ProviderQuota[] }   (any authenticated member)
+
+/**
+ * One (day, provider, model) cell of usage history. Grouped server-side so the
+ * heatmap can cover arbitrary history in one request — the raw-records
+ * endpoint caps at 1000 rows and cannot.
+ */
+export interface DailyUsageRow {
+  /** Calendar day in the server's timezone, formatted YYYY-MM-DD. */
+  date: string
+  providerId: string
+  providerName: string
+  model: string
+  taskCount: number
+  usage: TokenUsage
+  costUsd: number
+  costEstimated: boolean
+}
+
+// GET /api/usage/daily?since=&until= -> { rows: DailyUsageRow[] }   (any authenticated member)
+// Client-side: sum rows per date for the "全部" view; filter by (providerId,
+// model) for the per-model tabs. Days with no usage simply have no rows.
+
 /** An admin-set spend ceiling. `limitUsd: null` = unlimited. */
 export interface Budget {
   scope: 'global' | 'user' | 'room'
@@ -217,21 +676,91 @@ export interface FileVersion {
 // ===========================================================================
 // -- core (implemented) --
 // POST /api/join                       { name }               -> { token, user }
+//      Also auto-creates the caller's personal workspace on first join.
 // GET  /api/rooms                                             -> { rooms: Room[] }
+//      Returns ONLY rooms the caller is a member of.
 // POST /api/rooms                      { name }               -> { room: Room }
+//      The creator becomes the first member.
+// GET  /api/users                                             -> { users: User[] }
+// POST /api/rooms/:id/members          { userId }             -> { room: Room }
+// DELETE /api/rooms/:id/members/:userId                       -> { room: Room }
+// GET  /api/rooms/:id/tasks                                   -> { tasks: TaskSummary[] }
 // GET  /api/rooms/:id/messages?limit=200                      -> { messages, events }
 // GET  /api/rooms/:id/files                                   -> { files: WorkspaceFile[] }
 // POST /api/rooms/:id/files            (multipart "file")     -> { file: WorkspaceFile }
 // GET  /api/rooms/:id/files/download?path=<relPath>           -> bytes (attachment)
 //
 // -- providers & models --
-// GET    /api/providers                                       -> { providers: Provider[] }
+// NOTE on `baseUrl` semantics, which differ by wire format:
+//   wire 'openai'    -> base INCLUDES the version segment (e.g. https://api.deepseek.com/v1);
+//                       the runtime appends `/chat/completions`.
+//   wire 'anthropic' -> base OMITS it (e.g. https://api.z.ai/api/anthropic);
+//                       the harness appends `/v1/messages`.
+// The provider UI must surface this, or users will paste the wrong form.
+// GET    /api/providers                    -> { providers: Provider[], presets: ProviderPreset[] }
 // POST   /api/providers   { name, kind, wire?, baseUrl?, apiKey?, runtime?, models? } -> { provider }
 // PATCH  /api/providers/:id  { name?, baseUrl?, apiKey?, models?, enabled? }          -> { provider }
 // DELETE /api/providers/:id                                   -> { ok: true }
 // POST   /api/providers/:id/test                              -> { ok, error?, models? }
 // GET    /api/models                                          -> { models: ModelChoice[] }
 // PATCH  /api/rooms/:id/model          { providerId, model }  -> { room: Room }
+//        `providerId: null` clears the room's choice back to the server default.
+//
+// -- scheduled work (delivered to the butler on a timer) --
+// GET    /api/rooms/:id/schedules                             -> { schedules: Schedule[] }
+// POST   /api/rooms/:id/schedules  { prompt, cron, timezone?, label? } -> { schedule }
+// PATCH  /api/rooms/:id/schedules/:scheduleId                 -> { schedule }
+// DELETE /api/rooms/:id/schedules/:scheduleId                 -> { ok: true }
+// POST   /api/rooms/:id/schedules/:scheduleId/run             -> { taskId }  (fire now)
+//
+// -- room lifecycle --
+// DELETE /api/rooms/:id                                       -> { ok: true }
+//        Members only. Archives the room rather than deleting it: the workspace
+//        directory, history and versions all stay on disk.
+// GET    /api/rooms/archived                                  -> { rooms: Room[] }
+// POST   /api/rooms/:id/restore                               -> { room: Room }
+//        Without these two, archiving would be a one-way door with a SQL
+//        session as its only undo — which defeats the point of not deleting.
+//
+// -- capabilities the butler draws on --
+// GET    /api/skills                                          -> { skills: SkillPack[] }
+// POST   /api/skills    { name, description, path }           -> { skill }
+// PATCH  /api/skills/:id                                      -> { skill }
+// DELETE /api/skills/:id                                      -> { ok: true }
+// GET    /api/mcp-servers                                     -> { servers: McpServer[] }
+// POST   /api/mcp-servers { name, description, transport, ... } -> { server }
+// PATCH  /api/mcp-servers/:id                                 -> { server }
+// DELETE /api/mcp-servers/:id                                 -> { ok: true }
+//        Env values are write-only: they are stored but never returned.
+// GET    /api/rooms/:id/habits                                -> { habits: RoutingHabit[] }
+// PATCH  /api/rooms/:id/habits/:habitId  { plan?, pattern?, pinned? } -> { habit }
+// DELETE /api/rooms/:id/habits/:habitId                       -> { ok: true }
+//
+// -- agent members (the room's hired agents) --
+// GET    /api/rooms/:id/agents?status=active|archived|all -> { agents: AgentMember[] }
+// POST   /api/rooms/:id/agents  { roleId, name, avatar?, providerId?, model? } -> { agent }
+// PATCH  /api/rooms/:id/agents/:agentId { name?, avatar?, providerId?, model? } -> { agent }
+// POST   /api/rooms/:id/agents/:agentId/compact                 -> { agent }
+//        Summarizes the agent's own history in place, freeing context.
+// POST   /api/rooms/:id/agents/:agentId/archive  (body: ArchiveAgentRequest)
+//        -> { agent, successor? }  Retires it; with a successor, hands the
+//        packed summary over. Always produces a farewell.
+//        On PATCH, `providerId: null` resets the agent back to its role's
+//        default model (omitting the field means "leave unchanged").
+// GET    /api/rooms/:id/memory?limit=                           -> { entries: RoomMemoryEntry[] }
+//
+// -- team knowledge (per-room CREWMIND.md, injected into every new task) --
+// GET  /api/rooms/:id/knowledge                               -> { content, updatedAt }
+// PUT  /api/rooms/:id/knowledge        { content }            -> { content, updatedAt }
+// POST /api/rooms/:id/knowledge/append { text }               -> { content, updatedAt }
+//      Content is capped at 64KB (measured in bytes, not characters).
+//
+// -- agent roles --
+// GET    /api/roles                                           -> { roles: AgentRole[] }
+// POST   /api/roles       { name, description, systemPrompt, ... } -> { role }
+// PATCH  /api/roles/:id   { ...partial }                      -> { role }
+// DELETE /api/roles/:id                                       -> { ok: true }
+//        Built-in roles reject deletion with 400.
 //
 // -- usage & budgets --
 // GET /api/usage?since=&until=                                -> { summary: UsageSummary }
@@ -239,14 +768,33 @@ export interface FileVersion {
 // GET /api/budgets                                            -> { budgets: Budget[] }
 // PUT /api/budgets  { scope, scopeId, limitUsd, periodDays }  -> { budget: Budget }
 //
+// -- shared folder: partitions, editing, locks --
+// GET    /api/rooms/:id/files?partition=uploads|outputs|archive -> { files }
+// POST   /api/rooms/:id/files/move   { path, partition }        -> { file }
+// DELETE /api/rooms/:id/files?path=<relPath>                    -> { ok: true }
+// POST   /api/rooms/:id/files/editor { path }                   -> { session: EditorSession }
+// POST   /api/rooms/:id/files/lock   { path }                   -> { lock: FileLock }
+//        Also acts as the heartbeat; call it periodically while editing.
+// DELETE /api/rooms/:id/files/lock?path=<relPath>               -> { ok: true }
+// POST   /api/onlyoffice/callback                               (document server -> us)
+//        Saves edited content back into the workspace. Not called by clients.
+//
 // -- preview & versions --
 // GET /api/rooms/:id/files/preview?path=<relPath>             -> { preview: FilePreview }
 // GET /api/rooms/:id/files/preview/asset?path=<relPath>       -> bytes (rendered pdf/png)
 // GET /api/rooms/:id/files/versions?path=<relPath>            -> { versions: FileVersion[] }
 // GET /api/rooms/:id/files/versions/:versionId/download       -> bytes (attachment)
 
-// A chat message that starts with this mention (case-insensitive) is dispatched
-// to the room's agent; the remainder of the message is the prompt.
+/**
+ * Addressing rules for a room's agents:
+ *   `@<agent name>`  -> that specific hired agent
+ *   `@agent`         -> the room's only active agent; if none has been hired
+ *                       yet the server hires a default 通用助手 and says so, so
+ *                       a brand-new room is never dead on arrival; if several
+ *                       are active the butler picks and explains why
+ *   `@butler`        -> analyse the request, then hand it to a named agent
+ * All matching is case-insensitive and ignores surrounding whitespace.
+ */
 export const AGENT_MENTION = '@agent'
 
 /** Calling the butler instead routes the request through task analysis + model selection. */

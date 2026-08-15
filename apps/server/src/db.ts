@@ -12,9 +12,18 @@ import type {
   User,
   WireProtocol,
 } from '../../../packages/shared/src/protocol'
+import type { AccountRecord, InviteCode } from './accounts/types'
+import { INVITE_TTL_MS, SESSION_TTL_MS } from './accounts/types'
 import type { StoredProvider } from './providers/types'
 
 export type Db = ReturnType<typeof openDb>
+
+/**
+ * How stale a session's `last_seen_at` may get before a read refreshes it.
+ * Session lookup happens on every authenticated request, so this keeps the
+ * hot path a pure read almost all of the time.
+ */
+const LAST_SEEN_REFRESH_MS = 60_000
 
 /** Fields accepted when creating a provider. `id`/`createdAt` are generated. */
 export interface NewProviderInput {
@@ -61,6 +70,14 @@ export function openDb(dbPath: string) {
       created_at INTEGER NOT NULL
     );
 
+    CREATE TABLE IF NOT EXISTS room_members (
+      room_id TEXT NOT NULL,
+      user_id TEXT NOT NULL,
+      added_at INTEGER NOT NULL,
+      PRIMARY KEY (room_id, user_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_room_members_user ON room_members (user_id);
+
     CREATE TABLE IF NOT EXISTS messages (
       id TEXT PRIMARY KEY,
       room_id TEXT NOT NULL,
@@ -75,7 +92,9 @@ export function openDb(dbPath: string) {
 
     CREATE TABLE IF NOT EXISTS agent_events (
       id TEXT PRIMARY KEY,
-      task_id TEXT NOT NULL,
+      -- Nullable: room-level agent-lifecycle events (hiring, retiring, context
+      -- warnings) belong to no task. See isTaskEvent() in the protocol.
+      task_id TEXT,
       room_id TEXT NOT NULL,
       json TEXT NOT NULL,
       created_at INTEGER NOT NULL
@@ -95,6 +114,43 @@ export function openDb(dbPath: string) {
       created_at INTEGER NOT NULL
     );
     CREATE INDEX IF NOT EXISTS idx_providers_created ON providers (created_at);
+
+    -- Per-user read cursor for a room, used to derive unread counts. A
+    -- missing row means "never read" (everything not sent by the user is
+    -- unread) rather than "read everything", so a brand new membership
+    -- starts with correctly-unread history instead of silently caught up.
+    CREATE TABLE IF NOT EXISTS room_reads (
+      room_id TEXT NOT NULL,
+      user_id TEXT NOT NULL,
+      last_read_at INTEGER NOT NULL,
+      PRIMARY KEY (room_id, user_id)
+    );
+
+    -- One-shot registration tickets. A code is consumed by the UPDATE in
+    -- consumeInviteCode(), whose WHERE clause is what makes "one time only"
+    -- true even under concurrent redemption.
+    CREATE TABLE IF NOT EXISTS invite_codes (
+      code TEXT PRIMARY KEY,
+      created_by TEXT NOT NULL,
+      created_at INTEGER NOT NULL,
+      used_by TEXT,
+      used_at INTEGER,
+      expires_at INTEGER
+    );
+    CREATE INDEX IF NOT EXISTS idx_invite_codes_created ON invite_codes (created_at);
+
+    -- Login sessions. These REPLACE the permanent per-user token that used to
+    -- live on users.token: a token here is per-device, expires, and can be
+    -- revoked individually (logout) or in bulk (password reset / lost phone).
+    CREATE TABLE IF NOT EXISTS sessions (
+      token TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      created_at INTEGER NOT NULL,
+      expires_at INTEGER NOT NULL,
+      last_seen_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions (user_id);
+    CREATE INDEX IF NOT EXISTS idx_sessions_expires ON sessions (expires_at);
   `)
 
   // --- migrations ---------------------------------------------------------
@@ -108,22 +164,197 @@ export function openDb(dbPath: string) {
   }
   ensureColumn('rooms', 'provider_id', 'TEXT')
   ensureColumn('rooms', 'model', 'TEXT')
+  ensureColumn('rooms', 'is_personal', 'INTEGER DEFAULT 0')
+  // "Deleting" a group sets this instead of removing anything. A room can hold
+  // months of a team's output and the workspace directory stays on disk either
+  // way, so an irreversible DELETE would be a disaster with no upside. Every
+  // read path below treats a non-null `archived_at` as "gone".
+  ensureColumn('rooms', 'archived_at', 'INTEGER')
+  // Task threads: a message with thread_id belongs to that task's agent rather
+  // than the main chat flow. Without persisting it, threads collapse on reload.
+  ensureColumn('messages', 'thread_id', 'TEXT')
+
+  // Real accounts. Added as nullable columns so every pre-existing user row
+  // survives the upgrade untouched: a legacy user simply has no credential and
+  // therefore cannot log in until someone claims the name (see
+  // accounts/service.ts). Their rooms, messages and memberships are unaffected.
+  ensureColumn('users', 'password_hash', 'TEXT')
+  ensureColumn('users', 'salt', 'TEXT')
+  ensureColumn('users', 'is_admin', 'INTEGER NOT NULL DEFAULT 0')
+
+  // `agent_events.task_id` was NOT NULL before room-level agent-lifecycle
+  // events existed. SQLite can't drop a constraint in place, so rebuild the
+  // table when an old database still carries it — otherwise every hire/retire
+  // record fails to insert and vanishes on reload.
+  {
+    const cols = sqlite.prepare(`PRAGMA table_info(agent_events)`).all() as {
+      name: string
+      notnull: number
+    }[]
+    const taskIdCol = cols.find((c) => c.name === 'task_id')
+    if (taskIdCol && taskIdCol.notnull === 1) {
+      sqlite.exec(`
+        BEGIN;
+        CREATE TABLE agent_events_new (
+          id TEXT PRIMARY KEY,
+          task_id TEXT,
+          room_id TEXT NOT NULL,
+          json TEXT NOT NULL,
+          created_at INTEGER NOT NULL
+        );
+        INSERT INTO agent_events_new SELECT id, task_id, room_id, json, created_at FROM agent_events;
+        DROP TABLE agent_events;
+        ALTER TABLE agent_events_new RENAME TO agent_events;
+        CREATE INDEX IF NOT EXISTS idx_agent_events_room_created ON agent_events (room_id, created_at);
+        COMMIT;
+      `)
+      console.log('[db] relaxed agent_events.task_id to nullable for room-level events')
+    }
+  }
+
+  // --- one-time backfill: rooms that predate room_members get every existing
+  // user added as a member, so pre-upgrade test data doesn't vanish behind
+  // the new visibility rule. Rooms created after room_members exists always
+  // get their creator inserted at creation time, so this only ever matches
+  // legacy rows and is a no-op on subsequent boots.
+  {
+    const orphanRooms = sqlite
+      .prepare(
+        `SELECT r.id FROM rooms r
+         LEFT JOIN room_members m ON m.room_id = r.id
+         WHERE m.room_id IS NULL
+         GROUP BY r.id`
+      )
+      .all() as { id: string }[]
+    if (orphanRooms.length > 0) {
+      const allUsers = sqlite.prepare(`SELECT id FROM users`).all() as { id: string }[]
+      const insertMember = sqlite.prepare(
+        `INSERT OR IGNORE INTO room_members (room_id, user_id, added_at) VALUES (?, ?, ?)`
+      )
+      const backfill = sqlite.transaction(() => {
+        const now = Date.now()
+        let inserted = 0
+        for (const room of orphanRooms) {
+          for (const u of allUsers) {
+            const info = insertMember.run(room.id, u.id, now)
+            if (info.changes > 0) inserted++
+          }
+        }
+        return inserted
+      })
+      const inserted = backfill()
+      console.log(
+        `[db] backfilled membership for ${orphanRooms.length} legacy room(s) with no members: ` +
+          `added ${allUsers.length} existing user(s) each (${inserted} membership row(s) inserted)`
+      )
+    }
+  }
 
   // --- users ---
   const insertUserStmt = sqlite.prepare(
-    `INSERT INTO users (id, name, token, created_at) VALUES (@id, @name, @token, @createdAt)`
+    `INSERT INTO users (id, name, token, password_hash, salt, is_admin, created_at)
+     VALUES (@id, @name, @token, @passwordHash, @salt, @isAdmin, @createdAt)`
   )
-  const getUserByTokenStmt = sqlite.prepare(`SELECT id, name FROM users WHERE token = ?`)
+  const getUserByIdStmt = sqlite.prepare(`SELECT id, name FROM users WHERE id = ?`)
+  const listUsersStmt = sqlite.prepare(`SELECT id, name FROM users ORDER BY created_at ASC`)
+
+  // --- accounts (credentials) ---
+  // Name matching is case-insensitive because the name IS the login identity
+  // now; "Calvin" and "calvin" must not become two accounts. SQLite's LOWER()
+  // only folds ASCII, which is exactly right here: CJK names have no case.
+  const findAccountsByNameStmt = sqlite.prepare(
+    `SELECT id, name, password_hash, salt, is_admin, created_at
+     FROM users WHERE LOWER(name) = LOWER(?) ORDER BY created_at ASC`
+  )
+  const getAccountByIdStmt = sqlite.prepare(
+    `SELECT id, name, password_hash, salt, is_admin, created_at FROM users WHERE id = ?`
+  )
+  const setPasswordStmt = sqlite.prepare(
+    `UPDATE users SET password_hash = ?, salt = ? WHERE id = ?`
+  )
+  const setAdminStmt = sqlite.prepare(`UPDATE users SET is_admin = ? WHERE id = ?`)
+  const countWithPasswordStmt = sqlite.prepare(
+    `SELECT COUNT(*) AS n FROM users WHERE password_hash IS NOT NULL AND password_hash != ''`
+  )
+  const countClaimableStmt = sqlite.prepare(
+    `SELECT COUNT(*) AS n FROM users WHERE password_hash IS NULL OR password_hash = ''`
+  )
+  const hasPersonalRoomStmt = sqlite.prepare(
+    `SELECT 1 FROM rooms r JOIN room_members m ON m.room_id = r.id
+     WHERE m.user_id = ? AND r.is_personal = 1 AND r.archived_at IS NULL LIMIT 1`
+  )
+
+  // --- sessions ---
+  const insertSessionStmt = sqlite.prepare(
+    `INSERT INTO sessions (token, user_id, created_at, expires_at, last_seen_at)
+     VALUES (@token, @userId, @createdAt, @expiresAt, @lastSeenAt)`
+  )
+  const getSessionAccountStmt = sqlite.prepare(
+    `SELECT u.id AS id, u.name AS name, u.password_hash AS password_hash, u.salt AS salt,
+            u.is_admin AS is_admin, u.created_at AS created_at, s.last_seen_at AS last_seen_at
+     FROM sessions s JOIN users u ON u.id = s.user_id
+     WHERE s.token = ? AND s.expires_at > ?`
+  )
+  const touchSessionStmt = sqlite.prepare(`UPDATE sessions SET last_seen_at = ? WHERE token = ?`)
+  const deleteSessionStmt = sqlite.prepare(`DELETE FROM sessions WHERE token = ?`)
+  const deleteUserSessionsStmt = sqlite.prepare(`DELETE FROM sessions WHERE user_id = ?`)
+  const deleteExpiredSessionsStmt = sqlite.prepare(`DELETE FROM sessions WHERE expires_at <= ?`)
+  const countUserSessionsStmt = sqlite.prepare(
+    `SELECT COUNT(*) AS n FROM sessions WHERE user_id = ? AND expires_at > ?`
+  )
+
+  // --- invite codes ---
+  const insertInviteStmt = sqlite.prepare(
+    `INSERT INTO invite_codes (code, created_by, created_at, used_by, used_at, expires_at)
+     VALUES (@code, @createdBy, @createdAt, NULL, NULL, @expiresAt)`
+  )
+  // Consuming is a single conditional UPDATE rather than SELECT-then-UPDATE:
+  // `used_by IS NULL` in the WHERE clause is what makes redemption atomic, so
+  // two people racing on the same code cannot both get in.
+  const consumeInviteStmt = sqlite.prepare(
+    `UPDATE invite_codes SET used_by = @usedBy, used_at = @usedAt
+     WHERE code = @code AND used_by IS NULL AND (expires_at IS NULL OR expires_at > @now)`
+  )
+  // Registration consumes a code before it knows the new user's id (consuming
+  // first is what makes the one-shot guarantee race-proof), then rebinds the
+  // record to the account it actually created.
+  const attributeInviteStmt = sqlite.prepare(
+    `UPDATE invite_codes SET used_by = ? WHERE code = ? AND used_by = 'pending'`
+  )
+  const listUnusedInvitesStmt = sqlite.prepare(
+    `SELECT code, created_by, created_at, used_by, used_at, expires_at
+     FROM invite_codes
+     WHERE used_by IS NULL AND (expires_at IS NULL OR expires_at > ?)
+     ORDER BY created_at DESC`
+  )
 
   // --- rooms ---
   const insertRoomStmt = sqlite.prepare(
-    `INSERT INTO rooms (id, name, session_id, created_at) VALUES (@id, @name, @sessionId, @createdAt)`
+    `INSERT INTO rooms (id, name, session_id, is_personal, created_at)
+     VALUES (@id, @name, @sessionId, @isPersonal, @createdAt)`
   )
-  const listRoomsStmt = sqlite.prepare(
-    `SELECT id, name, session_id, provider_id, model, created_at FROM rooms ORDER BY created_at ASC`
+  const listRoomsForUserStmt = sqlite.prepare(
+    `SELECT r.id, r.name, r.session_id, r.provider_id, r.model, r.is_personal, r.archived_at, r.created_at
+     FROM rooms r
+     JOIN room_members m ON m.room_id = r.id
+     WHERE m.user_id = ? AND r.archived_at IS NULL
+     ORDER BY r.created_at ASC`
+  )
+  const listArchivedRoomsForUserStmt = sqlite.prepare(
+    `SELECT r.id, r.name, r.session_id, r.provider_id, r.model, r.is_personal, r.archived_at, r.created_at
+     FROM rooms r
+     JOIN room_members m ON m.room_id = r.id
+     WHERE m.user_id = ? AND r.archived_at IS NOT NULL
+     ORDER BY r.archived_at DESC`
   )
   const getRoomByIdStmt = sqlite.prepare(
-    `SELECT id, name, session_id, provider_id, model, created_at FROM rooms WHERE id = ?`
+    `SELECT id, name, session_id, provider_id, model, is_personal, archived_at, created_at FROM rooms WHERE id = ?`
+  )
+  const archiveRoomStmt = sqlite.prepare(
+    `UPDATE rooms SET archived_at = ? WHERE id = ? AND archived_at IS NULL`
+  )
+  const restoreRoomStmt = sqlite.prepare(
+    `UPDATE rooms SET archived_at = NULL WHERE id = ? AND archived_at IS NOT NULL`
   )
   const updateRoomSessionIdStmt = sqlite.prepare(`UPDATE rooms SET session_id = ? WHERE id = ?`)
   const updateRoomModelStmt = sqlite.prepare(
@@ -131,6 +362,20 @@ export function openDb(dbPath: string) {
   )
   const clearRoomProviderStmt = sqlite.prepare(
     `UPDATE rooms SET provider_id = NULL, model = NULL WHERE provider_id = ?`
+  )
+
+  // --- room_members ---
+  const addRoomMemberStmt = sqlite.prepare(
+    `INSERT OR IGNORE INTO room_members (room_id, user_id, added_at) VALUES (?, ?, ?)`
+  )
+  const removeRoomMemberStmt = sqlite.prepare(
+    `DELETE FROM room_members WHERE room_id = ? AND user_id = ?`
+  )
+  const isRoomMemberStmt = sqlite.prepare(
+    `SELECT 1 FROM room_members WHERE room_id = ? AND user_id = ? LIMIT 1`
+  )
+  const listRoomMemberIdsStmt = sqlite.prepare(
+    `SELECT user_id FROM room_members WHERE room_id = ? ORDER BY added_at ASC`
   )
 
   // --- providers ---
@@ -145,12 +390,12 @@ export function openDb(dbPath: string) {
 
   // --- messages ---
   const insertMessageStmt = sqlite.prepare(
-    `INSERT INTO messages (id, room_id, kind, sender_id, sender_name, text, task_id, created_at)
-     VALUES (@id, @roomId, @kind, @senderId, @senderName, @text, @taskId, @createdAt)`
+    `INSERT INTO messages (id, room_id, kind, sender_id, sender_name, text, task_id, thread_id, created_at)
+     VALUES (@id, @roomId, @kind, @senderId, @senderName, @text, @taskId, @threadId, @createdAt)`
   )
   const listRecentMessagesStmt = sqlite.prepare(
     `SELECT * FROM (
-       SELECT id, room_id, kind, sender_id, sender_name, text, task_id, created_at
+       SELECT id, room_id, kind, sender_id, sender_name, text, task_id, thread_id, created_at
        FROM messages WHERE room_id = ? ORDER BY created_at DESC LIMIT ?
      ) ORDER BY created_at ASC`
   )
@@ -163,13 +408,62 @@ export function openDb(dbPath: string) {
     `SELECT json FROM agent_events WHERE room_id = ? ORDER BY created_at ASC`
   )
 
+  // --- room_reads / unread counts ---
+  // Read cursor only ever moves forward: MAX(...) guards against a stale
+  // client (e.g. a slow tab) pushing `at` backwards over a newer cursor
+  // written by another tab of the same user.
+  const markRoomReadStmt = sqlite.prepare(
+    `INSERT INTO room_reads (room_id, user_id, last_read_at) VALUES (@roomId, @userId, @at)
+     ON CONFLICT(room_id, user_id) DO UPDATE SET last_read_at = MAX(last_read_at, excluded.last_read_at)`
+  )
+  // For every room the user is a member of: count messages not sent by them
+  // that landed after their read cursor (absent cursor = epoch 0, i.e.
+  // everything is unread), and whether any of those mention their name.
+  // `@mentionNeedle != ''` guards the LIKE against matching everything when
+  // a user somehow has an empty name.
+  const getUnreadCountsStmt = sqlite.prepare(`
+    SELECT
+      rm.room_id AS roomId,
+      (SELECT COUNT(*) FROM messages m
+         WHERE m.room_id = rm.room_id
+           AND m.sender_id != @userId
+           AND m.created_at > COALESCE(rr.last_read_at, 0)) AS unread,
+      (SELECT COUNT(*) FROM messages m
+         WHERE m.room_id = rm.room_id
+           AND m.sender_id != @userId
+           AND m.created_at > COALESCE(rr.last_read_at, 0)
+           AND @mentionNeedle != ''
+           AND m.text LIKE '%' || @mentionNeedle || '%') AS mentionedCount
+    FROM room_members rm
+    LEFT JOIN room_reads rr ON rr.room_id = rm.room_id AND rr.user_id = rm.user_id
+    WHERE rm.user_id = @userId
+  `)
+
   type UserRow = { id: string; name: string }
+  type AccountRow = {
+    id: string
+    name: string
+    password_hash: string | null
+    salt: string | null
+    is_admin: number | null
+    created_at: number
+  }
+  type InviteRow = {
+    code: string
+    created_by: string
+    created_at: number
+    used_by: string | null
+    used_at: number | null
+    expires_at: number | null
+  }
   type RoomRow = {
     id: string
     name: string
     session_id: string | null
     provider_id: string | null
     model: string | null
+    is_personal: number | null
+    archived_at: number | null
     created_at: number
   }
   type ProviderRow = {
@@ -192,6 +486,7 @@ export function openDb(dbPath: string) {
     sender_name: string
     text: string
     task_id: string | null
+    thread_id: string | null
     created_at: number
   }
 
@@ -205,13 +500,51 @@ export function openDb(dbPath: string) {
       text: row.text,
       createdAt: row.created_at,
       taskId: row.task_id ?? undefined,
+      threadId: row.thread_id ?? undefined,
     }
   }
 
+  function accountRowToRecord(row: AccountRow): AccountRecord {
+    const passwordHash = row.password_hash || null
+    return {
+      id: row.id,
+      name: row.name,
+      passwordHash,
+      salt: row.salt || null,
+      isAdmin: row.is_admin === 1,
+      createdAt: row.created_at,
+      // A row with no credential is a legacy `POST /api/join` user: it owns
+      // rooms and history, so the name stays claimable instead of being taken.
+      claimable: !passwordHash,
+    }
+  }
+
+  function inviteRowToCode(row: InviteRow): InviteCode {
+    return {
+      code: row.code,
+      createdBy: row.created_by,
+      createdAt: row.created_at,
+      usedBy: row.used_by,
+      usedAt: row.used_at,
+      expiresAt: row.expires_at,
+    }
+  }
+
+  function roomMemberIds(roomId: string): string[] {
+    const rows = listRoomMemberIdsStmt.all(roomId) as { user_id: string }[]
+    return rows.map((r) => r.user_id)
+  }
+
   function roomRowToRoom(row: RoomRow): Room {
-    const room: Room = { id: row.id, name: row.name, createdAt: row.created_at }
+    const room: Room = {
+      id: row.id,
+      name: row.name,
+      createdAt: row.created_at,
+      memberIds: roomMemberIds(row.id),
+    }
     if (row.provider_id) room.providerId = row.provider_id
     if (row.model) room.model = row.model
+    if (row.is_personal) room.isPersonal = true
     return room
   }
 
@@ -239,41 +572,304 @@ export function openDb(dbPath: string) {
     return stored
   }
 
+  // --- boot housekeeping for the account system ---------------------------
+  // Expired sessions are dead weight; clearing them on boot keeps the table
+  // from growing without bound on a long-lived server.
+  {
+    const pruned = deleteExpiredSessionsStmt.run(Date.now()).changes
+    if (pruned > 0) console.log(`[db] pruned ${pruned} expired session(s)`)
+  }
+
+  // Tell the operator what the upgrade left behind. These are users created by
+  // the old passwordless join endpoint: they still own rooms and history, they
+  // just have no credential yet. Registering with the same name claims one.
+  {
+    const claimable = (countClaimableStmt.get() as { n: number }).n
+    const withPassword = (countWithPasswordStmt.get() as { n: number }).n
+    if (claimable > 0) {
+      console.log(
+        `[db] ${claimable} legacy account(s) have no password and cannot log in. ` +
+          `Registering with the same name claims one, inheriting its rooms and history.`
+      )
+    }
+    if (withPassword === 0) {
+      console.log('[db] no account has a password yet — the next registration becomes the admin.')
+    }
+  }
+
   return {
     sqlite,
 
-    createUser(name: string): { user: User; token: string } {
+    /**
+     * Creates a real account. `passwordHash`/`salt` come from
+     * accounts/passwords.ts — this layer never touches crypto.
+     *
+     * The legacy `users.token` column is NOT NULL UNIQUE and cannot be dropped
+     * in place, so it is filled with a random value that nothing reads: all
+     * authentication now goes through the `sessions` table.
+     */
+    createAccount(input: {
+      name: string
+      passwordHash: string
+      salt: string
+      isAdmin?: boolean
+    }): AccountRecord {
       const id = nanoid()
-      const token = nanoid(48)
-      insertUserStmt.run({ id, name, token, createdAt: Date.now() })
-      return { user: { id, name }, token }
+      const createdAt = Date.now()
+      insertUserStmt.run({
+        id,
+        name: input.name,
+        token: nanoid(48),
+        passwordHash: input.passwordHash,
+        salt: input.salt,
+        isAdmin: input.isAdmin ? 1 : 0,
+        createdAt,
+      })
+      return {
+        id,
+        name: input.name,
+        passwordHash: input.passwordHash,
+        salt: input.salt,
+        isAdmin: input.isAdmin === true,
+        createdAt,
+        claimable: false,
+      }
     },
 
+    /**
+     * Every account whose name matches case-insensitively, oldest first.
+     *
+     * Returns a list rather than a single row on purpose: the old passwordless
+     * join endpoint had no uniqueness check, so an existing database really can
+     * hold several users called "Calvin". The claim logic in accounts/service.ts
+     * needs to see all of them to decide safely.
+     */
+    findAccountsByName(name: string): AccountRecord[] {
+      const rows = findAccountsByNameStmt.all(name.trim()) as AccountRow[]
+      return rows.map(accountRowToRecord)
+    },
+
+    getAccountById(id: string): AccountRecord | null {
+      const row = getAccountByIdStmt.get(id) as AccountRow | undefined
+      return row ? accountRowToRecord(row) : null
+    },
+
+    /** Sets (or replaces) a user's credential. This is how a legacy account is claimed. */
+    setPassword(userId: string, passwordHash: string, salt: string): void {
+      setPasswordStmt.run(passwordHash, salt, userId)
+    },
+
+    setAdmin(userId: string, isAdmin: boolean): void {
+      setAdminStmt.run(isAdmin ? 1 : 0, userId)
+    },
+
+    /** Accounts that have a real credential. Zero means the server still needs bootstrapping. */
+    countAccountsWithPassword(): number {
+      return (countWithPasswordStmt.get() as { n: number }).n
+    },
+
+    /** Legacy passwordless users still waiting to be claimed. */
+    countClaimableAccounts(): number {
+      return (countClaimableStmt.get() as { n: number }).n
+    },
+
+    hasPersonalRoom(userId: string): boolean {
+      return hasPersonalRoomStmt.get(userId) !== undefined
+    },
+
+    // --- sessions ---------------------------------------------------------
+
+    /** Mints a session token for `userId`, valid for `ttlMs`. */
+    createSession(userId: string, ttlMs: number = SESSION_TTL_MS): { token: string; expiresAt: number } {
+      const token = nanoid(48)
+      const createdAt = Date.now()
+      const expiresAt = createdAt + ttlMs
+      insertSessionStmt.run({ token, userId, createdAt, expiresAt, lastSeenAt: createdAt })
+      return { token, expiresAt }
+    },
+
+    /**
+     * Resolves a session token to its account, refreshing `last_seen_at`.
+     *
+     * The refresh is throttled to once a minute per token: this runs on every
+     * authenticated request, and an unconditional UPDATE would turn each read
+     * into a write.
+     */
+    getAccountByToken(token: string): AccountRecord | null {
+      const row = getSessionAccountStmt.get(token, Date.now()) as
+        | (AccountRow & { last_seen_at: number })
+        | undefined
+      if (!row) return null
+      const now = Date.now()
+      if (now - row.last_seen_at > LAST_SEEN_REFRESH_MS) touchSessionStmt.run(now, token)
+      return accountRowToRecord(row)
+    },
+
+    /**
+     * Session-token lookup in the shape the rest of the server expects.
+     *
+     * Kept under its original name and signature because wsHub.ts calls it
+     * directly for the `auth` frame; only the storage behind it changed, from
+     * the permanent `users.token` column to an expiring session row.
+     */
     getUserByToken(token: string): User | null {
-      const row = getUserByTokenStmt.get(token) as UserRow | undefined
+      const row = getSessionAccountStmt.get(token, Date.now()) as
+        | (AccountRow & { last_seen_at: number })
+        | undefined
+      if (!row) return null
+      const now = Date.now()
+      if (now - row.last_seen_at > LAST_SEEN_REFRESH_MS) touchSessionStmt.run(now, token)
+      return { id: row.id, name: row.name }
+    },
+
+    /** Logout: invalidates exactly one device's token. */
+    revokeSession(token: string): boolean {
+      return deleteSessionStmt.run(token).changes > 0
+    },
+
+    /** Signs a user out everywhere — for a lost device or a password change. */
+    revokeAllSessions(userId: string): number {
+      return deleteUserSessionsStmt.run(userId).changes
+    },
+
+    /** Live (unexpired) session count for a user, i.e. how many devices are signed in. */
+    countActiveSessions(userId: string): number {
+      return (countUserSessionsStmt.get(userId, Date.now()) as { n: number }).n
+    },
+
+    // --- invite codes -----------------------------------------------------
+
+    createInviteCode(code: string, createdBy: string, ttlMs: number = INVITE_TTL_MS): InviteCode {
+      const createdAt = Date.now()
+      const expiresAt = createdAt + ttlMs
+      insertInviteStmt.run({ code, createdBy, createdAt, expiresAt })
+      return { code, createdBy, createdAt, usedBy: null, usedAt: null, expiresAt }
+    },
+
+    /**
+     * Atomically burns a code. Returns false when it does not exist, was
+     * already used, or has expired — the caller cannot tell these apart, which
+     * is fine: they all mean "this code will not let you in".
+     */
+    consumeInviteCode(code: string, usedBy: string): boolean {
+      const now = Date.now()
+      return consumeInviteStmt.run({ code, usedBy, usedAt: now, now }).changes > 0
+    },
+
+    /** Points an already-consumed code at the account that ended up using it. */
+    attributeInviteCode(code: string, userId: string): void {
+      attributeInviteStmt.run(userId, code)
+    },
+
+    listUnusedInviteCodes(): InviteCode[] {
+      const rows = listUnusedInvitesStmt.all(Date.now()) as InviteRow[]
+      return rows.map(inviteRowToCode)
+    },
+
+    getUserById(id: string): User | null {
+      const row = getUserByIdStmt.get(id) as UserRow | undefined
       return row ? { id: row.id, name: row.name } : null
     },
 
-    createRoom(name: string): Room {
+    listUsers(): User[] {
+      const rows = listUsersStmt.all() as UserRow[]
+      return rows.map((r) => ({ id: r.id, name: r.name }))
+    },
+
+    /** Creates a room and adds `creatorId` as its first (and, for personal workspaces, only) member. */
+    createRoom(name: string, creatorId: string, isPersonal = false): Room {
       const id = nanoid()
       const createdAt = Date.now()
-      insertRoomStmt.run({ id, name, sessionId: null, createdAt })
-      return { id, name, createdAt }
+      const tx = sqlite.transaction(() => {
+        insertRoomStmt.run({ id, name, sessionId: null, isPersonal: isPersonal ? 1 : 0, createdAt })
+        addRoomMemberStmt.run(id, creatorId, createdAt)
+      })
+      tx()
+      const room: Room = { id, name, createdAt, memberIds: [creatorId] }
+      if (isPersonal) room.isPersonal = true
+      return room
     },
 
-    listRooms(): Room[] {
-      const rows = listRoomsStmt.all() as { id: string; name: string; created_at: number }[]
-      return rows.map((r) => ({ id: r.id, name: r.name, createdAt: r.created_at }))
+    /** Returns only LIVE rooms `userId` is a member of. Archived ones are excluded. */
+    listRoomsForUser(userId: string): Room[] {
+      const rows = listRoomsForUserStmt.all(userId) as RoomRow[]
+      return rows.map(roomRowToRoom)
     },
 
+    /**
+     * Rooms this user archived. Nothing in the product surfaces these yet — the
+     * accessor exists so the data is reachable without a manual SQL session,
+     * which is the entire point of archiving rather than deleting.
+     */
+    listArchivedRoomsForUser(userId: string): (Room & { archivedAt: number })[] {
+      const rows = listArchivedRoomsForUserStmt.all(userId) as RoomRow[]
+      return rows.map((row) => ({ ...roomRowToRoom(row), archivedAt: row.archived_at ?? 0 }))
+    },
+
+    /**
+     * A LIVE room, or null.
+     *
+     * Archived rooms deliberately read as missing here, and that single line is
+     * what makes "delete the group" mean something across the whole server:
+     * every REST module, the websocket hub and the agent manager gate on this
+     * call, so an archived room stops accepting tasks, messages, uploads and
+     * member changes without any of them needing to know archiving exists.
+     * Use {@link getRoomByIdIncludingArchived} when you specifically want the
+     * row back regardless of state.
+     */
     getRoomById(id: string): (Room & { sessionId: string | null }) | null {
       const row = getRoomByIdStmt.get(id) as RoomRow | undefined
-      if (!row) return null
+      if (!row || row.archived_at !== null) return null
       return { ...roomRowToRoom(row), sessionId: row.session_id }
+    },
+
+    /** The room row whether or not it was archived. For archive/restore paths only. */
+    getRoomByIdIncludingArchived(
+      id: string,
+    ): (Room & { sessionId: string | null; archivedAt: number | null }) | null {
+      const row = getRoomByIdStmt.get(id) as RoomRow | undefined
+      if (!row) return null
+      return { ...roomRowToRoom(row), sessionId: row.session_id, archivedAt: row.archived_at }
+    },
+
+    /**
+     * Marks a room as gone WITHOUT destroying anything: messages, events, tasks,
+     * versions, agents and the workspace directory all stay exactly where they
+     * are. Returns false when the room does not exist or was already archived.
+     */
+    archiveRoom(id: string, at: number = Date.now()): boolean {
+      return archiveRoomStmt.run(at, id).changes > 0
+    },
+
+    /** Undoes {@link archiveRoom}. The room and everything in it comes back intact. */
+    restoreRoom(id: string): boolean {
+      return restoreRoomStmt.run(id).changes > 0
+    },
+
+    addRoomMember(roomId: string, userId: string) {
+      addRoomMemberStmt.run(roomId, userId, Date.now())
+    },
+
+    removeRoomMember(roomId: string, userId: string) {
+      removeRoomMemberStmt.run(roomId, userId)
+    },
+
+    isRoomMember(roomId: string, userId: string): boolean {
+      return isRoomMemberStmt.get(roomId, userId) !== undefined
     },
 
     updateRoomSessionId(id: string, sessionId: string) {
       updateRoomSessionIdStmt.run(sessionId, id)
+    },
+
+    /**
+     * Point a room at a (provider, model) pair. Passing null for both resets
+     * the room to the server default. Changing the pair does NOT clear the
+     * stored session id — the session key is namespaced by runtime+provider,
+     * so a mismatched id is simply ignored and a fresh session starts.
+     */
+    updateRoomModel(id: string, providerId: string | null, model: string | null) {
+      updateRoomModelStmt.run(providerId, model, id)
     },
 
     insertMessage(message: ChatMessage) {
@@ -285,6 +881,7 @@ export function openDb(dbPath: string) {
         senderName: message.senderName,
         text: message.text,
         taskId: message.taskId ?? null,
+        threadId: message.threadId ?? null,
         createdAt: message.createdAt,
       })
     },
@@ -297,7 +894,8 @@ export function openDb(dbPath: string) {
     insertAgentEvent(event: AgentEvent, id: string = nanoid()) {
       insertAgentEventStmt.run({
         id,
-        taskId: event.taskId,
+        // Room-level agent-lifecycle events have no task.
+        taskId: 'taskId' in event ? event.taskId : null,
         roomId: event.roomId,
         json: JSON.stringify(event),
         createdAt: event.createdAt,
@@ -307,6 +905,118 @@ export function openDb(dbPath: string) {
     listAgentEvents(roomId: string): AgentEvent[] {
       const rows = listAgentEventsStmt.all(roomId) as { json: string }[]
       return rows.map((r) => JSON.parse(r.json) as AgentEvent)
+    },
+
+    /** Advances `userId`'s read cursor for `roomId` to `at` (default now). Never moves it backwards. */
+    markRoomRead(roomId: string, userId: string, at: number = Date.now()): void {
+      markRoomReadStmt.run({ roomId, userId, at })
+    },
+
+    /**
+     * Unread counts for every room `userId` is a member of. `unread` excludes
+     * the user's own messages; `mentioned` is true when any unread message's
+     * text contains the user's display name (simple substring match).
+     */
+    getUnreadCounts(userId: string): { roomId: string; unread: number; mentioned: boolean }[] {
+      const user = getUserByIdStmt.get(userId) as UserRow | undefined
+      const mentionNeedle = user?.name ?? ''
+      const rows = getUnreadCountsStmt.all({ userId, mentionNeedle }) as {
+        roomId: string
+        unread: number
+        mentionedCount: number
+      }[]
+      return rows.map((r) => ({ roomId: r.roomId, unread: r.unread, mentioned: r.mentionedCount > 0 }))
+    },
+
+    // --- providers --------------------------------------------------------
+    // These return StoredProvider (apiKey included). Route handlers MUST pass
+    // them through toPublicProvider() before responding.
+
+    createProvider(input: NewProviderInput): StoredProvider {
+      const id = nanoid()
+      const createdAt = Date.now()
+      insertProviderStmt.run({
+        id,
+        name: input.name,
+        kind: input.kind,
+        enabled: input.enabled === false ? 0 : 1,
+        models: JSON.stringify(input.models ?? []),
+        wire: input.wire ?? null,
+        baseUrl: input.baseUrl || null,
+        apiKey: input.apiKey || null,
+        runtime: input.runtime ?? null,
+        createdAt,
+      })
+      const created = getProviderByIdStmt.get(id) as ProviderRow
+      return providerRowToStored(created)
+    },
+
+    listProviders(): StoredProvider[] {
+      const rows = listProvidersStmt.all() as ProviderRow[]
+      return rows.map(providerRowToStored)
+    },
+
+    getProviderById(id: string): StoredProvider | null {
+      const row = getProviderByIdStmt.get(id) as ProviderRow | undefined
+      return row ? providerRowToStored(row) : null
+    },
+
+    countProviders(): number {
+      const row = countProvidersStmt.get() as { n: number }
+      return row.n
+    },
+
+    /** Applies only the keys present in `patch`; returns the updated row. */
+    updateProvider(id: string, patch: ProviderPatch): StoredProvider | null {
+      const existing = getProviderByIdStmt.get(id) as ProviderRow | undefined
+      if (!existing) return null
+
+      const sets: string[] = []
+      const values: unknown[] = []
+      if (patch.name !== undefined) {
+        sets.push('name = ?')
+        values.push(patch.name)
+      }
+      if (patch.enabled !== undefined) {
+        sets.push('enabled = ?')
+        values.push(patch.enabled ? 1 : 0)
+      }
+      if (patch.models !== undefined) {
+        sets.push('models = ?')
+        values.push(JSON.stringify(patch.models))
+      }
+      if (patch.wire !== undefined) {
+        sets.push('wire = ?')
+        values.push(patch.wire)
+      }
+      if (patch.baseUrl !== undefined) {
+        sets.push('base_url = ?')
+        values.push(patch.baseUrl || null)
+      }
+      if (patch.apiKey !== undefined) {
+        // '' is an explicit "forget the stored key"; undefined never gets here.
+        sets.push('api_key = ?')
+        values.push(patch.apiKey || null)
+      }
+      if (patch.runtime !== undefined) {
+        sets.push('runtime = ?')
+        values.push(patch.runtime)
+      }
+
+      if (sets.length > 0) {
+        sqlite.prepare(`UPDATE providers SET ${sets.join(', ')} WHERE id = ?`).run(...values, id)
+      }
+      const row = getProviderByIdStmt.get(id) as ProviderRow
+      return providerRowToStored(row)
+    },
+
+    /** Deletes a provider and detaches any room that pointed at it. */
+    deleteProvider(id: string): boolean {
+      const tx = sqlite.transaction((providerId: string) => {
+        clearRoomProviderStmt.run(providerId)
+        return deleteProviderStmt.run(providerId).changes > 0
+      })
+      return tx(id) as boolean
     },
   }
 }

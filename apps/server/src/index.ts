@@ -1,12 +1,24 @@
 import cors from '@fastify/cors'
 import multipart from '@fastify/multipart'
 import fastify from 'fastify'
-import type { User } from '../../../packages/shared/src/protocol'
+import type { TaskSummary } from '../../../packages/shared/src/protocol'
 import { createAgentManager, type AgentManager } from './agent/manager'
 import { config } from './config'
 import { openDb } from './db'
+import { createAgentMemberService, type AgentMemberService } from './agents'
+import { createScheduleRunner, createScheduleStore } from './schedules'
 import { registerRoutes } from './routes'
+import { registerAccountRoutes } from './routes/account'
+import { registerAgentRoutes } from './routes/agents'
+import { registerBackupRoutes } from './routes/backup'
+import { registerFileRoutes } from './routes/files'
+import { registerHabitRoutes } from './routes/habits'
+import { registerKnowledgeRoutes } from './routes/knowledge'
 import { registerPreviewRoutes } from './routes/preview'
+import { registerRoleRoutes } from './routes/roles'
+import { registerScheduleRoutes } from './routes/schedules'
+import { registerSearchRoutes } from './routes/search'
+import { registerSkillRoutes } from './routes/skills'
 import { registerProviderRoutes } from './routes/providers'
 import { registerUsageRoutes } from './routes/usage'
 import { createWsHub, type WsHub } from './wsHub'
@@ -16,34 +28,114 @@ async function main() {
 
   const app = fastify({ logger: true })
 
-  await app.register(cors, { origin: true })
+  // CORS: allow-list rather than wide open. With the app reachable through a
+  // tunnel, `origin: true` would let any website on the internet drive this
+  // server using a logged-in member's browser. Local dev origins are always
+  // allowed; add tunnel hostnames via CREWMIND_ALLOWED_ORIGINS (comma-separated).
+  const extraOrigins = (process.env.CREWMIND_ALLOWED_ORIGINS ?? '')
+    .split(',')
+    .map((o) => o.trim())
+    .filter(Boolean)
+  const localOrigin = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/
+  await app.register(cors, {
+    credentials: true,
+    origin(origin, cb) {
+      // Same-origin and non-browser callers (curl, the document server) send no
+      // Origin header at all; those are not CORS requests.
+      if (!origin) return cb(null, true)
+      if (localOrigin.test(origin) || extraOrigins.includes(origin)) return cb(null, true)
+      cb(new Error('Origin not allowed'), false)
+    },
+  })
   await app.register(multipart, {
     limits: { fileSize: 200 * 1024 * 1024 },
   })
 
-  registerRoutes(app, { db, workspacesDir: config.workspacesDir })
+  // The task list is served from the agent manager's live state, so the route
+  // is registered after it exists (below), via this late-bound accessor.
+  let listRoomTasksRef: ((roomId: string) => TaskSummary[]) | null = null
+  // Declared here because both the agent-member service (below) and the agent
+  // manager (further down) close over it; neither callback runs until a client
+  // sends a frame, which is always after this synchronous setup.
+  let hub: WsHub
+  // ONE instance shared by the REST routes and the manager, so hiring over HTTP
+  // and hiring via an `@agent` mention share the same in-memory bookkeeping.
+  // Must exist before app.ready(): routes cannot be registered after it.
+  const agents: AgentMemberService = createAgentMemberService({
+    db,
+    broadcastEvent: (roomId, event) => hub.broadcastEvent(roomId, event),
+    broadcastMessage: (roomId, message) => hub.broadcastMessage(roomId, message),
+  })
+  // Schedules deliver a standing instruction to the butler on a timer; the
+  // runner needs the manager, which does not exist until after app.ready().
+  let agentManagerRef: AgentManager | null = null
+  const scheduleRunner = createScheduleRunner({
+    db,
+    store: createScheduleStore(db.sqlite),
+    dispatch: ({ roomId, prompt, requestedBy }) =>
+      agentManagerRef?.startScheduledTask(roomId, prompt, requestedBy) ?? null,
+    intervalMs: config.scheduleTickMs,
+  })
+  registerRoutes(app, {
+    db,
+    workspacesDir: config.workspacesDir,
+    listRoomTasks: (roomId) => listRoomTasksRef?.(roomId) ?? [],
+    cancelRoomTasks: (roomId, by) => agentManagerRef?.cancelRoomTasks(roomId, by) ?? 0,
+    stopRoomSchedules: (roomId) => scheduleRunner.stopRoom(roomId),
+    // `hub` doesn't exist yet at this point (built after app.ready(), below) —
+    // same late-bound closure the agent-member service uses a few lines up.
+    broadcastEvent: (roomId, event) => hub.broadcastEvent(roomId, event),
+    broadcastMessage: (roomId, message) => hub.broadcastMessage(roomId, message),
+  })
+  registerScheduleRoutes(app, { db, runner: scheduleRunner })
   // Each feature area owns its own route module so they can be built in parallel.
   registerProviderRoutes(app, { db })
   registerPreviewRoutes(app, { db, workspacesDir: config.workspacesDir })
   registerUsageRoutes(app, { db })
-
-  await app.ready()
-
-  // `hub` and `agentManager` reference each other; both callbacks below only
-  // run once a client sends a WS frame or the queue runs a task, which is
-  // always after this synchronous setup finishes.
-  let hub: WsHub
-  const agentManager: AgentManager = createAgentManager({
+  registerKnowledgeRoutes(app, { db, workspacesDir: config.workspacesDir })
+  registerRoleRoutes(app, { db })
+  registerAgentRoutes(app, { db, agents })
+  registerAccountRoutes(app, { db })
+  registerHabitRoutes(app, { db })
+  registerSkillRoutes(app, { db })
+  // Also runs the idempotent workspace partition upgrade on boot.
+  registerFileRoutes(app, {
     db,
     workspacesDir: config.workspacesDir,
     broadcastEvent: (roomId, event) => hub.broadcastEvent(roomId, event),
+  })
+  // Builds the full-text index once at startup, then lazily per room.
+  registerSearchRoutes(app, { db, workspacesDir: config.workspacesDir })
+  registerBackupRoutes(app, { db, dbPath: config.dbPath, workspacesDir: config.workspacesDir })
+
+  await app.ready()
+
+  const agentManager: AgentManager = createAgentManager({
+    db,
+    workspacesDir: config.workspacesDir,
+    agents,
+    broadcastEvent: (roomId, event) => hub.broadcastEvent(roomId, event),
     broadcastMessage: (roomId, message) => hub.broadcastMessage(roomId, message),
+    broadcastTaskUpdate: (task) => hub.broadcastTaskUpdate(task),
   })
   hub = createWsHub(app.server, {
     db,
-    onAgentMention: (roomId: string, prompt: string, requestedBy: User) =>
-      agentManager.enqueue(roomId, prompt, requestedBy),
+    onAgentMention: (roomId, prompt, requestedBy, triggerMessageId) =>
+      agentManager.startTask(roomId, prompt, requestedBy, triggerMessageId),
+    onAgentMessage: (roomId, agentMemberId, prompt, requestedBy, triggerMessageId) =>
+      agentManager.startTaskForAgent(roomId, agentMemberId, prompt, requestedBy, triggerMessageId),
+    listActiveAgents: (roomId) => agentManager.listActiveAgents(roomId),
+    onButlerMention: (roomId, prompt, requestedBy, triggerMessageId) =>
+      agentManager.startViaButler(roomId, prompt, requestedBy, triggerMessageId),
+    onThreadMessage: (roomId, taskId, prompt, requestedBy) =>
+      agentManager.sendToThread(roomId, taskId, prompt, requestedBy),
+    onCancelTask: (roomId, taskId, by) => agentManager.cancelTask(roomId, taskId, by),
+    onResolveConflict: (promptId, choice, by) => agentManager.resolveConflict(promptId, choice, by),
+    listRoomTasks: (roomId) => agentManager.listRoomTasks(roomId),
   })
+  listRoomTasksRef = (roomId) => agentManager.listRoomTasks(roomId)
+  agentManagerRef = agentManager
+  scheduleRunner.start()
 
   await app.listen({ port: config.port, host: '0.0.0.0' })
   app.log.info(`Crewmind server listening on :${config.port} (WebSocket path /ws)`)

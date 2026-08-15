@@ -1,0 +1,353 @@
+// Account lifecycle: registration (including claiming a legacy account),
+// login, logout, and invite issuance.
+//
+// The HTTP shell lives in routes.ts; everything that decides *whether* an
+// account may be created lives here, so the rules are readable in one place
+// and testable without a server.
+
+import { nanoid } from 'nanoid'
+import type { ChatMessage } from '../../../../packages/shared/src/protocol'
+import { AGENT_SENDER_ID, AGENT_SENDER_NAME } from '../../../../packages/shared/src/protocol'
+import { ensureRoomWorkspace } from '../files'
+import type { Db } from '../db'
+import { revokeOtherSessions } from './adminQueries'
+import { generateInviteCode, normalizeInviteCode } from './codes'
+import { dummyVerify, generateTemporaryPassword, hashPassword, validatePassword, verifyPassword } from './passwords'
+import {
+  INVITE_TTL_MS,
+  LOGIN_FAILED_MESSAGE,
+  validateName,
+  type AccountRecord,
+  type AuthUser,
+  type InviteCode,
+} from './types'
+
+export interface AccountsDeps {
+  db: Db
+  /** Root under which per-room workspaces live; a new account gets a personal one. */
+  workspacesDir: string
+}
+
+export type ServiceResult<T> = { ok: true; value: T } | { ok: false; status: number; error: string }
+
+export interface AuthSuccess {
+  token: string
+  user: AuthUser
+  /** True when this registration claimed a pre-existing passwordless account. */
+  claimed?: boolean
+}
+
+function fail(status: number, error: string): { ok: false; status: number; error: string } {
+  return { ok: false, status, error }
+}
+
+function toAuthUser(account: AccountRecord): AuthUser {
+  return { id: account.id, name: account.name, isAdmin: account.isAdmin }
+}
+
+export interface BootstrapStatus {
+  /**
+   * No account has a password yet, so the next registration skips the invite
+   * code and becomes the administrator. This is the standard cold start for a
+   * self-hosted server: whoever reaches it first owns it, which is why the
+   * window closes the moment one account exists.
+   */
+  needsBootstrap: boolean
+  /** True when CREWMIND_BOOTSTRAP_CODE is set and the first account must supply it. */
+  bootstrapCodeRequired: boolean
+  /** Legacy passwordless users whose names can still be claimed. */
+  claimableAccounts: number
+}
+
+export function getBootstrapStatus(db: Db): BootstrapStatus {
+  return {
+    needsBootstrap: db.countAccountsWithPassword() === 0,
+    bootstrapCodeRequired: Boolean(process.env.CREWMIND_BOOTSTRAP_CODE?.trim()),
+    claimableAccounts: db.countClaimableAccounts(),
+  }
+}
+
+/**
+ * Fixed butler-voice copy for a brand new room's first message — never model
+ * generated, so creating a room never costs a token. `postWelcomeMessage`
+ * below is what actually inserts it.
+ */
+const PERSONAL_WORKSPACE_WELCOME =
+  '这是你的个人工作台。有需要就 @agent 说一声，我会安排同事去做；文件传到共享文件夹，做完的东西会出现在「产出」分区。想找固定的某位同事，直接 @ 对方的名字就行。'
+
+/**
+ * Inserts the room's opening message as if the butler said it. `kind: 'agent'`
+ * + `senderId: AGENT_SENDER_ID` is what the client renders with the butler's
+ * avatar and the "管家" role badge (see ChatMessageBubble.tsx) — `kind:
+ * 'system'` would show as anonymous grey text with no sender at all, which
+ * defeats the point of a personal welcome.
+ *
+ * No task, no model call: this is a hardcoded string inserted directly into
+ * the message table, never routed through the agent manager.
+ */
+function postWelcomeMessage(db: Db, roomId: string, text: string): void {
+  const message: ChatMessage = {
+    id: nanoid(),
+    roomId,
+    kind: 'agent',
+    senderId: AGENT_SENDER_ID,
+    senderName: AGENT_SENDER_NAME,
+    text,
+    createdAt: Date.now(),
+  }
+  try {
+    db.insertMessage(message)
+  } catch (err) {
+    // Best-effort: a missing welcome message is a cosmetic gap, not a reason
+    // to fail account registration.
+    console.error(`[accounts] failed to persist welcome message in room ${roomId}:`, err)
+  }
+}
+
+/**
+ * Gives `userId` a personal workspace if it does not have one.
+ *
+ * New accounts always need it. A claimed legacy account normally already has
+ * one from the old join endpoint, but a database that predates personal rooms
+ * would otherwise leave the user staring at an empty sidebar.
+ */
+function ensurePersonalRoom(deps: AccountsDeps, userId: string, name: string): void {
+  const { db, workspacesDir } = deps
+  if (db.hasPersonalRoom(userId)) return
+  const room = db.createRoom(`${name} 的工作台`, userId, true)
+  ensureRoomWorkspace(workspacesDir, room.id)
+  postWelcomeMessage(db, room.id, PERSONAL_WORKSPACE_WELCOME)
+}
+
+export interface RegisterInput {
+  name: unknown
+  password: unknown
+  inviteCode?: unknown
+}
+
+/**
+ * Registers a new account, or claims a legacy passwordless one with the same
+ * name.
+ *
+ * Three paths, in the order they are checked:
+ *
+ *  1. **Bootstrap** — nobody has a password yet. No invite needed; this account
+ *     becomes the administrator.
+ *  2. **Claim** — a passwordless legacy row already owns this name. Setting a
+ *     password on it (rather than minting a new id) is what keeps that user's
+ *     rooms, memberships, messages and unread cursors attached. Outside
+ *     bootstrap a claim still costs an invite code, because otherwise anyone
+ *     who can read the member list could take over a colleague's history just
+ *     by typing their name.
+ *  3. **Invited** — a fresh account, gated on a valid one-shot code.
+ */
+export function registerAccount(deps: AccountsDeps, input: RegisterInput): ServiceResult<AuthSuccess> {
+  const { db } = deps
+
+  const nameError = validateName(input.name)
+  if (nameError) return fail(400, nameError)
+  const name = (input.name as string).trim()
+
+  const passwordError = validatePassword(input.password)
+  if (passwordError) return fail(400, passwordError)
+  const password = input.password as string
+
+  const rawCode = typeof input.inviteCode === 'string' ? input.inviteCode.trim() : ''
+  const needsBootstrap = db.countAccountsWithPassword() === 0
+
+  const existing = db.findAccountsByName(name)
+  const taken = existing.find((a) => !a.claimable)
+  if (taken) {
+    // The name is a login identity now, so a collision with a real account is
+    // a hard stop — no disambiguation, no suffixing.
+    return fail(400, '该昵称已被占用，请换一个（如果这是你的账号，请直接登录）')
+  }
+  // Oldest first, so a duplicated legacy name resolves to the original row —
+  // the one most likely to hold the history the person is coming back for.
+  const claimTarget = existing[0] ?? null
+
+  // Consume the invite BEFORE creating anything, so a failed registration
+  // never leaves a burned code behind, and a burned code always corresponds to
+  // an account that exists.
+  // Optional lock on the bootstrap window. Without it, a server that is
+  // deployed before its owner registers hands the admin account to whoever
+  // reaches it first — a real race on a public address.
+  if (needsBootstrap) {
+    const expected = process.env.CREWMIND_BOOTSTRAP_CODE?.trim()
+    if (expected && rawCode.trim() !== expected) {
+      return fail(400, '这台服务器要求引导口令才能创建第一个管理员账号')
+    }
+  }
+
+  let consumedCode: string | null = null
+  if (!needsBootstrap) {
+    if (!rawCode) return fail(400, '需要邀请码才能注册，请向管理员索取')
+    const code = normalizeInviteCode(rawCode)
+    // Placeholder id: the code is bound to the real user id below, once we know
+    // it. Consuming first is what makes the one-shot guarantee race-proof.
+    if (!db.consumeInviteCode(code, 'pending')) {
+      return fail(400, '邀请码无效或已被使用')
+    }
+    consumedCode = code
+  }
+
+  let account: AccountRecord
+  let claimed = false
+  const { hash, salt } = hashPassword(password)
+
+  if (claimTarget) {
+    db.setPassword(claimTarget.id, hash, salt)
+    if (needsBootstrap) db.setAdmin(claimTarget.id, true)
+    const refreshed = db.getAccountById(claimTarget.id)
+    if (!refreshed) return fail(500, '账号认领失败，请重试')
+    account = refreshed
+    claimed = true
+  } else {
+    account = db.createAccount({ name, passwordHash: hash, salt, isAdmin: needsBootstrap })
+  }
+
+  // Rebind the invite to the account it actually created.
+  if (consumedCode) db.attributeInviteCode(consumedCode, account.id)
+
+  ensurePersonalRoom(deps, account.id, account.name)
+
+  const { token } = db.createSession(account.id)
+  return { ok: true, value: { token, user: toAuthUser(account), claimed } }
+}
+
+export interface LoginInput {
+  name: unknown
+  password: unknown
+}
+
+/**
+ * Verifies a credential and mints a session.
+ *
+ * Every failure — unknown name, legacy account with no password, wrong
+ * password — returns the identical message and status. Anything else turns the
+ * endpoint into an account-enumeration oracle.
+ */
+export function loginAccount(db: Db, input: LoginInput): ServiceResult<AuthSuccess> {
+  const name = typeof input.name === 'string' ? input.name.trim() : ''
+  const password = typeof input.password === 'string' ? input.password : ''
+  if (!name || !password) return fail(401, LOGIN_FAILED_MESSAGE)
+
+  const candidates = db.findAccountsByName(name)
+  // Only rows with a credential can authenticate; a legacy row is not a login.
+  const account = candidates.find((a) => !a.claimable)
+  if (!account) {
+    // Spend comparable CPU so response time doesn't reveal that the name is
+    // unknown — the timing channel would undo the shared error message.
+    dummyVerify(password)
+    return fail(401, LOGIN_FAILED_MESSAGE)
+  }
+
+  if (!verifyPassword(password, account.passwordHash, account.salt)) {
+    return fail(401, LOGIN_FAILED_MESSAGE)
+  }
+
+  const { token } = db.createSession(account.id)
+  return { ok: true, value: { token, user: toAuthUser(account) } }
+}
+
+/** Issues a one-shot invite code on behalf of an admin. */
+export function issueInvite(db: Db, adminId: string, ttlMs: number = INVITE_TTL_MS): InviteCode {
+  return db.createInviteCode(generateInviteCode(), adminId, ttlMs)
+}
+
+export interface ChangePasswordInput {
+  currentPassword: unknown
+  newPassword: unknown
+}
+
+/**
+ * Self-service password change.
+ *
+ * Requires the caller's own current password (not just a valid session) so a
+ * stolen/borrowed session token can't itself be used to lock the real owner
+ * out. On success, every OTHER session for this user is revoked — changing
+ * your password is usually a response to "I think someone else has it too",
+ * so this is the one place that assumption is baked in. `currentToken` (the
+ * session making this very request) is deliberately spared: the caller just
+ * proved who they are, and forcing them to re-login on the device they're
+ * sitting at would be a needless annoyance.
+ */
+export function changePassword(
+  db: Db,
+  userId: string,
+  currentToken: string,
+  input: ChangePasswordInput,
+): ServiceResult<{ revokedSessions: number }> {
+  const account = db.getAccountById(userId)
+  if (!account) return fail(404, '账号不存在')
+
+  const currentPassword = typeof input.currentPassword === 'string' ? input.currentPassword : ''
+  if (!verifyPassword(currentPassword, account.passwordHash, account.salt)) {
+    return fail(401, '当前密码不正确')
+  }
+
+  const passwordError = validatePassword(input.newPassword)
+  if (passwordError) return fail(400, passwordError)
+  const newPassword = input.newPassword as string
+
+  const { hash, salt } = hashPassword(newPassword)
+  db.setPassword(userId, hash, salt)
+
+  const revokedSessions = revokeOtherSessions(db, userId, currentToken)
+  return { ok: true, value: { revokedSessions } }
+}
+
+export interface ResetPasswordInput {
+  /** Explicit new password, or omitted to have the server mint a temporary one. */
+  newPassword?: unknown
+}
+
+export interface ResetPasswordResult {
+  /** Present only when the caller didn't supply a password — the admin must relay this. */
+  temporaryPassword?: string
+}
+
+/**
+ * Admin-initiated password reset for a locked-out teammate.
+ *
+ * No knowledge of the old password is required — that's the entire point,
+ * this IS the recovery path for "I forgot my password and there's no email
+ * server to send a reset link through." Every session the target user had is
+ * revoked, since a reset means they must come back with the new credential on
+ * every device.
+ *
+ * Deliberately refuses to target the caller themselves: an admin who wants to
+ * change their OWN password already has {@link changePassword}, and letting
+ * this endpoint double as that path would make it too easy to write a route
+ * that resets "the current user" by accident.
+ */
+export function resetPassword(
+  db: Db,
+  adminId: string,
+  targetUserId: string,
+  input: ResetPasswordInput,
+): ServiceResult<ResetPasswordResult> {
+  if (targetUserId === adminId) {
+    return fail(400, '不能用此接口重置自己的密码，请使用「修改密码」')
+  }
+
+  const target = db.getAccountById(targetUserId)
+  if (!target) return fail(404, '用户不存在')
+
+  let temporaryPassword: string | undefined
+  let newPassword: string
+  if (input.newPassword !== undefined) {
+    const passwordError = validatePassword(input.newPassword)
+    if (passwordError) return fail(400, passwordError)
+    newPassword = input.newPassword as string
+  } else {
+    newPassword = generateTemporaryPassword()
+    temporaryPassword = newPassword
+  }
+
+  const { hash, salt } = hashPassword(newPassword)
+  db.setPassword(targetUserId, hash, salt)
+  db.revokeAllSessions(targetUserId)
+
+  return { ok: true, value: temporaryPassword ? { temporaryPassword } : {} }
+}

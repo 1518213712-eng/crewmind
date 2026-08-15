@@ -49,13 +49,16 @@ function runSerially<T>(fn: () => Promise<T>): Promise<T> {
 
 function userInstallationArg(profileDir: string): string {
   // soffice wants a file:// URL; percent-encode each path segment so spaces
-  // etc. in the OS tmp dir don't break argument parsing.
+  // etc. in the OS tmp dir don't break argument parsing. `profileDir` is an
+  // absolute POSIX-style path (leading '/'), so splitting on '/' yields a
+  // leading empty segment — rejoining it gives back that leading '/', and
+  // prepending 'file://' then produces the required triple-slash form
+  // (file:///abs/path), matching what soffice expects.
   const encoded = profileDir
     .split(path.sep)
-    .map((seg) => encodeURIComponent(seg))
+    .map((seg) => (seg === '' ? seg : encodeURIComponent(seg)))
     .join('/')
-  const prefix = profileDir.startsWith('/') ? 'file://' : 'file:///'
-  return `-env:UserInstallation=${prefix}${encoded.replace(/^\/+/, '')}`
+  return `-env:UserInstallation=file://${encoded}`
 }
 
 async function convertWithSoffice(inputPath: string, outDir: string): Promise<string> {

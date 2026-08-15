@@ -2,21 +2,135 @@
 // emission, workspace file scanning, and timeout logic; a runtime only knows
 // how to actually run one prompt to completion.
 
+import type {
+  ProviderKind,
+  SubscriptionRuntime,
+  TokenUsage,
+  WireProtocol,
+} from '../../../../../packages/shared/src/protocol'
+import type { AttachedSkill, ResolvedMcpServer } from '../../skills/types'
+
+export type { AttachedSkill, ResolvedMcpServer }
+
+/**
+ * A provider row resolved down to exactly what a runtime needs to make calls.
+ * Internal to the server — it carries the raw API key and must never be
+ * serialized into a response or an event.
+ *
+ * Built by providers/resolve.ts from the room's provider selection; absent
+ * only in the legacy path where no provider row exists at all and the runtime
+ * falls back to ambient .env configuration.
+ */
+export interface ResolvedProvider {
+  id: string
+  name: string
+  kind: ProviderKind
+  /** kind 'api' */
+  wire?: WireProtocol
+  /** kind 'api'. Empty/undefined = the vendor's official endpoint. */
+  baseUrl?: string
+  /** kind 'api'. Raw secret. */
+  apiKey?: string
+  /** kind 'subscription' */
+  runtime?: SubscriptionRuntime
+  /** Model to run this task with. Undefined = let the runtime decide. */
+  model?: string
+}
+
+/**
+ * Structured extras a runtime can attach to a tool_use report. Only what the
+ * manager can act on lives here — currently the workspace-relative path of a
+ * file the tool WROTE, which is what file-contention detection between parallel
+ * tasks keys off. Read-only tools must leave `filePath` unset: two tasks
+ * reading the same file is not contention.
+ */
+export interface ToolUseMeta {
+  filePath?: string
+}
+
 export interface RunTaskParams {
   prompt: string
   workspaceDir: string
-  sessionId: string | null // this room's previous session id, used to resume
+  sessionId: string | null // this task thread's previous session id, used to resume
   abortSignal: AbortSignal
-  onSessionId: (id: string) => void // fired when a session id becomes known (manager persists it on rooms)
-  onToolUse: (tool: string, summary: string) => void
+  onSessionId: (id: string) => void // fired when a session id becomes known (manager persists it per task)
+  onToolUse: (tool: string, summary: string, meta?: ToolUseMeta) => void
+  /**
+   * The provider this task runs against. When set, the runtime uses its
+   * endpoint/credentials/model INSTEAD OF the ambient environment. When
+   * absent, the runtime falls back to process-level .env configuration
+   * (the pre-provider behavior).
+   */
+  provider?: ResolvedProvider
+  /**
+   * Tool allow-list from the task's agent role. Only the Claude runtime can
+   * enforce this today; codex and openai ignore it, so treat it as intent
+   * rather than a security boundary until those runtimes support it.
+   */
+  allowedTools?: string[]
+  /**
+   * Per-task USD cost ceiling. `undefined` (the common case today — nothing
+   * calls this yet) means "use the runtime's own default from
+   * `runtimeBudget.ts`"; an explicit `null` means "no limit, even if the
+   * default would apply one"; a number overrides the default outright.
+   * Support varies by runtime — see runtimeBudget.ts and each runtime file
+   * for what's actually enforced (Claude: SDK-native; openai: self-tracked
+   * via the local price table, best-effort; codex: not enforceable at all,
+   * subscription-billed).
+   */
+  budgetUsd?: number | null
+
+  // -------------------------------------------------------------------------
+  // Capabilities the butler attached to this task (see skills/match.ts).
+  //
+  // SUPPORT MATRIX — read this before assuming something takes effect. The
+  // point of writing it down is that `allowedTools` above shipped as a
+  // declared-but-ignored option in two of three runtimes, and that must not
+  // happen again.
+  //
+  //              | skills                          | mcpServers
+  //   -----------+---------------------------------+--------------------------
+  //   claude     | REAL. Loaded natively via a     | REAL. Passed as the SDK's
+  //              | synthesized local plugin dir +  | `mcpServers` option, with
+  //              | the SDK `skills` filter. Lazy,  | `strictMcpConfig` on.
+  //              | as designed.                    |
+  //   -----------+---------------------------------+--------------------------
+  //   codex      | DEGRADED. The Codex CLI has no  | REAL. Injected as
+  //              | per-invocation flag for an      | `-c mcp_servers.<name>.*`
+  //              | arbitrary skill dir, so the     | TOML overrides.
+  //              | SKILL.md text is spliced into   |
+  //              | the prompt instead (eager, and  |
+  //              | only on a NEW session).         |
+  //   -----------+---------------------------------+--------------------------
+  //   openai     | DEGRADED. Same prompt-splicing  | NOT SUPPORTED, and NOT
+  //              | as codex, into the system       | silently: the task fails
+  //              | prompt, once per session.       | fast with an explanation.
+  // -------------------------------------------------------------------------
+
+  /** Agent Skills to switch on for this task. `path` holds the SKILL.md. */
+  skills?: AttachedSkill[]
+  /**
+   * MCP servers to switch on for this task.
+   *
+   * SECURITY: these carry RAW env secrets and exist only in-process. Never put
+   * a value from here into an AgentEvent, a log line, or an error message.
+   */
+  mcpServers?: ResolvedMcpServer[]
 }
 
 export interface RunTaskResult {
   ok: boolean
   resultText: string // final reply text on success
+  /** A real cost reported by the provider, when it reports one. */
   costUsd: number | null
   durationMs: number
   error?: string // error description when ok=false
+  /**
+   * Token counts for this task, best-effort per runtime.
+   * Convention: `inputTokens` EXCLUDES `cachedInputTokens` (wires that report
+   * a combined prompt total subtract the cached portion before filling this).
+   */
+  usage?: TokenUsage
 }
 
 export interface AgentRuntime {
