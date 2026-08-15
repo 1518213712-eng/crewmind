@@ -1210,6 +1210,9 @@ export function openDb(dbPath: string) {
           text: lastMessageDigest(lastRow),
           createdAt: lastRow.created_at,
         }
+        if (lastRow.recalled_at !== null && lastRow.recalled_at !== undefined) {
+          lastMessage.recalled = true
+        }
         meta.lastMessage = lastMessage
       }
       return meta

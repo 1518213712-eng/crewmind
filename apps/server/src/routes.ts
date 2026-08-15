@@ -797,25 +797,9 @@ export function registerRoutes(app: FastifyInstance, deps: RouteDeps) {
     return { file }
   })
 
-  /** Unread counts for every room the caller belongs to — powers the sidebar badges. */
-  app.get('/api/unread', async (request, reply) => {
-    const user = requireAuth(db, request, reply)
-    if (!user) return
-    return { counts: db.getUnreadCounts(user.id) }
-  })
-
-  /** Marks a room read as of `at` (default now). Used when the client opens a room. */
-  app.post('/api/rooms/:id/read', async (request, reply) => {
-    const user = requireAuth(db, request, reply)
-    if (!user) return
-    const { id } = request.params as { id: string }
-    if (!requireRoomMembership(db, user, id, reply)) return
-
-    const body = request.body as { at?: unknown } | undefined
-    const at = typeof body?.at === 'number' && Number.isFinite(body.at) ? body.at : Date.now()
-    db.markRoomRead(id, user.id, at)
-    return { ok: true }
-  })
+  // （旧的 GET /api/unread 与 POST /api/rooms/:id/read 已下线：时间戳版读态
+  //  与 RoomListMeta 并存时会互相打架——web 曾拿它做兜底把真数据洗成 0。
+  //  未读一律 GET /api/rooms 的 meta + room_preview 帧，已读上报走 mark_read 帧。）
 
   app.get('/api/rooms/:id/files/download', async (request, reply) => {
     const user = requireAuth(db, request, reply)
