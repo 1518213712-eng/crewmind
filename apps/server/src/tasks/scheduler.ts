@@ -242,6 +242,16 @@ export interface TaskScheduler {
   runningTaskOfAgent(agentMemberId: string): TaskSummary | null
   /** How many tasks are queued for an agent. */
   queueDepthOfAgent(agentMemberId: string): number
+  /**
+   * Turns running RIGHT NOW, across every room, and the ceiling they run under.
+   *
+   * Read by the butler's hire rule: headcount is the only thing that buys
+   * parallelism, so hiring is justified exactly when every colleague is busy AND
+   * the machine could actually run one more turn. When `running >= max` a new
+   * hire would sit in the queue like everybody else — a permanent extra name in
+   * the roster bought for nothing — so the butler queues instead.
+   */
+  capacity(): { running: number; max: number }
   /** Clears pending conflict timers. For tests and graceful shutdown. */
   dispose(): void
 }
@@ -961,6 +971,7 @@ export function createTaskScheduler(deps: SchedulerDeps): TaskScheduler {
       return entry ? summaryOf(entry) : null
     },
     queueDepthOfAgent: (agentMemberId) => lanes.get(agentMemberId)?.queue.length ?? 0,
+    capacity: () => ({ running: runningCount, max: maxParallel }),
     dispose,
   }
 }

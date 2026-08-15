@@ -167,6 +167,48 @@ export function buildCompactSummary(
 }
 
 /**
+ * What a colleague is handed when the butler moves it to ANOTHER VENDOR.
+ *
+ * The mechanics this exists for: a stored session id is namespaced
+ * `<runtime>:<providerId>:` (providers/resolve.ts), so changing an agent's MODEL
+ * inside one provider keeps its whole transcript — the runtime resumes the same
+ * conversation and merely runs a different model against it — while changing its
+ * PROVIDER cannot: the new vendor never issued that id and there is no honest
+ * way to replay one vendor's conversation into another's.
+ *
+ * So a cross-provider switch is the same situation compaction is in, and gets
+ * the same remedy: the agent's own digests, injected once into the first turn of
+ * the new session. It is not the transcript — tool output, intermediate
+ * reasoning and the exact wording of past replies are genuinely gone — but the
+ * agent keeps knowing who it is and what it has already done, which is the part
+ * a colleague is judged on. Framed as its OWN history (unlike
+ * {@link buildPackedSummary}), because it IS the same colleague.
+ */
+export function buildModelSwitchSummary(
+  agentName: string,
+  entries: RoomMemoryEntry[],
+  change: { fromLabel: string; toLabel: string },
+): string {
+  const recent = entries.slice(-MAX_PACKED_ENTRIES)
+  const head = [
+    `【换了模型】你还是「${agentName}」，还是这个群里的同一位同事。`,
+    `管家把你这次的任务从 ${change.fromLabel} 切到了 ${change.toLabel}——两家厂商的会话记录无法互通，`,
+    '所以你看不到之前逐字的对话，但你做过的事都在下面。请把它当作你自己的记忆继续工作，不要重新开始，',
+    '也不要说自己是新来的；需要原始内容就去工作区里找对应文件。',
+  ].join('')
+
+  if (recent.length === 0) {
+    return `${head}\n\n（你此前还没有完成过任务，从这里开始即可。）`
+  }
+  return [
+    head,
+    '',
+    `你此前完成的工作（共 ${entries.length} 项，列出最近 ${recent.length} 项）：`,
+    ...numbered(recent),
+  ].join('\n')
+}
+
+/**
  * What a successor is handed: the retiring agent's packed history, framed as an
  * inheritance rather than as the successor's own memory. The distinction is not
  * cosmetic — an agent that believes it personally did the work will answer

@@ -1173,6 +1173,9 @@ export function createAgentManager(deps: AgentManagerDeps): AgentManager {
     const target = targetForAgent({ id: roomId }, agent)
     const taskId = input.taskId ?? nanoid()
     targets.set(taskId, target)
+    // "Most recently used" for the butler's tie-break, ahead of the persisted
+    // row this dispatch is about to write.
+    lastAssignedAt.set(agent.id, Date.now())
 
     if (input.plan) taskPlans.set(taskId, input.plan)
 
@@ -1302,57 +1305,199 @@ export function createAgentManager(deps: AgentManagerDeps): AgentManager {
   }
 
   // -------------------------------------------------------------------------
-  // REUSE BEFORE HIRE — a hard rule, not a heuristic
+  // REUSE BEFORE HIRE — a hard rule, and hiring buys ONE thing only
   // -------------------------------------------------------------------------
   //
-  // Once a plan exists, the butler looks for somebody already on the payroll who
-  // runs that exact (provider, model) and still has context headroom. Only when
-  // nobody fits does it hire.
+  // Once a plan exists, the butler assigns it to somebody who is ALREADY on the
+  // payroll. If the plan wants a model that colleague isn't running, the
+  // colleague CHANGES MODEL — the same thing `PATCH /agents/:id` does when a
+  // human moves one. Hiring happens for exactly one reason: everybody on duty is
+  // busy and the machine can still run another turn in parallel.
   //
-  // Why it is a rule rather than a preference: hiring is nearly free to the code
-  // and expensive to the humans. Every new colleague is a new name in the roster,
-  // a new empty session that has to re-read the working principles and the
-  // knowledge document on its first turn (~16-20k input tokens), and one more
-  // entity whose memory is now fragmented from everyone else's. A room that
-  // hired per task would end up with thirty colleagues who each did one thing
-  // and remember nothing — which is exactly the per-task-spawn design that
-  // agent members were introduced to replace.
+  // WHY IT USED TO HIRE, AND WHY THAT WAS WRONG. The previous rule required an
+  // exact (provider, model) match to reuse anybody, so a room that ran two kinds
+  // of task ended up with one colleague per model — 小云, 小舟, 小林 — each
+  // holding a third of the room's memory and none of them able to answer for the
+  // others. The justification was that a mismatch would "invalidate that agent's
+  // memory", and that turns out to be true only across PROVIDERS: session ids
+  // are namespaced `<runtime>:<providerId>:` (providers/resolve.ts), so changing
+  // the MODEL inside one provider resumes the very same conversation and merely
+  // runs a different model against it. Nothing is lost. Across providers the
+  // transcript really is unreachable, and the remedy is the one compaction
+  // already uses — pack the colleague's own digests into its next first turn
+  // (agents/memory.ts#buildModelSwitchSummary) — which costs one summary instead
+  // of a permanent extra name in the roster.
   //
-  // The two conditions are not arbitrary either:
-  //   provider+model  — an agent's session id is namespaced by runtime+provider
-  //                     (providers/resolve.ts). Handing a task planned for model
-  //                     X to an agent running model Y would either ignore the
-  //                     plan or invalidate that agent's memory. Neither is
-  //                     acceptable, so a mismatch means "not this colleague".
+  // What is still a reason NOT to reuse a particular colleague:
   //   context headroom — a nearly-full colleague is about to need compaction.
-  //                     Piling more on it makes that worse and risks a hard
-  //                     context error mid-task; hiring is the correct answer.
+  //                      Piling more on it makes that worse and risks a hard
+  //                      context error mid-task.
+  //   busy             — for the CHOICE between colleagues only. An idle one is
+  //                      preferred because two tasks on one agent serialise
+  //                      (scheduler lanes), so parallelism is headcount. But
+  //                      "everybody is busy" alone does not justify a hire: it
+  //                      does so only while the server-wide parallel ceiling has
+  //                      room, because over the ceiling a new hire would queue
+  //                      exactly like the existing ones.
   //
-  // Note what is NOT a condition: whether the candidate is busy right now. Two
-  // tasks on one agent QUEUE (the scheduler serialises them per agent), which is
-  // how a person works too. Hiring to avoid a queue would trade a short wait for
-  // a permanent extra colleague.
+  // `@<name>` is untouched by all of this: naming somebody IS the decision, and
+  // it neither plans nor switches anybody's model.
 
   function providerKeyOf(providerId: string | undefined, model: string): string {
     return `${providerId ?? '-'}::${model}`
   }
 
-  /** An on-duty colleague that already runs this plan, or null. */
-  function findReusableAgent(roomId: string, plan: TaskPlan): AgentMemberRow | null {
-    const wanted = providerKeyOf(plan.providerId, plan.model)
-    const candidates = agents
-      .listActive(roomId)
-      .filter((a) => providerKeyOf(a.providerId, a.model) === wanted)
-      .filter((a) => agents.contextUsageOf(a) < agentReuseMaxContext)
+  /** Nothing running and nothing waiting: this colleague can start immediately. */
+  function isIdleAgent(agentId: string): boolean {
+    return scheduler.runningTaskOfAgent(agentId) === null && scheduler.queueDepthOfAgent(agentId) === 0
+  }
 
-    // Most headroom first, then seniority. Predictable beats clever, and
-    // spreading work across colleagues delays everyone's compaction evenly.
-    candidates.sort((a, b) => {
-      const usageDiff = agents.contextUsageOf(a) - agents.contextUsageOf(b)
-      if (usageDiff !== 0) return usageDiff
+  /**
+   * When each colleague was last given work. Persisted (agent_tasks.updated_at)
+   * so it survives a restart, with this process's own dispatches layered on top
+   * for the window before a row is written.
+   */
+  const lastAssignedAt = new Map<string, number>()
+
+  function recencyOf(roomId: string): Map<string, number> {
+    let persisted = new Map<string, number>()
+    try {
+      persisted = store.lastTaskAtByAgent(roomId)
+    } catch (err) {
+      console.error(`[butler] failed to read task recency in room ${roomId}:`, err)
+    }
+    for (const [agentId, at] of lastAssignedAt) {
+      if (at > (persisted.get(agentId) ?? 0)) persisted.set(agentId, at)
+    }
+    return persisted
+  }
+
+  /** Why the butler ended up hiring, so the room can be told the truth. */
+  type HireReason = 'no_colleagues' | 'all_busy' | 'all_full'
+
+  type Assignment =
+    | { kind: 'reuse'; agent: AgentMemberRow; queued: boolean }
+    | { kind: 'hire'; why: HireReason; busyNames: string[] }
+
+  /**
+   * Who does this task — reuse (possibly after a model change) or hire.
+   *
+   * The order is the policy, and it is deliberately boring:
+   *   1. nobody on duty                          -> hire the first colleague
+   *   2. everybody on duty is nearly out of context -> hire (safety, not scale)
+   *   3. somebody is idle                        -> reuse them; prefer one that
+   *      already runs the planned model, else the one used most recently
+   *   4. everybody is busy, ceiling has room     -> hire, for parallelism
+   *   5. everybody is busy, ceiling is full      -> queue behind the shortest
+   *      queue rather than grow the roster for a wait
+   */
+  function chooseAssignee(roomId: string, plan: TaskPlan): Assignment {
+    const active = agents.listActive(roomId)
+    if (active.length === 0) return { kind: 'hire', why: 'no_colleagues', busyNames: [] }
+
+    const eligible = active.filter((a) => agents.contextUsageOf(a) < agentReuseMaxContext)
+    if (eligible.length === 0) {
+      return { kind: 'hire', why: 'all_full', busyNames: active.map((a) => a.name) }
+    }
+
+    const wanted = providerKeyOf(plan.providerId, plan.model)
+    const recency = recencyOf(roomId)
+
+    /**
+     * How much memory reusing this colleague would COST, cheapest first:
+     *   0 — already on this exact (provider, model). Nothing to do.
+     *   1 — same provider, different model. The session id is namespaced by
+     *       runtime+provider only, so the transcript survives the switch intact.
+     *   2 — different provider. The transcript cannot follow and has to be
+     *       replaced by a digest summary.
+     * Preferring 1 over 2 is what stops a room that alternates between two
+     * vendors from resetting somebody's session on every single task.
+     */
+    const switchCost = (a: AgentMemberRow): number => {
+      if (providerKeyOf(a.providerId, a.model) === wanted) return 0
+      return plan.providerId && a.providerId === plan.providerId ? 1 : 2
+    }
+
+    // Cheapest switch first, then whoever the room used most recently — their
+    // memory is the most likely to be relevant — then seniority, so the choice
+    // is stable when nothing distinguishes two colleagues.
+    const rank = (a: AgentMemberRow, b: AgentMemberRow) => {
+      const costDiff = switchCost(a) - switchCost(b)
+      if (costDiff !== 0) return costDiff
+      const recencyDiff = (recency.get(b.id) ?? 0) - (recency.get(a.id) ?? 0)
+      if (recencyDiff !== 0) return recencyDiff
       return a.createdAt - b.createdAt
+    }
+
+    const idle = eligible.filter((a) => isIdleAgent(a.id)).sort(rank)
+    const first = idle[0]
+    if (first) return { kind: 'reuse', agent: first, queued: false }
+
+    const capacity = scheduler.capacity()
+    const busyNames = eligible.map((a) => a.name)
+    if (capacity.running < capacity.max) return { kind: 'hire', why: 'all_busy', busyNames }
+
+    // The ceiling is full: hiring would buy a name, not a slot. Queue behind the
+    // colleague with the least waiting, breaking ties the same way as above.
+    const queueBehind = [...eligible].sort((a, b) => {
+      const depthDiff = scheduler.queueDepthOfAgent(a.id) - scheduler.queueDepthOfAgent(b.id)
+      if (depthDiff !== 0) return depthDiff
+      return rank(a, b)
+    })[0]
+    return queueBehind
+      ? { kind: 'reuse', agent: queueBehind, queued: true }
+      : { kind: 'hire', why: 'all_busy', busyNames }
+  }
+
+  /** How a (provider, model) pair reads in a sentence: `DeepSeek·deepseek-v4-pro`. */
+  function targetLabel(providerId: string | undefined, model: string): string {
+    const name = providerId ? db.getProviderById(providerId)?.name : undefined
+    return name ? `${name}·${model}` : model
+  }
+
+  /**
+   * Moves a reused colleague onto the plan's model when it isn't already there.
+   *
+   * Returns what happened so the `butler_plan` card can say it out loud — a card
+   * that claimed "复用小林" while quietly running a different model than the one
+   * shown would be exactly the kind of lie the reason string exists to prevent.
+   */
+  function applyPlanTarget(
+    roomId: string,
+    agent: AgentMemberRow,
+    plan: TaskPlan,
+  ): { agent: AgentMemberRow; switched: boolean; blocked: boolean; sessionReset: boolean; toLabel: string } {
+    const label = targetLabel(agent.providerId, agent.model)
+    const unchanged = { agent, switched: false, blocked: false, sessionReset: false, toLabel: label }
+    if (providerKeyOf(agent.providerId, agent.model) === providerKeyOf(plan.providerId, plan.model)) return unchanged
+
+    // Without a resolvable provider there is no session namespace to reason
+    // about and no vendor to move to; leave the colleague where it is rather
+    // than write a target its next turn cannot resolve. `blocked` makes the card
+    // say so — the plan and the run disagree here, and hiding that is how a
+    // butler_plan starts lying about what a task ran on.
+    if (!plan.providerId) return { ...unchanged, blocked: true }
+    const nextTarget = targetForProvider(db, plan.providerId, plan.model)
+    if (!nextTarget) {
+      console.warn(
+        `[butler] planned provider ${plan.providerId} is missing or disabled; ` +
+          `leaving ${agent.name} on ${label}`,
+      )
+      return { ...unchanged, blocked: true }
+    }
+
+    const fromLabel = targetLabel(agent.providerId, agent.model)
+    const toLabel = targetLabel(plan.providerId, plan.model)
+    const switched = agents.switchTarget(roomId, agent.id, {
+      providerId: plan.providerId,
+      model: plan.model,
+      nextSessionPrefix: nextTarget.sessionKeyPrefix,
+      fromLabel,
+      toLabel,
+      idle: isIdleAgent(agent.id),
     })
-    return candidates[0] ?? null
+    if (!switched) return { ...unchanged, blocked: true }
+    return { agent: switched.agent, switched: true, blocked: false, sessionReset: switched.sessionReset, toLabel }
   }
 
   async function dispatchViaButler(
@@ -1451,10 +1596,16 @@ export function createAgentManager(deps: AgentManagerDeps): AgentManager {
     }
 
     // --- 3. reuse before hire ----------------------------------------------
-    let agent = findReusableAgent(roomId, plan)
-    let hiredNewAgent = false
+    //
+    // Reuse is the default and a model mismatch no longer disqualifies anybody —
+    // the colleague changes model instead. See the long note above chooseAssignee
+    // for why hiring is reserved for parallelism.
+    const decision = chooseAssignee(roomId, plan)
+    let agent: AgentMemberRow | null = decision.kind === 'reuse' ? decision.agent : null
+    const hiredNewAgent = decision.kind === 'hire'
+    let assignment: string
 
-    if (!agent) {
+    if (decision.kind === 'hire') {
       agent = hireWithUniqueName(roomId, agents.suggestAgentName(roomId), requestedBy.name, {
         ...(plan.providerId ? { providerId: plan.providerId } : {}),
         model: plan.model,
@@ -1469,22 +1620,56 @@ export function createAgentManager(deps: AgentManagerDeps): AgentManager {
         })
         return
       }
-      hiredNewAgent = true
+      const busy = decision.busyNames.join('、')
+      const plural = decision.busyNames.length > 1
+      const why =
+        decision.why === 'no_colleagues'
+          ? '这个群还没有在岗同事'
+          : decision.why === 'all_full'
+            ? `${busy} 的上下文${plural ? '都' : ''}快满了，再堆给 TA${plural ? '们' : ''}会中途爆掉`
+            : `${busy} ${plural ? '都' : ''}在忙`
+      assignment = `${why}，新雇了「${agent.name}」`
       agents.postSystemMessage(
         roomId,
-        `群里没有跑 ${plan.model} 且还有余量的同事，管家为这件活雇了一位「${agent.name}」。` +
-          `以后可以直接 @${agent.name} 找 TA。`,
+        `${why}，管家为这件活雇了一位「${agent.name}」。以后可以直接 @${agent.name} 找 TA。`,
       )
+    } else {
+      // Reuse: move the colleague onto the planned model if it isn't already on
+      // it. This is the change the user asked for — one colleague who switches
+      // models, rather than one colleague per model.
+      const applied = applyPlanTarget(roomId, decision.agent, plan)
+      agent = applied.agent
+      const switchNote = applied.switched
+        ? `换用 ${applied.toLabel}${applied.sessionReset ? '，跨厂商换会话，已把 TA 的近期工作摘要带过去' : '，同厂商换模型，记忆不受影响'}`
+        : applied.blocked
+          ? `计划里的模型现在用不了，沿用 TA 自己的 ${applied.toLabel}`
+          : '本来就在跑这个模型'
+      if (decision.queued) {
+        // Everybody is busy AND the machine is at its parallel ceiling, so a new
+        // hire would only queue too — say both halves out loud.
+        const busy = agents
+          .listActive(roomId)
+          .filter((a) => !isIdleAgent(a.id) || a.id === agent?.id)
+          .map((a) => a.name)
+          .join('、')
+        assignment = `${busy} 都在忙、并行也满了，这件活排在「${agent.name}」后面（${switchNote}，不再新雇）`
+      } else {
+        assignment = `复用在岗的「${agent.name}」（${switchNote}，不再新雇）`
+      }
+      if (applied.sessionReset) {
+        agents.postSystemMessage(
+          roomId,
+          `「${agent.name}」这次换到了 ${applied.toLabel}。跨厂商的对话记录带不过来，` +
+            `已经把 TA 自己做过的工作摘要交接给新会话——还是同一位同事，不是新人。`,
+        )
+      }
     }
 
     // The model on the card is the AGENT'S actual target, not the plan's
     // aspiration. They agree by construction on the hire path, and on the reuse
-    // path the match is what made the colleague eligible — but reading it off the
+    // path the switch above is what made them agree — but reading it off the
     // agent means the card can never claim a model the task will not run on.
     const target = targetForAgent(room, agent)
-    const assignment = hiredNewAgent
-      ? `群里没有合适的在岗同事，新雇了「${agent.name}」来做`
-      : `复用在岗的「${agent.name}」（同模型且上下文还有余量，不再新雇）`
     const capabilityText =
       skillNames.length === 0 && mcpServerNames.length === 0
         ? ''

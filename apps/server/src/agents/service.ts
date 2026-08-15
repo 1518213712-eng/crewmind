@@ -47,6 +47,7 @@ import { contextUsageFor } from './contextLimits'
 import {
   buildCompactSummary,
   buildFarewell,
+  buildModelSwitchSummary,
   buildPackedSummary,
   buildTaskDigest,
 } from './memory'
@@ -95,6 +96,43 @@ export type ArchiveResult =
   | { ok: true; agent: AgentMemberRow; successor?: AgentMemberRow }
   | { ok: false; reason: ArchiveFailure; error: string }
 
+export interface SwitchTargetInput {
+  providerId?: string
+  model: string
+  /**
+   * The `<runtime>:<providerId>:` prefix the agent's NEXT turn will resume
+   * under. Computed by the caller from the new target; when the stored session
+   * id does not start with it, that conversation is unreachable and the switch
+   * costs the transcript.
+   */
+  nextSessionPrefix: string
+  /**
+   * Human-readable "from"/"to" for the injected summary, e.g.
+   * `DeepSeek·deepseek-v4-flash` -> `DeepSeek·deepseek-v4-pro`.
+   */
+  fromLabel: string
+  toLabel: string
+  /**
+   * False when the colleague is mid-task. The row still moves (the queued task
+   * runs after the current one — lanes are serial), but the session id and the
+   * context estimate are left alone: the running turn is still writing to both,
+   * and clobbering them mid-flight would corrupt the very conversation this is
+   * trying to preserve.
+   */
+  idle: boolean
+}
+
+export interface SwitchTargetResult {
+  agent: AgentMemberRow
+  /**
+   * True when the switch crossed a provider boundary and the agent's verbatim
+   * transcript could NOT be carried over. A digest summary was queued as its
+   * next first turn instead (see `buildModelSwitchSummary`). False means the
+   * session survives untouched — same provider, different model, full memory.
+   */
+  sessionReset: boolean
+}
+
 export interface AgentMemberService {
   /** Row -> protocol shape, with `contextUsage` derived from the model's window. */
   toPublic(row: AgentMemberRow): AgentMember
@@ -119,6 +157,17 @@ export interface AgentMemberService {
   suggestAgentName(roomId: string): string
 
   update(roomId: string, agentId: string, patch: { name?: string; avatar?: string | null; providerId?: string | null; model?: string }): HireResult
+  /**
+   * Moves an EXISTING colleague onto another (provider, model) — the butler's
+   * answer to "this task wants a different model" now that the answer is no
+   * longer "hire somebody who already runs it".
+   *
+   * The caller supplies the session-key prefix the agent's next turn will use
+   * (it is derived from runtime+provider, which only ../providers/resolve.ts and
+   * the butler know how to compute). Everything else is decided here — see
+   * {@link SwitchTargetResult} for what continuity actually survives.
+   */
+  switchTarget(roomId: string, agentId: string, input: SwitchTargetInput): SwitchTargetResult | null
   compact(roomId: string, agentId: string, by: User | null): AgentMemberRow | null
   archive(
     roomId: string,
@@ -384,6 +433,71 @@ export function createAgentMemberService(deps: AgentMemberServiceDeps): AgentMem
     return { ok: true, agent: updated }
   }
 
+  /**
+   * Re-points a colleague at another (provider, model), preserving as much of
+   * its memory as the vendors allow.
+   *
+   * WHAT SURVIVES, EXACTLY:
+   *   same provider, different model  — everything. The session id is namespaced
+   *     by runtime+provider only, so the runtime resumes the identical
+   *     conversation and runs the new model against it. Nothing is injected and
+   *     nothing is reset; the colleague does not even know it happened.
+   *   different provider              — the transcript is unreachable. The row's
+   *     digests (room_memory, filtered to this agent) are packed into a one-shot
+   *     handoff for its next first turn, the dead session id is dropped and the
+   *     context estimate is zeroed so the fresh conversation is not accounted as
+   *     if it still held the old one.
+   *
+   * Any pending handoff (a predecessor's, from a retirement) is PREPENDED rather
+   * than overwritten: losing an inheritance because the butler happened to
+   * switch models first would be a silent, unrecoverable data loss.
+   */
+  function switchTarget(roomId: string, agentId: string, input: SwitchTargetInput): SwitchTargetResult | null {
+    const before = store.get(agentId)
+    if (!before || before.roomId !== roomId) return null
+
+    const sessionReset = Boolean(before.sessionKey) && !before.sessionKey?.startsWith(input.nextSessionPrefix)
+
+    const updated = store.update(agentId, {
+      providerId: input.providerId ?? null,
+      model: input.model,
+    })
+    if (!updated) return null
+
+    if (!sessionReset) return { agent: updated, sessionReset: false }
+
+    try {
+      const own = store.listMemoryByAgent(agentId, 200)
+      const summary = buildModelSwitchSummary(before.name, own, {
+        fromLabel: input.fromLabel,
+        toLabel: input.toLabel,
+      })
+      // Read-and-clear, then write the combined block back: `takeHandoff` is the
+      // only way to see a pending one, and a retirement's packed summary must
+      // not be dropped on the floor here.
+      const pending = store.takeHandoff(agentId)
+      store.setHandoff(agentId, pending ? `${pending}\n\n${summary}` : summary)
+    } catch (err) {
+      // Continuity is an enhancement; a colleague that switched model and lost
+      // its summary still works. Never fail a dispatch over it.
+      console.error(`[agents] failed to carry ${before.name}'s memory across a model switch:`, err)
+    }
+
+    if (input.idle) {
+      try {
+        // The stored id belongs to a conversation the new vendor cannot resume,
+        // and the token estimate describes a context that no longer exists.
+        store.setSessionKey(agentId, null)
+        store.setContextTokens(agentId, 0)
+        warned.delete(agentId)
+      } catch (err) {
+        console.error(`[agents] failed to reset the session for ${before.name} after a model switch:`, err)
+      }
+    }
+
+    return { agent: store.get(agentId) ?? updated, sessionReset: true }
+  }
+
   // --- context accounting --------------------------------------------------
 
   /**
@@ -611,6 +725,7 @@ export function createAgentMemberService(deps: AgentMemberServiceDeps): AgentMem
     soleActiveAgent,
     hireDefaultAgent,
     update,
+    switchTarget,
     compact,
     archive,
 

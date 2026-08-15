@@ -19,6 +19,7 @@ export { DEFAULT_CONTEXT_WINDOW, contextUsageFor, contextWindowFor } from './con
 export {
   buildCompactSummary,
   buildFarewell,
+  buildModelSwitchSummary,
   buildPackedSummary,
   buildTaskDigest,
   digestHeadline,

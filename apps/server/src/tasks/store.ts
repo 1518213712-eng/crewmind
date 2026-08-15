@@ -80,6 +80,7 @@ interface Statements {
   setStatus: Database.Statement
   setPrompt: Database.Statement
   listRoom: Database.Statement
+  lastTaskByAgent: Database.Statement
   sweep: Database.Statement
   countLegacySessions: Database.Statement
   clearLegacySessions: Database.Statement
@@ -183,6 +184,17 @@ function statementsFor(sqlite: SqliteDb): Statements {
          SELECT * FROM agent_tasks WHERE room_id = ? ORDER BY created_at DESC LIMIT ?
        ) ORDER BY created_at ASC`,
     ),
+    // "Who did we hand something to most recently", per colleague. The butler's
+    // reuse rule uses it to break ties between several idle colleagues: the one
+    // the room used last is the one whose memory is most likely to be relevant.
+    // `updated_at` rather than `created_at` because a thread that was still
+    // being talked to yesterday is more recent than one merely opened first.
+    lastTaskByAgent: sqlite.prepare(
+      `SELECT agent_member_id AS agent_member_id, MAX(updated_at) AS last_at
+         FROM agent_tasks
+        WHERE room_id = ? AND agent_member_id IS NOT NULL
+        GROUP BY agent_member_id`,
+    ),
     // Nothing survives a restart: no agent process is still attached to a row
     // that claims to be running, and no in-memory queue exists to admit a
     // queued one. Both are closed out as cancelled so `room_tasks` never shows
@@ -218,6 +230,8 @@ export interface TaskStore {
   setStatus(taskId: string, status: TaskStatus): void
   setPrompt(taskId: string, prompt: string): void
   listRoomTasks(roomId: string, limit?: number): TaskSummary[]
+  /** agentMemberId -> when that colleague was last given (or last worked on) something. */
+  lastTaskAtByAgent(roomId: string): Map<string, number>
   /** Closes out rows left `running`/`queued` by a previous process. Call once at boot. */
   sweepStale(): void
   /**
@@ -267,6 +281,15 @@ export function createTaskStore(sqlite: SqliteDb): TaskStore {
     listRoomTasks(roomId, limit = 50) {
       const rows = stmts.listRoom.all(roomId, limit) as RawTaskRow[]
       return rows.map(rowToSummary)
+    },
+
+    lastTaskAtByAgent(roomId) {
+      const rows = stmts.lastTaskByAgent.all(roomId) as { agent_member_id: string; last_at: number }[]
+      const map = new Map<string, number>()
+      for (const row of rows) {
+        if (row.agent_member_id) map.set(row.agent_member_id, row.last_at ?? 0)
+      }
+      return map
     },
 
     sweepStale() {
