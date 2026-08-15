@@ -1,0 +1,19 @@
+{
+  "name": "crewmind",
+  "private": true,
+  "version": "0.0.1",
+  "description": "Self-hosted team workspace: command AI agents from project group chats.",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "dev:server": "npm run dev -w @crewmind/server",
+    "dev:web": "npm run dev -w @crewmind/web",
+    "build": "npm run build -w @crewmind/server && npm run build -w @crewmind/web",
+    "typecheck": "npm run typecheck -w @crewmind/server && npm run typecheck -w @crewmind/web"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

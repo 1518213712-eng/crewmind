@@ -1,0 +1,203 @@
+.task-card {
+  width: 100%;
+  max-width: 560px;
+  background: var(--color-card-bg);
+  border: 1px solid var(--color-card-border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-sm);
+  overflow: hidden;
+}
+
+.task-card-header {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  background: var(--color-card-header-bg);
+  border: none;
+  border-bottom: 1px solid var(--color-card-border);
+  text-align: left;
+}
+
+.task-card-header-main {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.task-card-prompt {
+  font-size: var(--font-size-sm);
+  color: var(--color-text-primary);
+  font-weight: var(--font-weight-medium);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.task-card-header-meta {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-shrink: 0;
+}
+
+.task-card-requester {
+  font-size: var(--font-size-xs);
+  color: var(--color-text-tertiary);
+}
+
+.task-card-chevron {
+  display: inline-block;
+  color: var(--color-text-tertiary);
+  transform: rotate(90deg);
+  transition: transform var(--transition-fast);
+}
+
+.task-card-chevron-open {
+  transform: rotate(-90deg);
+}
+
+.task-status-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-semibold);
+  padding: 2px var(--space-2);
+  border-radius: var(--radius-pill);
+  flex-shrink: 0;
+}
+
+.task-status-badge-running {
+  background: var(--color-status-running-bg);
+  color: var(--color-status-running);
+}
+
+.task-status-badge-done {
+  background: var(--color-status-done-bg);
+  color: var(--color-status-done);
+}
+
+.task-status-badge-error {
+  background: var(--color-status-error-bg);
+  color: var(--color-status-error);
+}
+
+.task-status-spinner {
+  width: 8px;
+  height: 8px;
+  border-radius: var(--radius-pill);
+  background: var(--color-status-running);
+  animation: task-pulse 1s ease-in-out infinite;
+}
+
+@keyframes task-pulse {
+  0%, 100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.4;
+    transform: scale(0.7);
+  }
+}
+
+.task-card-body {
+  padding: var(--space-2) var(--space-4) var(--space-3);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.task-card-empty {
+  font-size: var(--font-size-xs);
+  color: var(--color-text-tertiary);
+  padding: var(--space-2) 0;
+}
+
+.task-step {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) 0;
+  border-bottom: 1px dashed var(--color-border);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+}
+
+.task-step:last-child {
+  border-bottom: none;
+}
+
+.task-step-tool-name {
+  flex-shrink: 0;
+  color: var(--color-accent);
+  font-weight: var(--font-weight-semibold);
+  background: var(--color-accent-soft);
+  border-radius: var(--radius-sm);
+  padding: 1px var(--space-2);
+}
+
+.task-step-tool-summary {
+  color: var(--color-text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.task-step-file {
+  color: var(--color-text-secondary);
+}
+
+.task-step-file-icon {
+  flex-shrink: 0;
+}
+
+.task-step-file-name {
+  color: var(--color-text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.task-step-file-size {
+  flex-shrink: 0;
+  color: var(--color-text-tertiary);
+}
+
+.task-step-file-download {
+  margin-left: auto;
+  flex-shrink: 0;
+  border: 1px solid var(--color-border-strong);
+  background: var(--color-bg-elevated);
+  border-radius: var(--radius-sm);
+  padding: 2px var(--space-2);
+  font-family: var(--font-sans);
+  font-size: var(--font-size-xs);
+  color: var(--color-accent);
+}
+
+.task-step-file-download:hover {
+  background: var(--color-accent-soft);
+}
+
+.task-step-error {
+  color: var(--color-status-error);
+  white-space: pre-wrap;
+  word-break: break-word;
+  padding: var(--space-2) 0;
+}
+
+.task-card-footer {
+  display: flex;
+  gap: var(--space-4);
+  padding-top: var(--space-2);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+  color: var(--color-text-tertiary);
+}

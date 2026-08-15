@@ -1,0 +1,110 @@
+.timeline {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--space-5) var(--space-6);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.timeline-empty {
+  margin: auto;
+  color: var(--color-text-tertiary);
+  font-size: var(--font-size-sm);
+}
+
+.msg-row {
+  display: flex;
+  justify-content: flex-start;
+}
+
+.msg-row-own {
+  justify-content: flex-end;
+}
+
+.msg-row-system {
+  justify-content: center;
+}
+
+.msg-group {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  max-width: 68%;
+}
+
+.msg-group-own {
+  align-items: flex-end;
+}
+
+.msg-sender {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  font-size: var(--font-size-xs);
+  color: var(--color-text-tertiary);
+  margin-bottom: var(--space-1);
+  padding: 0 var(--space-1);
+}
+
+.msg-agent-badge {
+  background: var(--color-bubble-agent-accent);
+  color: #fff;
+  font-size: 10px;
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: 0.03em;
+  border-radius: var(--radius-sm);
+  padding: 1px var(--space-1);
+}
+
+.msg-bubble {
+  background: var(--color-bg-elevated);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  padding: var(--space-3) var(--space-4);
+  box-shadow: var(--shadow-sm);
+}
+
+.msg-bubble-own {
+  background: var(--color-bubble-user-bg);
+  color: var(--color-bubble-user-text);
+  border-color: var(--color-bubble-user-bg);
+  border-bottom-right-radius: var(--radius-sm);
+}
+
+.msg-bubble:not(.msg-bubble-own) {
+  border-bottom-left-radius: var(--radius-sm);
+}
+
+.msg-bubble-agent {
+  background: var(--color-bubble-agent-bg);
+  border-color: var(--color-bubble-agent-border);
+  box-shadow: 0 0 0 1px var(--color-bubble-agent-border) inset;
+}
+
+.msg-bubble-agent::before {
+  content: '';
+}
+
+.msg-text {
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-size: var(--font-size-md);
+  line-height: var(--line-height-normal);
+}
+
+.msg-time {
+  font-size: var(--font-size-xs);
+  color: var(--color-text-tertiary);
+  margin-top: var(--space-1);
+  padding: 0 var(--space-1);
+}
+
+.msg-system {
+  font-size: var(--font-size-xs);
+  color: var(--color-bubble-system-text);
+  background: var(--color-bg-sunken);
+  border-radius: var(--radius-pill);
+  padding: var(--space-1) var(--space-3);
+}

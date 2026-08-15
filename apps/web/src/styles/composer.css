@@ -1,0 +1,89 @@
+.composer {
+  flex-shrink: 0;
+  border-top: 1px solid var(--color-border);
+  background: var(--color-bg-elevated);
+  padding: var(--space-3) var(--space-6) var(--space-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.composer-toolbar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.composer-mention-btn,
+.composer-upload-btn {
+  border: 1px solid var(--color-border-strong);
+  background: var(--color-bg-sunken);
+  color: var(--color-text-secondary);
+  border-radius: var(--radius-pill);
+  padding: var(--space-1) var(--space-3);
+  font-size: var(--font-size-xs);
+  transition: background var(--transition-fast), color var(--transition-fast);
+}
+
+.composer-mention-btn:hover,
+.composer-upload-btn:hover {
+  background: var(--color-accent-soft);
+  color: var(--color-accent);
+}
+
+.composer-upload-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.composer-file-input {
+  display: none;
+}
+
+.composer-input-row {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--space-3);
+}
+
+.composer-textarea {
+  flex: 1;
+  min-width: 0;
+  resize: none;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+  background: var(--color-bg-sunken);
+  color: var(--color-text-primary);
+  padding: var(--space-3) var(--space-4);
+  font-size: var(--font-size-md);
+  line-height: var(--line-height-normal);
+  max-height: 160px;
+  outline: none;
+  transition: border-color var(--transition-fast), background var(--transition-fast);
+}
+
+.composer-textarea:focus {
+  border-color: var(--color-accent);
+  background: var(--color-bg-elevated);
+}
+
+.composer-send-btn {
+  flex-shrink: 0;
+  border: none;
+  border-radius: var(--radius-md);
+  padding: var(--space-3) var(--space-5);
+  background: var(--color-accent);
+  color: var(--color-text-on-accent);
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-medium);
+  transition: background var(--transition-fast);
+}
+
+.composer-send-btn:hover:not(:disabled) {
+  background: var(--color-accent-hover);
+}
+
+.composer-send-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
