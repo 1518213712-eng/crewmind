@@ -59,7 +59,72 @@ export interface ChatMessage {
    * are message-first.
    */
   file?: MessageFile
+  /**
+   * Echo of the sender's `clientMsgId` from `send_message`. This is the send
+   * receipt: the sender's optimistic pending bubble matches on it and flips
+   * to "sent". Present on the broadcast for everyone (harmless — it is just
+   * an opaque id), but only the sender will recognize it.
+   */
+  clientMsgId?: string
+  /**
+   * Set when the sender recalled (撤回) this message. The row STAYS in the
+   * timeline at its original position, rendered as a centered system line
+   * («X 撤回了一条消息» — clients compare senderId with their own user id to
+   * say «你撤回了一条消息»). When set, `text` is serialized as '' and `file` /
+   * `forward` are omitted — the original content never reaches clients again.
+   * The server keeps the original in the DB for audit, but that is storage
+   * policy, not protocol: no endpoint returns it.
+   *
+   * Recall is allowed only for one's OWN messages within RECALL_WINDOW_MS of
+   * `createdAt` (server-authoritative clock). Recalling a file message does
+   * NOT delete the file from the shared folder — the folder is the source of
+   * truth for files; the recall only removes the announcement.
+   */
+  recalledAt?: number
 }
+
+/** How long after sending a message its author may recall it. */
+export const RECALL_WINDOW_MS = 2 * 60 * 1000
+
+// ---------------------------------------------------------------------------
+// Room list previews & read state (微信式群列表)
+// ---------------------------------------------------------------------------
+//
+// The sidebar shows, per room, a one-line digest of the latest message plus an
+// unread count. Both are PER-USER views (your unread count is yours alone), so
+// they ride on per-connection frames, never on room broadcasts.
+//
+// Read state is server-side: the client reports "I have seen up to message X"
+// (`mark_read`), the server stores (userId, roomId) -> lastReadMessageId.
+// Everything else — unread counts, the «以下是新消息» divider position, the
+// browser-tab badge — derives from that one fact.
+
+/** One-line digest of a room's most recent message, for the room list. */
+export interface RoomLastMessage {
+  senderId: string
+  senderName: string
+  kind: MessageKind
+  /**
+   * Digest text, already prepared server-side: file messages arrive as
+   * «[文件] 名称», forward bundles as their title, recalled messages as
+   * «撤回了一条消息» (client prefixes the sender name). Plain messages are
+   * the raw text — the client truncates to one line.
+   */
+  text: string
+  createdAt: number
+}
+
+/** Per-user room-list metadata. Every field derives from server read state. */
+export interface RoomListMeta {
+  lastMessage?: RoomLastMessage
+  /** Messages after this user's last-read marker. Capped server-side at 99. */
+  unreadCount: number
+  /** True when any UNREAD message @-mentions this user (drives the Clay badge). */
+  unreadMention: boolean
+}
+
+/** What GET /api/rooms and `room_upsert` actually carry: room + this user's meta. */
+export interface RoomWithMeta extends Room, RoomListMeta {}
 
 // ---------------------------------------------------------------------------
 // Forwarded chat records — cross-room sharing without breaking room isolation
@@ -288,21 +353,62 @@ export type ClientFrame =
    * a specific hired agent (the UI sets it; typing `@<agent name>` resolves to
    * the same thing server-side).
    */
-  | { type: 'send_message'; roomId: string; text: string; threadId?: string; agentMemberId?: string }
+  /**
+   * `clientMsgId` is an opaque client-generated id (uuid). The created message
+   * echoes it back (`ChatMessage.clientMsgId`), which is the send receipt the
+   * optimistic pending bubble matches on. Optional for compatibility, but the
+   * web client always sends one.
+   */
+  | { type: 'send_message'; roomId: string; text: string; threadId?: string; agentMemberId?: string; clientMsgId?: string }
   | { type: 'cancel_task'; roomId: string; taskId: string }
   | { type: 'resolve_conflict'; promptId: string; choice: ConflictChoice }
+  /**
+   * Recall (撤回) one's own message within RECALL_WINDOW_MS of sending.
+   * Server validates sender identity, window, and that the message is not
+   * already recalled; failures come back as an `error` frame.
+   */
+  | { type: 'recall_message'; roomId: string; messageId: string }
+  /**
+   * "I have seen up to and including this message." Sent when the newest
+   * message becomes visible in the active room (throttled client-side).
+   * Server ignores ids older than the stored marker — read state never
+   * moves backwards.
+   */
+  | { type: 'mark_read'; roomId: string; messageId: string }
 
 export type ServerFrame =
   | { type: 'authed'; user: User }
-  | { type: 'room_history'; roomId: string; messages: ChatMessage[]; events: AgentEvent[] }
+  /**
+   * `lastReadMessageId` is where THIS user had read up to before joining
+   * (null = never read this room). The first message after it is where the
+   * client places the «以下是新消息» divider and scrolls to on entry.
+   */
+  | { type: 'room_history'; roomId: string; messages: ChatMessage[]; events: AgentEvent[]; lastReadMessageId?: string | null }
   | { type: 'message'; message: ChatMessage }
   | { type: 'agent_event'; event: AgentEvent }
   | { type: 'presence'; roomId: string; users: User[] }
   /** Full task list for a room, sent on join and whenever a task changes state. */
   | { type: 'room_tasks'; roomId: string; tasks: TaskSummary[] }
   | { type: 'task_update'; task: TaskSummary }
-  /** A room the user was just added to (or whose membership changed). */
-  | { type: 'room_upsert'; room: Room }
+  /**
+   * A room the user was just added to (or whose membership changed). Carries
+   * this user's meta so the sidebar row is complete on arrival.
+   */
+  | { type: 'room_upsert'; room: RoomWithMeta }
+  /**
+   * A message was recalled. Clients replace the message in place: set
+   * `recalledAt`, blank the content, re-render as the system line. Sent to
+   * the whole room, including the recaller.
+   */
+  | { type: 'message_recalled'; roomId: string; messageId: string; senderId: string; senderName: string; recalledAt: number }
+  /**
+   * Per-user sidebar update, sent to EACH member's connections whenever a
+   * room's digest or that member's unread state changes (new message, recall,
+   * own mark_read). This is the live feed behind the room list, the tab-title
+   * count and the favicon dot; @-mention sound triggers ride on it too
+   * (client checks `lastMessage` + `unreadMention` transition).
+   */
+  | { type: 'room_preview'; roomId: string; meta: RoomListMeta }
   | { type: 'error'; error: string }
 
 // --- REST endpoints (JSON unless noted). Auth: `Authorization: Bearer <token>` from /api/join. ---
@@ -731,8 +837,9 @@ export interface FileVersion {
 // -- core (implemented) --
 // POST /api/join                       { name }               -> { token, user }
 //      Also auto-creates the caller's personal workspace on first join.
-// GET  /api/rooms                                             -> { rooms: Room[] }
-//      Returns ONLY rooms the caller is a member of.
+// GET  /api/rooms                                             -> { rooms: RoomWithMeta[] }
+//      Returns ONLY rooms the caller is a member of, each with the caller's
+//      own unread/preview meta (see RoomListMeta).
 // POST /api/rooms                      { name }               -> { room: Room }
 //      The creator becomes the first member.
 // GET  /api/users                                             -> { users: User[] }
@@ -847,7 +954,13 @@ export interface FileVersion {
 // GET    /api/rooms/:id/files?partition=uploads|outputs|archive -> { files }
 // POST   /api/rooms/:id/files/move   { path, partition }        -> { file }
 // DELETE /api/rooms/:id/files?path=<relPath>                    -> { ok: true }
-// POST   /api/rooms/:id/files/editor { path }                   -> { session: EditorSession }
+// POST   /api/rooms/:id/files/editor { path, theme? }           -> { session: EditorSession }
+//        `theme` ('light' | 'dark') maps to OnlyOffice's
+//        editorConfig.customization.uiTheme ('theme-light' / 'theme-dark') so
+//        the embedded editor opens matching the app theme instead of flashing
+//        white in dark mode. Omitted = light. Switching the app theme while an
+//        editor is open re-requests the session (the iframe reloads — an
+//        accepted cost; theme switches mid-edit are rare).
 // POST   /api/rooms/:id/files/lock   { path }                   -> { lock: FileLock }
 //        Also acts as the heartbeat; call it periodically while editing.
 // DELETE /api/rooms/:id/files/lock?path=<relPath>               -> { ok: true }
