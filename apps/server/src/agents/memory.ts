@@ -20,6 +20,7 @@
 // replace the bodies, and gate it behind a config flag. The storage format is
 // plain text precisely so that substitution needs no migration.
 
+import { BUTLER_DISPLAY_NAME } from '../../../../packages/shared/src/protocol'
 import type { RoomMemoryEntry } from '../../../../packages/shared/src/protocol'
 
 /** Field separator inside a stored digest. Chosen to be absent from normal prose. */
@@ -192,7 +193,7 @@ export function buildModelSwitchSummary(
   const recent = entries.slice(-MAX_PACKED_ENTRIES)
   const head = [
     `【换了模型】你还是「${agentName}」，还是这个群里的同一位同事。`,
-    `管家把你这次的任务从 ${change.fromLabel} 切到了 ${change.toLabel}——两家厂商的会话记录无法互通，`,
+    `${BUTLER_DISPLAY_NAME}把你这次的任务从 ${change.fromLabel} 切到了 ${change.toLabel}——两家厂商的会话记录无法互通，`,
     '所以你看不到之前逐字的对话，但你做过的事都在下面。请把它当作你自己的记忆继续工作，不要重新开始，',
     '也不要说自己是新来的；需要原始内容就去工作区里找对应文件。',
   ].join('')

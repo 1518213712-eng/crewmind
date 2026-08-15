@@ -1,7 +1,7 @@
 import type { Server as HttpServer } from 'node:http'
 import { nanoid } from 'nanoid'
 import { WebSocketServer, type RawData, type WebSocket } from 'ws'
-import { AGENT_MENTION, AGENT_SENDER_ID, BUTLER_MENTION } from '../../../packages/shared/src/protocol'
+import { AGENT_MENTION, AGENT_SENDER_ID, AGENT_SENDER_NAME, BUTLER_MENTION } from '../../../packages/shared/src/protocol'
 import type {
   AgentEvent,
   ChatMessage,
@@ -25,6 +25,16 @@ export interface WsHub {
   broadcastTaskUpdate(task: TaskSummary): void
   /** Pushes a room's full task list (`room_tasks`). */
   broadcastRoomTasks(roomId: string, tasks: TaskSummary[]): void
+  /**
+   * Refreshes the cached `User` on every LIVE socket authenticated as
+   * `userId` (renamed / re-avatared via `PATCH /api/me` or `POST
+   * /api/me/avatar`) and re-broadcasts `presence` to every room those sockets
+   * are currently in. Without this, a member list wouldn't pick up a rename
+   * or new avatar until the affected user's socket reconnects — `state.user`
+   * is set once at the `auth` frame and otherwise never re-read from the db.
+   * A no-op if the user has no live socket right now.
+   */
+  refreshUserPresence(userId: string): void
 }
 
 export interface WsHubDeps {
@@ -84,13 +94,21 @@ function rawDataToString(data: RawData): string {
 const VALID_CHOICES: ConflictChoice[] = ['queue', 'merge', 'replace']
 
 /**
- * Strips a leading `@agent` / `@butler` from a threaded message. Inside a task
- * thread the addressee is already unambiguous, but people type the mention out
- * of habit and it should not end up in the instruction.
+ * `@小柯` (the butler's product-wide display name) addresses the butler
+ * exactly like `@agent` / `@butler` — same target, just spelled with the name
+ * everyone actually sees on its messages. Built from `AGENT_SENDER_NAME`
+ * rather than hardcoded so a future rename stays in one place (protocol.ts).
+ */
+const AGENT_NAME_MENTION = `@${AGENT_SENDER_NAME}`
+
+/**
+ * Strips a leading `@agent` / `@butler` / `@小柯` from a threaded message.
+ * Inside a task thread the addressee is already unambiguous, but people type
+ * the mention out of habit and it should not end up in the instruction.
  */
 function stripMention(text: string): string {
   const lower = text.toLowerCase()
-  for (const mention of [BUTLER_MENTION, AGENT_MENTION]) {
+  for (const mention of [BUTLER_MENTION, AGENT_MENTION, AGENT_NAME_MENTION]) {
     if (lower.startsWith(mention.toLowerCase())) return text.slice(mention.length).trim()
   }
   return text
@@ -390,7 +408,9 @@ export function createWsHub(server: HttpServer, deps: WsHubDeps): WsHub {
         // separately; on the manager side `startTask` simply delegates to
         // `startViaButler`, so either wiring lands in the same place.
         const lower = trimmed.toLowerCase()
-        const mention = [BUTLER_MENTION, AGENT_MENTION].find((m) => lower.startsWith(m.toLowerCase()))
+        const mention = [BUTLER_MENTION, AGENT_MENTION, AGENT_NAME_MENTION].find((m) =>
+          lower.startsWith(m.toLowerCase()),
+        )
         if (mention) {
           const prompt = trimmed.slice(mention.length).trim()
           if (!prompt) return
@@ -479,6 +499,17 @@ export function createWsHub(server: HttpServer, deps: WsHubDeps): WsHub {
     },
     broadcastRoomTasks(roomId, tasks) {
       broadcastToRoom(roomId, { type: 'room_tasks', roomId, tasks })
+    },
+    refreshUserPresence(userId) {
+      const fresh = db.getUserById(userId)
+      if (!fresh) return
+      const roomsToRefresh = new Set<string>()
+      for (const state of states.values()) {
+        if (state.user?.id !== userId) continue
+        state.user = fresh
+        for (const roomId of state.rooms) roomsToRefresh.add(roomId)
+      }
+      for (const roomId of roomsToRefresh) broadcastPresence(roomId)
     },
   }
 }

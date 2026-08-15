@@ -19,6 +19,8 @@ export interface AccountRecord {
   passwordHash: string | null
   salt: string | null
   isAdmin: boolean
+  /** `preset:<id>` or an uploaded-avatar server URL. Null = no avatar set. */
+  avatar: string | null
   createdAt: number
   /**
    * A legacy row created by the old passwordless `POST /api/join`. It owns real

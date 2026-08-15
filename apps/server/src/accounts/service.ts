@@ -42,7 +42,12 @@ function fail(status: number, error: string): { ok: false; status: number; error
 }
 
 function toAuthUser(account: AccountRecord): AuthUser {
-  return { id: account.id, name: account.name, isAdmin: account.isAdmin }
+  return {
+    id: account.id,
+    name: account.name,
+    isAdmin: account.isAdmin,
+    ...(account.avatar ? { avatar: account.avatar } : {}),
+  }
 }
 
 export interface BootstrapStatus {

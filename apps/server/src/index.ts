@@ -86,6 +86,7 @@ async function main() {
     // same late-bound closure the agent-member service uses a few lines up.
     broadcastEvent: (roomId, event) => hub.broadcastEvent(roomId, event),
     broadcastMessage: (roomId, message) => hub.broadcastMessage(roomId, message),
+    refreshUserPresence: (userId) => hub.refreshUserPresence(userId),
   })
   registerScheduleRoutes(app, { db, runner: scheduleRunner })
   // Each feature area owns its own route module so they can be built in parallel.

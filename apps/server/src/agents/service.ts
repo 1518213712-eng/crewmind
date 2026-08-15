@@ -29,7 +29,7 @@
 // both, so the in-memory warning bookkeeping below has a single owner.
 
 import { nanoid } from 'nanoid'
-import { AGENT_SENDER_ID, AGENT_SENDER_NAME } from '../../../../packages/shared/src/protocol'
+import { AGENT_SENDER_ID, AGENT_SENDER_NAME, BUTLER_DISPLAY_NAME } from '../../../../packages/shared/src/protocol'
 import type {
   AgentEvent,
   AgentMember,
@@ -395,7 +395,7 @@ export function createAgentMemberService(deps: AgentMemberServiceDeps): AgentMem
     postSystemMessage(
       roomId,
       `这个群还没有雇过 agent，已自动为你们雇了一位「${result.agent.name}」。` +
-        `以后可以直接 @${result.agent.name} 找 TA；不指定人就 @agent，管家会安排。` +
+        `以后可以直接 @${result.agent.name} 找 TA；不指定人就 @agent，${BUTLER_DISPLAY_NAME}会安排。` +
         `同时能干几件活，取决于群里有几位同事。`,
     )
     return result.agent

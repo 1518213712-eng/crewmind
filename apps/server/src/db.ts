@@ -5,6 +5,8 @@ import { nanoid } from 'nanoid'
 import type {
   AgentEvent,
   ChatMessage,
+  ForwardBundle,
+  MessageFile,
   MessageKind,
   ProviderKind,
   Room,
@@ -173,6 +175,20 @@ export function openDb(dbPath: string) {
   // Task threads: a message with thread_id belongs to that task's agent rather
   // than the main chat flow. Without persisting it, threads collapse on reload.
   ensureColumn('messages', 'thread_id', 'TEXT')
+  // Forwarded chat-record bundles (微信式合并转发, see ForwardBundle in the
+  // protocol). NULL on every pre-existing row and on every ordinary message —
+  // messageRowToChatMessage() below turns that NULL into `forward: undefined`
+  // rather than a stored 'null' string, so old rows read back exactly as they
+  // did before this column existed.
+  ensureColumn('messages', 'forward_json', 'TEXT')
+  // IM file-message semantics: a message with `file` set IS a file (see
+  // MessageFile in the protocol). NULL on every pre-existing row and on every
+  // ordinary text message — messageRowToChatMessage() below turns that NULL
+  // into `file: undefined` rather than a stored 'null' string, so old rows
+  // read back exactly as they did before this column existed. Populated going
+  // forward by the upload endpoint in routes.ts, which now creates a real
+  // message for every human upload instead of only emitting `file_uploaded`.
+  ensureColumn('messages', 'file_json', 'TEXT')
 
   // Real accounts. Added as nullable columns so every pre-existing user row
   // survives the upgrade untouched: a legacy user simply has no credential and
@@ -181,6 +197,12 @@ export function openDb(dbPath: string) {
   ensureColumn('users', 'password_hash', 'TEXT')
   ensureColumn('users', 'salt', 'TEXT')
   ensureColumn('users', 'is_admin', 'INTEGER NOT NULL DEFAULT 0')
+  // Profile picture: either `preset:<id>` (client-side art asset) or a server
+  // URL for an uploaded image (`/api/users/:id/avatar?v=<mtime>`), set via
+  // PATCH /api/me / POST /api/me/avatar. NULL = render the initial-letter
+  // tile, same "absent" semantics as every pre-existing row after this
+  // upgrade.
+  ensureColumn('users', 'avatar', 'TEXT')
 
   // `agent_events.task_id` was NOT NULL before room-level agent-lifecycle
   // events existed. SQLite can't drop a constraint in place, so rebuild the
@@ -255,24 +277,29 @@ export function openDb(dbPath: string) {
     `INSERT INTO users (id, name, token, password_hash, salt, is_admin, created_at)
      VALUES (@id, @name, @token, @passwordHash, @salt, @isAdmin, @createdAt)`
   )
-  const getUserByIdStmt = sqlite.prepare(`SELECT id, name FROM users WHERE id = ?`)
-  const listUsersStmt = sqlite.prepare(`SELECT id, name FROM users ORDER BY created_at ASC`)
+  const getUserByIdStmt = sqlite.prepare(`SELECT id, name, avatar FROM users WHERE id = ?`)
+  const listUsersStmt = sqlite.prepare(`SELECT id, name, avatar FROM users ORDER BY created_at ASC`)
 
   // --- accounts (credentials) ---
   // Name matching is case-insensitive because the name IS the login identity
   // now; "Calvin" and "calvin" must not become two accounts. SQLite's LOWER()
   // only folds ASCII, which is exactly right here: CJK names have no case.
   const findAccountsByNameStmt = sqlite.prepare(
-    `SELECT id, name, password_hash, salt, is_admin, created_at
+    `SELECT id, name, password_hash, salt, is_admin, avatar, created_at
      FROM users WHERE LOWER(name) = LOWER(?) ORDER BY created_at ASC`
   )
   const getAccountByIdStmt = sqlite.prepare(
-    `SELECT id, name, password_hash, salt, is_admin, created_at FROM users WHERE id = ?`
+    `SELECT id, name, password_hash, salt, is_admin, avatar, created_at FROM users WHERE id = ?`
   )
   const setPasswordStmt = sqlite.prepare(
     `UPDATE users SET password_hash = ?, salt = ? WHERE id = ?`
   )
   const setAdminStmt = sqlite.prepare(`UPDATE users SET is_admin = ? WHERE id = ?`)
+  // Rename: the display name IS the login identity, but sessions key off
+  // user id (not name), so renaming never invalidates an existing token — see
+  // updateUserName() below.
+  const updateUserNameStmt = sqlite.prepare(`UPDATE users SET name = ? WHERE id = ?`)
+  const updateUserAvatarStmt = sqlite.prepare(`UPDATE users SET avatar = ? WHERE id = ?`)
   const countWithPasswordStmt = sqlite.prepare(
     `SELECT COUNT(*) AS n FROM users WHERE password_hash IS NOT NULL AND password_hash != ''`
   )
@@ -291,7 +318,7 @@ export function openDb(dbPath: string) {
   )
   const getSessionAccountStmt = sqlite.prepare(
     `SELECT u.id AS id, u.name AS name, u.password_hash AS password_hash, u.salt AS salt,
-            u.is_admin AS is_admin, u.created_at AS created_at, s.last_seen_at AS last_seen_at
+            u.is_admin AS is_admin, u.avatar AS avatar, u.created_at AS created_at, s.last_seen_at AS last_seen_at
      FROM sessions s JOIN users u ON u.id = s.user_id
      WHERE s.token = ? AND s.expires_at > ?`
   )
@@ -390,15 +417,28 @@ export function openDb(dbPath: string) {
 
   // --- messages ---
   const insertMessageStmt = sqlite.prepare(
-    `INSERT INTO messages (id, room_id, kind, sender_id, sender_name, text, task_id, thread_id, created_at)
-     VALUES (@id, @roomId, @kind, @senderId, @senderName, @text, @taskId, @threadId, @createdAt)`
+    `INSERT INTO messages (id, room_id, kind, sender_id, sender_name, text, task_id, thread_id, forward_json, file_json, created_at)
+     VALUES (@id, @roomId, @kind, @senderId, @senderName, @text, @taskId, @threadId, @forwardJson, @fileJson, @createdAt)`
   )
   const listRecentMessagesStmt = sqlite.prepare(
     `SELECT * FROM (
-       SELECT id, room_id, kind, sender_id, sender_name, text, task_id, thread_id, created_at
+       SELECT id, room_id, kind, sender_id, sender_name, text, task_id, thread_id, forward_json, file_json, created_at
        FROM messages WHERE room_id = ? ORDER BY created_at DESC LIMIT ?
      ) ORDER BY created_at ASC`
   )
+  /**
+   * Bulk-fetch by primary key, scoped to a room. Built with a dynamic `IN (...)`
+   * placeholder list rather than kept as a prepared statement, since the
+   * argument count varies per call; the only caller (forwarding, capped at 100
+   * ids) is nowhere near hot enough for that to matter.
+   */
+  function getMessagesByIdsStmt(count: number) {
+    const placeholders = Array(count).fill('?').join(', ')
+    return sqlite.prepare(
+      `SELECT id, room_id, kind, sender_id, sender_name, text, task_id, thread_id, forward_json, file_json, created_at
+       FROM messages WHERE room_id = ? AND id IN (${placeholders})`
+    )
+  }
 
   // --- agent_events ---
   const insertAgentEventStmt = sqlite.prepare(
@@ -439,13 +479,14 @@ export function openDb(dbPath: string) {
     WHERE rm.user_id = @userId
   `)
 
-  type UserRow = { id: string; name: string }
+  type UserRow = { id: string; name: string; avatar: string | null }
   type AccountRow = {
     id: string
     name: string
     password_hash: string | null
     salt: string | null
     is_admin: number | null
+    avatar: string | null
     created_at: number
   }
   type InviteRow = {
@@ -487,11 +528,13 @@ export function openDb(dbPath: string) {
     text: string
     task_id: string | null
     thread_id: string | null
+    forward_json: string | null
+    file_json: string | null
     created_at: number
   }
 
   function messageRowToChatMessage(row: MessageRow): ChatMessage {
-    return {
+    const message: ChatMessage = {
       id: row.id,
       roomId: row.room_id,
       kind: row.kind,
@@ -502,6 +545,24 @@ export function openDb(dbPath: string) {
       taskId: row.task_id ?? undefined,
       threadId: row.thread_id ?? undefined,
     }
+    if (row.forward_json) {
+      try {
+        message.forward = JSON.parse(row.forward_json) as ForwardBundle
+      } catch (err) {
+        // Corrupt JSON degrades to "no bundle" rather than taking the whole
+        // message (and every message around it) down with a parse throw.
+        console.error(`[db] failed to parse forward_json for message ${row.id}:`, err)
+      }
+    }
+    if (row.file_json) {
+      try {
+        message.file = JSON.parse(row.file_json) as MessageFile
+      } catch (err) {
+        // Same degrade-not-crash treatment as forward_json above.
+        console.error(`[db] failed to parse file_json for message ${row.id}:`, err)
+      }
+    }
+    return message
   }
 
   function accountRowToRecord(row: AccountRow): AccountRecord {
@@ -512,6 +573,7 @@ export function openDb(dbPath: string) {
       passwordHash,
       salt: row.salt || null,
       isAdmin: row.is_admin === 1,
+      avatar: row.avatar || null,
       createdAt: row.created_at,
       // A row with no credential is a legacy `POST /api/join` user: it owns
       // rooms and history, so the name stays claimable instead of being taken.
@@ -631,6 +693,7 @@ export function openDb(dbPath: string) {
         passwordHash: input.passwordHash,
         salt: input.salt,
         isAdmin: input.isAdmin === true,
+        avatar: null,
         createdAt,
         claimable: false,
       }
@@ -719,7 +782,7 @@ export function openDb(dbPath: string) {
       if (!row) return null
       const now = Date.now()
       if (now - row.last_seen_at > LAST_SEEN_REFRESH_MS) touchSessionStmt.run(now, token)
-      return { id: row.id, name: row.name }
+      return { id: row.id, name: row.name, avatar: row.avatar || undefined }
     },
 
     /** Logout: invalidates exactly one device's token. */
@@ -768,12 +831,28 @@ export function openDb(dbPath: string) {
 
     getUserById(id: string): User | null {
       const row = getUserByIdStmt.get(id) as UserRow | undefined
-      return row ? { id: row.id, name: row.name } : null
+      return row ? { id: row.id, name: row.name, avatar: row.avatar || undefined } : null
     },
 
     listUsers(): User[] {
       const rows = listUsersStmt.all() as UserRow[]
-      return rows.map((r) => ({ id: r.id, name: r.name }))
+      return rows.map((r) => ({ id: r.id, name: r.name, avatar: r.avatar || undefined }))
+    },
+
+    /**
+     * Renames an account. The display name IS the login identity (see
+     * accounts/service.ts), but nothing here touches `sessions` — those key
+     * off `user_id`, not name, so every existing token (on every device)
+     * stays valid straight through a rename. Uniqueness is the caller's job
+     * (routes.ts, via `findAccountsByName`), same division as registration.
+     */
+    updateUserName(userId: string, name: string): void {
+      updateUserNameStmt.run(name, userId)
+    },
+
+    /** Sets or clears (`null`) a user's avatar. See `User.avatar` in the protocol for the accepted shapes. */
+    updateUserAvatar(userId: string, avatar: string | null): void {
+      updateUserAvatarStmt.run(avatar, userId)
     },
 
     /** Creates a room and adds `creatorId` as its first (and, for personal workspaces, only) member. */
@@ -882,12 +961,27 @@ export function openDb(dbPath: string) {
         text: message.text,
         taskId: message.taskId ?? null,
         threadId: message.threadId ?? null,
+        forwardJson: message.forward ? JSON.stringify(message.forward) : null,
+        fileJson: message.file ? JSON.stringify(message.file) : null,
         createdAt: message.createdAt,
       })
     },
 
     listRecentMessages(roomId: string, limit: number): ChatMessage[] {
       const rows = listRecentMessagesStmt.all(roomId, limit) as MessageRow[]
+      return rows.map(messageRowToChatMessage)
+    },
+
+    /**
+     * Every message in `ids` that actually belongs to `roomId`, in no
+     * particular order. Ids that don't exist, or exist in a different room,
+     * are silently absent from the result — callers that need "all ids
+     * resolved" compare the returned count/set against the input themselves
+     * (see the forward endpoint in routes.ts).
+     */
+    getMessagesByIds(roomId: string, ids: string[]): ChatMessage[] {
+      if (ids.length === 0) return []
+      const rows = getMessagesByIdsStmt(ids.length).all(roomId, ...ids) as MessageRow[]
       return rows.map(messageRowToChatMessage)
     },
 

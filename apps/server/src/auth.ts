@@ -35,5 +35,10 @@ export function authUserFromAuthHeader(db: Db, authHeader: string | undefined): 
   if (!token) return null
   const account = db.getAccountByToken(token)
   if (!account) return null
-  return { id: account.id, name: account.name, isAdmin: account.isAdmin }
+  return {
+    id: account.id,
+    name: account.name,
+    isAdmin: account.isAdmin,
+    ...(account.avatar ? { avatar: account.avatar } : {}),
+  }
 }

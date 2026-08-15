@@ -1,5 +1,5 @@
 import { nanoid } from 'nanoid'
-import { AGENT_SENDER_ID, AGENT_SENDER_NAME } from '../../../../packages/shared/src/protocol'
+import { AGENT_SENDER_ID, AGENT_SENDER_NAME, BUTLER_DISPLAY_NAME } from '../../../../packages/shared/src/protocol'
 import type {
   AgentEvent,
   ChatMessage,
@@ -1631,7 +1631,7 @@ export function createAgentManager(deps: AgentManagerDeps): AgentManager {
       assignment = `${why}，新雇了「${agent.name}」`
       agents.postSystemMessage(
         roomId,
-        `${why}，管家为这件活雇了一位「${agent.name}」。以后可以直接 @${agent.name} 找 TA。`,
+        `${why}，${BUTLER_DISPLAY_NAME}为这件活雇了一位「${agent.name}」。以后可以直接 @${agent.name} 找 TA。`,
       )
     } else {
       // Reuse: move the colleague onto the planned model if it isn't already on

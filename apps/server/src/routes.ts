@@ -4,7 +4,17 @@ import { pipeline } from 'node:stream/promises'
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import { nanoid } from 'nanoid'
 import { AGENT_SENDER_ID, AGENT_SENDER_NAME } from '../../../packages/shared/src/protocol'
-import type { AgentEvent, ChatMessage, Room, TaskSummary, User, WorkspaceFile } from '../../../packages/shared/src/protocol'
+import type {
+  AgentEvent,
+  ChatMessage,
+  ForwardBundle,
+  ForwardedRecordItem,
+  MessageFile,
+  Room,
+  TaskSummary,
+  User,
+  WorkspaceFile,
+} from '../../../packages/shared/src/protocol'
 import { createRateLimiter } from './accounts/rateLimit'
 import {
   getBootstrapStatus,
@@ -13,22 +23,32 @@ import {
   registerAccount,
   type ServiceResult,
 } from './accounts/service'
+import { validateName } from './accounts/types'
 import { authUserFromAuthHeader, tokenFromAuthHeader, userFromAuthHeader } from './auth'
 import { config } from './config'
 import type { Db } from './db'
 import {
   contentDispositionHeader,
+  copyIntoUploads,
   describeWorkspaceFile,
+  detectAvatarFormat,
   ensureRoomWorkspace,
+  findAvatarFile,
   listWorkspaceFiles,
   resolveSafeWorkspacePath,
   roomUploadsDir,
   roomWorkspaceDir,
   sanitizeUploadFilename,
   uniqueNameIn,
+  writeAvatarFile,
 } from './files'
 import { listRoomLocks } from './sharedfolder/locks'
 import { isPartition } from './sharedfolder/partitions'
+
+/** `avatar` on PATCH /api/me: `preset:` + lowercase letters/digits/hyphens only. */
+const PRESET_AVATAR_RE = /^preset:[a-z0-9-]+$/
+/** Uploaded avatar hard cap — small on purpose, this is a tiny profile thumbnail. */
+const MAX_AVATAR_BYTES = 2 * 1024 * 1024
 
 export interface RouteDeps {
   db: Db
@@ -62,6 +82,16 @@ export interface RouteDeps {
   broadcastEvent?: (roomId: string, event: AgentEvent) => void
   /** Same idea as `broadcastEvent`, for chat messages (e.g. the room welcome message). */
   broadcastMessage?: (roomId: string, message: ChatMessage) => void
+  /**
+   * Pushes a fresh `presence` to every room a just-renamed/re-avatared user is
+   * currently connected to, so open member lists pick up the new value without
+   * requiring a reconnect. Wired to `WsHub.refreshUserPresence` in index.ts via
+   * the same late-bound closure trick as `broadcastEvent`/`broadcastMessage`;
+   * optional for the same reason, and its absence is harmless — the next
+   * `join_room` (room switch, reload) always reads the current name/avatar
+   * straight from the db regardless.
+   */
+  refreshUserPresence?: (userId: string) => void
 }
 
 function requireAuth(db: Db, request: FastifyRequest, reply: FastifyReply) {
@@ -126,7 +156,16 @@ const GROUP_WELCOME_TEXT =
   '这个群建好了。有需要就 @agent 说一声，我会安排同事去做；文件传到共享文件夹，做完的东西会出现在「产出」分区。想找固定的某位同事，直接 @ 对方的名字就行。'
 
 export function registerRoutes(app: FastifyInstance, deps: RouteDeps) {
-  const { db, workspacesDir, listRoomTasks, cancelRoomTasks, stopRoomSchedules, broadcastEvent, broadcastMessage } = deps
+  const {
+    db,
+    workspacesDir,
+    listRoomTasks,
+    cancelRoomTasks,
+    stopRoomSchedules,
+    broadcastEvent,
+    broadcastMessage,
+    refreshUserPresence,
+  } = deps
 
   const authLimiter = createRateLimiter(AUTH_RATE_LIMIT)
 
@@ -323,6 +362,144 @@ export function registerRoutes(app: FastifyInstance, deps: RouteDeps) {
     const user = requireAuth(db, request, reply)
     if (!user) return
     return { users: db.listUsers() }
+  })
+
+  /**
+   * Own-profile edit: rename and/or set a preset avatar. Uploaded avatars go
+   * through `POST /api/me/avatar` below — this endpoint only accepts the
+   * `preset:<id>` form, which is a pure string (the client maps `<id>` to a
+   * built-in art asset) and needs no file handling at all.
+   *
+   * Renaming keeps the account: the display name IS the login identity (see
+   * accounts/service.ts), but sessions key off user id, never name, so every
+   * existing token — on every device — stays valid straight through a rename.
+   * Uniqueness is enforced case-insensitively against every OTHER account,
+   * mirroring registration's collision rule in accounts/service.ts.
+   */
+  app.patch('/api/me', async (request, reply) => {
+    const user = requireAuth(db, request, reply)
+    if (!user) return
+
+    const body = (request.body ?? {}) as { name?: unknown; avatar?: unknown }
+    const wantsName = body.name !== undefined
+    const wantsAvatar = body.avatar !== undefined
+    if (!wantsName && !wantsAvatar) {
+      reply.code(400)
+      return { error: 'name or avatar is required' }
+    }
+
+    let nextName: string | undefined
+    if (wantsName) {
+      const nameError = validateName(body.name)
+      if (nameError) {
+        reply.code(400)
+        return { error: nameError }
+      }
+      const trimmed = (body.name as string).trim()
+      // Always checked, even when `trimmed` case-folds the same as the
+      // caller's OWN current name (e.g. "Calvin" -> "calvin"): the exclusion
+      // that matters is by id (`a.id !== user.id`), not by name equality —
+      // a bare case-insensitive skip here would also skip the case where
+      // ANOTHER account already holds that exact case-folded name.
+      const conflict = db.findAccountsByName(trimmed).find((a) => a.id !== user.id)
+      if (conflict) {
+        reply.code(409)
+        return { error: '该昵称已被占用，请换一个' }
+      }
+      nextName = trimmed
+    }
+
+    let nextAvatar: string | null | undefined
+    if (wantsAvatar) {
+      if (body.avatar === null) {
+        nextAvatar = null
+      } else if (typeof body.avatar === 'string' && PRESET_AVATAR_RE.test(body.avatar)) {
+        nextAvatar = body.avatar
+      } else {
+        reply.code(400)
+        return { error: 'avatar must be preset:<id> (lowercase letters, digits, hyphens) or null to clear' }
+      }
+    }
+
+    if (nextName !== undefined) db.updateUserName(user.id, nextName)
+    if (nextAvatar !== undefined) db.updateUserAvatar(user.id, nextAvatar)
+
+    refreshUserPresence?.(user.id)
+    return { user: db.getUserById(user.id) }
+  })
+
+  /**
+   * Uploaded-avatar path: multipart image, sniffed by magic bytes (never
+   * trusts the client's filename extension or declared mimetype — see
+   * detectAvatarFormat in files.ts), capped at 2MB, stored at
+   * `<workspacesDir>/../avatars/<userId>.<ext>` (overwriting whatever this
+   * user had before, in any format). `user.avatar` is set to the server URL
+   * the image is now served back at, cache-busted with the file's mtime so a
+   * re-upload is never masked by a stale browser cache.
+   */
+  app.post('/api/me/avatar', async (request, reply) => {
+    const user = requireAuth(db, request, reply)
+    if (!user) return
+
+    const data = await request.file()
+    if (!data) {
+      reply.code(400)
+      return { error: 'file is required (multipart field "file")' }
+    }
+
+    const buf = await data.toBuffer()
+    if (buf.length === 0) {
+      reply.code(400)
+      return { error: 'file is empty' }
+    }
+    if (buf.length > MAX_AVATAR_BYTES) {
+      reply.code(400)
+      return { error: '头像文件不能超过 2MB' }
+    }
+
+    const format = detectAvatarFormat(buf)
+    if (!format) {
+      reply.code(400)
+      return { error: '仅支持 PNG / JPEG / WebP 格式的图片' }
+    }
+
+    const destPath = writeAvatarFile(workspacesDir, user.id, buf, format)
+    const mtimeMs = Math.floor(fs.statSync(destPath).mtimeMs)
+    const avatarUrl = `/api/users/${user.id}/avatar?v=${mtimeMs}`
+    db.updateUserAvatar(user.id, avatarUrl)
+
+    refreshUserPresence?.(user.id)
+    return { user: db.getUserById(user.id) }
+  })
+
+  /**
+   * Serves a stored avatar image. Any authenticated member may fetch anyone's
+   * — avatars are not room-scoped, and gating them by shared-room membership
+   * would make a plain `<img src>` in a member list impossible to render
+   * without a signed URL. Cache-Control is `private` (never a shared proxy
+   * cache) with a day-long max-age; the `?v=` query param embedded in
+   * `user.avatar` is what actually busts a stale copy after a re-upload, not
+   * this header.
+   */
+  app.get('/api/users/:id/avatar', async (request, reply) => {
+    const requester = requireAuth(db, request, reply)
+    if (!requester) return
+
+    const { id } = request.params as { id: string }
+    if (!/^[\w-]+$/.test(id)) {
+      reply.code(400)
+      return { error: 'invalid user id' }
+    }
+
+    const found = findAvatarFile(workspacesDir, id)
+    if (!found) {
+      reply.code(404)
+      return { error: 'Avatar not found' }
+    }
+
+    reply.header('Content-Type', found.mime)
+    reply.header('Cache-Control', 'private, max-age=86400')
+    return reply.send(fs.createReadStream(found.path))
   })
 
   app.get('/api/rooms', async (request, reply) => {
@@ -568,15 +745,31 @@ export function registerRoutes(app: FastifyInstance, deps: RouteDeps) {
     const relPath = ['uploads', storedName].join('/')
     const file: WorkspaceFile = describeWorkspaceFile(id, relPath, stat)
 
-    // Surfaced in the main flow ("小王 上传了 方案.docx") so the room sees new
-    // material arrive without anyone having to open the files panel.
-    emitRoomEvent(id, {
-      type: 'file_uploaded',
+    // IM file-message semantics: "sending a file" is a message like any
+    // other, not a side-channel event. This is what makes a human's upload
+    // selectable/quotable/forwardable (see the forward endpoint below) — the
+    // old `file_uploaded` event carried no message id at all, so a selected
+    // message could never be "the upload". `text` is set to the filename
+    // (never blank) purely so full-text search — which indexes `messages.text`
+    // directly, see search/index.ts's indexMessages() — finds file messages
+    // for free, with no change to the search module.
+    const messageFile: MessageFile = { name: file.name, relPath: file.relPath, size: file.size }
+    const message: ChatMessage = {
+      id: nanoid(),
       roomId: id,
-      file,
-      uploadedBy: user.name,
+      kind: 'user',
+      senderId: user.id,
+      senderName: user.name,
+      text: file.name,
       createdAt: Date.now(),
-    })
+      file: messageFile,
+    }
+    try {
+      db.insertMessage(message)
+    } catch (err) {
+      console.error(`[routes] failed to persist file message in room ${id}:`, err)
+    }
+    broadcastMessage?.(id, message)
 
     return { file }
   })
@@ -628,5 +821,166 @@ export function registerRoutes(app: FastifyInstance, deps: RouteDeps) {
     reply.header('Content-Disposition', contentDispositionHeader(path.basename(target)))
     reply.header('Content-Type', 'application/octet-stream')
     return reply.send(fs.createReadStream(target))
+  })
+
+  /**
+   * 微信式合并转发 — snapshots up to 100 messages from THIS (source) room into
+   * a single `ForwardBundle` message posted in the target room, as the caller.
+   *
+   * ---------------------------------------------------------------------------
+   * WHAT "THIS MESSAGE CARRIES A FILE" MEANS HERE
+   * ---------------------------------------------------------------------------
+   * Two ways a message can carry a file, checked in this order:
+   *
+   *  1. `message.file` is set directly. This is now the common case: a human
+   *     upload IS a real `ChatMessage` with `file` populated (see the upload
+   *     handler above) — no join needed, the file is just `m.file`.
+   *  2. Otherwise, an agent's task-reply (`kind === 'agent' && taskId &&
+   *     threadId === taskId`) is treated as carrying the MOST RECENT
+   *     `file_output` event recorded for that task. This is the one
+   *     message<->file join this schema still has no foreign key for: a
+   *     task's real reply message is inserted with BOTH `taskId` AND
+   *     `threadId` set to the same task id (agent/manager.ts) — the ack
+   *     bubble published at the start of a turn has `taskId` but no
+   *     `threadId`. A task that produced several distinct output files only
+   *     carries the last one forward — `ForwardedRecordItem.file` is singular
+   *     by protocol, so multi-file tasks are a known, accepted gap (documented
+   *     in the handoff).
+   *
+   * Every other message (plain user text, ack bubbles, system lines) forwards
+   * as text only.
+   */
+  app.post('/api/rooms/:id/forward', async (request, reply) => {
+    const user = requireAuth(db, request, reply)
+    if (!user) return
+    const { id: sourceRoomId } = request.params as { id: string }
+    const sourceRoom = requireRoomMembership(db, user, sourceRoomId, reply)
+    if (!sourceRoom) return
+
+    const body = request.body as { targetRoomId?: unknown; messageIds?: unknown } | undefined
+
+    const targetRoomId = typeof body?.targetRoomId === 'string' ? body.targetRoomId.trim() : ''
+    if (!targetRoomId) {
+      reply.code(400)
+      return { error: 'targetRoomId is required' }
+    }
+
+    if (!Array.isArray(body?.messageIds) || body.messageIds.some((x) => typeof x !== 'string')) {
+      reply.code(400)
+      return { error: 'messageIds must be an array of strings' }
+    }
+    const messageIds = body.messageIds as string[]
+    if (messageIds.length === 0) {
+      reply.code(400)
+      return { error: 'messageIds must not be empty' }
+    }
+    if (messageIds.length > 100) {
+      reply.code(400)
+      return { error: 'cannot forward more than 100 messages at once' }
+    }
+
+    // Same 404-for-non-member policy as every other room endpoint, checked
+    // AFTER the body is validated so a malformed request never leaks whether
+    // targetRoomId exists via a 400-vs-404 timing/ordering difference.
+    const targetRoom = requireRoomMembership(db, user, targetRoomId, reply)
+    if (!targetRoom) return
+
+    // Repeated ids collapse to one record each; the request-size cap above is
+    // checked against the raw array so it still reflects what the caller sent.
+    const uniqueIds = [...new Set(messageIds)]
+    const found = db.getMessagesByIds(sourceRoomId, uniqueIds)
+    const byId = new Map(found.map((m) => [m.id, m]))
+    const missing = uniqueIds.filter((mid) => !byId.has(mid))
+    if (missing.length > 0) {
+      reply.code(400)
+      return { error: `messageIds must all belong to the source room (missing: ${missing.slice(0, 5).join(', ')})` }
+    }
+
+    // Server-normalized to chronological order regardless of the order the
+    // client sent ids in.
+    const orderedMessages = uniqueIds
+      .map((mid) => byId.get(mid)!)
+      .sort((a, b) => a.createdAt - b.createdAt)
+
+    // The one real message->file join key this schema has: a task's reply
+    // message (taskId === threadId) carries the MOST RECENT file_output
+    // recorded for that taskId. Built once per request from the source room's
+    // full event history.
+    const latestOutputByTask = new Map<string, Extract<AgentEvent, { type: 'file_output' }>>()
+    for (const event of db.listAgentEvents(sourceRoomId)) {
+      if (event.type !== 'file_output') continue
+      const current = latestOutputByTask.get(event.taskId)
+      if (!current || event.createdAt >= current.createdAt) latestOutputByTask.set(event.taskId, event)
+    }
+
+    ensureRoomWorkspace(workspacesDir, targetRoomId)
+    const sourceWorkspaceDir = roomWorkspaceDir(workspacesDir, sourceRoomId)
+
+    const records: ForwardedRecordItem[] = orderedMessages.map((m) => {
+      const record: ForwardedRecordItem = {
+        senderName: m.senderName,
+        kind: m.kind,
+        text: m.text,
+        sentAt: m.createdAt,
+      }
+
+      // Priority 1: the message IS a file (human upload — see the upload
+      // handler above). Priority 2, only when (1) doesn't apply: an agent's
+      // task-reply carries the most recent file_output for that task (see the
+      // doc comment above this route).
+      let sourceRelPath: string | null = null
+      let sourceName: string | null = null
+      if (m.file) {
+        sourceRelPath = m.file.relPath
+        sourceName = m.file.name
+      } else {
+        const isTaskReply = m.kind === 'agent' && Boolean(m.taskId) && m.threadId === m.taskId
+        const outputEvent = isTaskReply ? latestOutputByTask.get(m.taskId as string) : undefined
+        if (outputEvent) {
+          sourceRelPath = outputEvent.file.relPath
+          sourceName = outputEvent.file.name
+        }
+      }
+
+      if (sourceRelPath && sourceName) {
+        const sourceAbsPath = resolveSafeWorkspacePath(sourceWorkspaceDir, sourceRelPath)
+        const copied = sourceAbsPath ? copyIntoUploads(workspacesDir, targetRoomId, sourceAbsPath, sourceName) : null
+        // Source file vanished (moved/deleted since it was sent/produced) or
+        // its recorded relPath no longer resolves safely inside the
+        // workspace — either way the record degrades to text-only rather
+        // than the whole forward failing.
+        if (copied) {
+          record.file = { name: copied.name, relPath: copied.relPath, size: copied.size }
+        }
+      }
+
+      return record
+    })
+
+    const bundle: ForwardBundle = {
+      title: `「${sourceRoom.name}」的聊天记录`,
+      sourceRoomName: sourceRoom.name,
+      records,
+    }
+
+    // Degradation text for full-text search and any client that doesn't yet
+    // understand `forward` — the bundle's own record text is deliberately NOT
+    // indexed (see routes.ts forward endpoint doc / handoff notes): it is a
+    // denormalized snapshot of text that was already indexed once, in the
+    // source room, at the time it was first sent.
+    const message: ChatMessage = {
+      id: nanoid(),
+      roomId: targetRoomId,
+      kind: 'user',
+      senderId: user.id,
+      senderName: user.name,
+      text: `[聊天记录] ${bundle.title}`,
+      createdAt: Date.now(),
+      forward: bundle,
+    }
+    db.insertMessage(message)
+    broadcastMessage?.(targetRoomId, message)
+
+    return { message }
   })
 }

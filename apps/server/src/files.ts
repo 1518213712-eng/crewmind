@@ -156,6 +156,149 @@ export function describeWorkspaceFile(
   return file
 }
 
+/**
+ * Copies a file already on disk (typically resolved via
+ * {@link resolveSafeWorkspacePath} against some OTHER room's workspace) into
+ * `targetRoomId`'s uploads/ partition, deduping the name exactly like a fresh
+ * browser upload would (see the `POST /files` handler in routes.ts, which
+ * this mirrors). Used by the forward endpoint to bring a selected message's
+ * file along into the target room without the two rooms ever sharing a path.
+ *
+ * Returns null if the source can't be read as a regular file (deleted,
+ * became a directory, permissions, …) — the caller degrades to a fileless
+ * forwarded record rather than failing the whole request over one file.
+ */
+export function copyIntoUploads(
+  workspacesDir: string,
+  targetRoomId: string,
+  sourceAbsPath: string,
+  desiredName: string,
+): WorkspaceFile | null {
+  let stat: fs.Stats
+  try {
+    stat = fs.statSync(sourceAbsPath)
+  } catch {
+    return null
+  }
+  if (!stat.isFile()) return null
+
+  const uploadsDir = roomUploadsDir(workspacesDir, targetRoomId)
+  fs.mkdirSync(uploadsDir, { recursive: true })
+  const safeName = sanitizeUploadFilename(desiredName)
+  const storedName = uniqueNameIn(uploadsDir, safeName)
+  const destPath = path.join(uploadsDir, storedName)
+
+  try {
+    fs.copyFileSync(sourceAbsPath, destPath)
+  } catch {
+    return null
+  }
+
+  const destStat = fs.statSync(destPath)
+  const relPath = ['uploads', storedName].join('/')
+  return describeWorkspaceFile(targetRoomId, relPath, destStat)
+}
+
+// ---------------------------------------------------------------------------
+// User avatars — NOT a room workspace concern (avatars belong to accounts,
+// not rooms), but stored here alongside the other upload plumbing since the
+// sanitize/dedupe/sniff needs are the same shape. Lives at
+// `<workspacesDir>/../avatars/<userId>.<ext>`, a sibling of `workspaces/`
+// exactly like `backups/`, `.file-versions/` and `.preview-cache/` (see
+// backup/paths.ts) — one file per user, overwritten on re-upload.
+// ---------------------------------------------------------------------------
+
+/** Root directory for stored avatar images, created on first use. */
+export function avatarsDir(workspacesDir: string): string {
+  return path.resolve(workspacesDir, '..', 'avatars')
+}
+
+/** Image formats accepted for an uploaded avatar. */
+export type AvatarFormat = { ext: 'png' | 'jpg' | 'webp'; mime: string }
+
+const AVATAR_FORMAT_PNG: AvatarFormat = { ext: 'png', mime: 'image/png' }
+const AVATAR_FORMAT_JPG: AvatarFormat = { ext: 'jpg', mime: 'image/jpeg' }
+const AVATAR_FORMAT_WEBP: AvatarFormat = { ext: 'webp', mime: 'image/webp' }
+const AVATAR_FORMATS: AvatarFormat[] = [AVATAR_FORMAT_PNG, AVATAR_FORMAT_JPG, AVATAR_FORMAT_WEBP]
+
+/**
+ * Sniffs a buffer's actual image format from its magic bytes — never trusts
+ * the client-supplied filename/extension or `mimetype` field, both of which
+ * are free-form multipart metadata a client can set to anything. Returns null
+ * for anything that isn't PNG, JPEG or WebP.
+ */
+export function detectAvatarFormat(buf: Buffer): AvatarFormat | null {
+  if (
+    buf.length >= 8 &&
+    buf[0] === 0x89 &&
+    buf[1] === 0x50 &&
+    buf[2] === 0x4e &&
+    buf[3] === 0x47 &&
+    buf[4] === 0x0d &&
+    buf[5] === 0x0a &&
+    buf[6] === 0x1a &&
+    buf[7] === 0x0a
+  ) {
+    return AVATAR_FORMAT_PNG
+  }
+  if (buf.length >= 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) {
+    return AVATAR_FORMAT_JPG
+  }
+  if (
+    buf.length >= 12 &&
+    buf[0] === 0x52 &&
+    buf[1] === 0x49 &&
+    buf[2] === 0x46 &&
+    buf[3] === 0x46 &&
+    buf[8] === 0x57 &&
+    buf[9] === 0x45 &&
+    buf[10] === 0x42 &&
+    buf[11] === 0x50
+  ) {
+    return AVATAR_FORMAT_WEBP
+  }
+  return null
+}
+
+/**
+ * Writes `buf` as `<userId>.<ext>` inside the avatars dir, removing any
+ * stale file for this user stored under a DIFFERENT extension (a user who
+ * re-uploads in a different format must not end up with two files and an
+ * ambiguous "which one is current" — see the GET handler in routes.ts, which
+ * probes extensions in a fixed order and would otherwise serve the wrong
+ * one). Returns the absolute path written.
+ */
+export function writeAvatarFile(workspacesDir: string, userId: string, buf: Buffer, format: AvatarFormat): string {
+  const dir = avatarsDir(workspacesDir)
+  fs.mkdirSync(dir, { recursive: true })
+  for (const other of AVATAR_FORMATS) {
+    if (other.ext === format.ext) continue
+    const stale = path.join(dir, `${userId}.${other.ext}`)
+    if (fs.existsSync(stale)) {
+      try {
+        fs.rmSync(stale)
+      } catch {
+        // Best-effort cleanup; the fresh file below is what actually matters.
+      }
+    }
+  }
+  const dest = path.join(dir, `${userId}.${format.ext}`)
+  fs.writeFileSync(dest, buf)
+  return dest
+}
+
+/** Finds the on-disk avatar for `userId`, whichever format it was stored in. */
+export function findAvatarFile(workspacesDir: string, userId: string): { path: string; mime: string } | null {
+  const dir = avatarsDir(workspacesDir)
+  for (const format of AVATAR_FORMATS) {
+    const candidate = path.join(dir, `${userId}.${format.ext}`)
+    if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
+      return { path: candidate, mime: format.mime }
+    }
+  }
+  return null
+}
+
 export interface ListWorkspaceFilesOptions {
   /** Legacy flag used by the task output scanner; equivalent to omitting the uploads partition. */
   excludeUploads?: boolean
