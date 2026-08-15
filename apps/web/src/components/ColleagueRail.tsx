@@ -1,0 +1,238 @@
+/*
+ * 同事栏 —— 群聊右侧常驻的窄栏。
+ *
+ * 这个产品的主张是「agent 是群里的常驻同事」。在同事栏出现之前，agent 的存在感
+ * 只有消息里的一个名字：花名册埋在「群成员」弹窗的第三屏。这一栏把它拉到台面上，
+ * 常驻、可见、带当下状态 —— 你随时能看见谁在岗、谁在忙、忙什么。
+ *
+ * 状态不额外维护：直接从 room_tasks 帧（useRoomTasks）按 agentMemberId 实时推导，
+ * 所以它和任务卡、房间页眉说的永远是同一件事。
+ *
+ * 管家（butler）不在这里 —— 它不是 agent 成员，是派单入口本身。
+ */
+
+import React, { useCallback, useEffect, useMemo, useState } from 'react'
+import type { AgentMember, TaskSummary } from '@shared/protocol'
+import { useApp, useRoomData, useRoomTasks } from '../store/AppContext'
+import * as agentApi from '../agentApi'
+import { ART, avatarUrlForId } from '../avatars'
+import { truncate } from '../utils/format'
+import { IconPanelRight } from './CollabIcons'
+import ColleagueProfile from './ColleagueProfile'
+import HireAgentDialog from './HireAgentDialog'
+import '../styles/colleagueRail.css'
+
+/** 一位同事此刻在做什么 —— 全部由 room_tasks 推导，不引入第二份状态。 */
+export type ColleagueActivity =
+  | { kind: 'idle' }
+  | { kind: 'running'; task: TaskSummary }
+  | { kind: 'queued'; task: TaskSummary; position: number }
+
+export function activityFor(agentId: string, tasks: TaskSummary[]): ColleagueActivity {
+  const mine = tasks.filter((t) => t.agentMemberId === agentId)
+  const running = mine.find((t) => t.status === 'running')
+  if (running) return { kind: 'running', task: running }
+  // 排在最前面的那条才是它"下一件事"，所以取 queuePosition 最小的一条。
+  const queued = mine
+    .filter((t) => t.status === 'queued')
+    .sort((a, b) => (a.queuePosition ?? Number.MAX_SAFE_INTEGER) - (b.queuePosition ?? Number.MAX_SAFE_INTEGER))[0]
+  if (queued) return { kind: 'queued', task: queued, position: queued.queuePosition ?? 1 }
+  return { kind: 'idle' }
+}
+
+export function activityLabel(activity: ColleagueActivity): string {
+  if (activity.kind === 'running') return `正在做「${truncate(activity.task.prompt, 16)}」`
+  if (activity.kind === 'queued') return `排队第 ${activity.position}`
+  return '空闲'
+}
+
+interface ColleagueRailProps {
+  roomId: string
+  collapsed: boolean
+  onToggleCollapsed: () => void
+}
+
+export default function ColleagueRail({ roomId, collapsed, onToggleCollapsed }: ColleagueRailProps): React.ReactElement {
+  const { state } = useApp()
+  const token = state.token
+  const tasks = useRoomTasks(roomId)
+  const roomData = useRoomData(roomId)
+
+  const [agents, setAgents] = useState<AgentMember[]>([])
+  const [loaded, setLoaded] = useState(false)
+  const [unavailable, setUnavailable] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [hireOpen, setHireOpen] = useState(false)
+  const [profileId, setProfileId] = useState<string | null>(null)
+
+  /*
+   * 招聘 / 退休都是房间级事件，会经 WebSocket 落进 roomData.events。用它们的
+   * 条数当"名单变了"的信号重新拉一次名单，比在这里再维护一份增量合并要老实：
+   * 服务端返回的 AgentMember 才是权威（contextUsage、successorId 都在上面）。
+   */
+  const rosterSignal = useMemo(
+    () => roomData.events.filter((e) => e.type === 'agent_joined' || e.type === 'agent_archived').length,
+    [roomData.events],
+  )
+
+  const loadAgents = useCallback(async (): Promise<void> => {
+    if (!token) return
+    try {
+      const { agents: list } = await agentApi.listRoomAgents(token, roomId, 'active')
+      setAgents(list)
+      setUnavailable(false)
+      setError(null)
+    } catch (err) {
+      if (agentApi.isNotImplemented(err)) setUnavailable(true)
+      else setError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setLoaded(true)
+    }
+  }, [token, roomId])
+
+  useEffect(() => {
+    void loadAgents()
+  }, [loadAgents, rosterSignal])
+
+  /*
+   * agent_context_warning 带着新的 contextUsage 广播过来，但名单是快照 ——
+   * 把它就地贴回去，容量条才不会一直停在拉取那一刻的读数。
+   */
+  useEffect(() => {
+    const warnings = roomData.events.filter((e) => e.type === 'agent_context_warning')
+    if (warnings.length === 0) return
+    setAgents((prev) => {
+      let changed = false
+      const next = prev.map((a) => {
+        const latest = warnings.filter((w) => w.type === 'agent_context_warning' && w.agentMemberId === a.id).pop()
+        if (!latest || latest.type !== 'agent_context_warning') return a
+        if (latest.contextUsage === a.contextUsage) return a
+        changed = true
+        return { ...a, contextUsage: latest.contextUsage }
+      })
+      return changed ? next : prev
+    })
+  }, [roomData.events])
+
+  const sorted = useMemo(() => {
+    // 在忙的排在前面 —— 同事栏最该先回答的问题是"现在谁在动"。
+    const weight = (a: AgentMember): number => {
+      const act = activityFor(a.id, tasks)
+      return act.kind === 'running' ? 0 : act.kind === 'queued' ? 1 : 2
+    }
+    return [...agents].sort((a, b) => weight(a) - weight(b) || a.createdAt - b.createdAt)
+  }, [agents, tasks])
+
+  const profileAgent = profileId ? agents.find((a) => a.id === profileId) ?? null : null
+
+  function handleUpdated(updated: AgentMember): void {
+    setAgents((prev) => prev.map((a) => (a.id === updated.id ? updated : a)))
+  }
+
+  function handleArchived(result: { agent: AgentMember; successor?: AgentMember }): void {
+    setAgents((prev) => {
+      const next = prev.filter((a) => a.id !== result.agent.id)
+      if (result.successor && !next.some((a) => a.id === result.successor!.id)) next.push(result.successor)
+      return next
+    })
+    setProfileId(null)
+  }
+
+  return (
+    <aside className={`cr-rail${collapsed ? ' cr-rail-collapsed' : ''}`} aria-label="同事栏">
+      <div className="cr-head">
+        <span className="cm-label cr-head-label">同事</span>
+        {loaded && !unavailable && <span className="cr-head-count">{sorted.length}</span>}
+        <button
+          type="button"
+          className="cr-toggle"
+          onClick={onToggleCollapsed}
+          title={collapsed ? '展开同事栏' : '收起同事栏'}
+          aria-label={collapsed ? '展开同事栏' : '收起同事栏'}
+          aria-expanded={!collapsed}
+        >
+          <IconPanelRight size={15} />
+        </button>
+      </div>
+
+      <div className="cr-list">
+        {!loaded && (
+          <div className="cr-skeletons" aria-label="加载同事名单">
+            {[0, 1].map((i) => (
+              <div className="cr-skeleton-row" key={i}>
+                <span className="cm-skeleton cr-skeleton-avatar" />
+                <span className="cr-skeleton-lines">
+                  <span className="cm-skeleton cr-skeleton-line" />
+                  <span className="cm-skeleton cr-skeleton-line cr-skeleton-line-short" />
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {loaded && unavailable && <div className="cr-note">花名册接口暂未上线</div>}
+        {error && <div className="cr-note cr-note-error">{error}</div>}
+
+        {loaded && !unavailable && !error && sorted.length === 0 && (
+          <div className="cr-empty">
+            <img className="cr-empty-plate" src={ART.emptyColleagues} alt="" />
+            <div className="cr-empty-title">还没有同事</div>
+            <div className="cr-empty-body">
+              在聊天里 <code>@agent</code> 派活，管家会自动招一位；也可以自己招。
+            </div>
+          </div>
+        )}
+
+        {sorted.map((agent) => {
+          const activity = activityFor(agent.id, tasks)
+          const label = activityLabel(activity)
+          return (
+            <button
+              type="button"
+              key={agent.id}
+              className={`cr-item${profileId === agent.id ? ' cr-item-open' : ''}`}
+              onClick={() => setProfileId(agent.id)}
+              title={collapsed ? `${agent.name} · ${label}` : undefined}
+            >
+              <span className="cr-avatar-wrap">
+                <img className="cr-avatar" src={avatarUrlForId(agent.id)} alt="" draggable={false} />
+                {activity.kind === 'running' && <span className="cr-avatar-busy" aria-hidden />}
+              </span>
+              <span className="cr-item-main">
+                <span className="cr-item-name">{agent.name}</span>
+                <span className={`cr-item-status cr-item-status-${activity.kind}`}>{label}</span>
+              </span>
+            </button>
+          )
+        })}
+      </div>
+
+      <button type="button" className="cr-hire" onClick={() => setHireOpen(true)} disabled={!token} title="招募同事">
+        <span className="cr-hire-plus" aria-hidden>
+          +
+        </span>
+        <span className="cr-hire-text">招募同事</span>
+      </button>
+
+      {hireOpen && (
+        <HireAgentDialog
+          roomId={roomId}
+          onClose={() => setHireOpen(false)}
+          onHired={(agent) => setAgents((prev) => [...prev, agent])}
+        />
+      )}
+
+      {profileAgent && (
+        <ColleagueProfile
+          roomId={roomId}
+          agent={profileAgent}
+          activity={activityFor(profileAgent.id, tasks)}
+          otherActiveAgents={agents.filter((a) => a.id !== profileAgent.id)}
+          onClose={() => setProfileId(null)}
+          onUpdated={handleUpdated}
+          onArchived={handleArchived}
+        />
+      )}
+    </aside>
+  )
+}

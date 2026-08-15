@@ -1,0 +1,343 @@
+import React, { useEffect, useId, useRef, useState } from 'react'
+import type { WorkspaceFile } from '@shared/protocol'
+import { useApp } from '../store/AppContext'
+import * as sharedFolderApi from '../sharedFolderApi'
+import { SharedFolderApiError } from '../sharedFolderApi'
+import { IconAlert, IconClose } from './Icons'
+import '../styles/officeEditor.css'
+
+const HEARTBEAT_INTERVAL_MS = 30_000
+const SCRIPT_LOAD_TIMEOUT_MS = 15_000
+
+// --- Minimal typing for the OnlyOffice/ONLYOFFICE-style DocsAPI global the
+// document server's script installs on `window`. We only need the two
+// members we actually call — no reason to let `any` leak past this file. ---
+
+interface DocEditorInstance {
+  destroyEditor?: () => void
+}
+
+interface DocsApiGlobal {
+  DocEditor: new (elementId: string, config: Record<string, unknown>) => DocEditorInstance
+}
+
+declare global {
+  interface Window {
+    DocsAPI?: DocsApiGlobal
+  }
+}
+
+// Dedup script loads by URL: several editor opens (or a fast remount) should
+// never inject the same <script src> twice. Failed loads are evicted from the
+// cache so a later retry (e.g. the document server comes up) can succeed.
+const scriptLoadPromises = new Map<string, Promise<void>>()
+
+function loadDocsApiScript(url: string, timeoutMs: number): Promise<void> {
+  const cached = scriptLoadPromises.get(url)
+  if (cached) return cached
+
+  const promise = new Promise<void>((resolve, reject) => {
+    if (window.DocsAPI) {
+      resolve()
+      return
+    }
+
+    const existing = Array.from(document.getElementsByTagName('script')).find(
+      (s) => s.dataset.crewmindDocsApi === url,
+    )
+    const script = existing ?? document.createElement('script')
+    if (!existing) {
+      script.src = url
+      script.async = true
+      script.dataset.crewmindDocsApi = url
+      document.head.appendChild(script)
+    }
+
+    let settled = false
+    const timer = window.setTimeout(() => {
+      if (settled) return
+      settled = true
+      reject(new Error('加载文档编辑器脚本超时，请确认文档服务器已启动'))
+    }, timeoutMs)
+
+    script.addEventListener('load', () => {
+      if (settled) return
+      settled = true
+      window.clearTimeout(timer)
+      if (window.DocsAPI) resolve()
+      else reject(new Error('文档编辑器脚本未正确初始化'))
+    })
+    script.addEventListener('error', () => {
+      if (settled) return
+      settled = true
+      window.clearTimeout(timer)
+      reject(new Error('加载文档编辑器脚本失败'))
+    })
+  })
+
+  scriptLoadPromises.set(url, promise)
+  promise.catch(() => scriptLoadPromises.delete(url))
+  return promise
+}
+
+type Phase =
+  | 'locking'
+  | 'locked-by-other'
+  | 'opening-session'
+  | 'unavailable'
+  | 'session-error'
+  | 'loading-script'
+  | 'script-error'
+  | 'ready'
+
+function describeLockError(err: unknown, file: WorkspaceFile): string {
+  if (file.lock) return `${file.lock.userName} 正在编辑，请稍后再试`
+  if (err instanceof Error && err.message) return err.message
+  return '该文件正被他人编辑，请稍后再试'
+}
+
+export default function OfficeEditor({
+  roomId,
+  file,
+  onClose,
+}: {
+  roomId: string
+  file: WorkspaceFile
+  onClose: () => void
+}): React.ReactElement {
+  const { state } = useApp()
+  const token = state.token
+  const rawId = useId()
+  const containerId = `office-editor-${rawId.replace(/[^a-zA-Z0-9]/g, '')}`
+
+  const [phase, setPhase] = useState<Phase>('locking')
+  const [message, setMessage] = useState<string | null>(null)
+  const [heartbeatWarning, setHeartbeatWarning] = useState(false)
+
+  const editorInstanceRef = useRef<DocEditorInstance | null>(null)
+  // Mirrors "do we currently hold the lock" so both the unmount cleanup and
+  // the beforeunload handler know whether there's anything to release.
+  const lockHeldRef = useRef(false)
+
+  // --- Lock -> editor-session -> script -> mount lifecycle. Every early
+  // return releases the lock it acquired, so nothing is left dangling
+  // regardless of which step fails or when the component unmounts. ---
+  useEffect(() => {
+    if (!token) return
+    let cancelled = false
+    // Typed as `number` (not `ReturnType<typeof window.setInterval>`): with
+    // @types/node in the program, that generic picks Node's overload of the
+    // global `setInterval`, while `window.setInterval` itself resolves to
+    // the DOM overload — the two disagree on the return type.
+    let heartbeatTimer: number | undefined
+
+    async function releaseLockBestEffort(): Promise<void> {
+      if (!lockHeldRef.current) return
+      lockHeldRef.current = false
+      try {
+        await sharedFolderApi.releaseLock(token!, roomId, file.relPath)
+      } catch {
+        // Best effort — the server expires stale locks on its own.
+      }
+    }
+
+    async function run(): Promise<void> {
+      setPhase('locking')
+      setMessage(null)
+
+      try {
+        await sharedFolderApi.acquireLock(token!, roomId, file.relPath)
+        lockHeldRef.current = true
+      } catch (err) {
+        if (!cancelled) {
+          setPhase('locked-by-other')
+          setMessage(describeLockError(err, file))
+        }
+        return
+      }
+      if (cancelled) {
+        void releaseLockBestEffort()
+        return
+      }
+
+      setPhase('opening-session')
+      let apiUrl: string
+      let config: Record<string, unknown>
+      try {
+        const { session } = await sharedFolderApi.getEditorSession(token!, roomId, file.relPath)
+        apiUrl = session.apiUrl
+        config = session.config
+      } catch (err) {
+        if (!cancelled) {
+          if (err instanceof SharedFolderApiError && err.status === 503) {
+            setPhase('unavailable')
+          } else {
+            setPhase('session-error')
+            setMessage(err instanceof Error ? err.message : String(err))
+          }
+        }
+        void releaseLockBestEffort()
+        return
+      }
+      if (cancelled) {
+        void releaseLockBestEffort()
+        return
+      }
+
+      setPhase('loading-script')
+      try {
+        await loadDocsApiScript(apiUrl, SCRIPT_LOAD_TIMEOUT_MS)
+      } catch (err) {
+        if (!cancelled) {
+          setPhase('script-error')
+          setMessage(err instanceof Error ? err.message : String(err))
+        }
+        void releaseLockBestEffort()
+        return
+      }
+      if (cancelled || !window.DocsAPI) {
+        if (!cancelled) {
+          setPhase('script-error')
+          setMessage('文档编辑器脚本未正确初始化')
+        }
+        void releaseLockBestEffort()
+        return
+      }
+
+      // Reveal the mount node before handing it to DocsAPI — some document
+      // editors size themselves off the container's rendered dimensions and
+      // misbehave if it's still display:none.
+      setPhase('ready')
+      try {
+        editorInstanceRef.current = new window.DocsAPI.DocEditor(containerId, config)
+      } catch (err) {
+        if (!cancelled) {
+          setPhase('script-error')
+          setMessage(err instanceof Error ? err.message : String(err))
+        }
+        void releaseLockBestEffort()
+        return
+      }
+
+      if (cancelled) {
+        try {
+          editorInstanceRef.current?.destroyEditor?.()
+        } catch {
+          // ignore — tearing down regardless
+        }
+        editorInstanceRef.current = null
+        void releaseLockBestEffort()
+        return
+      }
+
+      heartbeatTimer = window.setInterval(() => {
+        sharedFolderApi
+          .acquireLock(token!, roomId, file.relPath)
+          .then(() => setHeartbeatWarning(false))
+          .catch(() => setHeartbeatWarning(true))
+      }, HEARTBEAT_INTERVAL_MS)
+    }
+
+    void run()
+
+    return () => {
+      cancelled = true
+      if (heartbeatTimer !== undefined) window.clearInterval(heartbeatTimer)
+      try {
+        editorInstanceRef.current?.destroyEditor?.()
+      } catch {
+        // ignore — tearing down regardless
+      }
+      editorInstanceRef.current = null
+      void releaseLockBestEffort()
+    }
+    // file.lock is intentionally excluded — it's only read once, to word the
+    // initial "locked by other" message; re-running this effect on every
+    // lock-field change would tear down and re-acquire for no reason.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [token, roomId, file.relPath, containerId])
+
+  // Best-effort release if the whole tab closes while we hold the lock.
+  // `keepalive` lets the DELETE survive the page teardown; we don't (can't)
+  // await it here — unload handlers run synchronously.
+  useEffect(() => {
+    if (!token) return
+    function handleBeforeUnload(): void {
+      if (!lockHeldRef.current) return
+      lockHeldRef.current = false
+      void sharedFolderApi.releaseLock(token!, roomId, file.relPath, { keepalive: true })
+    }
+    window.addEventListener('beforeunload', handleBeforeUnload)
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload)
+  }, [token, roomId, file.relPath])
+
+  const connecting = phase === 'locking' || phase === 'opening-session' || phase === 'loading-script'
+
+  const connectingLabel =
+    phase === 'locking' ? '正在获取编辑锁…' : phase === 'opening-session' ? '正在打开编辑会话…' : '正在加载在线编辑器…'
+
+  return (
+    <aside className="office-editor-pane">
+      <div className="office-editor-header">
+        <div className="office-editor-header-info">
+          <div className="office-editor-name" title={file.relPath}>
+            {file.name}
+          </div>
+          <div className="office-editor-status">
+            {connecting && (
+              <>
+                <span className="office-editor-spinner" aria-hidden="true" />
+                {connectingLabel}
+              </>
+            )}
+            {phase === 'ready' && !heartbeatWarning && '已连接 · 自动保存'}
+            {phase === 'ready' && heartbeatWarning && <span className="office-editor-status-warning">锁续期失败</span>}
+          </div>
+        </div>
+        <button className="office-editor-close" onClick={onClose} aria-label="关闭编辑器">
+          <IconClose size={14} />
+          关闭编辑器
+        </button>
+      </div>
+
+      {phase === 'ready' && heartbeatWarning && (
+        <div className="office-editor-lock-bar">
+          <IconAlert size={15} />
+          锁续期失败，可能有人正在同时编辑此文件——保存前请确认内容没有冲突。
+        </div>
+      )}
+
+      <div className="office-editor-body">
+        {connecting && (
+          <div className="office-editor-message">
+            <span className="office-editor-spinner office-editor-spinner-lg" aria-hidden="true" />
+            <div className="office-editor-message-text">{connectingLabel}</div>
+          </div>
+        )}
+
+        {phase === 'locked-by-other' && (
+          <div className="office-editor-message office-editor-message-info">
+            <IconAlert size={20} />
+            <div className="office-editor-message-text">{message ?? '该文件正被他人编辑，请稍后再试'}</div>
+          </div>
+        )}
+        {phase === 'unavailable' && (
+          <div className="office-editor-message office-editor-message-error">
+            <IconAlert size={20} />
+            <div className="office-editor-message-text">服务器未配置在线编辑器</div>
+          </div>
+        )}
+        {(phase === 'session-error' || phase === 'script-error') && (
+          <div className="office-editor-message office-editor-message-error">
+            <IconAlert size={20} />
+            <div className="office-editor-message-text">{message ?? '打开在线编辑器失败'}</div>
+          </div>
+        )}
+
+        {/* Always mounted (just hidden) so DocsAPI has a live DOM node to
+            attach to the instant the script resolves. */}
+        <div id={containerId} className="office-editor-mount" hidden={phase !== 'ready'} />
+      </div>
+    </aside>
+  )
+}

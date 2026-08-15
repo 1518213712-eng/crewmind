@@ -1,0 +1,298 @@
+/*
+ * 群成员弹窗 —— 页签式。
+ *
+ * 花名册搬去右侧同事栏之后，这个弹窗剩下的是三件互不相干的"群设置"：
+ * 谁是这个群的人、这个群记住了什么、这个群定时干什么。它们没有阅读顺序，
+ * 只有"我这次要办哪件事"，所以是页签而不是一路滚到底的长表单。
+ *
+ * 「群记忆」「定时任务」两个页签只是挂载点：RoomMemoryPanel / SchedulePanel
+ * 由别的施工在重做，这里只负责按需挂上去。
+ */
+
+import React, { useEffect, useMemo, useState } from 'react'
+import type { Room, User } from '@shared/protocol'
+import { useApp } from '../store/AppContext'
+import * as api from '../api'
+import RoomMemoryPanel from './RoomMemoryPanel'
+import SchedulePanel from './SchedulePanel'
+import { humanInitial } from '../avatars'
+import { IconClose } from './Icons'
+import '../styles/memberPanel.css'
+
+interface MemberPanelProps {
+  roomId: string
+  onClose: () => void
+  /** Called after the current user successfully leaves this room. */
+  onSelfLeave: (roomId: string) => void
+}
+
+type TabKey = 'members' | 'memory' | 'schedules'
+
+const TABS: { key: TabKey; label: string }[] = [
+  { key: 'members', label: '成员' },
+  { key: 'memory', label: '群记忆' },
+  { key: 'schedules', label: '定时任务' },
+]
+
+export default function MemberPanel({ roomId, onClose, onSelfLeave }: MemberPanelProps): React.ReactElement {
+  const { state } = useApp()
+  const token = state.token
+  const currentUserId = state.user?.id ?? null
+
+  // Membership mutations return the fresh room straight from the server, so
+  // this panel tracks its own copy rather than relying on the global room
+  // list (AppContext has no action wired for membership changes).
+  const [room, setRoom] = useState<Room | null>(() => state.rooms.find((r) => r.id === roomId) ?? null)
+
+  const [tab, setTab] = useState<TabKey>('members')
+
+  const [users, setUsers] = useState<User[]>([])
+  const [usersLoaded, setUsersLoaded] = useState(false)
+  const [usersError, setUsersError] = useState<string | null>(null)
+
+  const [panelError, setPanelError] = useState<string | null>(null)
+  const [pendingUserId, setPendingUserId] = useState<string | null>(null)
+  const [confirmRemoveId, setConfirmRemoveId] = useState<string | null>(null)
+  const [addOpen, setAddOpen] = useState(false)
+  const [search, setSearch] = useState('')
+
+  // Lock body scroll while the modal is open.
+  useEffect(() => {
+    const prev = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    return () => {
+      document.body.style.overflow = prev
+    }
+  }, [])
+
+  // ESC closes the modal.
+  useEffect(() => {
+    function onKeyDown(e: KeyboardEvent): void {
+      if (e.key === 'Escape') onClose()
+    }
+    document.addEventListener('keydown', onKeyDown)
+    return () => document.removeEventListener('keydown', onKeyDown)
+  }, [onClose])
+
+  useEffect(() => {
+    if (!token) return
+    let cancelled = false
+    setUsersLoaded(false)
+    setUsersError(null)
+    api
+      .listUsers(token)
+      .then(({ users: u }) => {
+        if (!cancelled) setUsers(u)
+      })
+      .catch((err: unknown) => {
+        if (!cancelled) setUsersError(err instanceof Error ? err.message : String(err))
+      })
+      .finally(() => {
+        if (!cancelled) setUsersLoaded(true)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [token])
+
+  const userMap = useMemo(() => {
+    const m = new Map<string, User>()
+    for (const u of users) m.set(u.id, u)
+    return m
+  }, [users])
+
+  const memberIds = room?.memberIds ?? []
+  const isPersonal = !!room?.isPersonal
+
+  const candidates = useMemo(() => {
+    const q = search.trim().toLowerCase()
+    return users
+      .filter((u) => !memberIds.includes(u.id))
+      .filter((u) => !q || u.name.toLowerCase().includes(q))
+  }, [users, memberIds, search])
+
+  function handleOverlayClick(e: React.MouseEvent<HTMLDivElement>): void {
+    if (e.target === e.currentTarget) onClose()
+  }
+
+  async function handleRemove(userId: string): Promise<void> {
+    if (!token || !room) return
+    setConfirmRemoveId(null)
+    setPendingUserId(userId)
+    setPanelError(null)
+    try {
+      const { room: updated } = await api.removeRoomMember(token, room.id, userId)
+      setRoom(updated)
+      if (userId === currentUserId) {
+        onSelfLeave(room.id)
+        onClose()
+      }
+    } catch (err) {
+      setPanelError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setPendingUserId(null)
+    }
+  }
+
+  async function handleAdd(userId: string): Promise<void> {
+    if (!token || !room) return
+    setPendingUserId(userId)
+    setPanelError(null)
+    try {
+      const { room: updated } = await api.addRoomMember(token, room.id, userId)
+      setRoom(updated)
+    } catch (err) {
+      setPanelError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setPendingUserId(null)
+    }
+  }
+
+  return (
+    <div className="mp-overlay" onClick={handleOverlayClick}>
+      <div className="mp-panel" role="dialog" aria-modal="true" aria-label="群设置">
+        <div className="mp-header">
+          <h2 className="mp-title">{room?.name ?? '群聊'}</h2>
+          <button className="mp-close" onClick={onClose} aria-label="关闭">
+            <IconClose size={16} />
+          </button>
+        </div>
+
+        <div className="mp-tabs" role="tablist">
+          {TABS.map((t) => (
+            <button
+              key={t.key}
+              role="tab"
+              aria-selected={tab === t.key}
+              className={`mp-tab${tab === t.key ? ' mp-tab-active' : ''}`}
+              onClick={() => setTab(t.key)}
+            >
+              {t.label}
+              {t.key === 'members' && room && <span className="mp-tab-count">{memberIds.length}</span>}
+            </button>
+          ))}
+        </div>
+
+        <div className="mp-body" role="tabpanel">
+          {!room && <div className="mp-hint">群聊信息加载中…</div>}
+
+          {room && tab === 'members' && (
+            <>
+              {isPersonal && <div className="mp-disabled-note">个人工作台只属于你一个人，不支持成员管理。</div>}
+
+              {!isPersonal && (
+                <>
+                  {panelError && <div className="mp-error">{panelError}</div>}
+                  {usersError && <div className="mp-error">加载成员列表失败：{usersError}</div>}
+
+                  <div className="mp-section">
+                    <div className="mp-section-header">
+                      <div className="cm-label mp-section-title">群里的人（{memberIds.length}）</div>
+                      {!addOpen && (
+                        <button className="mp-btn mp-btn-outline" onClick={() => setAddOpen(true)}>
+                          + 拉人进群
+                        </button>
+                      )}
+                    </div>
+                    <div className="mp-member-list">
+                      {memberIds.map((id) => {
+                        const u = userMap.get(id)
+                        const isSelf = id === currentUserId
+                        const busy = pendingUserId === id
+                        return (
+                          <div className="mp-member-row" key={id}>
+                            <div className="mp-member-main">
+                              <div className="mp-avatar">{humanInitial(u?.name ?? '?')}</div>
+                              <span className="mp-member-name">{u?.name ?? id}</span>
+                              {isSelf && <span className="mp-badge-you">你</span>}
+                            </div>
+                            {confirmRemoveId === id ? (
+                              <span className="mp-confirm-row">
+                                <span className="mp-confirm-text">
+                                  {isSelf ? '确认退出该群聊？' : '确认移除该成员？'}
+                                </span>
+                                <button className="mp-btn mp-btn-solid" onClick={() => handleRemove(id)} disabled={busy}>
+                                  {busy ? '处理中…' : '确认'}
+                                </button>
+                                <button className="mp-btn mp-btn-outline" onClick={() => setConfirmRemoveId(null)}>
+                                  取消
+                                </button>
+                              </span>
+                            ) : (
+                              <button
+                                className="mp-btn mp-btn-outline"
+                                onClick={() => setConfirmRemoveId(id)}
+                                disabled={busy || (memberIds.length === 1 && isSelf)}
+                                title={memberIds.length === 1 && isSelf ? '这是群里最后一位成员，无法退出' : undefined}
+                              >
+                                {isSelf ? '退出群聊' : '移除'}
+                              </button>
+                            )}
+                          </div>
+                        )
+                      })}
+                    </div>
+                  </div>
+
+                  {addOpen && (
+                    <div className="mp-section">
+                      <div className="cm-label mp-section-title">拉人进群</div>
+                      <input
+                        className="mp-search-input"
+                        value={search}
+                        onChange={(e) => setSearch(e.target.value)}
+                        placeholder="搜索成员昵称…"
+                        autoFocus
+                      />
+                      {!usersLoaded && (
+                        <div className="mp-skeletons" aria-label="加载成员">
+                          {[0, 1, 2].map((i) => (
+                            <span className="cm-skeleton mp-skeleton-line" key={i} />
+                          ))}
+                        </div>
+                      )}
+                      {usersLoaded && candidates.length === 0 && (
+                        <div className="mp-empty">
+                          {users.length === memberIds.length ? '所有人都已经在这个群里了' : '没有匹配的成员'}
+                        </div>
+                      )}
+                      {usersLoaded && candidates.length > 0 && (
+                        <div className="mp-candidate-list">
+                          {candidates.map((u) => {
+                            const busy = pendingUserId === u.id
+                            return (
+                              <div className="mp-candidate-row" key={u.id}>
+                                <div className="mp-member-main">
+                                  <div className="mp-avatar">{humanInitial(u.name)}</div>
+                                  <span className="mp-member-name">{u.name}</span>
+                                </div>
+                                <button
+                                  className="mp-btn mp-btn-solid"
+                                  onClick={() => handleAdd(u.id)}
+                                  disabled={busy}
+                                >
+                                  {busy ? '添加中…' : '添加'}
+                                </button>
+                              </div>
+                            )
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  <div className="mp-footnote">
+                    群里的 agent 同事在右侧同事栏 —— 招募、改名、换模型、退休交接都在那儿。
+                  </div>
+                </>
+              )}
+            </>
+          )}
+
+          {room && tab === 'memory' && <RoomMemoryPanel roomId={room.id} />}
+          {room && tab === 'schedules' && <SchedulePanel roomId={room.id} />}
+        </div>
+      </div>
+    </div>
+  )
+}
