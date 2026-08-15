@@ -78,6 +78,10 @@ function systemPrompt(workspaceDir: string): string {
     'You have tools to read files, write files, and run shell commands.',
     'All paths you pass to tools must be relative to the working directory; paths that escape it are rejected.',
     'Use the tools to actually inspect and change files rather than guessing at their contents.',
+    // The `content` of a turn that also carries tool_calls is surfaced to the
+    // room as an immediate acknowledgement (see onAssistantText below), which is
+    // why the model is asked for one sentence there and for silence afterwards.
+    'Before your first tool call, write one short sentence saying what you understood and what you are about to do. Then work quietly — do not narrate progress between tool calls.',
     'When you are done, reply with a concise summary of what you did or found. Do not include tool syntax in your final reply.',
   ].join('\n')
 }
@@ -281,7 +285,7 @@ function accumulateUsage(total: TokenUsage, usage: ChatCompletionResponse['usage
 
 export function createOpenAiRuntime(): AgentRuntime {
   async function runTask(params: RunTaskParams): Promise<RunTaskResult> {
-    const { prompt, workspaceDir, sessionId, abortSignal, onSessionId, onToolUse, provider } = params
+    const { prompt, workspaceDir, sessionId, abortSignal, onSessionId, onToolUse, onAssistantText, provider } = params
     const startedAt = Date.now()
 
     const usage: TokenUsage = { inputTokens: 0, outputTokens: 0, cachedInputTokens: 0 }
@@ -419,6 +423,16 @@ export function createOpenAiRuntime(): AgentRuntime {
       if (toolCalls.length === 0) {
         resultText = message.content ?? ''
         break
+      }
+
+      // Content alongside tool_calls is the model talking before it acts —
+      // 「收到，我先看一下这份文件」. The response has already come back but the
+      // tools below have NOT run yet, so publishing it here still reaches the
+      // room before any of the work happens. The `toolCalls.length === 0` branch
+      // above is the answer and is deliberately NOT reported through this hook
+      // (see the contract on RunTaskParams.onAssistantText).
+      if (onAssistantText && message.content && message.content.trim()) {
+        onAssistantText(message.content)
       }
 
       // Every tool_call must be answered, in order, with a matching

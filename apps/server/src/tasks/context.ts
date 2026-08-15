@@ -104,6 +104,39 @@ export function commitContext(store: TaskStore, roomId: string, context: ChatCon
 
 const MAX_LINE_CHARS = 400
 
+/**
+ * How a colleague talks in a group chat — appended to EVERY task's first turn.
+ *
+ * ---------------------------------------------------------------------------
+ * WHY IT SITS AFTER 【本次指令】 AND NOT IN THE STABLE PREAMBLE
+ * ---------------------------------------------------------------------------
+ * The same advice also lives in the global 「工作准则」 (../roles/principles.ts),
+ * which is the right home for it: stable, editable by an admin, and cached. But
+ * the principles reach an agent ONLY on a fresh session, and only in their
+ * DEFAULT form — a deployment whose admin has already hand-edited that document
+ * keeps the old text, and an existing colleague never re-reads it at all. Both
+ * of those are agents this instruction would otherwise never reach.
+ *
+ * So it is also emitted per task, and the placement follows the cost rule stated
+ * on `composePrompt`: it goes at the very END, after the volatile instruction.
+ * Everything from the instruction onward is a fresh read on every task anyway
+ * (the prompt differs every time), so a fixed block placed BELOW it invalidates
+ * nothing — the cached prefix still ends exactly where it did before. Putting the
+ * same text one section higher, above the instruction, would be equally harmless
+ * for the cache but strictly worse for compliance: the last thing in a prompt is
+ * the thing a model weighs most.
+ *
+ * It costs ~150 input tokens per new task. That is the price of the room reading
+ * sentences instead of a build log.
+ */
+export const REPLY_STYLE_INSTRUCTION = [
+  '【怎么说话】你是在群里跟同事说话，不是在写运行日志：',
+  '- 开工前：如果这件事要动手做（读写文件、跑命令、查资料），先用一两句话回一下——你收到的是什么、打算怎么做，然后就安静干活，中途不用汇报进度。',
+  '- 做完后：用一小段话说清你做了什么、结论是什么；如果产出了文件，说明它在共享文件夹的哪个分区（成员上传的在「上传」区，你的产出在「产出」区，定稿在「归档」区）。',
+  '- 全程不要在正文里叙述你调用了哪些工具、跑了哪些命令、文件的完整路径——这些群成员在任务卡片里已经看得到，正文里再讲一遍就成了技术日志。',
+  '- 想象你是在微信群里回同事：「改好了，更新后的版本放在共享文件夹的「产出」区，大家可以直接下载。」这样就够了。',
+].join('\n')
+
 function renderLine(message: ChatMessage): string {
   const text = message.text.replace(/\s+/g, ' ').trim()
   const clipped = text.length > MAX_LINE_CHARS ? `${text.slice(0, MAX_LINE_CHARS)}…` : text
@@ -149,6 +182,7 @@ export interface PromptSections {
  *   4. 【群公共记忆】  what colleagues in this room recently finished
  *   5. 【群聊背景】    what the room was just talking about — reference only
  *   6. 【本次指令】    the one thing to actually do
+ *   7. 【怎么说话】    how to report back — fixed text, but deliberately last
  *
  * ---------------------------------------------------------------------------
  * THE ORDER IS A COST CONSTRAINT, NOT A STYLE CHOICE. DO NOT REORDER.
@@ -232,11 +266,15 @@ export function composePrompt(
     )
   }
 
-  // A bare prompt with nothing to frame it stays bare: adding a 【本次指令】
-  // header to a prompt that has no other sections would be pure overhead.
-  if (parts.length === 0) return prompt
+  // A bare prompt with nothing to frame it needs no 【本次指令】 header — there
+  // is nothing to distinguish it FROM. It still gets the reply-style block:
+  // that one is not framing, it is a requirement, and the case it matters most
+  // in is exactly this one (a resumed session with no other sections, i.e. the
+  // agent that read the working principles longest ago).
+  if (parts.length === 0) return [prompt, REPLY_STYLE_INSTRUCTION].join('\n\n')
 
   parts.push(['【本次指令】下面这一条才是你要执行的任务：', prompt].join('\n'))
+  parts.push(REPLY_STYLE_INSTRUCTION)
   return parts.join('\n\n')
 }
 

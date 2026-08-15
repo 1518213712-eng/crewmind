@@ -124,7 +124,8 @@ function toTokenUsage(usage: {
  */
 export function createClaudeRuntime(): AgentRuntime {
   async function runTask(params: RunTaskParams): Promise<RunTaskResult> {
-    const { prompt, workspaceDir, sessionId, abortSignal, onSessionId, onToolUse, provider, allowedTools } = params
+    const { prompt, workspaceDir, sessionId, abortSignal, onSessionId, onToolUse, onAssistantText, provider, allowedTools } =
+      params
 
     // Skills are loaded natively, through a throwaway local plugin — the only
     // route the SDK offers for a skill directory outside its settings sources.
@@ -140,6 +141,28 @@ export function createClaudeRuntime(): AgentRuntime {
       abortController.abort()
     } else {
       abortSignal.addEventListener('abort', () => abortController.abort(), { once: true })
+    }
+
+    // --- the 「收到」 preamble ---------------------------------------------
+    //
+    // MEASURED, NOT ASSUMED (SDK 0.3.232, probed against an Anthropic-compatible
+    // endpoint): this SDK yields ONE assistant message PER CONTENT BLOCK, so a
+    // turn that says something and then calls a tool arrives as three separate
+    // messages — `thinking`, then `text`, then `tool_use`. Text and tool_use are
+    // therefore never in the same message, and a rule of the form "publish text
+    // that came alongside a tool call" would never fire at all.
+    //
+    // So text is HELD instead, and released only when a tool_use turns up after
+    // it — which is what proves it was a preamble rather than the final answer.
+    // Text never followed by a tool call is the model finishing; it comes back
+    // as `resultText` and must NOT also be reported here (see the contract on
+    // RunTaskParams.onAssistantText), which is exactly why the buffer is
+    // deliberately not flushed at the end of the stream.
+    let pendingText: string[] = []
+    function flushPendingText() {
+      const text = pendingText.join('\n').trim()
+      pendingText = []
+      if (text && onAssistantText) onAssistantText(text)
     }
 
     let sawResult = false
@@ -203,7 +226,14 @@ export function createClaudeRuntime(): AgentRuntime {
           onSessionId(msg.session_id)
         } else if (msg.type === 'assistant') {
           for (const block of msg.message.content) {
-            if (block.type === 'tool_use') {
+            if (block.type === 'text') {
+              if (block.text.trim()) pendingText.push(block.text)
+            } else if (block.type === 'tool_use') {
+              // A tool call proves the text before it was a preamble and not the
+              // answer, so it is released HERE — before the tool_use event, so
+              // the room reads the sentence above the tool card, and before the
+              // tool has actually run.
+              flushPendingText()
               const filePath = writtenFilePath(block.name, block.input)
               onToolUse(block.name, summarizeToolUse(block.name, block.input), filePath ? { filePath } : undefined)
             }

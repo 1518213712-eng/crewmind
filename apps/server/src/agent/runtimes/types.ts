@@ -56,6 +56,24 @@ export interface RunTaskParams {
   onSessionId: (id: string) => void // fired when a session id becomes known (manager persists it per task)
   onToolUse: (tool: string, summary: string, meta?: ToolUseMeta) => void
   /**
+   * Assistant text produced BEFORE the run is finished — the 「收到，我看一下…」
+   * sentence a colleague says on picking up a job, written just before its first
+   * tool call. The manager publishes the FIRST one of these as an immediate chat
+   * message so the room isn't left staring at a silent task card; everything
+   * after it is dropped (a running agent must not narrate its progress).
+   *
+   * THE CONTRACT EVERY RUNTIME MUST HONOUR: only call this for text that is
+   * NOT the final reply. `RunTaskResult.resultText` is published separately, so
+   * a runtime that also passes the last message through here would make the room
+   * read the same sentence twice. The workable test in every wire we have is
+   * "was this text emitted together with, or before, a tool call?" — see each
+   * runtime for how it applies it.
+   *
+   * Optional: a runtime that cannot tell a preamble from a final answer simply
+   * leaves it unset, and the manager falls back to a templated acknowledgement.
+   */
+  onAssistantText?: (text: string) => void
+  /**
    * The provider this task runs against. When set, the runtime uses its
    * endpoint/credentials/model INSTEAD OF the ambient environment. When
    * absent, the runtime falls back to process-level .env configuration

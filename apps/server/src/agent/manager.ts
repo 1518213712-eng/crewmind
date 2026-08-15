@@ -46,6 +46,55 @@ import type { AgentRuntime, RunTaskParams } from './runtimes/types'
 
 const TASK_TIMEOUT_MS = 10 * 60 * 1000
 
+// ---------------------------------------------------------------------------
+// 接活即回 — the acknowledgement a colleague says before disappearing to work
+// ---------------------------------------------------------------------------
+//
+// A person who is handed a job says "收到，我看一下这份文档" and then goes quiet.
+// An agent used to say nothing at all until it was finished, which — on a task
+// that takes four minutes — reads as nobody having picked the work up.
+//
+// The preferred source for that sentence is the MODEL: every runtime we have can
+// surface the text it writes just before its first tool call (see
+// RunTaskParams.onAssistantText), and the model's own sentence is specific
+// ("我看下第三节的数据"), which a template can never be. The first one is
+// published as a chat message and every later one is dropped — a working
+// colleague does not narrate.
+//
+// THE FALLBACK EXISTS BECAUSE THE MODEL IS NOT OBLIGED TO COOPERATE. Nothing in
+// any wire guarantees a preamble; a model that goes straight to a tool call
+// produces no text to publish, and the room would be back to silence. So a timer
+// starts with the turn, and if nothing has been said by the time it fires, the
+// server says the templated line itself. It costs nothing and it is a floor, not
+// the intended path: whichever comes first wins, and the other is discarded.
+//
+// The delay is a deliberate compromise. Too short and it beats a slow first
+// token, replacing a specific sentence with a generic one; too long and the room
+// waits. Tasks routinely run for minutes, so erring towards letting the model
+// speak for itself is the cheaper mistake. The timer is cleared when the turn
+// ends, so a task that finishes quickly never emits the template at all.
+const ACK_FALLBACK_MS = 20_000
+
+/** Trims the instruction down to something that fits in a spoken sentence. */
+const ACK_PROMPT_SUMMARY_CHARS = 40
+
+/** An acknowledgement is one line, not a report; a runaway one is clipped. */
+const MAX_ACK_CHARS = 300
+
+/**
+ * The server-authored acknowledgement, used only when the model produced none.
+ *
+ * Exported for the same reason the alert protocol is: it is product copy, and
+ * product copy that is buried in a closure cannot be reviewed.
+ */
+export function templateAckText(prompt: string): string {
+  const collapsed = prompt.replace(/\s+/g, ' ').trim()
+  if (!collapsed) return '收到，我这就开始处理。'
+  const summary =
+    collapsed.length > ACK_PROMPT_SUMMARY_CHARS ? `${collapsed.slice(0, ACK_PROMPT_SUMMARY_CHARS)}…` : collapsed
+  return `收到，我来处理：${summary}`
+}
+
 /**
  * Prepended to the first turn of every new task.
  *
@@ -422,6 +471,69 @@ export function createAgentManager(deps: AgentManagerDeps): AgentManager {
     broadcastMessage(roomId, message)
   }
 
+  // --- 接活即回 -------------------------------------------------------------
+
+  /**
+   * The acknowledgement each live task has already published, so a duplicate can
+   * be recognised. Only ever holds an entry between a turn starting and its
+   * result being published; `publishTurn` clears it.
+   */
+  const ackTextByTask = new Map<string, string>()
+
+  /**
+   * Posts the "收到…" line into the room's MAIN flow.
+   *
+   * Note what it is not: it carries no `threadId`, so it renders as an ordinary
+   * chat bubble from the colleague rather than being folded inside the task card
+   * (which is collapsible, and collapsed is exactly where an acknowledgement is
+   * useless — see apps/web/src/utils/timeline.ts for that grouping rule). The
+   * task id still rides along for attribution.
+   *
+   * It IS registered as a thread message in the task store, though, which is a
+   * different mechanism with a different job: it keeps the line out of the chat
+   * background injected into later tasks (../tasks/context.ts filters on exactly
+   * that set). An agent saying "收到" is not context anybody needs to re-read.
+   */
+  function publishAck(ctx: TurnContext, rawText: string): void {
+    if (ackTextByTask.has(ctx.taskId)) return
+
+    // A preamble should never carry the alert markers, but it is the same text
+    // channel the final reply uses, so it is scrubbed the same way; the alerts
+    // themselves are dropped rather than published twice (the final reply is
+    // where a raised hand belongs).
+    let text = rawText
+    try {
+      text = parseAgentAlerts(rawText).text
+    } catch {
+      // The parser is total; if it somehow throws, the raw text is still fine.
+    }
+    text = text.replace(/\s+/g, ' ').trim()
+    if (!text) return
+    if (text.length > MAX_ACK_CHARS) text = `${text.slice(0, MAX_ACK_CHARS)}…`
+
+    ackTextByTask.set(ctx.taskId, text)
+
+    const message: ChatMessage = {
+      id: nanoid(),
+      roomId: ctx.roomId,
+      kind: 'agent',
+      senderId: AGENT_SENDER_ID,
+      senderName: ctx.agentName ?? AGENT_SENDER_NAME,
+      text,
+      createdAt: Date.now(),
+      taskId: ctx.taskId,
+    }
+    try {
+      db.insertMessage(message)
+      store.markThreadMessage(message.id, ctx.taskId, ctx.roomId, message.createdAt)
+    } catch (err) {
+      // An acknowledgement is a courtesy; failing to store it must not fail the
+      // task that is already running.
+      console.error(`[agent] failed to persist the acknowledgement for task ${ctx.taskId}:`, err)
+    }
+    broadcastMessage(ctx.roomId, message)
+  }
+
   // --- editor locks: yielding to a human -----------------------------------
 
   /**
@@ -551,6 +663,13 @@ export function createAgentManager(deps: AgentManagerDeps): AgentManager {
     await waitForHumanEditors(ctx)
     if (ctx.signal.aborted) return { ok: false, error: 'Task aborted' }
 
+    // Whatever the previous turn of this thread said is history; this turn owes
+    // the room its own acknowledgement.
+    ackTextByTask.delete(ctx.taskId)
+    const ackFallback = setTimeout(() => publishAck(ctx, templateAckText(ctx.prompt)), ACK_FALLBACK_MS)
+    // A pending timer must never hold the process open on shutdown.
+    ackFallback.unref?.()
+
     let timedOut = false
     const abortController = new AbortController()
     const forwardAbort = () => abortController.abort()
@@ -589,6 +708,10 @@ export function createAgentManager(deps: AgentManagerDeps): AgentManager {
           console.error(`[agent] failed to persist session for agent ${agentMemberId}:`, err)
         }
       },
+      // The model's own 「收到」 sentence, when it writes one. Only the first is
+      // published (publishAck is idempotent per task) — the room wants a
+      // colleague who acknowledges and then works, not one who narrates.
+      onAssistantText: (text) => publishAck(ctx, text),
       onToolUse: (tool, summary, meta) => {
         emit(ctx.roomId, {
           type: 'tool_use',
@@ -647,6 +770,7 @@ export function createAgentManager(deps: AgentManagerDeps): AgentManager {
       }
     } finally {
       clearTimeout(timeoutHandle)
+      clearTimeout(ackFallback)
       ctx.signal.removeEventListener('abort', forwardAbort)
     }
   }
@@ -655,6 +779,8 @@ export function createAgentManager(deps: AgentManagerDeps): AgentManager {
 
   function publishTurn(ctx: TurnContext, outcome: TurnOutcome, disposition: TurnDisposition) {
     const target = targets.get(ctx.taskId)
+    const ackText = ackTextByTask.get(ctx.taskId)
+    ackTextByTask.delete(ctx.taskId)
 
     // Files are scanned on EVERY disposition: work a cancelled or restarted
     // turn already wrote to disk is real and belongs to the room.
@@ -766,6 +892,14 @@ export function createAgentManager(deps: AgentManagerDeps): AgentManager {
           createdAt: Date.now(),
         })
       }
+
+      // Guard against saying the same thing twice. It can only happen on one
+      // path: a runtime whose LAST piece of assistant text was also the one it
+      // reported as a preamble (codex, if a run ends after a tool call without a
+      // closing message). `task_done` above still carries the text, so the room
+      // keeps the result on the task card — only the duplicate chat bubble is
+      // suppressed.
+      if (ackText && ackText === resultText.replace(/\s+/g, ' ').trim()) return
 
       // The reply carries `threadId` so the client can fold it into the task
       // thread instead of dropping it in the main flow. `senderName` is the

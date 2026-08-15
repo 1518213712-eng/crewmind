@@ -290,7 +290,7 @@ export function createCodexRuntime(): AgentRuntime {
     params: RunTaskParams,
     useSessionId: string | null,
   ): Promise<RunTaskResult> {
-    const { prompt, workspaceDir, abortSignal, onSessionId, onToolUse, provider } = params
+    const { prompt, workspaceDir, abortSignal, onSessionId, onToolUse, onAssistantText, provider } = params
     const bin = config.codexBin
 
     // A room-selected model on the provider wins over the global default.
@@ -373,6 +373,25 @@ export function createCodexRuntime(): AgentRuntime {
       // item.started for command_execution/file_change fires before completed;
       // only emit tool_use on completed to avoid double-reporting.
 
+      // --- the 「收到」 preamble -----------------------------------------
+      //
+      // Codex reports assistant prose as `agent_message` items, and the LAST one
+      // is the final reply — which is exactly why an agent_message cannot be
+      // published the moment it arrives: at that point we cannot yet tell a
+      // preamble from the answer. So it is held, and released only once
+      // something proves more work followed it: the `item.started` of a
+      // tool item (which fires when the command STARTS, not when it finishes,
+      // so the room still hears back immediately), or another agent_message.
+      //
+      // A run whose only agent_message is its answer therefore never flushes,
+      // and the room reads that sentence exactly once, as the final reply.
+      let pendingMessage: string | null = null
+      function flushPendingMessage() {
+        const text = pendingMessage
+        pendingMessage = null
+        if (text && text.trim() && onAssistantText) onAssistantText(text)
+      }
+
       let killTimer: ReturnType<typeof setTimeout> | null = null
       function onAbort() {
         killProcessTree(child.pid, 'SIGTERM')
@@ -417,16 +436,28 @@ export function createCodexRuntime(): AgentRuntime {
           return
         }
 
+        if (evt.type === 'item.started' && 'item' in evt) {
+          // The earliest signal that the model moved past talking and started
+          // doing — this is what releases the held preamble.
+          const started = (evt as ItemEvent).item
+          if (started.type === 'command_execution' || started.type === 'file_change') flushPendingMessage()
+          return
+        }
+
         if (evt.type === 'item.completed' && 'item' in evt) {
           const item = (evt as ItemEvent).item
 
           if (item.type === 'command_execution') {
+            // Belt and braces: a CLI version that skips item.started for this
+            // item type would otherwise sit on the preamble forever.
+            flushPendingMessage()
             const c = item as CommandExecutionItem
             onToolUse('Bash', truncate(c.command, MAX_COMMAND_SUMMARY_LEN))
             return
           }
 
           if (item.type === 'file_change') {
+            flushPendingMessage()
             const f = item as FileChangeItem
             for (const change of f.changes) {
               const relPath = path.isAbsolute(change.path) ? path.relative(workspaceDir, change.path) : change.path
@@ -439,6 +470,9 @@ export function createCodexRuntime(): AgentRuntime {
 
           if (item.type === 'agent_message') {
             const m = item as AgentMessageItem
+            // A second message proves the previous one was not the answer.
+            flushPendingMessage()
+            pendingMessage = m.text
             resultText = m.text
             return
           }
