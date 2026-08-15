@@ -108,8 +108,14 @@ export function buildEditorSession(input: {
   relPath: string
   user: User
   workspacesDir: string
+  /**
+   * App theme the editor should open in. Maps to OnlyOffice's
+   * `editorConfig.customization.uiTheme` ('theme-light' / 'theme-dark') so a
+   * dark-mode app doesn't flash a white editor. Omitted = light.
+   */
+  theme?: 'light' | 'dark'
 }): EditorSessionResult {
-  const { roomId, relPath, user, workspacesDir } = input
+  const { roomId, relPath, user, workspacesDir, theme } = input
 
   const onlyofficeUrl = config.onlyofficeUrl
   const secret = config.onlyofficeJwtSecret
@@ -166,6 +172,11 @@ export function buildEditorSession(input: {
       autosave: true,
       forcesave: false,
       compactHeader: true,
+      // Set unconditionally (default light) rather than only when dark:
+      // otherwise the document server would fall back to whatever theme the
+      // BROWSER's OnlyOffice localStorage last held, and a light-mode app
+      // could open a dark editor.
+      uiTheme: theme === 'dark' ? 'theme-dark' : 'theme-light',
     },
   }
 

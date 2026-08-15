@@ -333,13 +333,26 @@ export function registerFileRoutes(app: FastifyInstance, deps: FileRoutesDeps): 
       return { error: 'path is required' }
     }
 
+    // Optional app-theme hint -> OnlyOffice uiTheme. Rejected (not ignored)
+    // when present but not a known value, so a client typo surfaces instead of
+    // silently opening the wrong theme.
+    const body = request.body as { theme?: unknown } | undefined
+    let theme: 'light' | 'dark' | undefined
+    if (body?.theme !== undefined) {
+      if (body.theme !== 'light' && body.theme !== 'dark') {
+        reply.code(400)
+        return { error: "theme must be 'light' or 'dark'" }
+      }
+      theme = body.theme
+    }
+
     const held = lockHeldByOther(db, id, relPath, user.id)
     if (held) {
       reply.code(409)
       return { error: `${held.userName} 正在编辑这个文件`, lock: held }
     }
 
-    const result = buildEditorSession({ roomId: id, relPath, user, workspacesDir })
+    const result = buildEditorSession({ roomId: id, relPath, user, workspacesDir, ...(theme ? { theme } : {}) })
     if (!result.ok) {
       reply.code(result.status)
       return { error: result.error }

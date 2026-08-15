@@ -192,8 +192,12 @@ function roomNameOf(sqlite: SqliteDb, roomId: string): string {
 }
 
 function indexMessages(sqlite: SqliteDb, roomId: string, roomName: string, insert: Database.Statement): number {
+  // Recalled messages are excluded outright: their content must never reach a
+  // client again through ANY exit, and a search hit on the original text would
+  // be exactly that. (Live recalls also purge the row immediately via
+  // removeMessageFromIndex below — this filter keeps rebuilds consistent.)
   const rows = sqlite
-    .prepare(`SELECT id, sender_name, text, created_at FROM messages WHERE room_id = ?`)
+    .prepare(`SELECT id, sender_name, text, created_at FROM messages WHERE room_id = ? AND recalled_at IS NULL`)
     .all(roomId) as { id: string; sender_name: string; text: string; created_at: number }[]
   for (const row of rows) {
     insert.run({
@@ -319,6 +323,26 @@ export function reindexAll(db: Db, workspacesDir: string): number {
   const table = tableName(sqlite)
   const row = sqlite.prepare(`SELECT COUNT(*) as n FROM ${table}`).get() as { n: number }
   return row.n
+}
+
+/**
+ * Drops one message from the index immediately. Called when a message is
+ * recalled (wsHub.ts): the lazy per-room refresh can lag up to
+ * REFRESH_INTERVAL_MS, and during that window a search would still surface the
+ * recalled original — this closes that window. Idempotent; a message that was
+ * never indexed (or a room never searched) is a harmless zero-row delete.
+ */
+export function removeMessageFromIndex(db: Db, roomId: string, messageId: string): void {
+  const sqlite = db.sqlite
+  ensureSchema(sqlite)
+  const table = tableName(sqlite)
+  try {
+    sqlite
+      .prepare(`DELETE FROM ${table} WHERE kind = 'message' AND room_id = ? AND ref_id = ?`)
+      .run(roomId, messageId)
+  } catch (err) {
+    console.error(`[search] failed to purge recalled message ${messageId} from the index:`, err)
+  }
 }
 
 function maybeRefreshRoom(db: Db, workspacesDir: string, roomId: string): void {

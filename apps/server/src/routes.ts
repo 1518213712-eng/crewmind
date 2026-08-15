@@ -92,6 +92,14 @@ export interface RouteDeps {
    * straight from the db regardless.
    */
   refreshUserPresence?: (userId: string) => void
+  /**
+   * Sends a `room_upsert` (room + that user's own meta) to one user's live
+   * connections. Wired to `WsHub.sendRoomUpsert` in index.ts via the same
+   * late-bound closure as the callbacks above; optional for the same reason.
+   * Used when a member is added to a room, so their sidebar gains the row
+   * immediately; offline users simply see it on their next GET /api/rooms.
+   */
+  sendRoomUpsert?: (userId: string, roomId: string) => void
 }
 
 function requireAuth(db: Db, request: FastifyRequest, reply: FastifyReply) {
@@ -165,6 +173,7 @@ export function registerRoutes(app: FastifyInstance, deps: RouteDeps) {
     broadcastEvent,
     broadcastMessage,
     refreshUserPresence,
+    sendRoomUpsert,
   } = deps
 
   const authLimiter = createRateLimiter(AUTH_RATE_LIMIT)
@@ -505,7 +514,13 @@ export function registerRoutes(app: FastifyInstance, deps: RouteDeps) {
   app.get('/api/rooms', async (request, reply) => {
     const user = requireAuth(db, request, reply)
     if (!user) return
-    return { rooms: db.listRoomsForUser(user.id) }
+    // RoomWithMeta[]: each room carries THE CALLER'S OWN sidebar meta (last
+    // message digest, unread count capped at 99, unread-mention flag). The
+    // meta is per-user by definition — never cache this response across users.
+    const rooms = db
+      .listRoomsForUser(user.id)
+      .map((room) => ({ ...room, ...db.getRoomListMeta(room.id, user.id) }))
+    return { rooms }
   })
 
   app.post('/api/rooms', async (request, reply) => {
@@ -643,6 +658,10 @@ export function registerRoutes(app: FastifyInstance, deps: RouteDeps) {
     }
 
     db.addRoomMember(id, userId)
+    // The new member's sidebar should gain the room right away when they are
+    // online. Their meta starts as "never read" — the room's whole history is
+    // correctly unread (capped at 99), which is what a fresh membership means.
+    sendRoomUpsert?.(userId, id)
     return { room: db.getRoomById(id) }
   })
 
@@ -766,6 +785,10 @@ export function registerRoutes(app: FastifyInstance, deps: RouteDeps) {
     }
     try {
       db.insertMessage(message)
+      // Sending (here: uploading) is reading — advance the uploader's own
+      // cursor BEFORE the broadcast recomputes previews, so their own file
+      // message never counts against their unread.
+      db.advanceReadState(id, user.id, message.id)
     } catch (err) {
       console.error(`[routes] failed to persist file message in room ${id}:`, err)
     }
@@ -979,6 +1002,9 @@ export function registerRoutes(app: FastifyInstance, deps: RouteDeps) {
       forward: bundle,
     }
     db.insertMessage(message)
+    // Same "sending is reading" rule as the upload handler: the forwarder's
+    // own bundle must not raise their unread count in the TARGET room.
+    db.advanceReadState(targetRoomId, user.id, message.id)
     broadcastMessage?.(targetRoomId, message)
 
     return { message }

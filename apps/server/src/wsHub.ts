@@ -1,7 +1,13 @@
 import type { Server as HttpServer } from 'node:http'
 import { nanoid } from 'nanoid'
 import { WebSocketServer, type RawData, type WebSocket } from 'ws'
-import { AGENT_MENTION, AGENT_SENDER_ID, AGENT_SENDER_NAME, BUTLER_MENTION } from '../../../packages/shared/src/protocol'
+import {
+  AGENT_MENTION,
+  AGENT_SENDER_ID,
+  AGENT_SENDER_NAME,
+  BUTLER_MENTION,
+  RECALL_WINDOW_MS,
+} from '../../../packages/shared/src/protocol'
 import type {
   AgentEvent,
   ChatMessage,
@@ -12,6 +18,7 @@ import type {
   User,
 } from '../../../packages/shared/src/protocol'
 import type { Db } from './db'
+import { removeMessageFromIndex } from './search/index'
 
 interface SocketState {
   user: User | null
@@ -35,6 +42,14 @@ export interface WsHub {
    * A no-op if the user has no live socket right now.
    */
   refreshUserPresence(userId: string): void
+  /**
+   * Sends a `room_upsert` (room + THAT user's meta) to every live connection
+   * authenticated as `userId`. Used when a member is added to a room over REST
+   * (POST /api/rooms/:id/members), so their sidebar gains the row without a
+   * reload. A no-op when the user is offline — GET /api/rooms covers them on
+   * their next load.
+   */
+  sendRoomUpsert(userId: string, roomId: string): void
 }
 
 export interface WsHubDeps {
@@ -232,6 +247,51 @@ export function createWsHub(server: HttpServer, deps: WsHubDeps): WsHub {
     broadcastToRoom(roomId, { type: 'presence', roomId, users: roomPresence(roomId) })
   }
 
+  // --- room-list previews (per-user sidebar state) --------------------------
+  //
+  // `room_preview` is a PER-CONNECTION frame, never a room broadcast: the meta
+  // it carries (unread count, mention flag) is one user's view. It also must
+  // reach members who are NOT currently joined to the room's socket set — the
+  // whole point of the sidebar is telling you about rooms you are not looking
+  // at — so recipients are found by user id across ALL live sockets, not via
+  // connectionsByRoom.
+
+  /** Every live socket authenticated as `userId`, across all rooms. */
+  function socketsOfUser(userId: string): WebSocket[] {
+    const sockets: WebSocket[] = []
+    for (const [ws, state] of states) {
+      if (state.user?.id === userId) sockets.push(ws)
+    }
+    return sockets
+  }
+
+  /** Computes `userId`'s meta for the room once and sends it to all their sockets. */
+  function sendPreviewToUser(roomId: string, userId: string) {
+    const sockets = socketsOfUser(userId)
+    if (sockets.length === 0) return
+    const meta = db.getRoomListMeta(roomId, userId)
+    for (const ws of sockets) send(ws, { type: 'room_preview', roomId, meta })
+  }
+
+  /**
+   * Pushes a fresh `room_preview` to every ONLINE member of the room, each one
+   * computed from that member's own read state. Called whenever the room's
+   * digest or anyone's unread state may have changed: a new message (any
+   * kind), a recall. `mark_read` instead targets just the one user via
+   * sendPreviewToUser.
+   */
+  function pushRoomPreviews(roomId: string) {
+    const room = db.getRoomById(roomId)
+    if (!room) return
+    const members = new Set(room.memberIds)
+    const onlineMemberIds = new Set<string>()
+    for (const state of states.values()) {
+      const id = state.user?.id
+      if (id && members.has(id)) onlineMemberIds.add(id)
+    }
+    for (const userId of onlineMemberIds) sendPreviewToUser(roomId, userId)
+  }
+
   function addToRoom(ws: WebSocket, roomId: string) {
     let set = connectionsByRoom.get(roomId)
     if (!set) {
@@ -280,7 +340,11 @@ export function createWsHub(server: HttpServer, deps: WsHubDeps): WsHub {
         addToRoom(ws, frame.roomId)
         const messages = db.listRecentMessages(frame.roomId, 200)
         const events = db.listAgentEvents(frame.roomId)
-        send(ws, { type: 'room_history', roomId: frame.roomId, messages, events })
+        // Where THIS user had read up to before joining (null = never read):
+        // the client anchors the «以下是新消息» divider on the first message
+        // after it. Read BEFORE any mark_read this visit will send.
+        const lastReadMessageId = db.getLastReadMessageId(frame.roomId, state.user.id)
+        send(ws, { type: 'room_history', roomId: frame.roomId, messages, events, lastReadMessageId })
         // A joiner needs the live task list up front: the event log alone can't
         // say which of the room's agents are still working right now.
         if (listRoomTasks) {
@@ -317,6 +381,15 @@ export function createWsHub(server: HttpServer, deps: WsHubDeps): WsHub {
         // receive its own broadcast.
         addToRoom(ws, frame.roomId)
 
+        // Send receipt: the client's opaque id is echoed on the broadcast so
+        // the sender's optimistic bubble can flip to "sent". Not persisted —
+        // history replay has no pending bubble to match. Length-capped so a
+        // hostile client can't inflate every member's broadcast.
+        const clientMsgId =
+          typeof frame.clientMsgId === 'string' && frame.clientMsgId.length > 0
+            ? frame.clientMsgId.slice(0, 200)
+            : undefined
+
         const message: ChatMessage = {
           id: nanoid(),
           roomId: frame.roomId,
@@ -325,10 +398,18 @@ export function createWsHub(server: HttpServer, deps: WsHubDeps): WsHub {
           senderName: state.user.name,
           text,
           createdAt: Date.now(),
+          ...(clientMsgId ? { clientMsgId } : {}),
           ...(frame.threadId ? { threadId: frame.threadId, taskId: frame.threadId } : {}),
         }
         db.insertMessage(message)
+        // One's own message is read the moment it is sent — advancing the
+        // cursor here (BEFORE previews are computed) is what keeps a user's
+        // own messages from bumping their own unread count. It also folds in
+        // everything earlier in the room, which is exactly WeChat's behavior:
+        // you cannot speak into a conversation you haven't seen.
+        db.advanceReadState(frame.roomId, state.user.id, message.id)
         broadcastToRoom(frame.roomId, { type: 'message', message })
+        pushRoomPreviews(frame.roomId)
 
         // Defensive: agent/butler replies are broadcast directly via
         // broadcastMessage() and never flow back through this handler, so
@@ -452,6 +533,83 @@ export function createWsHub(server: HttpServer, deps: WsHubDeps): WsHub {
         }
         return
       }
+
+      case 'recall_message': {
+        if (!state.user) {
+          send(ws, { type: 'error', error: 'Not authenticated' })
+          return
+        }
+        // Same membership-or-404 opacity as join/send.
+        const room = db.getRoomById(frame.roomId)
+        if (!room || !db.isRoomMember(frame.roomId, state.user.id)) {
+          send(ws, { type: 'error', error: 'Room not found' })
+          return
+        }
+        const message = db.getMessageById(frame.roomId, frame.messageId)
+        if (!message) {
+          send(ws, { type: 'error', error: '消息不存在，无法撤回。' })
+          return
+        }
+        if (message.senderId !== state.user.id) {
+          send(ws, { type: 'error', error: '只能撤回自己发送的消息。' })
+          return
+        }
+        if (message.recalledAt !== undefined) {
+          send(ws, { type: 'error', error: '该消息已经撤回过了。' })
+          return
+        }
+        // Server-authoritative clock, checked against the message's own
+        // createdAt (also server-stamped) — client clock drift can't widen
+        // the window.
+        const recalledAt = Date.now()
+        if (recalledAt - message.createdAt > RECALL_WINDOW_MS) {
+          send(ws, { type: 'error', error: '超过 2 分钟的消息不能撤回了。' })
+          return
+        }
+        if (!db.recallMessage(frame.roomId, frame.messageId, recalledAt)) {
+          // Raced with another tab of the same user; the room already saw it.
+          send(ws, { type: 'error', error: '该消息已经撤回过了。' })
+          return
+        }
+        // The original text must not stay findable through search while the
+        // lazy index refresh catches up. (Recalling a FILE message deliberately
+        // does NOT touch the file itself — the shared folder is the source of
+        // truth for files; only the announcement is withdrawn.)
+        removeMessageFromIndex(db, frame.roomId, frame.messageId)
+        // Whole-room broadcast, recaller included — everyone replaces the
+        // message in place with the system line.
+        broadcastToRoom(frame.roomId, {
+          type: 'message_recalled',
+          roomId: frame.roomId,
+          messageId: frame.messageId,
+          senderId: message.senderId,
+          senderName: message.senderName,
+          recalledAt,
+        })
+        // The sidebar digest may have been this message; unread mentions may
+        // have vanished with it. Recompute per member.
+        pushRoomPreviews(frame.roomId)
+        return
+      }
+
+      case 'mark_read': {
+        if (!state.user) {
+          send(ws, { type: 'error', error: 'Not authenticated' })
+          return
+        }
+        const room = db.getRoomById(frame.roomId)
+        if (!room || !db.isRoomMember(frame.roomId, state.user.id)) {
+          send(ws, { type: 'error', error: 'Room not found' })
+          return
+        }
+        // Forward-only by design; an older-than-cursor or unknown id is a
+        // silent no-op (a slow tab must not rewind a faster one). The fresh
+        // preview is sent regardless so every tab of this user converges,
+        // including the one whose no-op mark_read this was.
+        db.advanceReadState(frame.roomId, state.user.id, frame.messageId)
+        sendPreviewToUser(frame.roomId, state.user.id)
+        return
+      }
     }
   }
 
@@ -493,6 +651,13 @@ export function createWsHub(server: HttpServer, deps: WsHubDeps): WsHub {
     },
     broadcastMessage(roomId, message) {
       broadcastToRoom(roomId, { type: 'message', message })
+      // Every message changes the room's digest and most members' unread
+      // counts. Doing it HERE covers every external message source at once —
+      // agent replies (manager), the room welcome, file-upload messages and
+      // forwards (routes.ts). REST paths that insert AS a user advance that
+      // user's read cursor before calling this, so their own send never counts
+      // against them.
+      pushRoomPreviews(roomId)
     },
     broadcastTaskUpdate(task) {
       broadcastToRoom(task.roomId, { type: 'task_update', task })
@@ -510,6 +675,18 @@ export function createWsHub(server: HttpServer, deps: WsHubDeps): WsHub {
         for (const roomId of state.rooms) roomsToRefresh.add(roomId)
       }
       for (const roomId of roomsToRefresh) broadcastPresence(roomId)
+    },
+    sendRoomUpsert(userId, roomId) {
+      const room = db.getRoomById(roomId)
+      if (!room || !db.isRoomMember(roomId, userId)) return
+      const sockets = socketsOfUser(userId)
+      if (sockets.length === 0) return
+      // getRoomById's return carries the internal sessionId — strip it; the
+      // frame must carry exactly Room + this user's meta.
+      const { sessionId: _sessionId, ...publicRoom } = room
+      const meta = db.getRoomListMeta(roomId, userId)
+      const frame: ServerFrame = { type: 'room_upsert', room: { ...publicRoom, ...meta } }
+      for (const ws of sockets) send(ws, frame)
     },
   }
 }

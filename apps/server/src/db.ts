@@ -10,6 +10,8 @@ import type {
   MessageKind,
   ProviderKind,
   Room,
+  RoomLastMessage,
+  RoomListMeta,
   SubscriptionRuntime,
   User,
   WireProtocol,
@@ -128,6 +130,23 @@ export function openDb(dbPath: string) {
       PRIMARY KEY (room_id, user_id)
     );
 
+    -- Message-anchored read cursor, one row per (user, room): "I have read up
+    -- to and including this message". This is what the room-list unread count,
+    -- the «以下是新消息» divider and room_history.lastReadMessageId all derive
+    -- from. A missing row means "never read" (everything is unread). Distinct
+    -- from the older room_reads table above, which is timestamp-based and kept
+    -- for the legacy /api/unread + /api/rooms/:id/read endpoints; new code
+    -- (mark_read frame, room_preview, GET /api/rooms meta) uses THIS table.
+    -- Ordering comparisons use messages.rowid (insertion order), never string
+    -- comparison of ids.
+    CREATE TABLE IF NOT EXISTS read_state (
+      user_id TEXT NOT NULL,
+      room_id TEXT NOT NULL,
+      last_read_message_id TEXT NOT NULL,
+      updated_at INTEGER NOT NULL,
+      PRIMARY KEY (user_id, room_id)
+    );
+
     -- One-shot registration tickets. A code is consumed by the UPDATE in
     -- consumeInviteCode(), whose WHERE clause is what makes "one time only"
     -- true even under concurrent redemption.
@@ -189,6 +208,14 @@ export function openDb(dbPath: string) {
   // forward by the upload endpoint in routes.ts, which now creates a real
   // message for every human upload instead of only emitting `file_uploaded`.
   ensureColumn('messages', 'file_json', 'TEXT')
+  // Recall (撤回): a non-null value marks the message as recalled at that
+  // time. The ORIGINAL text/file/forward stay in the row for audit, but
+  // messageRowToChatMessage() below blanks them on the way out — no
+  // serialization path ever returns the original content of a recalled
+  // message. NULL on every pre-existing row = not recalled, so old rows read
+  // back exactly as before. Migration verified against a copy of the real dev
+  // db (2026-08-16) before landing here.
+  ensureColumn('messages', 'recalled_at', 'INTEGER')
 
   // Real accounts. Added as nullable columns so every pre-existing user row
   // survives the upgrade untouched: a legacy user simply has no credential and
@@ -422,9 +449,20 @@ export function openDb(dbPath: string) {
   )
   const listRecentMessagesStmt = sqlite.prepare(
     `SELECT * FROM (
-       SELECT id, room_id, kind, sender_id, sender_name, text, task_id, thread_id, forward_json, file_json, created_at
+       SELECT id, room_id, kind, sender_id, sender_name, text, task_id, thread_id, forward_json, file_json, recalled_at, created_at
        FROM messages WHERE room_id = ? ORDER BY created_at DESC LIMIT ?
      ) ORDER BY created_at ASC`
+  )
+  const getMessageByIdStmt = sqlite.prepare(
+    `SELECT id, room_id, kind, sender_id, sender_name, text, task_id, thread_id, forward_json, file_json, recalled_at, created_at
+     FROM messages WHERE room_id = ? AND id = ?`
+  )
+  // The WHERE clause is the whole recall policy at the storage layer: only a
+  // not-yet-recalled row can be recalled, so a double recall is a no-op the
+  // caller can detect via changes === 0. Sender/window checks live in the
+  // caller (wsHub) — they need the row anyway to report precise errors.
+  const recallMessageStmt = sqlite.prepare(
+    `UPDATE messages SET recalled_at = ? WHERE id = ? AND room_id = ? AND recalled_at IS NULL`
   )
   /**
    * Bulk-fetch by primary key, scoped to a room. Built with a dynamic `IN (...)`
@@ -435,7 +473,7 @@ export function openDb(dbPath: string) {
   function getMessagesByIdsStmt(count: number) {
     const placeholders = Array(count).fill('?').join(', ')
     return sqlite.prepare(
-      `SELECT id, room_id, kind, sender_id, sender_name, text, task_id, thread_id, forward_json, file_json, created_at
+      `SELECT id, room_id, kind, sender_id, sender_name, text, task_id, thread_id, forward_json, file_json, recalled_at, created_at
        FROM messages WHERE room_id = ? AND id IN (${placeholders})`
     )
   }
@@ -478,6 +516,48 @@ export function openDb(dbPath: string) {
     LEFT JOIN room_reads rr ON rr.room_id = rm.room_id AND rr.user_id = rm.user_id
     WHERE rm.user_id = @userId
   `)
+
+  // --- read_state (message-anchored read cursor) + room-list meta ----------
+  // The DO UPDATE ... WHERE clause is what makes the cursor forward-only:
+  // ordering is by messages.rowid (insertion order — ids are opaque and
+  // created_at can tie), and a candidate that does not strictly advance the
+  // cursor leaves the row untouched (changes === 0).
+  const advanceReadStateStmt = sqlite.prepare(
+    `INSERT INTO read_state (user_id, room_id, last_read_message_id, updated_at)
+     VALUES (@userId, @roomId, @messageId, @updatedAt)
+     ON CONFLICT(user_id, room_id) DO UPDATE SET
+       last_read_message_id = excluded.last_read_message_id,
+       updated_at = excluded.updated_at
+     WHERE (SELECT m.rowid FROM messages m WHERE m.id = excluded.last_read_message_id AND m.room_id = excluded.room_id)
+           > COALESCE((SELECT m2.rowid FROM messages m2 WHERE m2.id = read_state.last_read_message_id AND m2.room_id = read_state.room_id), 0)`
+  )
+  const getReadStateStmt = sqlite.prepare(
+    `SELECT last_read_message_id FROM read_state WHERE user_id = ? AND room_id = ?`
+  )
+  const messageRowidStmt = sqlite.prepare(`SELECT rowid FROM messages WHERE id = ? AND room_id = ?`)
+  // Everything after the cursor counts as unread — agent and system messages
+  // included. Own messages don't inflate the count because every path that
+  // inserts a message AS a user also advances that user's cursor to it.
+  const unreadCountStmt = sqlite.prepare(
+    `SELECT COUNT(*) AS n FROM messages
+     WHERE room_id = @roomId
+       AND rowid > COALESCE((SELECT rowid FROM messages WHERE id = @lastReadId AND room_id = @roomId), 0)`
+  )
+  // Recalled messages are excluded: their content is gone, so they can no
+  // longer summon anyone. The empty-needle guard mirrors getUnreadCountsStmt.
+  const unreadMentionStmt = sqlite.prepare(
+    `SELECT 1 AS x FROM messages
+     WHERE room_id = @roomId
+       AND rowid > COALESCE((SELECT rowid FROM messages WHERE id = @lastReadId AND room_id = @roomId), 0)
+       AND recalled_at IS NULL
+       AND @needle != ''
+       AND text LIKE '%' || @needle || '%'
+     LIMIT 1`
+  )
+  const lastMessageStmt = sqlite.prepare(
+    `SELECT id, room_id, kind, sender_id, sender_name, text, task_id, thread_id, forward_json, file_json, recalled_at, created_at
+     FROM messages WHERE room_id = ? ORDER BY rowid DESC LIMIT 1`
+  )
 
   type UserRow = { id: string; name: string; avatar: string | null }
   type AccountRow = {
@@ -530,6 +610,7 @@ export function openDb(dbPath: string) {
     thread_id: string | null
     forward_json: string | null
     file_json: string | null
+    recalled_at: number | null
     created_at: number
   }
 
@@ -544,6 +625,15 @@ export function openDb(dbPath: string) {
       createdAt: row.created_at,
       taskId: row.task_id ?? undefined,
       threadId: row.thread_id ?? undefined,
+    }
+    // Recalled: the row stays in the timeline at its place, but the content is
+    // gone from EVERY serialization exit (this function is the single row ->
+    // ChatMessage conversion, so history, REST reads, and forward sources are
+    // all covered at once). The original stays in the DB for audit only.
+    if (row.recalled_at !== null && row.recalled_at !== undefined) {
+      message.text = ''
+      message.recalledAt = row.recalled_at
+      return message
     }
     if (row.forward_json) {
       try {
@@ -563,6 +653,33 @@ export function openDb(dbPath: string) {
       }
     }
     return message
+  }
+
+  /**
+   * One-line room-list digest of a message row, prepared server-side per the
+   * RoomLastMessage contract: file -> «[文件] 名称», forward -> bundle title,
+   * recalled -> «撤回了一条消息» (client prefixes the sender name), plain ->
+   * raw text (client truncates).
+   */
+  function lastMessageDigest(row: MessageRow): string {
+    if (row.recalled_at !== null && row.recalled_at !== undefined) return '撤回了一条消息'
+    if (row.file_json) {
+      try {
+        const file = JSON.parse(row.file_json) as MessageFile
+        if (file && typeof file.name === 'string') return `[文件] ${file.name}`
+      } catch {
+        // fall through to text
+      }
+    }
+    if (row.forward_json) {
+      try {
+        const bundle = JSON.parse(row.forward_json) as ForwardBundle
+        if (bundle && typeof bundle.title === 'string') return bundle.title
+      } catch {
+        // fall through to text
+      }
+    }
+    return row.text
   }
 
   function accountRowToRecord(row: AccountRow): AccountRecord {
@@ -1020,6 +1137,82 @@ export function openDb(dbPath: string) {
         mentionedCount: number
       }[]
       return rows.map((r) => ({ roomId: r.roomId, unread: r.unread, mentioned: r.mentionedCount > 0 }))
+    },
+
+    // --- recall / message-anchored read state / room-list meta -------------
+
+    /** One message, scoped to a room, sanitized (a recalled message reads back with no content). */
+    getMessageById(roomId: string, messageId: string): ChatMessage | null {
+      const row = getMessageByIdStmt.get(roomId, messageId) as MessageRow | undefined
+      return row ? messageRowToChatMessage(row) : null
+    },
+
+    /**
+     * Marks a message recalled. Returns false when it does not exist in this
+     * room or was already recalled. Policy checks (own message, recall window)
+     * are the caller's job — this is just the storage flip.
+     */
+    recallMessage(roomId: string, messageId: string, at: number = Date.now()): boolean {
+      return recallMessageStmt.run(at, messageId, roomId).changes > 0
+    },
+
+    /**
+     * Advances `userId`'s message-anchored read cursor for `roomId` to
+     * `messageId`. FORWARD-ONLY, compared by messages.rowid (insertion order),
+     * never by id string. Returns false when the message is unknown to the
+     * room or the cursor would not strictly advance — both are harmless
+     * no-ops, not errors.
+     */
+    advanceReadState(roomId: string, userId: string, messageId: string): boolean {
+      const exists = messageRowidStmt.get(messageId, roomId)
+      if (!exists) return false
+      return (
+        advanceReadStateStmt.run({ userId, roomId, messageId, updatedAt: Date.now() }).changes > 0
+      )
+    },
+
+    /** The message id `userId` has read up to in `roomId`, or null = never read. */
+    getLastReadMessageId(roomId: string, userId: string): string | null {
+      const row = getReadStateStmt.get(userId, roomId) as
+        | { last_read_message_id: string }
+        | undefined
+      return row?.last_read_message_id ?? null
+    },
+
+    /**
+     * This user's room-list view of one room: latest-message digest, unread
+     * count (capped at 99 per protocol), and whether any unread message
+     * @-mentions them. Strictly per-user — never broadcast the result.
+     */
+    getRoomListMeta(roomId: string, userId: string): RoomListMeta {
+      const lastReadId =
+        (getReadStateStmt.get(userId, roomId) as { last_read_message_id: string } | undefined)
+          ?.last_read_message_id ?? null
+      const unread = (unreadCountStmt.get({ roomId, lastReadId }) as { n: number }).n
+      const user = getUserByIdStmt.get(userId) as UserRow | undefined
+      // The needle includes the '@': the badge is about being summoned, not
+      // about any passing use of the name. LIKE is ASCII-case-insensitive,
+      // matching the existing case-insensitive mention convention (CJK names
+      // have no case).
+      const needle = user?.name ? `@${user.name}` : ''
+      const mentioned =
+        unreadMentionStmt.get({ roomId, lastReadId, needle }) !== undefined
+      const meta: RoomListMeta = {
+        unreadCount: Math.min(unread, 99),
+        unreadMention: mentioned,
+      }
+      const lastRow = lastMessageStmt.get(roomId) as MessageRow | undefined
+      if (lastRow) {
+        const lastMessage: RoomLastMessage = {
+          senderId: lastRow.sender_id,
+          senderName: lastRow.sender_name,
+          kind: lastRow.kind,
+          text: lastMessageDigest(lastRow),
+          createdAt: lastRow.created_at,
+        }
+        meta.lastMessage = lastMessage
+      }
+      return meta
     },
 
     // --- providers --------------------------------------------------------
