@@ -448,6 +448,8 @@ export type ServerFrame =
    * (client checks `lastMessage` + `unreadMention` transition).
    */
   | { type: 'room_preview'; roomId: string; meta: RoomListMeta }
+  /** A new site-wide announcement went live (owner-posted). */
+  | { type: 'announcement'; announcement: Announcement }
   | { type: 'error'; error: string }
 
 // --- REST endpoints (JSON unless noted). Auth: `Authorization: Bearer <token>` from /api/join. ---
@@ -719,6 +721,74 @@ export interface RoomMemoryEntry {
   summary: string
   createdAt: number
 }
+
+// ===========================================================================
+// Announcements & client version policy (总控面板 → 用户端, 2026-08-16)
+// ===========================================================================
+//
+// Both are written ONLY through the owner API (below) — the product's own
+// admins cannot post announcements or change version gates; that is the
+// server owner's (总控) prerogative.
+
+/** A site-wide banner shown to every signed-in user until it expires. */
+export interface Announcement {
+  id: string
+  text: string
+  /** 'info' renders neutral; 'warning' renders in the orange semantic. */
+  level: 'info' | 'warning'
+  createdAt: number
+  /** Epoch ms; null/absent = until deleted. */
+  expiresAt?: number | null
+}
+// GET /api/announcements            -> { announcements: Announcement[] }  (active only, any authed user)
+// Clients render the newest active one as a dismissible banner; dismissal is
+// per-browser (localStorage by id), not server state.
+
+export type ClientPlatform = 'web' | 'ios' | 'macos'
+
+/**
+ * Per-platform version gates. Versions are semver strings compared
+ * numerically per segment. A client whose version < minVersions[platform]
+ * must block usage behind an update prompt (web/PWA: a refresh prompt —
+ * its "update" is just reloading; native shells: link to their channel).
+ */
+export interface ClientVersionPolicy {
+  minVersions: Record<ClientPlatform, string>
+  latestVersions: Record<ClientPlatform, string>
+  /** Release notes shown in the update prompt, plain text. */
+  notes?: string
+  updatedAt: number
+}
+// GET /api/version-policy           -> { policy: ClientVersionPolicy }  (any authed user)
+// The web client's own version is injected at build time; it self-compares.
+
+// ===========================================================================
+// Owner API — 总控面板专用（服务器拥有者，不是产品内管理员）
+// ===========================================================================
+//
+// Auth: header `X-Owner-Key: <CREWMIND_OWNER_KEY>` where the key lives in the
+// server's .env (generated at deploy time by the console). This is a machine
+// credential for the locally-running console, NOT a user account: requests
+// should additionally be refused unless they arrive from loopback. Owner
+// endpoints WRAP existing services (password reset, invites, backups) so
+// there is exactly one write-path per operation.
+//
+// GET    /api/owner/users                       -> { users: [{ id, name, isAdmin, hasPassword, lastSeenAt?, roomCount }] }
+// POST   /api/owner/users/:id/reset-password  { newPassword? } -> { ok, temporaryPassword? }
+// DELETE /api/owner/users/:id                   -> { ok: true }   (same semantics as admin member removal)
+// GET    /api/owner/invites                     -> { invites: Invite[] }
+// POST   /api/owner/invites                     -> { code, expiresAt }
+// GET    /api/owner/version-policy              -> { policy }
+// PUT    /api/owner/version-policy   { minVersions?, latestVersions?, notes? } -> { policy }
+// GET    /api/owner/announcements               -> { announcements }  (including expired)
+// POST   /api/owner/announcements    { text, level?, expiresAt? } -> { announcement }
+// DELETE /api/owner/announcements/:id           -> { ok: true }
+// GET    /api/owner/health                      -> { server, dbSizeBytes, workspacesSizeBytes, diskFreeBytes, containers?: [{name,running}] }
+// GET    /api/owner/usage?since=&until=         -> { summary: UsageSummary }   (server-wide)
+// GET    /api/owner/backups                     -> { backups }
+// POST   /api/owner/backups                     -> { backup }
+// POST   /api/owner/backups/:id/restore         -> { ok }
+// GET    /api/owner/backups/:id/download        -> bytes
 
 // ===========================================================================
 // Usage accounting & budgets
