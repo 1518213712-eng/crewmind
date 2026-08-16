@@ -1,0 +1,14 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Capability for the main window — the only window this shell ever creates, always pointed at a Crewmind server the deployer configured (dev: localhost:5173, prod: crewmind.config.json's prodUrl). It needs IPC access even though that content is \"remote\" (not bundled) so the injected title-watcher script can call back into Rust for the Dock badge and native notifications.",
+  "windows": ["main"],
+  "remote": {
+    "urls": ["http://localhost:5173/*", "http://localhost:8787/*", "https://*/*", "http://*/*"]
+  },
+  "permissions": [
+    "core:default",
+    "opener:default",
+    "notification:default"
+  ]
+}

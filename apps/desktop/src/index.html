@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Crewmind</title>
+    <style>
+      html, body { height: 100%; margin: 0; }
+      body {
+        display: flex; align-items: center; justify-content: center;
+        background: #131118; color: #f1efec;
+        font-family: -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif;
+      }
+    </style>
+  </head>
+  <body>
+    <!--
+      这个页面不是正常路径会看到的东西：主窗口在 Rust 侧 setup() 里直接用
+      WebviewUrl::External 指向服务器地址（开发 http://localhost:5173，
+      生产读 crewmind.config.json 的 prodUrl），从不加载这份本地文件。
+      留着它只是给 Tauri 的 frontendDist 一个合法目录，以及在服务器地址
+      完全打不开、External URL 解析失败之类的极端情况下有个东西可看，
+      而不是白屏。
+    -->
+    <p>Crewmind desktop shell — this placeholder should not normally be visible.</p>
+  </body>
+</html>

@@ -1,0 +1,4 @@
+{
+  "_comment": "生产构建（release build）加载的 Crewmind 服务器地址。开发模式（cargo tauri dev / npm run dev:desktop）永远直接连 http://localhost:5173，不读这个文件。默认值 http://localhost:5173 只对『桌面壳和 Crewmind 服务跑在同一台机器』这种最简单的部署有效（deploy/console.mjs 的生产模式默认也是把 vite preview 摆在 5173，见 deploy/lib/runtime.mjs 的 webPort 默认值）。部署到别的机器 / 用域名或 cloudflared 隧道对外之后，把下面的 prodUrl 改成那个公网地址（例如 https://crewmind.example.com），然后重新执行一次 `npm run build:desktop` 打包。不改的话，打出来的 .app 在别的机器上会白屏（连不上本机不存在的 5173）。",
+  "prodUrl": "http://localhost:5173"
+}

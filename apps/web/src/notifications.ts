@@ -7,11 +7,21 @@
 //     pause/resume countdown math. Both are plain functions (no DOM, no
 //     React, no CSS imports) so they can be unit-tested with a bare `tsx`
 //     run instead of a full browser/component harness.
+//
+// Desktop shell branch (apps/desktop, see native.ts's header for why): when
+// running inside the Tauri shell, permission requests and notifications also
+// go through native.ts's bridge into the shell's own native command, in
+// *addition* to the plain Web Notification API path below. Both are
+// fire-and-forget, so this can't double-prompt the user, and worst case is a
+// harmless double banner rather than a silently missed one.
+
+import { isTauri, tauriEnsurePermission, tauriNotify } from './native'
 
 let permissionRequested = false
 
 /** Requests Notification permission once. Silent no-op after a decline (never re-prompts) or in environments without the API. */
 export function ensurePermission(): void {
+  if (isTauri()) tauriEnsurePermission()
   if (typeof Notification === 'undefined') return
   if (Notification.permission !== 'default') return
   if (permissionRequested) return
@@ -30,6 +40,11 @@ export interface NotifyOptions {
 
 /** Fires a browser notification if permission was already granted. Never prompts (see `ensurePermission`). */
 export function notify(opts: NotifyOptions): void {
+  // No permission gate here (unlike the Notification branch below): the
+  // native command does its own OS-level permission handling on the Rust
+  // side, and firing it is a harmless no-op outside the desktop shell.
+  if (isTauri()) tauriNotify(opts.title, opts.body)
+
   if (typeof Notification === 'undefined') return
   if (Notification.permission !== 'granted') return
   try {
