@@ -1,0 +1,911 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Crewmind v5 样板页 —— 干净的 AI 工作台</title>
+<style>
+  /* ==========================================================================
+   * Crewmind v5 草稿令牌（内联，方便本页独立双击打开预览）
+   * 取值来源见 design/tokens-v5-draft.css，本页只取用得上的一部分。
+   * ========================================================================== */
+  :root,
+  html[data-theme='light'] {
+    color-scheme: light;
+    --page: #fafafb;
+    --canvas: #f1f2f3;
+    --surface: #ffffff;
+    --inset: #f7f8f9;
+    --hover: #f4f5f6;
+    --hover-2: #e7e9eb;
+    --ink: #1f2124;
+    --ink-2: #62656b;
+    --ink-3: #9a9da3;
+    --line: #ecedef;
+    --line-strong: #e0e2e5;
+    --field: #f2f2f3;
+    --accent: #0285ff;
+    --accent-ink: #0170dd;
+    --accent-tint: #e9f3ff;
+    --green: #189a4d;
+    --green-tint: #e8f5ed;
+    --orange: #ef720c;
+    --orange-tint: #fdf1e5;
+    --red: #e3474c;
+    --red-tint: #fcecec;
+    --tooltip-surface: #1f2124;
+    --tooltip-ink: #fafafb;
+    --shadow-hairline: 0 0 0 1px var(--line);
+    --shadow-btn: 0 0 0 1px var(--line), 0 1px 2px rgba(16, 24, 40, 0.04);
+    --shadow-card: 0 0 0 1px var(--line), 0 1px 3px rgba(16, 24, 40, 0.04);
+    --shadow-raised: 0 0 0 1px var(--line-strong), 0 4px 12px rgba(16, 24, 40, 0.08);
+    --shadow-overlay: 0 0 0 1px var(--line-strong), 0 12px 32px rgba(16, 24, 40, 0.14);
+    --shadow-inset-field: inset 0 1px 2px rgba(16, 24, 40, 0.04);
+    --page-body-bg: var(--canvas);
+  }
+
+  html[data-theme='dark'] {
+    color-scheme: dark;
+    --page: #17181a;
+    --canvas: #1c1d1f;
+    --surface: #232427;
+    --inset: #1f2022;
+    --hover: #2a2b2e;
+    --hover-2: #313236;
+    --ink: #f2f3f4;
+    --ink-2: #a5a8ad;
+    --ink-3: #6c6f75;
+    --line: #2e3033;
+    --line-strong: #3a3c40;
+    --field: #2b2c2f;
+    --accent: #3d9aff;
+    --accent-ink: #7ec0ff;
+    --accent-tint: #3d9aff29;
+    --green: #3dbb72;
+    --green-tint: rgba(61, 187, 114, 0.16);
+    --orange: #f68f3c;
+    --orange-tint: rgba(246, 143, 60, 0.16);
+    --red: #ee5c61;
+    --red-tint: rgba(238, 92, 97, 0.16);
+    --tooltip-surface: #f2f3f4;
+    --tooltip-ink: #17181a;
+    --shadow-hairline: 0 0 0 1px var(--line);
+    --shadow-btn: 0 0 0 1px var(--line), 0 1px 2px rgba(0, 0, 0, 0.24);
+    --shadow-card: 0 0 0 1px var(--line), 0 1px 3px rgba(0, 0, 0, 0.28);
+    --shadow-raised: 0 0 0 1px var(--line-strong), 0 4px 14px rgba(0, 0, 0, 0.36);
+    --shadow-overlay: 0 0 0 1px var(--line-strong), 0 14px 36px rgba(0, 0, 0, 0.46);
+    --shadow-inset-field: inset 0 1px 2px rgba(0, 0, 0, 0.3);
+    --page-body-bg: var(--page);
+  }
+
+  * { box-sizing: border-box; }
+
+  body {
+    margin: 0;
+    background: var(--page-body-bg);
+    color: var(--ink);
+    font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', 'PingFang SC',
+      'Hiragino Sans GB', 'Microsoft YaHei', Arial, sans-serif;
+    font-size: 14px;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+    transition: background-color 150ms ease, color 150ms ease;
+  }
+
+  .mono {
+    font-family: 'JetBrains Mono', 'SF Mono', Menlo, Consolas, 'Courier New', monospace;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* ---------- 顶部说明条 + 主题切换 ---------- */
+  .page-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    max-width: 1180px;
+    margin: 0 auto;
+    padding: 28px 24px 8px;
+  }
+  .page-head h1 {
+    font-size: 16px;
+    font-weight: 600;
+    margin: 0 0 2px;
+  }
+  .page-head p {
+    margin: 0;
+    font-size: 12.5px;
+    color: var(--ink-3);
+  }
+  .theme-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 3px;
+    border-radius: 999px;
+    background: var(--surface);
+    box-shadow: var(--shadow-btn);
+  }
+  .theme-toggle button {
+    appearance: none;
+    border: none;
+    background: transparent;
+    color: var(--ink-3);
+    font-size: 12.5px;
+    font-weight: 500;
+    font-family: inherit;
+    padding: 6px 12px;
+    border-radius: 999px;
+    cursor: pointer;
+    transition: background-color 120ms ease, color 120ms ease;
+  }
+  .theme-toggle button.active {
+    background: var(--ink);
+    color: var(--page);
+  }
+  .theme-toggle button:not(.active):hover {
+    background: var(--hover);
+    color: var(--ink-2);
+  }
+
+  /* ---------- 网格布局 ---------- */
+  .swatch-grid {
+    max-width: 1180px;
+    margin: 0 auto;
+    padding: 16px 24px 64px;
+    display: grid;
+    grid-template-columns: 240px 1fr;
+    grid-template-rows: auto auto;
+    gap: 20px;
+  }
+  .block-label {
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--ink-3);
+    margin: 0 0 8px 2px;
+  }
+  .block {
+    display: flex;
+    flex-direction: column;
+  }
+  .block.sidebar-block { grid-row: 1 / 3; }
+  .block.chat-block { grid-column: 2; grid-row: 1; }
+  .block.bottom-row {
+    grid-column: 2;
+    grid-row: 2;
+    display: grid;
+    grid-template-columns: 1fr 1.3fr;
+    gap: 20px;
+  }
+
+  @media (max-width: 860px) {
+    .swatch-grid { grid-template-columns: 1fr; }
+    .block.sidebar-block { grid-row: auto; }
+    .block.chat-block { grid-column: 1; grid-row: auto; }
+    .block.bottom-row { grid-column: 1; grid-row: auto; grid-template-columns: 1fr; }
+  }
+
+  /* ============================================================
+   * 1. 侧栏 —— 照 Sidebar Nav
+   * ============================================================ */
+  .sidebar {
+    width: 100%;
+    border-radius: 14px;
+    background: var(--surface);
+    box-shadow: var(--shadow-raised);
+    padding: 8px;
+  }
+  .sidebar-workspace {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    padding: 6px;
+    border-radius: 6px;
+    background: transparent;
+    border: none;
+    cursor: pointer;
+    text-align: left;
+    font-family: inherit;
+    margin-bottom: 8px;
+    transition: background-color 100ms ease;
+  }
+  .sidebar-workspace:hover { background: var(--hover); }
+  .sidebar-workspace-mark {
+    width: 32px;
+    height: 32px;
+    flex-shrink: 0;
+    border-radius: 8px;
+    background: var(--ink);
+    color: var(--page);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 13px;
+    font-weight: 600;
+  }
+  .sidebar-workspace-text { min-width: 0; flex: 1; }
+  .sidebar-workspace-name {
+    display: block;
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--ink);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .sidebar-workspace-sub {
+    display: block;
+    font-size: 11px;
+    color: var(--ink-3);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .sidebar-search {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 32px;
+    padding: 0 10px;
+    border-radius: 6px;
+    background: var(--inset);
+    box-shadow: var(--shadow-hairline);
+    margin-bottom: 4px;
+  }
+  .sidebar-search svg { flex-shrink: 0; color: var(--ink-3); }
+  .sidebar-search input {
+    flex: 1;
+    min-width: 0;
+    border: none;
+    background: transparent;
+    outline: none;
+    font-size: 12.5px;
+    font-family: inherit;
+    color: var(--ink);
+  }
+  .sidebar-search input::placeholder { color: var(--ink-3); }
+  .sidebar-search kbd {
+    flex-shrink: 0;
+    width: 18px;
+    height: 18px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 5px;
+    background: var(--surface);
+    box-shadow: var(--shadow-hairline);
+    font-size: 10px;
+    color: var(--ink-3);
+    font-family: inherit;
+  }
+  .sidebar-new-task {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    border: none;
+    background: transparent;
+    cursor: pointer;
+    font-family: inherit;
+    padding: 7px 8px;
+    border-radius: 6px;
+    color: var(--accent);
+    font-size: 13px;
+    font-weight: 500;
+    margin-bottom: 10px;
+    transition: background-color 100ms ease;
+  }
+  .sidebar-new-task:hover { background: var(--accent-tint); }
+  .sidebar-new-task .plus {
+    margin-left: auto;
+    width: 16px;
+    height: 16px;
+    border-radius: 999px;
+    background: var(--accent);
+    color: #fff;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+  .sidebar-section {
+    font-size: 10.5px;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--ink-3);
+    padding: 8px 8px 4px;
+  }
+  .sidebar-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    border: none;
+    background: transparent;
+    cursor: pointer;
+    font-family: inherit;
+    padding: 7px 8px;
+    border-radius: 7px;
+    color: var(--ink-2);
+    font-size: 13px;
+    text-align: left;
+    transition: background-color 100ms ease, color 100ms ease;
+  }
+  .sidebar-item:hover { background: var(--hover); }
+  .sidebar-item.active { background: var(--hover-2); color: var(--ink); font-weight: 500; }
+  .sidebar-item svg { flex-shrink: 0; color: var(--ink-3); }
+  .sidebar-item.active svg { color: var(--ink); }
+  .sidebar-item-label { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sidebar-count {
+    flex-shrink: 0;
+    min-width: 18px;
+    height: 18px;
+    padding: 0 5px;
+    border-radius: 999px;
+    background: var(--accent-tint);
+    color: var(--accent-ink);
+    font-size: 10.5px;
+    font-weight: 600;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .sidebar-item.active .sidebar-count { background: var(--surface); color: var(--ink-2); box-shadow: var(--shadow-hairline); }
+
+  /* ============================================================
+   * 2. 聊天区 + composer —— 照 Chat + Prompt Bar
+   * ============================================================ */
+  .chat-card {
+    display: flex;
+    flex-direction: column;
+    height: 420px;
+    border-radius: 14px;
+    background: var(--surface);
+    box-shadow: var(--shadow-card);
+    overflow: hidden;
+  }
+  .chat-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--line);
+  }
+  .chat-header-title { display: flex; align-items: baseline; gap: 8px; }
+  .chat-header-title strong { font-size: 14px; font-weight: 600; }
+  .chat-header-title span { font-size: 12px; color: var(--ink-3); }
+  .chat-header-actions { display: flex; align-items: center; gap: 2px; }
+  .icon-btn {
+    width: 26px;
+    height: 26px;
+    border: none;
+    background: transparent;
+    border-radius: 6px;
+    color: var(--ink-3);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: background-color 100ms ease, color 100ms ease;
+  }
+  .icon-btn:hover { background: var(--hover); color: var(--ink-2); }
+
+  .chat-body {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 16px 16px 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+  .msg-row { display: flex; gap: 10px; align-items: flex-start; }
+  .msg-row.from-user { justify-content: flex-end; }
+  .avatar {
+    width: 28px;
+    height: 28px;
+    border-radius: 999px;
+    background: var(--accent-tint);
+    color: var(--accent-ink);
+    font-size: 12px;
+    font-weight: 600;
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .msg-agent { max-width: 78%; }
+  .msg-agent-name {
+    font-size: 12.5px;
+    font-weight: 500;
+    color: var(--ink);
+    margin-bottom: 3px;
+  }
+  .msg-agent-name .role {
+    font-weight: 400;
+    color: var(--ink-3);
+    margin-left: 4px;
+  }
+  .msg-agent-body {
+    font-size: 13px;
+    line-height: 1.6;
+    color: var(--ink);
+  }
+  .msg-source-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 18px;
+    padding: 0 6px;
+    margin: 0 2px;
+    border-radius: 5px;
+    background: var(--inset);
+    box-shadow: var(--shadow-hairline);
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10.5px;
+    color: var(--ink-2);
+    vertical-align: middle;
+    text-decoration: none;
+  }
+  .msg-source-dot { width: 6px; height: 6px; border-radius: 999px; background: var(--orange); flex-shrink: 0; }
+  .msg-task-stamp {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    font-size: 11px;
+    color: var(--ink-3);
+    margin-left: 6px;
+    cursor: pointer;
+  }
+  .msg-task-stamp:hover { color: var(--accent-ink); }
+
+  .msg-user-bubble {
+    max-width: 72%;
+    background: var(--field);
+    color: var(--ink);
+    padding: 8px 12px;
+    border-radius: 14px;
+    font-size: 13px;
+    line-height: 1.5;
+  }
+
+  .chat-sysline {
+    text-align: center;
+    font-size: 11.5px;
+    color: var(--ink-3);
+    margin: 4px 0;
+  }
+
+  .composer-wrap { padding: 10px; border-top: 1px solid var(--line); }
+  .composer {
+    display: flex;
+    align-items: flex-end;
+    gap: 8px;
+    padding: 8px 8px 8px 12px;
+    border-radius: 14px;
+    background: var(--inset);
+    box-shadow: var(--shadow-inset-field), var(--shadow-hairline);
+  }
+  .composer input {
+    flex: 1;
+    min-width: 0;
+    border: none;
+    background: transparent;
+    outline: none;
+    font-family: inherit;
+    font-size: 13px;
+    color: var(--ink);
+    padding: 6px 0;
+  }
+  .composer input::placeholder { color: var(--ink-3); }
+  .composer-send {
+    width: 30px;
+    height: 30px;
+    flex-shrink: 0;
+    border: none;
+    border-radius: 999px;
+    background: var(--ink);
+    color: var(--page);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: transform 120ms ease, background-color 120ms ease;
+  }
+  .composer-send:active { transform: scale(0.94); }
+  .composer-hint {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 4px 0;
+    font-size: 11px;
+    color: var(--ink-3);
+  }
+
+  /* ============================================================
+   * 3. 任务卡 —— 照 Tool Chips / Task Rows
+   * ============================================================ */
+  .task-card {
+    border-radius: 14px;
+    background: var(--surface);
+    box-shadow: var(--shadow-card);
+    padding: 14px;
+  }
+  .task-card-head {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .task-spinner {
+    width: 22px;
+    height: 22px;
+    border-radius: 999px;
+    border: 2px solid var(--line);
+    border-top-color: var(--accent);
+    flex-shrink: 0;
+    animation: spin 1s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .task-card-title { font-size: 13.5px; font-weight: 500; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .task-card-owner { font-size: 12px; color: var(--ink-3); flex-shrink: 0; }
+  .task-status-pill {
+    flex-shrink: 0;
+    height: 20px;
+    padding: 0 8px;
+    border-radius: 999px;
+    background: var(--accent-tint);
+    color: var(--accent-ink);
+    font-size: 11px;
+    font-weight: 500;
+    display: flex;
+    align-items: center;
+  }
+  .task-chip-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 12px;
+    padding-left: 32px;
+  }
+  .task-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 22px;
+    padding: 0 8px;
+    border-radius: 8px;
+    background: var(--hover-2);
+    box-shadow: var(--shadow-hairline);
+    font-size: 11.5px;
+    color: var(--ink-2);
+  }
+  .task-chip.mono { font-family: 'JetBrains Mono', monospace; }
+  .task-chip .done { color: var(--green); }
+  .task-substeps {
+    margin-top: 10px;
+    padding-left: 32px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .task-substep {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 12px;
+  }
+  .task-substep-label { color: var(--ink-2); }
+  .task-substep-meta { font-family: 'JetBrains Mono', monospace; color: var(--ink-3); font-size: 11px; }
+
+  /* ============================================================
+   * 4. 管理后台表格 —— 照 Records Table
+   * ============================================================ */
+  .admin-table-card {
+    border-radius: 14px;
+    background: var(--surface);
+    box-shadow: var(--shadow-card);
+    overflow: hidden;
+  }
+  .admin-table-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 12px 14px;
+    border-bottom: 1px solid var(--line);
+  }
+  .admin-table-head strong { font-size: 13.5px; font-weight: 600; }
+  .admin-table-head span { font-size: 12px; color: var(--ink-3); }
+  table.admin-table { width: 100%; border-collapse: collapse; }
+  .admin-table th {
+    text-align: left;
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--ink-3);
+    padding: 8px 14px;
+    border-bottom: 1px solid var(--line);
+    white-space: nowrap;
+  }
+  .admin-table td {
+    padding: 9px 14px;
+    font-size: 12.5px;
+    border-bottom: 1px solid var(--line);
+    color: var(--ink-2);
+  }
+  .admin-table tr:last-child td { border-bottom: none; }
+  .admin-table tr:hover td { background: var(--hover); }
+  .admin-name-cell { display: flex; align-items: center; gap: 8px; color: var(--ink); font-weight: 500; }
+  .admin-name-mark {
+    width: 22px;
+    height: 22px;
+    border-radius: 999px;
+    background: var(--field);
+    color: var(--ink-2);
+    font-size: 10.5px;
+    font-weight: 600;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+  .admin-tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 20px;
+    padding: 0 7px;
+    border-radius: 999px;
+    background: var(--inset);
+    box-shadow: var(--shadow-hairline);
+    font-size: 11px;
+    color: var(--ink-2);
+    margin-right: 4px;
+  }
+  .admin-tag-dot { width: 6px; height: 6px; border-radius: 999px; flex-shrink: 0; }
+  .admin-status {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 12px;
+  }
+  .admin-status-dot { width: 6px; height: 6px; border-radius: 999px; flex-shrink: 0; }
+</style>
+</head>
+<body>
+
+  <div class="page-head">
+    <div>
+      <h1>Crewmind v5 样板页</h1>
+      <p>令牌来源：design/tokens-v5-draft.css · 视觉参照：beautifui.dev 19 个组件</p>
+    </div>
+    <div class="theme-toggle" role="group" aria-label="主题切换">
+      <button type="button" data-theme-btn="light" class="active">浅色</button>
+      <button type="button" data-theme-btn="dark">深色</button>
+    </div>
+  </div>
+
+  <div class="swatch-grid">
+
+    <!-- ============ 1. 侧栏 ============ -->
+    <div class="block sidebar-block">
+      <p class="block-label">① 侧栏 —— 照 Sidebar Nav</p>
+      <div class="sidebar">
+        <button class="sidebar-workspace" type="button">
+          <span class="sidebar-workspace-mark">启</span>
+          <span class="sidebar-workspace-text">
+            <span class="sidebar-workspace-name">启明工作室</span>
+            <span class="sidebar-workspace-sub">内容运营空间</span>
+          </span>
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="color:var(--ink-3);flex-shrink:0"><path d="M7 15l5 5 5-5M7 9l5-5 5 5"/></svg>
+        </button>
+
+        <label class="sidebar-search">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>
+          <input type="text" placeholder="快捷搜索群聊 / 同事" />
+          <kbd>/</kbd>
+        </label>
+
+        <button class="sidebar-new-task" type="button">
+          新建任务
+          <span class="plus">
+            <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+          </span>
+        </button>
+
+        <div class="sidebar-section">工作区</div>
+        <button class="sidebar-item" type="button">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>
+          <span class="sidebar-item-label">首页</span>
+        </button>
+        <button class="sidebar-item active" type="button">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+          <span class="sidebar-item-label">Agent 任务</span>
+          <span class="sidebar-count">3</span>
+        </button>
+        <button class="sidebar-item" type="button">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+          <span class="sidebar-item-label">收件箱</span>
+        </button>
+
+        <div class="sidebar-section">群聊</div>
+        <button class="sidebar-item active" type="button">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+          <span class="sidebar-item-label">产品讨论组</span>
+          <span class="sidebar-count">2</span>
+        </button>
+        <button class="sidebar-item" type="button">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+          <span class="sidebar-item-label">客服支持组</span>
+        </button>
+        <button class="sidebar-item" type="button">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>
+          <span class="sidebar-item-label">用量与账单</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- ============ 2. 聊天区 + composer ============ -->
+    <div class="block chat-block">
+      <p class="block-label">② 聊天区 + composer —— 照 Chat + Prompt Bar</p>
+      <div class="chat-card">
+        <div class="chat-header">
+          <div class="chat-header-title">
+            <strong>产品讨论组</strong>
+            <span>6 位同事在线</span>
+          </div>
+          <div class="chat-header-actions">
+            <button class="icon-btn" type="button" aria-label="搜索">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>
+            </button>
+            <button class="icon-btn" type="button" aria-label="更多">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>
+            </button>
+          </div>
+        </div>
+
+        <div class="chat-body">
+          <div class="chat-sysline">今天</div>
+
+          <div class="msg-row from-user">
+            <div class="msg-user-bubble">小柯，帮我整理一下上周复盘会的结论，明天要发给团队</div>
+          </div>
+
+          <div class="msg-row">
+            <div class="avatar">柯</div>
+            <div class="msg-agent">
+              <div class="msg-agent-name">小柯 <span class="role">产品助手</span></div>
+              <div class="msg-agent-body">
+                好的，我看了
+                <a class="msg-source-chip" href="#"><span class="msg-source-dot"></span>上周复盘.md</a>
+                和
+                <a class="msg-source-chip" href="#"><span class="msg-source-dot" style="background:var(--accent)"></span>用户反馈表.csv</a>，
+                结论整理好了：核心问题是新手引导流程太长，三条改进建议已经列在文档里。
+                <span class="msg-task-stamp">
+                  <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l2.4 7.2L22 12l-7.6 2.8L12 22l-2.4-7.2L2 12l7.6-2.8z"/></svg>
+                  过程
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <div class="msg-row from-user">
+            <div class="msg-user-bubble">辛苦了，@小林 你也看一下</div>
+          </div>
+        </div>
+
+        <div class="composer-wrap">
+          <div class="composer">
+            <input type="text" placeholder="给小柯发消息，或用 @ 召唤同事" />
+            <button class="composer-send" type="button" aria-label="发送">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
+            </button>
+          </div>
+          <div class="composer-hint">
+            <span>@ 召唤同事</span><span>·</span><span>/ 使用指令</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ============ 3+4. 底部两栏 ============ -->
+    <div class="block bottom-row">
+
+      <!-- 3. 任务卡 -->
+      <div class="block">
+        <p class="block-label">③ 任务卡 —— 照 Tool Chips / Task Rows</p>
+        <div class="task-card">
+          <div class="task-card-head">
+            <span class="task-spinner" aria-hidden="true"></span>
+            <span class="task-card-title">小柯正在整理复盘文档</span>
+            <span class="task-status-pill">进行中</span>
+          </div>
+          <div class="task-chip-row">
+            <span class="task-chip mono"><span class="done">✓</span> 读取 上周复盘.md</span>
+            <span class="task-chip mono"><span class="done">✓</span> 读取 用户反馈表.csv</span>
+            <span class="task-chip">生成摘要…</span>
+          </div>
+          <div class="task-substeps">
+            <div class="task-substep">
+              <span class="task-substep-label">识别关键问题</span>
+              <span class="task-substep-meta">3 条</span>
+            </div>
+            <div class="task-substep">
+              <span class="task-substep-label">撰写改进建议</span>
+              <span class="task-substep-meta">进行中</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 4. 管理后台表格 -->
+      <div class="block">
+        <p class="block-label">④ 管理后台表格 —— 照 Records Table</p>
+        <div class="admin-table-card">
+          <div class="admin-table-head">
+            <strong>团队成员</strong>
+            <span>6 位</span>
+          </div>
+          <table class="admin-table">
+            <thead>
+              <tr>
+                <th>姓名</th>
+                <th>角色</th>
+                <th>最近活跃</th>
+                <th>状态</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td class="admin-name-cell"><span class="admin-name-mark">阿</span>阿明</td>
+                <td><span class="admin-tag"><span class="admin-tag-dot" style="background:#3f78ff"></span>负责人</span></td>
+                <td>2 分钟前</td>
+                <td class="admin-status"><span class="admin-status-dot" style="background:var(--green)"></span>在线</td>
+              </tr>
+              <tr>
+                <td class="admin-name-cell"><span class="admin-name-mark">柯</span>小柯</td>
+                <td><span class="admin-tag"><span class="admin-tag-dot" style="background:var(--accent)"></span>Agent</span></td>
+                <td>正在工作</td>
+                <td class="admin-status"><span class="admin-status-dot" style="background:var(--accent)"></span>运行中</td>
+              </tr>
+              <tr>
+                <td class="admin-name-cell"><span class="admin-name-mark">林</span>小林</td>
+                <td><span class="admin-tag"><span class="admin-tag-dot" style="background:#25a878"></span>设计</span></td>
+                <td>1 小时前</td>
+                <td class="admin-status"><span class="admin-status-dot" style="background:var(--ink-3)"></span>离线</td>
+              </tr>
+              <tr>
+                <td class="admin-name-cell"><span class="admin-name-mark">悦</span>悦悦</td>
+                <td><span class="admin-tag"><span class="admin-tag-dot" style="background:#f09a2f"></span>运营</span></td>
+                <td>昨天</td>
+                <td class="admin-status"><span class="admin-status-dot" style="background:var(--ink-3)"></span>离线</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+<script>
+  (function () {
+    var root = document.documentElement;
+    var buttons = document.querySelectorAll('[data-theme-btn]');
+    function setTheme(theme) {
+      root.setAttribute('data-theme', theme);
+      buttons.forEach(function (btn) {
+        btn.classList.toggle('active', btn.getAttribute('data-theme-btn') === theme);
+      });
+    }
+    buttons.forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        setTheme(btn.getAttribute('data-theme-btn'));
+      });
+    });
+  })();
+</script>
+
+</body>
+</html>

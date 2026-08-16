@@ -1,0 +1,383 @@
+/*
+ * Crewmind 设计令牌 v5 草稿 —— 「干净的 AI 工作台」（1:1 复刻 beautifui.dev 语言）
+ * ============================================================================
+ * 这不是一个可以直接替换 apps/web/src/styles/tokens.css 的文件——它是一份
+ * **映射草稿**：左边保留 v4 已经在用的语义令牌名字（组件已经在引用它们，
+ * 换皮不用碰组件），右边换成从 beautifui.dev 抄来的 v5 取值。
+ *
+ * 每一行的注释标出取值来源：
+ *   [beautifui:xxx]   直接照抄 beautifui.dev 的 CSS 变量值（用户已核实的视觉 DNA）
+ *   [beautifui:近似]  beautifui.dev 上能看到效果、但没有拿到精确数值，凭截屏/
+ *                      组件源码里出现的 class 名估的，Phase 2 实装前要用 devtools
+ *                      的 computed style 核实一遍
+ *   [v4 沿用]         v5 没有理由改，原样保留
+ *   [v4→v5 新增]      v4 没有、beautifui.dev 有、Crewmind 也用得上的新语义令牌
+ *   [v5 退役]         v4 的这一档在 v5 的"无 blur / 无发光"语言下不再需要，
+ *                      保留定义但清空/置空，防止残留引用报错
+ *
+ * 只读参照：apps/web/src/styles/tokens.css（v4 现行文件，§A/§B/§C/§D 结构）
+ *          design/beautifului-ref/*.tsx（19 个组件源码，class 名与内联 style
+ *          都是 v5 取值的第一手证据）
+ * ============================================================================
+ */
+
+/* ==========================================================================
+ * §A'  与主题无关 —— 字体 / 基准字号 / 圆角表 / chip 密度
+ * ========================================================================== */
+
+:root {
+  /* ------------------------------------------------------------------
+   * A'.1 字体 —— Inter 正文 + JetBrains Mono 等宽
+   * ------------------------------------------------------------------
+   * [beautifui:全站实测] 两套字体都是自托管的可变字体，不接 Google Fonts CDN
+   * （v4 铁律"不接外部字体 CDN"不用改）。
+   *
+   * npm 包与体积（供 DESIGN-v5-draft.md 引用，本次不安装）：
+   *   @fontsource-variable/inter          — 变量字体，woff2 全字重合并约 340KB，
+   *                                          按 subset（latin）引入可再压到 ~120KB
+   *   @fontsource/jetbrains-mono          — 静态字重，400/500/600/700 四档，
+   *                                          每档 woff2 约 45-60KB，只需 400/500
+   *                                          两档（正文等宽不用到 600/700）
+   * ------------------------------------------------------------------ */
+  --font-sans-v5: 'Inter', system-ui, -apple-system, 'Segoe UI', 'PingFang SC',
+    'Hiragino Sans GB', 'Microsoft YaHei', Arial, sans-serif; /* [beautifui:实测] */
+  --font-mono-v5: 'JetBrains Mono', 'SF Mono', Menlo, Consolas, 'Courier New', monospace; /* [beautifui:实测] */
+
+  /* v4 的 --font-serif 衬线记录位在 v5 继续保留、继续零引用——v5 没有任何理由
+     把衬线请回来，这条铁律比 v4 更彻底：agent 回复也改无衬线（见迁移表）。 */
+
+  /* ------------------------------------------------------------------
+   * A'.2 基准字号 —— 14px 基准，21px h1
+   * ------------------------------------------------------------------
+   * [beautifui:实测] 全站基准字号是 14px（不是 v4 的 15px），组件内文常见
+   * 12-13px 一档（chip/元信息），h1 21px/600。v5 把 Crewmind 的字号尺度
+   * 整体降一档，贴近 beautifui 的信息密度。
+   * ------------------------------------------------------------------ */
+  --text-body-v5: 14px; /* [beautifui:实测] 原 v4 --text-body 15px */
+  --text-body-sm-v5: 13px; /* [beautifui:实测] 原 v4 --text-body-sm 14px */
+  --text-h1-v5: 21px; /* [beautifui:实测] 原 v4 --text-title 19px（房间名可以继续用这档） */
+  --text-ui-v5: 12.5px; /* [beautifui:实测] chip / 元信息最常见字号，v4 --ui-sm 12px 已经很接近，微调 */
+
+  --font-weight-normal-v5: 400; /* [beautifui:实测] */
+  --font-weight-medium-v5: 500; /* [beautifui:实测] 全站最常用的强调字重，v4 也是 500，沿用 */
+  --font-weight-semibold-v5: 600; /* [beautifui:实测] 只给 h1 与"已完成/已选中"这类强调点 */
+
+  /* ------------------------------------------------------------------
+   * A'.3 圆角表 —— 6 / 8 / 14 / 999（v4 的 4-6 / 12-22 双档制被这四个数取代）
+   * ------------------------------------------------------------------
+   * [beautifui:19 个组件源码实测] 抓出现频次：rounded-[6px] / rounded-control
+   * 最高频（按钮、输入框、下拉行）；rounded-[8px] 次之（发送键方形态、
+   * 图标按钮）；rounded-card 固定 14px（所有卡片/面板/弹层）；
+   * rounded-full / rounded-chip 的 pill 变体固定 999px。
+   * v5 **不再区分浅色/深色两套圆角**——beautifui.dev 两个主题共用同一张圆角表，
+   * 这是相对 v4"圆角是主题的一部分"（§4）最大的一处简化。
+   * ------------------------------------------------------------------ */
+  --radius-control-v5: 6px; /* [beautifui:实测] 原 v4 --radius-field/-outline-btn，浅色 5-6px、深色 10px → 统一 6px */
+  --radius-send-v5: 8px; /* [beautifui:实测] PromptBar.tsx 发送键 rounded-[8px]，原 v4 浅色 4px(方键)/深色 999px(圆胶囊) → 统一 8px 方键 */
+  --radius-card-v5: 14px; /* [beautifui:实测] 19 个组件全部用 rounded-card；原 v4 浅色 6px / 深色 12px → 统一 14px */
+  --radius-composer-v5: 14px; /* [beautifui:PromptBar.tsx Rounded 变体] 原 v4 浅色 8px / 深色 22px（胶囊）→ 默认 14px，Pill 变体单独保留 999px 作为可选皮肤 */
+  --radius-chip-v5: 8px; /* [beautifui:ToolChips.tsx rounded-chip] 原 v4 浅色 4px / 深色 8px → 统一 8px */
+  --radius-pill-v5: 999px; /* [beautifui:实测] chip/胶囊/头像，v4 同值，沿用 */
+  --radius-badge-v5: 0px; /* [v4 沿用] 徽标继续直角，beautifui 没有直角徽标的对应场景，不改 */
+  /* 填充按钮"仅下两角圆"的签名圆角 [v5 退役] —— beautifui 没有这个手法，
+     全部按钮四角同圆；v5 迁移表里明确写这个细节退场。 */
+  --radius-fill-btn-v5: var(--radius-control-v5); /* [v5 退役→改写] 不再做 0 0 Xpx Xpx 的非对称写法，四角统一 */
+
+  /* ------------------------------------------------------------------
+   * A'.4 chip 密度 —— beautifui 略紧凑，沿用 v4 结构改数值
+   * ------------------------------------------------------------------ */
+  --chip-pad-y-v5: 2px; /* [beautifui:ToolChips.tsx h-5.5 chip 实测反推] 原 v4 3px */
+  --chip-pad-x-v5: 6px; /* [beautifui:实测] 原 v4 8px */
+  --chip-font-v5: var(--text-ui-v5); /* [beautifui:实测] */
+}
+
+/* ==========================================================================
+ * §B'  浅色主题 —— 语义层取值改写（对照 tokens.css §B 的令牌名）
+ * --------------------------------------------------------------------------
+ * 左列是 v4 已经存在、组件已经在引用的语义名；右列是 v5 的取值。
+ * 映射依据：Crewmind 现有 5 级表面台阶（canvas/raised/feature/sunken/band）
+ * 对应 beautifui 的 6 级台阶（page/canvas/surface/inset/hover/hover-2）——
+ * beautifui 多出的 hover / hover-2 两档在 v4 里从来没有独立令牌
+ * （v4 靠 --surface-sunken 兼职 hover 底），这正是 v5 要新增的部分，见 §NEW。
+ * ========================================================================== */
+
+:root,
+:root[data-theme='light'] {
+  /* --- 表面色阶 --- */
+  --surface-canvas: #fafafb; /* [beautifui:--page] 原 v4 --color-n2 #f2f1ed。beautifui 的"page"是最外层留白，对应 Crewmind画布 */
+  --surface-raised: #ffffff; /* [beautifui:--surface] 原 v4 --color-n1 #fbfbf9。卡片/面板正面，纯白 */
+  --surface-feature: #f1f2f3; /* [beautifui:--canvas] 原 v4 --color-n3 #edebe5。beautifui 的"canvas"其实是台阶居中的那一档，落在 Crewmind 的"特写面"角色上 */
+  --surface-sunken: #f7f8f9; /* [beautifui:--inset] 原 v4 --color-n4 #e8e6e0。输入槽/下陷卡槽底 */
+  --surface-band: #f7f8f9; /* [beautifui:--inset] 工具托盘沿用 inset 值，beautifui 没有单独的"深色反转带"概念，这正是 v5 迁移表要划掉的一项 */
+  --surface-inverted: #1f2124; /* [beautifui:--ink，反过来当底] 小块反转浮层（错误横幅等）继续用墨色打底 */
+
+  /* --- 线 --- */
+  --rule-hairline: #ecedef; /* [beautifui:--line] 原 v4 --color-n5 #dfddd7 */
+  --rule-strong: #e0e2e5; /* [beautifui:--line-strong] 原 v4 #b8b4aa */
+  --rule-band: #ecedef; /* [beautifui:--line] */
+  --rule-inverted: rgba(255, 255, 255, 0.16); /* [beautifui:近似] 反转浮层上的分隔线，站点没有直接对应场景，按 white/16% 估 */
+
+  /* --- 文字 --- */
+  --ink-primary: #1f2124; /* [beautifui:--ink] 原 v4 --color-n9 #17171a */
+  --ink-secondary: #62656b; /* [beautifui:--ink-2] 原 v4 --color-n7 #5c5a55 */
+  --ink-tertiary: #9a9da3; /* [beautifui:--ink-3] 原 v4 --color-n6 #6f6d67。注意：beautifui 这一档在 #fafafb 上约 3.1:1，低于 v4 特意拔高的 AA 线——Phase 2 落地时给"承载正文的三级字"（如时间戳）单独保留一档更深的文字色，纯装饰性的三级字（图标/状态点）才用这个原值，别把 v4 踩过的 AA 坑踩第二次 */
+  --ink-inverted: #fafafb; /* [beautifui:--page，反过来当字] 深底上的浅字 */
+  --ink-on-band: #62656b; /* [beautifui:--ink-2] */
+  --ink-on-band-dim: #9a9da3; /* [beautifui:--ink-3] */
+
+  /* --- 行动 --- */
+  --action-primary: #0285ff; /* [beautifui:--accent] 原 v4 --color-clay #d97757 —— 陶土退场，蓝色强调上位，见迁移表 */
+  --action-primary-hover: #0170dd; /* [beautifui:--accent-ink] */
+  --action-solid: #1f2124; /* [beautifui:--ink，当纯色实心底] 原 v4 --color-n9，角色不变 */
+  --action-solid-hover: #38383d; /* [beautifui:近似] --ink 上浮一档，站点常见做法是 hover:opacity-90，这里给一个具体深灰值以兼容"改背景色"的旧写法 */
+
+  /* --- 状态（三色系全部换成 tint 双档，见 §NEW 的 tint 令牌） --- */
+  --state-running: #0285ff; /* [beautifui:--accent] */
+  --state-running-surface: #e9f3ff; /* [beautifui:--accent-tint] */
+  --state-done: #189a4d; /* [beautifui:--green] 原 v4 用中性灰表示"完成"，v5 改用绿色语义色——迁移表要写这条行为变化 */
+  --state-done-surface: #e8f5ed; /* [beautifui:--green-tint] */
+  --state-error: #e3474c; /* [beautifui:--red] 原 v4 用加深的陶土表示错误，v5 改用独立红色 */
+  --state-error-surface: #fcecec; /* [beautifui:--red-tint] */
+  --state-idle: #9a9da3; /* [beautifui:--ink-3] */
+  --state-idle-surface: #f7f8f9; /* [beautifui:--inset] */
+
+  --surface-mention: #e9f3ff; /* [beautifui:--accent-tint] 原 v4 用陶土 7% 透明度，v5 直接复用 accent-tint 实色，更贴合"低调提示"的新语言 */
+
+  --scrollbar-thumb: #e0e2e5; /* [beautifui:--line-strong] */
+  --scrollbar-thumb-hover: #9a9da3; /* [beautifui:--ink-3] */
+
+  /* ------------------------------------------------------------------
+   * B'.1 玻璃层 —— [v5 退役]：三档玻璃全部改写成"实心 surface + shadow-card"
+   * ------------------------------------------------------------------
+   * beautifui.dev 全站没有 backdrop-filter，弹层/卡片/composer 一律不透明
+   * 表面 + 1px ring + 极轻投影。v4 的 --glass-1/2/3-bg/-blur/-border/
+   * -highlight 这一整组令牌在 v5 里**不再需要**，直接用 --surface-raised
+   * 打底、--shadow-card 或 --shadow-raised 收边即可。
+   *
+   * 迁移路径（组件 CSS 改法，不在本文件里改，供 Phase 2 参考）：
+   *   background: var(--glass-N-bg); backdrop-filter: var(--glass-N-blur);
+   *   →
+   *   background: var(--surface-raised); box-shadow: var(--shadow-card);
+   *
+   * 这四个旧令牌保留定义但清空/退化成无效果，防止残留引用在编译期报错：
+   * ------------------------------------------------------------------ */
+  --glass-1-bg: var(--surface-raised); /* [v5 退役] 原透明玻璃 → 实色 */
+  --glass-2-bg: var(--surface-raised); /* [v5 退役] */
+  --glass-3-bg: var(--surface-raised); /* [v5 退役] */
+  --glass-disabled-bg: var(--surface-sunken); /* [v5 退役] */
+  --glass-1-blur: none; /* [v5 退役] */
+  --glass-2-blur: none; /* [v5 退役] */
+  --glass-3-blur: none; /* [v5 退役] */
+  --glass-border: var(--rule-hairline); /* [v5 退役] 改指向普通发丝线 */
+  --glass-border-strong: var(--rule-strong); /* [v5 退役] */
+  --glass-highlight: none; /* [v5 退役] 内高光是玻璃质感的专属效果，实心表面不需要 */
+  --glass-highlight-soft: none; /* [v5 退役] */
+  --glass-clay-bg: var(--action-primary); /* [v5 退役→改写] Clay 玻璃 → 纯色 accent */
+  --glass-clay-bg-hover: var(--action-primary-hover); /* [v5 退役→改写] */
+  --glass-clay-ring: none; /* [v5 退役] */
+  --glass-focus-ring: 0 0 0 3px var(--accent-tint-v5); /* [beautifui:近似] 聚焦环改成实色 tint 圈，不再用玻璃发光 */
+  --color-overlay: rgba(31, 33, 36, 0.32); /* [beautifui:近似] 遮罩用 --ink 的低透明度，不再叠 blur saturate */
+
+  /* ring 沿用 v4 的"1px ring 不用 border"手法，只是取值换成新发丝线 */
+  --ring-hairline: 0 0 0 1px var(--rule-hairline); /* [beautifui:近似，等同 shadow-hairline] */
+  --ring: 0 0 0 1px var(--rule-strong); /* [beautifui:近似] */
+  --ring-ink: 0 0 0 1px rgba(31, 33, 36, 0.4); /* [beautifui:近似] */
+  --ring-clay: 0 0 0 1px rgba(2, 133, 255, 0.4); /* [v5 改写] "clay ring" 概念保留但换算成 accent 蓝 */
+
+  /* ------------------------------------------------------------------
+   * B'.2 光效层 —— [v5 退役] 全部清空
+   * ------------------------------------------------------------------
+   * beautifui.dev 没有环境光场、没有背景动画、没有按压光斑、没有自绘发光
+   * 指针。v4 §B.4/§B.5 的 --glow-* / --sheen-* / --press-* / --edge-charge /
+   * --ambient-field / --ambient-drift / --instrument-ruler-opacity /
+   * --cursor-arrow / --cursor-hand 这一整套在 v5 里**全部退役**。
+   * 保留定义、清空取值，组件里任何残留引用都会安静地"什么也不画"，
+   * 而不是编译报错——这是清场期的安全网，等组件 CSS 逐个改完这些变量
+   * 可以整段删除。
+   * ------------------------------------------------------------------ */
+  --ambient-field: none; /* [v5 退役] 画布不再有工程网格/星云背景 */
+  --ambient-drift: none; /* [v5 退役] */
+  --instrument-ruler-opacity: 0; /* [v5 退役] 左沿刻度尺整个撤掉 */
+  --sheen-line: transparent; /* [v5 退役] */
+  --press-spot: transparent; /* [v5 退役] 按压不再有光斑/激光线，改成 §4.5.3 的纯色 active 态 */
+  --press-scale: 0.98; /* [beautifui:近似] active:scale-[0.96~0.98] 是站点唯一保留的按压反馈 */
+  --focus-halo: 0 0 0 3px var(--accent-tint-v5); /* [beautifui:近似] 聚焦环改实色，不发光 */
+  --focus-halo-soft: 0 0 0 2px var(--accent-tint-v5); /* [beautifui:近似] */
+  --edge-charge: none; /* [v5 退役] hover 不再有斜光扫过边框 */
+  --edge-charge-opacity: 0; /* [v5 退役] */
+  --cursor-arrow: auto; /* [v5 退役] 用回系统指针；beautifui.dev 没有自绘指针，这条铁律作废 */
+  --cursor-hand: pointer; /* [v5 退役] */
+
+  --art-variant: 'light'; /* [v4 沿用] 头像素材目录后缀机制不变 */
+}
+
+/* ==========================================================================
+ * §C'  深色主题 —— 同名令牌，深色取值
+ * ========================================================================== */
+
+:root[data-theme='dark'] {
+  --surface-canvas: #17181a; /* [beautifui:--page dark] */
+  --surface-raised: #232427; /* [beautifui:--surface dark] */
+  --surface-feature: #1c1d1f; /* [beautifui:--canvas dark] */
+  --surface-sunken: #1f2022; /* [beautifui:--inset dark] */
+  --surface-band: #1f2022; /* [beautifui:--inset dark] */
+  --surface-inverted: #f2f3f4; /* [beautifui:--ink dark，反过来当底] */
+
+  --rule-hairline: #2e3033; /* [beautifui:--line dark] */
+  --rule-strong: #3a3c40; /* [beautifui:--line-strong dark] */
+  --rule-band: #2e3033; /* [beautifui:--line dark] */
+  --rule-inverted: rgba(31, 33, 36, 0.24); /* [beautifui:近似] */
+
+  --ink-primary: #f2f3f4; /* [beautifui:--ink dark] */
+  --ink-secondary: #a5a8ad; /* [beautifui:--ink-2 dark] */
+  --ink-tertiary: #6c6f75; /* [beautifui:--ink-3 dark] */
+  --ink-inverted: #17181a; /* [beautifui:--page dark，反过来当字] */
+  --ink-on-band: #a5a8ad; /* [beautifui:--ink-2 dark] */
+  --ink-on-band-dim: #6c6f75; /* [beautifui:--ink-3 dark] */
+
+  --action-primary: #3d9aff; /* [beautifui:--accent dark] */
+  --action-primary-hover: #7ec0ff; /* [beautifui:--accent-ink dark] */
+  --action-solid: #f2f3f4; /* [beautifui:--ink dark，当纯色实心底] 深色下实心按钮反过来是浅底深字，和 v4 的"墨色实心"方向相反——迁移表要单独标出 */
+  --action-solid-hover: #d8dade; /* [beautifui:近似] */
+
+  --state-running: #3d9aff; /* [beautifui:--accent dark] */
+  --state-running-surface: #3d9aff29; /* [beautifui:--accent-tint dark，17% 透明度] */
+  --state-done: #3dbb72; /* [beautifui:--green dark] */
+  --state-done-surface: rgba(61, 187, 114, 0.16); /* [beautifui:近似 --green-tint dark] */
+  --state-error: #ee5c61; /* [beautifui:--red dark] */
+  --state-error-surface: rgba(238, 92, 97, 0.16); /* [beautifui:近似 --red-tint dark] */
+  --state-idle: #6c6f75; /* [beautifui:--ink-3 dark] */
+  --state-idle-surface: #1f2022; /* [beautifui:--inset dark] */
+
+  --surface-mention: #3d9aff29; /* [beautifui:--accent-tint dark] */
+
+  --scrollbar-thumb: #3a3c40; /* [beautifui:--line-strong dark] */
+  --scrollbar-thumb-hover: #6c6f75; /* [beautifui:--ink-3 dark] */
+
+  /* 玻璃/光效层 [v5 退役]，深色同浅色处理，不再单独发光 */
+  --glass-1-bg: var(--surface-raised);
+  --glass-2-bg: var(--surface-raised);
+  --glass-3-bg: var(--surface-raised);
+  --glass-disabled-bg: var(--surface-sunken);
+  --glass-1-blur: none;
+  --glass-2-blur: none;
+  --glass-3-blur: none;
+  --glass-border: var(--rule-hairline);
+  --glass-border-strong: var(--rule-strong);
+  --glass-highlight: none;
+  --glass-highlight-soft: none;
+  --glass-clay-bg: var(--action-primary);
+  --glass-clay-bg-hover: var(--action-primary-hover);
+  --glass-clay-ring: none;
+  --glass-focus-ring: 0 0 0 3px var(--accent-tint-v5);
+  --color-overlay: rgba(0, 0, 0, 0.58); /* [beautifui:近似] 深色遮罩沿用纯黑透明度 */
+
+  --ring-hairline: 0 0 0 1px var(--rule-hairline);
+  --ring: 0 0 0 1px var(--rule-strong);
+  --ring-ink: 0 0 0 1px rgba(255, 255, 255, 0.3);
+  --ring-clay: 0 0 0 1px rgba(61, 154, 255, 0.45);
+
+  --ambient-field: none;
+  --ambient-drift: none;
+  --instrument-ruler-opacity: 0;
+  --sheen-line: transparent;
+  --press-spot: transparent;
+  --press-scale: 0.98;
+  --focus-halo: 0 0 0 3px var(--accent-tint-v5);
+  --focus-halo-soft: 0 0 0 2px var(--accent-tint-v5);
+  --edge-charge: none;
+  --edge-charge-opacity: 0;
+  --cursor-arrow: auto;
+  --cursor-hand: pointer;
+
+  --art-variant: 'dark'; /* [v4 沿用] */
+}
+
+/* ==========================================================================
+ * §NEW  站点有、Crewmind v4 没有的新令牌 —— 两个主题都要给值
+ * --------------------------------------------------------------------------
+ * 这些是纯新增，不覆盖任何 v4 现有名字，落地时按语义层的既有命名习惯
+ * （中划线连字符、角色在前状态在后）加进 tokens.css §B / §C。
+ * ========================================================================== */
+
+:root,
+:root[data-theme='light'] {
+  /* --hover 是 beautifui 独立于 --surface-sunken 之外的第六级台阶——
+     v4 长期用 --surface-sunken 兼职"hover 底"，v5 应该分开，因为
+     "下陷"（输入槽）和"悬停"（行/按钮）在 beautifui 里是两种不同强度的底色。 */
+  --state-hover: #f4f5f6; /* [beautifui:--hover] [v4→v5 新增] */
+  --state-hover-2: #e7e9eb; /* [beautifui:--hover-2] [v4→v5 新增]，比 --state-hover 深一档，给"已选中行的 hover" */
+
+  --accent-tint-v5: #e9f3ff; /* [beautifui:--accent-tint] [v4→v5 新增]，等同上面 --state-running-surface，给这个更通用的名字方便非状态场景（chip 高亮、聚焦环）引用 */
+
+  --green-v5: #189a4d; /* [beautifui:--green] [v4→v5 新增] */
+  --green-tint-v5: #e8f5ed; /* [beautifui:--green-tint] [v4→v5 新增] */
+  --orange-v5: #ef720c; /* [beautifui:--orange] [v4→v5 新增]，Crewmind 目前没有橙色语义位，站点用在"待办/警示但非错误"，对应场景待 Phase 2 排查 */
+  --orange-tint-v5: #fdf1e5; /* [beautifui:--orange-tint] [v4→v5 新增] */
+  --red-v5: #e3474c; /* [beautifui:--red] [v4→v5 新增]，同 --state-error，通用名 */
+  --red-tint-v5: #fcecec; /* [beautifui:--red-tint] [v4→v5 新增] */
+
+  /* tooltip 反色系——beautifui 的 tooltip 是全站唯一"永远反色"的浮层，
+     不随主题切换而是永远深底浅字（浅色模式下 tooltip 也是深色的）。
+     v4 完全没有这个概念（浅色 tooltip 用的是 --surface-inverted，行为
+     接近但没有独立命名）。 */
+  --tooltip-surface: #1f2124; /* [beautifui:近似，参照 --ink 反色] [v4→v5 新增] */
+  --tooltip-ink: #fafafb; /* [beautifui:近似，参照 --page 反色] [v4→v5 新增] */
+
+  /* shadow 五件套——beautifui 用命名分级的 shadow token 取代 v4 的
+     "暖褐 ambient" 一套阴影，全部是 ring(描边) + 极轻投影的组合，
+     没有模糊扩散很大的柔和阴影。数值是从组件源码里唯一出现的一处
+     字面量（RecommendationCard.tsx 的确认按钮）反推 + 站点视觉估算，
+     Phase 2 落地前建议用浏览器 devtools 在真实站点上取 computed
+     box-shadow 核实一遍。 */
+  --shadow-hairline: 0 0 0 1px var(--rule-hairline); /* [beautifui:--shadow-hairline，站点原名] [v4→v5 新增] */
+  --shadow-btn: 0 0 0 1px var(--rule-hairline), 0 1px 2px rgba(16, 24, 40, 0.04); /* [beautifui:近似，参照 RecommendationCard.tsx 按钮阴影简化] [v4→v5 新增] */
+  --shadow-card: 0 0 0 1px var(--rule-hairline), 0 1px 3px rgba(16, 24, 40, 0.04); /* [beautifui:近似] [v4→v5 新增] */
+  --shadow-raised: 0 0 0 1px var(--rule-strong), 0 4px 12px rgba(16, 24, 40, 0.08); /* [beautifui:近似，参照 SidebarNav.tsx / SearchList.tsx 用的 shadow-raised] [v4→v5 新增] */
+  --shadow-overlay: 0 0 0 1px var(--rule-strong), 0 12px 32px rgba(16, 24, 40, 0.14); /* [beautifui:近似，参照 SelectionActions.tsx 浮动工具条] [v4→v5 新增] */
+  --shadow-inset-field: inset 0 1px 2px rgba(16, 24, 40, 0.04); /* [beautifui:近似] [v4→v5 新增]，给输入槽/下陷卡槽 */
+}
+
+:root[data-theme='dark'] {
+  --state-hover: #2a2b2e; /* [beautifui:--hover dark] [v4→v5 新增] */
+  --state-hover-2: #313236; /* [beautifui:--hover-2 dark] [v4→v5 新增] */
+
+  --accent-tint-v5: #3d9aff29; /* [beautifui:--accent-tint dark] [v4→v5 新增] */
+
+  --green-v5: #3dbb72; /* [beautifui:--green dark] [v4→v5 新增] */
+  --green-tint-v5: rgba(61, 187, 114, 0.16); /* [beautifui:近似] [v4→v5 新增] */
+  --orange-v5: #f68f3c; /* [beautifui:--orange dark] [v4→v5 新增] */
+  --orange-tint-v5: rgba(246, 143, 60, 0.16); /* [beautifui:近似] [v4→v5 新增] */
+  --red-v5: #ee5c61; /* [beautifui:--red dark] [v4→v5 新增] */
+  --red-tint-v5: rgba(238, 92, 97, 0.16); /* [beautifui:近似] [v4→v5 新增] */
+
+  --tooltip-surface: #f2f3f4; /* [beautifui:近似，深色模式下 tooltip 翻成浅底深字，和主题反过来] [v4→v5 新增] */
+  --tooltip-ink: #17181a; /* [beautifui:近似] [v4→v5 新增] */
+
+  --shadow-hairline: 0 0 0 1px var(--rule-hairline); /* [beautifui:近似] [v4→v5 新增] */
+  --shadow-btn: 0 0 0 1px var(--rule-hairline), 0 1px 2px rgba(0, 0, 0, 0.24); /* [beautifui:近似] [v4→v5 新增] */
+  --shadow-card: 0 0 0 1px var(--rule-hairline), 0 1px 3px rgba(0, 0, 0, 0.28); /* [beautifui:近似] [v4→v5 新增] */
+  --shadow-raised: 0 0 0 1px var(--rule-strong), 0 4px 14px rgba(0, 0, 0, 0.36); /* [beautifui:近似] [v4→v5 新增] */
+  --shadow-overlay: 0 0 0 1px var(--rule-strong), 0 14px 36px rgba(0, 0, 0, 0.46); /* [beautifui:近似] [v4→v5 新增] */
+  --shadow-inset-field: inset 0 1px 2px rgba(0, 0, 0, 0.3); /* [beautifui:近似] [v4→v5 新增] */
+}
+
+/*
+ * ============================================================================
+ * §退役清单速查（供 DESIGN-v5-draft.md 的迁移表回链）
+ * ============================================================================
+ * 完全退役、组件 CSS 里出现即删除的令牌类别：
+ *   --glow-* --sheen-* --press-visual* --press-anim --press-top/-bottom/-height
+ *   --edge-charge* --ambient-field --ambient-drift --instrument-ruler-opacity
+ *   --cursor-arrow(-fallback) --cursor-hand(-fallback) --join-halo-*
+ *   --scrim-* （粘顶蒙版机制在 beautifui 里没有对应场景，先保留取值置空）
+ *   --shadow-warm-rgb --shadow-ambient-* --shadow-clay-ambient --shadow-inset-slot
+ *   --radius-fill-btn 的非对称写法（改统一四角圆）
+ *   --dur-enter / --dist-enter 的"两个主题不同入场距离" —— v5 两个主题
+ *     动效节奏统一，不再分浅深两档（见 DESIGN-v5-draft.md 性能纪律简化版）
+ *
+ * 名字继续保留、取值换算的令牌类别（本文件已给出映射）：
+ *   --surface-* --rule-* --ink-* --action-* --state-* --ring-*
+ *   --radius-card/-composer/-chip/-control/-send --glass-*（改指向实心）
+ * ============================================================================
+ */
