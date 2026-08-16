@@ -90,8 +90,10 @@ interface InternalPreview extends FilePreview {
 }
 
 /** `<workspacesDir>/../.preview-cache/<roomId>/` — outside any room's workspace so converted
- * PDFs never get mistaken for agent-produced files by the task output scanner. */
-function previewCacheRootFor(workspaceDir: string, roomId: string): string {
+ * PDFs never get mistaken for agent-produced files by the task output scanner.
+ * Exported so routes/purge.ts can find the exact same directory to delete on purge —
+ * duplicating this path formula there would risk it silently drifting out of sync. */
+export function previewCacheRootFor(workspaceDir: string, roomId: string): string {
   const workspacesDir = path.dirname(workspaceDir)
   return path.join(workspacesDir, '..', '.preview-cache', roomId)
 }

@@ -314,6 +314,19 @@ export function reindexRoom(db: Db, workspacesDir: string, roomId: string): void
   lastIndexedAt.set(roomId, Date.now())
 }
 
+/**
+ * Removes every indexed row for a room outright, with no reinsert — unlike
+ * {@link reindexRoom}, which deletes-then-rebuilds. Used by routes/purge.ts
+ * when the room itself is being destroyed, so there is nothing left to
+ * rebuild from. Idempotent; safe to call on a room that was never indexed.
+ */
+export function removeRoomFromIndex(db: Db, roomId: string): void {
+  const sqlite = db.sqlite
+  const { deleteRoom } = statementsFor(sqlite)
+  deleteRoom.run(roomId)
+  lastIndexedAt.delete(roomId)
+}
+
 /** Full rebuild of every room. Meant to run once at server startup. Returns the total row count indexed, for the boot log. */
 export function reindexAll(db: Db, workspacesDir: string): number {
   const sqlite = db.sqlite

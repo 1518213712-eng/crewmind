@@ -113,8 +113,10 @@ function statementsFor(sqlite: SqliteDb): Statements {
 }
 
 /** `<workspacesDir>/../.file-versions/<roomId>/` — sibling of the workspaces dir so version
- * blobs never show up in a room's own file listing or get scanned as agent output. */
-function versionsRootFor(workspaceDir: string, roomId: string): string {
+ * blobs never show up in a room's own file listing or get scanned as agent output.
+ * Exported so routes/purge.ts can find the exact same directory to delete on purge —
+ * duplicating this path formula there would risk it silently drifting out of sync. */
+export function versionsRootFor(workspaceDir: string, roomId: string): string {
   const workspacesDir = path.dirname(workspaceDir)
   return path.join(workspacesDir, '..', '.file-versions', roomId)
 }

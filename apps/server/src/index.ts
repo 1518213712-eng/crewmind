@@ -12,9 +12,11 @@ import { registerAccountRoutes } from './routes/account'
 import { registerAgentRoutes } from './routes/agents'
 import { registerBackupRoutes } from './routes/backup'
 import { registerFileRoutes } from './routes/files'
+import { registerFolderRoutes } from './routes/folders'
 import { registerHabitRoutes } from './routes/habits'
 import { registerKnowledgeRoutes } from './routes/knowledge'
 import { registerPreviewRoutes } from './routes/preview'
+import { registerPurgeRoutes } from './routes/purge'
 import { registerRoleRoutes } from './routes/roles'
 import { registerScheduleRoutes } from './routes/schedules'
 import { registerSearchRoutes } from './routes/search'
@@ -102,6 +104,8 @@ async function main() {
   // is assigned (it's built after app.ready(), further down).
   registerAccountRoutes(app, { db, closeUserSockets: (userId) => hub.closeUserSockets(userId) })
   registerHabitRoutes(app, { db })
+  registerFolderRoutes(app, { db })
+  registerPurgeRoutes(app, { db, workspacesDir: config.workspacesDir })
   registerSkillRoutes(app, { db })
   // Also runs the idempotent workspace partition upgrade on boot.
   registerFileRoutes(app, {
