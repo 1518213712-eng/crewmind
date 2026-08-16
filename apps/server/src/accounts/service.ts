@@ -10,7 +10,12 @@ import type { ChatMessage } from '../../../../packages/shared/src/protocol'
 import { AGENT_SENDER_ID, AGENT_SENDER_NAME } from '../../../../packages/shared/src/protocol'
 import { ensureRoomWorkspace } from '../files'
 import type { Db } from '../db'
-import { revokeOtherSessions } from './adminQueries'
+import {
+  deleteAccountRow,
+  personalRoomIdsForUser,
+  removeAllRoomMemberships,
+  revokeOtherSessions,
+} from './adminQueries'
 import { generateInviteCode, normalizeInviteCode } from './codes'
 import { dummyVerify, generateTemporaryPassword, hashPassword, validatePassword, verifyPassword } from './passwords'
 import {
@@ -355,4 +360,63 @@ export function resetPassword(
   db.revokeAllSessions(targetUserId)
 
   return { ok: true, value: temporaryPassword ? { temporaryPassword } : {} }
+}
+
+export interface DeleteAccountResult {
+  /** Personal-workspace room(s) archived as a side effect. Almost always exactly one. */
+  archivedPersonalRoomIds: string[]
+}
+
+/**
+ * Admin-initiated member removal (see protocol.ts, "admin: member removal").
+ *
+ * This is an account purge, not a history purge — IM semantics, same spirit
+ * as room archiving: messages, files and usage rows keep the departed
+ * member's snapshot name/id forever (ChatMessage.senderName is captured at
+ * send time in db.ts's insertMessage path), because history belongs to the
+ * room, not the person. What actually goes away is the ability to act as
+ * this account: every session is revoked, every room membership is dropped,
+ * and the `users` row itself is deleted outright. Nothing else in the schema
+ * holds a foreign key to it, so deleting it is what actually frees the name —
+ * the next registration under that name is a brand-new account (a fresh id),
+ * not a "claim" of a leftover husk the way a legacy passwordless row works.
+ *
+ * The one thing NOT deleted is the personal workspace room: it is archived
+ * instead, via the same {@link Db.archiveRoom} every other room-lifecycle
+ * path uses, so its workspace directory and history stay recoverable from a
+ * SQL session if that's ever needed — deleting it would just be losing data
+ * for nothing, the same reasoning `DELETE /api/rooms/:id` already documents.
+ *
+ * Deliberately refuses to target the caller: there is no self-service
+ * "delete my own account" path, and an admin whose own request is the one
+ * doing the deleting would be pulling the socket out from under the request
+ * that's still running.
+ *
+ * Closing the removed user's live websocket connections is the HTTP layer's
+ * job (it has the hub, this module deliberately doesn't), so routes/account.ts
+ * does that after this returns ok.
+ */
+export function deleteAccount(
+  db: Db,
+  adminId: string,
+  targetUserId: string,
+): ServiceResult<DeleteAccountResult> {
+  if (targetUserId === adminId) {
+    return fail(400, '不能删除自己的账号')
+  }
+
+  const target = db.getAccountById(targetUserId)
+  if (!target) return fail(404, '用户不存在')
+
+  const archivedPersonalRoomIds = personalRoomIdsForUser(db, targetUserId)
+
+  const tx = db.sqlite.transaction(() => {
+    for (const roomId of archivedPersonalRoomIds) db.archiveRoom(roomId)
+    removeAllRoomMemberships(db, targetUserId)
+    db.revokeAllSessions(targetUserId)
+    deleteAccountRow(db, targetUserId)
+  })
+  tx()
+
+  return { ok: true, value: { archivedPersonalRoomIds } }
 }

@@ -158,6 +158,17 @@ export function adminResetPassword(
   )
 }
 
+/**
+ * Admin only, and cannot target yourself (the server rejects that with 400).
+ * Deletes the account, its sessions and its room memberships, and frees the
+ * name for re-registration. Messages, files and usage records are kept under
+ * the snapshot name; the removed member's personal workspace is archived
+ * (not deleted), and their online connections are closed.
+ */
+export function adminDeleteUser(token: string, userId: string): Promise<{ ok: true }> {
+  return request(`/api/admin/users/${encodeURIComponent(userId)}`, { method: 'DELETE' }, token)
+}
+
 // --- Own profile (name + avatar) ---
 //
 // Renaming keeps the account: the display name IS the login identity, but

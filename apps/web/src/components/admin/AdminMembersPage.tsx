@@ -138,6 +138,11 @@ function AccountsCard(): React.ReactElement {
   const [issuedPassword, setIssuedPassword] = useState<{ name: string; password: string } | null>(null)
   const [resetDoneFor, setResetDoneFor] = useState<string | null>(null)
 
+  const [deleteTarget, setDeleteTarget] = useState<AdminUser | null>(null)
+  const [deleting, setDeleting] = useState(false)
+  const [deleteError, setDeleteError] = useState<string | null>(null)
+  const [deletedDoneFor, setDeletedDoneFor] = useState<string | null>(null)
+
   const load = useCallback(() => {
     if (!token) return
     setLoading(true)
@@ -157,6 +162,18 @@ function AccountsCard(): React.ReactElement {
     setResetError(null)
     setIssuedPassword(null)
     setResetDoneFor(null)
+    // Only one inline panel open at a time — a reset and a delete confirm for
+    // two different rows fighting for the same space would be confusing.
+    setDeleteTarget(null)
+    setDeleteError(null)
+  }
+
+  function openDelete(user: AdminUser): void {
+    setDeleteTarget(user)
+    setDeleteError(null)
+    setDeletedDoneFor(null)
+    setResetTarget(null)
+    setResetError(null)
   }
 
   async function handleReset(): Promise<void> {
@@ -185,10 +202,26 @@ function AccountsCard(): React.ReactElement {
     }
   }
 
+  async function handleDelete(): Promise<void> {
+    if (!token || !deleteTarget) return
+    setDeleting(true)
+    setDeleteError(null)
+    try {
+      await api.adminDeleteUser(token, deleteTarget.id)
+      setDeletedDoneFor(deleteTarget.name)
+      setDeleteTarget(null)
+      load()
+    } catch (err) {
+      setDeleteError(errorText(err, '只有管理员能删除成员。'))
+    } finally {
+      setDeleting(false)
+    }
+  }
+
   return (
     <AdminCard
       title="账号"
-      hint="自建部署没有找回密码邮件，所以锁在门外的同事只能由管理员在这里重置。重置会踢掉该账号的全部登录会话。"
+      hint="自建部署没有找回密码邮件，所以锁在门外的同事只能由管理员在这里重置。重置会踢掉该账号的全部登录会话；删除是更重的操作，见下方成员一栏的「删除成员」。"
     >
       {error && <Note tone="error">{error}</Note>}
       {issuedPassword && (
@@ -198,6 +231,7 @@ function AccountsCard(): React.ReactElement {
         </Note>
       )}
       {resetDoneFor && <Note tone="success">已重置 {resetDoneFor} 的密码，他需要用新密码重新登录。</Note>}
+      {deletedDoneFor && <Note tone="success">已删除 {deletedDoneFor}。这个名字现在可以被重新注册了。</Note>}
 
       {loading && <SkeletonRows rows={3} />}
       {!loading && !error && users.length === 0 && <Note>还没有任何账号。</Note>}
@@ -224,10 +258,43 @@ function AccountsCard(): React.ReactElement {
                 <button type="button" className="ac-btn ac-btn-outline" onClick={() => openReset(user)}>
                   重置密码
                 </button>
+                {/* 管理员自己那一行不给删除入口 —— 删自己在服务端也会被 400 拒绝，这里直接不给点。 */}
+                {user.id !== state.user?.id && (
+                  <button type="button" className="ac-btn ac-btn-outline ac-btn-quiet" onClick={() => openDelete(user)}>
+                    删除成员
+                  </button>
+                )}
               </div>
             </li>
           ))}
         </ul>
+      )}
+
+      {deleteTarget && (
+        <div className="ac-form ac-form-inset">
+          <p className="ac-form-lede">
+            确定要删除 <strong>{deleteTarget.name}</strong> 吗？他的登录会立刻失效，会被移出他所在的所有群聊。
+            <strong>聊天记录、文件和用量记录会保留</strong>
+            （消息仍然署他当时的名字），他的个人工作台会被归档而不是删掉。这个名字之后可以被重新注册，但会是一个全新的账号。
+          </p>
+          {deleteError && <Note tone="error">{deleteError}</Note>}
+          <div className="ac-form-actions">
+            <button
+              type="button"
+              className="ac-btn ac-btn-outline"
+              onClick={() => {
+                setDeleteTarget(null)
+                setDeleteError(null)
+              }}
+              disabled={deleting}
+            >
+              取消
+            </button>
+            <button type="button" className="ac-btn ac-btn-solid" onClick={handleDelete} disabled={deleting}>
+              {deleting ? '删除中…' : '确认删除'}
+            </button>
+          </div>
+        </div>
       )}
 
       {resetTarget && (

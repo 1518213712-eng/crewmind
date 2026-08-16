@@ -23,6 +23,45 @@ export function revokeOtherSessions(db: Db, userId: string, keepToken: string): 
   return info.changes
 }
 
+/**
+ * Live (unarchived) personal-workspace room ids `userId` belongs to.
+ *
+ * Almost always zero or one — {@link ensurePersonalRoom} in accounts/service.ts
+ * only ever creates a second one if the first was archived first — but this
+ * returns every match rather than assuming, so member removal below archives
+ * all of them instead of silently leaving a stray one live.
+ */
+export function personalRoomIdsForUser(db: Db, userId: string): string[] {
+  const rows = db.sqlite
+    .prepare(
+      `SELECT r.id AS id FROM rooms r
+       JOIN room_members m ON m.room_id = r.id
+       WHERE m.user_id = ? AND r.is_personal = 1 AND r.archived_at IS NULL`,
+    )
+    .all(userId) as { id: string }[]
+  return rows.map((row) => row.id)
+}
+
+/** Drops every room membership `userId` holds, live or archived. Used by admin member removal. */
+export function removeAllRoomMemberships(db: Db, userId: string): number {
+  return db.sqlite.prepare(`DELETE FROM room_members WHERE user_id = ?`).run(userId).changes
+}
+
+/**
+ * Physically removes the account row.
+ *
+ * Nothing else in the schema holds a foreign key to `users.id` — messages and
+ * agent_events snapshot the sender's name/id at write time (see ChatMessage),
+ * which is what lets them outlive the row on purpose (IM semantics: history
+ * belongs to the room, not the person). So this is safe to do outright rather
+ * than soft-deleting: the whole point of admin member removal is that the
+ * name becomes registrable again as a brand-new account the moment this
+ * commits, not merely "claimable" the way a legacy passwordless row is.
+ */
+export function deleteAccountRow(db: Db, userId: string): boolean {
+  return db.sqlite.prepare(`DELETE FROM users WHERE id = ?`).run(userId).changes > 0
+}
+
 export interface AdminUserRow {
   id: string
   name: string

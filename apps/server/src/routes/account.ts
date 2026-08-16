@@ -16,13 +16,20 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import { listAccountsForAdmin } from '../accounts/adminQueries'
 import { createRateLimiter } from '../accounts/rateLimit'
-import { changePassword, resetPassword } from '../accounts/service'
+import { changePassword, deleteAccount, resetPassword } from '../accounts/service'
 import type { AuthUser } from '../accounts/types'
 import { authUserFromAuthHeader, tokenFromAuthHeader } from '../auth'
 import type { Db } from '../db'
 
 export interface AccountRoutesDeps {
   db: Db
+  /**
+   * Closes the removed user's live websocket connections. Optional (and a
+   * no-op if omitted) purely so tests that only care about the HTTP/DB
+   * behavior of member removal don't need a real WsHub — production wiring
+   * in index.ts always supplies it.
+   */
+  closeUserSockets?: (userId: string) => void
 }
 
 /**
@@ -116,5 +123,28 @@ export function registerAccountRoutes(app: FastifyInstance, deps: AccountRoutesD
       ok: true,
       ...(result.value.temporaryPassword ? { temporaryPassword: result.value.temporaryPassword } : {}),
     }
+  })
+
+  // --- DELETE /api/admin/users/:userId ---------------------------------------
+  // See protocol.ts, "admin: member removal", for the full contract.
+  app.delete('/api/admin/users/:userId', async (request, reply) => {
+    const admin = requireAdmin(request, reply)
+    if (!admin) return
+
+    const { userId } = request.params as { userId: string }
+    const result = deleteAccount(db, admin.id, userId)
+    if (!result.ok) {
+      reply.code(result.status)
+      return { error: result.error }
+    }
+    // Best-effort: an online member whose socket doesn't close right away just
+    // finds out on their next frame/reconnect, which is a cosmetic delay, not
+    // a reason to fail a removal that has already committed to the db.
+    try {
+      deps.closeUserSockets?.(userId)
+    } catch (err) {
+      console.error(`[account] failed to close sockets for removed user ${userId}:`, err)
+    }
+    return { ok: true }
   })
 }

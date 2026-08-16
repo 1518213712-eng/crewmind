@@ -50,6 +50,15 @@ export interface WsHub {
    * their next load.
    */
   sendRoomUpsert(userId: string, roomId: string): void
+  /**
+   * Closes every live socket authenticated as `userId`. Used by admin member
+   * removal (DELETE /api/admin/users/:userId): the account and its sessions
+   * are already gone by the time this is called, but a socket that
+   * authenticated before the deletion stays open until it reconnects or
+   * sends another frame — this is what makes the removal take effect for an
+   * online member immediately instead of on their next reconnect attempt.
+   */
+  closeUserSockets(userId: string): void
 }
 
 export interface WsHubDeps {
@@ -687,6 +696,12 @@ export function createWsHub(server: HttpServer, deps: WsHubDeps): WsHub {
       const meta = db.getRoomListMeta(roomId, userId)
       const frame: ServerFrame = { type: 'room_upsert', room: { ...publicRoom, ...meta } }
       for (const ws of sockets) send(ws, frame)
+    },
+    closeUserSockets(userId) {
+      // The 'close' listener registered in wss.on('connection') above does the
+      // actual cleanup (states/connectionsByRoom/presence) — closing the
+      // socket here is enough to trigger it, no need to duplicate that logic.
+      for (const ws of socketsOfUser(userId)) ws.close(4001, 'account removed')
     },
   }
 }

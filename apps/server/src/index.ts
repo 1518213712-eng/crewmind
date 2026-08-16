@@ -97,7 +97,10 @@ async function main() {
   registerKnowledgeRoutes(app, { db, workspacesDir: config.workspacesDir })
   registerRoleRoutes(app, { db })
   registerAgentRoutes(app, { db, agents })
-  registerAccountRoutes(app, { db })
+  // `hub` doesn't exist yet here — same late-bound closure pattern as the
+  // registerRoutes() call above; by the time this route actually runs, `hub`
+  // is assigned (it's built after app.ready(), further down).
+  registerAccountRoutes(app, { db, closeUserSockets: (userId) => hub.closeUserSockets(userId) })
   registerHabitRoutes(app, { db })
   registerSkillRoutes(app, { db })
   // Also runs the idempotent workspace partition upgrade on boot.
