@@ -884,6 +884,15 @@ export interface FileVersion {
 // DELETE /api/rooms/:id/schedules/:scheduleId                 -> { ok: true }
 // POST   /api/rooms/:id/schedules/:scheduleId/run             -> { taskId }  (fire now)
 //
+// -- admin: member removal --
+// DELETE /api/admin/users/:userId                             -> { ok: true }
+//        Admin only; deleting yourself is rejected with 400. Removes the
+//        account, its sessions and its room memberships, and frees the name
+//        for re-registration. Messages, files and usage records are KEPT
+//        under the snapshot name (IM semantics: history is the room's, not
+//        the member's). The user's personal workspace room is archived, not
+//        deleted. Online connections of the removed user are closed.
+//
 // -- own profile (name + avatar) --
 // PATCH /api/me                 { name?, avatar? }        -> { user: User }
 //       Renaming keeps the account (login name = display name, uniqueness
