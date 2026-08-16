@@ -10,33 +10,33 @@ import '../styles/officeEditor.css'
 /**
  * 全屏切换的一对小图标 —— 展开角标 / 收拢角标。与 FilePreviewPane.tsx
  * 里那份定义完全一致，本次改动边界不含 Icons.tsx，两处各内联一份。
+ *
+ * 2026-08-16 从手画描边角标换成 Phosphor「corners-out」（未全屏，点了展开）／
+ * 「corners-in」（已全屏，点了收拢），path 数据取自 @phosphor-icons/core@2.1.1
+ * （MIT）。四个纯直角记号，没有物件结构可言，跟 Icons.tsx 里 plus/x 一类判定一致
+ * ——单层 currentColor，不套 duotone 底形层。
  */
 function FullscreenGlyph({ active, size = 14 }: { active: boolean; size?: number }): React.ReactElement {
   const svgProps = {
     width: size,
     height: size,
-    viewBox: '0 0 24 24',
-    fill: 'none',
-    stroke: 'currentColor',
-    strokeWidth: 1.8,
-    strokeLinecap: 'round' as const,
-    strokeLinejoin: 'round' as const,
+    viewBox: '0 0 256 256',
     'aria-hidden': true,
     focusable: false,
   }
   return active ? (
     <svg {...svgProps}>
-      <path d="M9 4v5H4" />
-      <path d="M15 4v5h5" />
-      <path d="M9 20v-5H4" />
-      <path d="M15 20v-5h5" />
+      <path
+        fill="currentColor"
+        d="M152,96V48a8,8,0,0,1,16,0V88h40a8,8,0,0,1,0,16H160A8,8,0,0,1,152,96ZM96,152H48a8,8,0,0,0,0,16H88v40a8,8,0,0,0,16,0V160A8,8,0,0,0,96,152Zm112,0H160a8,8,0,0,0-8,8v48a8,8,0,0,0,16,0V168h40a8,8,0,0,0,0-16ZM96,40a8,8,0,0,0-8,8V88H48a8,8,0,0,0,0,16H96a8,8,0,0,0,8-8V48A8,8,0,0,0,96,40Z"
+      />
     </svg>
   ) : (
     <svg {...svgProps}>
-      <path d="M4 9V4h5" />
-      <path d="M20 9V4h-5" />
-      <path d="M4 15v5h5" />
-      <path d="M20 15v5h-5" />
+      <path
+        fill="currentColor"
+        d="M216,48V88a8,8,0,0,1-16,0V56H168a8,8,0,0,1,0-16h40A8,8,0,0,1,216,48ZM88,200H56V168a8,8,0,0,0-16,0v40a8,8,0,0,0,8,8H88a8,8,0,0,0,0-16Zm120-40a8,8,0,0,0-8,8v32H168a8,8,0,0,0,0,16h40a8,8,0,0,0,8-8V168A8,8,0,0,0,208,160ZM88,40H48a8,8,0,0,0-8,8V88a8,8,0,0,0,16,0V56H88a8,8,0,0,0,0-16Z"
+      />
     </svg>
   )
 }

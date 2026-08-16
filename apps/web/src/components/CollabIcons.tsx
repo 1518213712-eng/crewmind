@@ -44,7 +44,6 @@ export function IconRooms({ size = 16, className }: IconProps): React.ReactEleme
 export function IconUpload({ size = 16, className }: IconProps): React.ReactElement {
   return (
     <svg {...duoSvgProps(size, className)}>
-      <path fill="var(--icon-duo-tint, currentColor)" opacity=".2" d="M216,48V208H40V48A16,16,0,0,1,56,32H200A16,16,0,0,1,216,48Z" />
       <path fill="currentColor" d="M224,144v64a8,8,0,0,1-8,8H40a8,8,0,0,1-8-8V144a8,8,0,0,1,16,0v56H208V144a8,8,0,0,1,16,0ZM93.66,77.66,120,51.31V144a8,8,0,0,0,16,0V51.31l26.34,26.35a8,8,0,0,0,11.32-11.32l-40-40a8,8,0,0,0-11.32,0l-40,40A8,8,0,0,0,93.66,77.66Z" />
     </svg>
   )
@@ -74,7 +73,6 @@ export function IconArchiveBox({ size = 16, className }: IconProps): React.React
 export function IconRestore({ size = 16, className }: IconProps): React.ReactElement {
   return (
     <svg {...duoSvgProps(size, className)}>
-      <path fill="var(--icon-duo-tint, currentColor)" opacity=".2" d="M216,128a88,88,0,1,1-88-88A88,88,0,0,1,216,128Z" />
       <path fill="currentColor" d="M224,128a96,96,0,0,1-94.71,96H128A95.38,95.38,0,0,1,62.1,197.8a8,8,0,0,1,11-11.63A80,80,0,1,0,71.43,71.39a3.07,3.07,0,0,1-.26.25L44.59,96H72a8,8,0,0,1,0,16H24a8,8,0,0,1-8-8V56a8,8,0,0,1,16,0V85.8L60.25,60A96,96,0,0,1,224,128Z" />
     </svg>
   )
@@ -100,7 +98,6 @@ export function IconPanelRight({ size = 16, className }: IconProps): React.React
 export function IconCompress({ size = 16, className }: IconProps): React.ReactElement {
   return (
     <svg {...duoSvgProps(size, className)}>
-      <path fill="var(--icon-duo-tint, currentColor)" opacity=".2" d="M216,32V224a16,16,0,0,1-16,16H56a16,16,0,0,1-16-16V32A16,16,0,0,1,56,16H200A16,16,0,0,1,216,32Z" />
       <path fill="currentColor" d="M224,128a8,8,0,0,1-8,8H40a8,8,0,0,1,0-16H216A8,8,0,0,1,224,128ZM122.34,101.66a8,8,0,0,0,11.32,0l32-32a8,8,0,0,0-11.32-11.32L136,76.69V16a8,8,0,0,0-16,0V76.69L101.66,58.34A8,8,0,0,0,90.34,69.66Zm11.32,52.68a8,8,0,0,0-11.32,0l-32,32a8,8,0,0,0,11.32,11.32L120,179.31V240a8,8,0,0,0,16,0V179.31l18.34,18.35a8,8,0,0,0,11.32-11.32Z" />
     </svg>
   )

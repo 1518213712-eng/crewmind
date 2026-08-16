@@ -20,6 +20,17 @@
  *   - IconMore：三个纯记号点，不是「图形」，维持实心圆点。
  *   - IconLightCheck：任务完成的签名动效，描边动画换成面会破坏 dashoffset 划入效果。
  *   - WorkingDots：CSS 驱动的脉动点，不是 svg 图标。
+ *
+ * 2026-08-16 记号形 vs 物件形复核：plus / at / arrow-up / chevron-down / chevron-right /
+ * list（menu）/ x（close）/ list-checks（task）/ download / sign-out（logout）/
+ * arrows-left-right（handoff）/ arrow-up-right（arrow-tool）/ text-t（text-tool）/
+ * arrow-u-up-left（undo）这一批，底形层要么是跟外框无关的通用方块，要么在 16-20px
+ * 白底圆钮里读成一坨脏底影，不是物件内部结构，一律退回单层 currentColor
+ * （见各自函数，不再有底形 <path>）。folder / file-text / trash / users /
+ * chat-circle / archive / gauge / bell 类 / shield / key / gear / terminal-window /
+ * book-open / sun / moon 等物件形图标底形层对应真实子结构（内腔、把手、镜片、指针），
+ * 继续保留 duotone。CollabIcons.tsx 的 upload / restore / compress、
+ * admin/icons.tsx 的 repeat 同一批复核，判据不变。
  */
 
 import React from 'react'
@@ -59,46 +70,46 @@ function lineSvgProps(size: number, className?: string) {
   }
 }
 
+/** 记号形：纯 + 号，没有物件结构可托底，duotone 底形层在小尺寸圆钮里会读成一块脏底影，单层 currentColor。 */
 export function IconPlus({ size = 16, className }: IconProps): React.ReactElement {
   return (
     <svg {...duoSvgProps(size, className)}>
-      <path fill="var(--icon-duo-tint, currentColor)" opacity=".2" d="M216,56V200a16,16,0,0,1-16,16H56a16,16,0,0,1-16-16V56A16,16,0,0,1,56,40H200A16,16,0,0,1,216,56Z" />
       <path fill="currentColor" d="M224,128a8,8,0,0,1-8,8H136v80a8,8,0,0,1-16,0V136H40a8,8,0,0,1,0-16h80V40a8,8,0,0,1,16,0v80h80A8,8,0,0,1,224,128Z" />
     </svg>
   )
 }
 
+/** 记号形：@ 本身就是字形，不是插画物件，单层 currentColor。 */
 export function IconAt({ size = 16, className }: IconProps): React.ReactElement {
   return (
     <svg {...duoSvgProps(size, className)}>
-      <path fill="var(--icon-duo-tint, currentColor)" opacity=".2" d="M224,128a96,96,0,1,1-96-96A96,96,0,0,1,224,128Z" />
       <path fill="currentColor" d="M128,24a104,104,0,0,0,0,208c21.51,0,44.1-6.48,60.43-17.33a8,8,0,0,0-8.86-13.33C166,210.38,146.21,216,128,216a88,88,0,1,1,88-88c0,26.45-10.88,32-20,32s-20-5.55-20-32V88a8,8,0,0,0-16,0v4.26a48,48,0,1,0,5.93,65.1c6,12,16.35,18.64,30.07,18.64,22.54,0,36-17.94,36-48A104.11,104.11,0,0,0,128,24Zm0,136a32,32,0,1,1,32-32A32,32,0,0,1,128,160Z" />
     </svg>
   )
 }
 
+/** 记号形：箭头笔画，单层 currentColor。 */
 export function IconArrowUp({ size = 16, className }: IconProps): React.ReactElement {
   return (
     <svg {...duoSvgProps(size, className)}>
-      <path fill="var(--icon-duo-tint, currentColor)" opacity=".2" d="M200,112H56l72-72Z" />
       <path fill="currentColor" d="M205.66,106.34l-72-72a8,8,0,0,0-11.32,0l-72,72A8,8,0,0,0,56,120h64v96a8,8,0,0,0,16,0V120h64a8,8,0,0,0,5.66-13.66ZM75.31,104,128,51.31,180.69,104Z" />
     </svg>
   )
 }
 
+/** 记号形：caret-down，单层 currentColor。 */
 export function IconChevronDown({ size = 16, className }: IconProps): React.ReactElement {
   return (
     <svg {...duoSvgProps(size, className)}>
-      <path fill="var(--icon-duo-tint, currentColor)" opacity=".2" d="M208,96l-80,80L48,96Z" />
       <path fill="currentColor" d="M215.39,92.94A8,8,0,0,0,208,88H48a8,8,0,0,0-5.66,13.66l80,80a8,8,0,0,0,11.32,0l80-80A8,8,0,0,0,215.39,92.94ZM128,164.69,67.31,104H188.69Z" />
     </svg>
   )
 }
 
+/** 记号形：caret-right，单层 currentColor。 */
 export function IconChevronRight({ size = 16, className }: IconProps): React.ReactElement {
   return (
     <svg {...duoSvgProps(size, className)}>
-      <path fill="var(--icon-duo-tint, currentColor)" opacity=".2" d="M176,128,96,208V48Z" />
       <path fill="currentColor" d="M181.66,122.34l-80-80A8,8,0,0,0,88,48V208a8,8,0,0,0,13.66,5.66l80-80A8,8,0,0,0,181.66,122.34ZM104,188.69V67.31L164.69,128Z" />
     </svg>
   )
@@ -120,7 +131,6 @@ export function IconSearch({ size = 16, className }: IconProps): React.ReactElem
 export function IconMenu({ size = 16, className }: IconProps): React.ReactElement {
   return (
     <svg {...duoSvgProps(size, className)}>
-      <path fill="var(--icon-duo-tint, currentColor)" opacity=".2" d="M216,64V192H40V64Z" />
       <path fill="currentColor" d="M224,128a8,8,0,0,1-8,8H40a8,8,0,0,1,0-16H216A8,8,0,0,1,224,128ZM40,72H216a8,8,0,0,0,0-16H40a8,8,0,0,0,0,16ZM216,184H40a8,8,0,0,0,0,16H216a8,8,0,0,0,0-16Z" />
     </svg>
   )
@@ -183,10 +193,10 @@ export function IconMore({ size = 16, className }: IconProps): React.ReactElemen
   )
 }
 
+/** 记号形：× 号，单层 currentColor。 */
 export function IconClose({ size = 16, className }: IconProps): React.ReactElement {
   return (
     <svg {...duoSvgProps(size, className)}>
-      <path fill="var(--icon-duo-tint, currentColor)" opacity=".2" d="M216,56V200a16,16,0,0,1-16,16H56a16,16,0,0,1-16-16V56A16,16,0,0,1,56,40H200A16,16,0,0,1,216,56Z" />
       <path fill="currentColor" d="M205.66,194.34a8,8,0,0,1-11.32,11.32L128,139.31,61.66,205.66a8,8,0,0,1-11.32-11.32L116.69,128,50.34,61.66A8,8,0,0,1,61.66,50.34L128,116.69l66.34-66.35a8,8,0,0,1,11.32,11.32L139.31,128Z" />
     </svg>
   )
@@ -233,7 +243,6 @@ export function IconMessage({ size = 16, className }: IconProps): React.ReactEle
 export function IconTask({ size = 16, className }: IconProps): React.ReactElement {
   return (
     <svg {...duoSvgProps(size, className)}>
-      <path fill="var(--icon-duo-tint, currentColor)" opacity=".2" d="M216,64V192H128V64Z" />
       <path fill="currentColor" d="M224,128a8,8,0,0,1-8,8H128a8,8,0,0,1,0-16h88A8,8,0,0,1,224,128ZM128,72h88a8,8,0,0,0,0-16H128a8,8,0,0,0,0,16Zm88,112H128a8,8,0,0,0,0,16h88a8,8,0,0,0,0-16ZM82.34,42.34,56,68.69,45.66,58.34A8,8,0,0,0,34.34,69.66l16,16a8,8,0,0,0,11.32,0l32-32A8,8,0,0,0,82.34,42.34Zm0,64L56,132.69,45.66,122.34a8,8,0,0,0-11.32,11.32l16,16a8,8,0,0,0,11.32,0l32-32a8,8,0,0,0-11.32-11.32Zm0,64L56,196.69,45.66,186.34a8,8,0,0,0-11.32,11.32l16,16a8,8,0,0,0,11.32,0l32-32a8,8,0,0,0-11.32-11.32Z" />
     </svg>
   )
@@ -248,19 +257,19 @@ export function IconBook({ size = 16, className }: IconProps): React.ReactElemen
   )
 }
 
+/** 记号形：托盘无外框，底形层只是通用背景方块，非物件结构，单层 currentColor。 */
 export function IconDownload({ size = 16, className }: IconProps): React.ReactElement {
   return (
     <svg {...duoSvgProps(size, className)}>
-      <path fill="var(--icon-duo-tint, currentColor)" opacity=".2" d="M216,48V208H40V48A16,16,0,0,1,56,32H200A16,16,0,0,1,216,48Z" />
       <path fill="currentColor" d="M224,144v64a8,8,0,0,1-8,8H40a8,8,0,0,1-8-8V144a8,8,0,0,1,16,0v56H208V144a8,8,0,0,1,16,0Zm-101.66,5.66a8,8,0,0,0,11.32,0l40-40a8,8,0,0,0-11.32-11.32L136,124.69V32a8,8,0,0,0-16,0v92.69L93.66,98.34a8,8,0,0,0-11.32,11.32Z" />
     </svg>
   )
 }
 
+/** 记号形：sign-out 的箭头类，单层 currentColor。 */
 export function IconLogout({ size = 16, className }: IconProps): React.ReactElement {
   return (
     <svg {...duoSvgProps(size, className)}>
-      <path fill="var(--icon-duo-tint, currentColor)" opacity=".2" d="M224,56V200a16,16,0,0,1-16,16H48V40H208A16,16,0,0,1,224,56Z" />
       <path fill="currentColor" d="M120,216a8,8,0,0,1-8,8H48a8,8,0,0,1-8-8V40a8,8,0,0,1,8-8h64a8,8,0,0,1,0,16H56V208h56A8,8,0,0,1,120,216Zm109.66-93.66-40-40a8,8,0,0,0-11.32,11.32L204.69,120H112a8,8,0,0,0,0,16h92.69l-26.35,26.34a8,8,0,0,0,11.32,11.32l40-40A8,8,0,0,0,229.66,122.34Z" />
     </svg>
   )
@@ -279,7 +288,6 @@ export function IconAlert({ size = 16, className }: IconProps): React.ReactEleme
 export function IconHandoff({ size = 16, className }: IconProps): React.ReactElement {
   return (
     <svg {...duoSvgProps(size, className)}>
-      <path fill="var(--icon-duo-tint, currentColor)" opacity=".2" d="M208,80v96H48V80Z" />
       <path fill="currentColor" d="M213.66,181.66l-32,32a8,8,0,0,1-11.32-11.32L188.69,184H48a8,8,0,0,1,0-16H188.69l-18.35-18.34a8,8,0,0,1,11.32-11.32l32,32A8,8,0,0,1,213.66,181.66Zm-139.32-64a8,8,0,0,0,11.32-11.32L67.31,88H208a8,8,0,0,0,0-16H67.31L85.66,53.66A8,8,0,0,0,74.34,42.34l-32,32a8,8,0,0,0,0,11.32Z" />
     </svg>
   )
@@ -338,7 +346,6 @@ export function IconRect({ size = 16, className }: IconProps): React.ReactElemen
 export function IconArrowTool({ size = 16, className }: IconProps): React.ReactElement {
   return (
     <svg {...duoSvgProps(size, className)}>
-      <path fill="var(--icon-duo-tint, currentColor)" opacity=".2" d="M192,64V168L88,64Z" />
       <path fill="currentColor" d="M192,56H88a8,8,0,0,0-5.66,13.66L128.69,116,58.34,186.34a8,8,0,0,0,11.32,11.32L140,127.31l46.34,46.35A8,8,0,0,0,200,168V64A8,8,0,0,0,192,56Zm-8,92.69-38.34-38.34h0L107.31,72H184Z" />
     </svg>
   )
@@ -348,17 +355,15 @@ export function IconArrowTool({ size = 16, className }: IconProps): React.ReactE
 export function IconTextTool({ size = 16, className }: IconProps): React.ReactElement {
   return (
     <svg {...duoSvgProps(size, className)}>
-      <path fill="var(--icon-duo-tint, currentColor)" opacity=".2" d="M200,56V184a16,16,0,0,1-16,16H72a16,16,0,0,1-16-16V56Z" />
       <path fill="currentColor" d="M208,56V88a8,8,0,0,1-16,0V64H136V192h24a8,8,0,0,1,0,16H96a8,8,0,0,1,0-16h24V64H64V88a8,8,0,0,1-16,0V56a8,8,0,0,1,8-8H200A8,8,0,0,1,208,56Z" />
     </svg>
   )
 }
 
-/** 撤销：Phosphor「arrow-u-up-left」，回勾箭头，跟旧手画曲线路径最贴近。 */
+/** 撤销：Phosphor「arrow-u-up-left」，回勾箭头，跟旧手画曲线路径最贴近。记号形，单层 currentColor。 */
 export function IconUndo({ size = 16, className }: IconProps): React.ReactElement {
   return (
     <svg {...duoSvgProps(size, className)}>
-      <path fill="var(--icon-duo-tint, currentColor)" opacity=".2" d="M80,40v96L32,88Z" />
       <path fill="currentColor" d="M168,80H88V40a8,8,0,0,0-13.66-5.66l-48,48a8,8,0,0,0,0,11.32l48,48A8,8,0,0,0,88,136V96h80a48,48,0,0,1,0,96H80a8,8,0,0,0,0,16h88a64,64,0,0,0,0-128ZM72,116.69,43.31,88,72,59.31Z" />
     </svg>
   )
