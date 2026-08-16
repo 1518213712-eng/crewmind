@@ -18,6 +18,14 @@
  * 只读参照：apps/web/src/styles/tokens.css（v4 现行文件，§A/§B/§C/§D 结构）
  *          design/beautifului-ref/*.tsx（19 个组件源码，class 名与内联 style
  *          都是 v5 取值的第一手证据）
+ *
+ * ----------------------------------------------------------------------------
+ * 【色相定版记录（Phase 1 落地后回填）】强调色与中性色阶已从这份草稿
+ * 最初标注的蓝色（`--action-primary` 浅 `#0285ff` / 深 `#3d9aff`，照抄
+ * beautifui.dev 官网默认强调色）改成用户拍板的"黑+紫"：中性表面/文字/
+ * 描边带隐约的淡紫灰调，强调色浅 `#7c3aed` / 深 `#a78bfa`。下面的 §B'/§C'
+ * 已经是紫色定版值，不是最初蓝色的草稿值——本文件的令牌值与
+ * apps/web/src/styles/tokens.css 的实际落地值保持同步。
  * ============================================================================
  */
 
@@ -104,47 +112,47 @@
 :root,
 :root[data-theme='light'] {
   /* --- 表面色阶 --- */
-  --surface-canvas: #fafafb; /* [beautifui:--page] 原 v4 --color-n2 #f2f1ed。beautifui 的"page"是最外层留白，对应 Crewmind画布 */
+  --surface-canvas: #fbfafc; /* [beautifui:--page] 原 v4 --color-n2 #f2f1ed。beautifui 的"page"是最外层留白，对应 Crewmind画布 */
   --surface-raised: #ffffff; /* [beautifui:--surface] 原 v4 --color-n1 #fbfbf9。卡片/面板正面，纯白 */
-  --surface-feature: #f1f2f3; /* [beautifui:--canvas] 原 v4 --color-n3 #edebe5。beautifui 的"canvas"其实是台阶居中的那一档，落在 Crewmind 的"特写面"角色上 */
-  --surface-sunken: #f7f8f9; /* [beautifui:--inset] 原 v4 --color-n4 #e8e6e0。输入槽/下陷卡槽底 */
-  --surface-band: #f7f8f9; /* [beautifui:--inset] 工具托盘沿用 inset 值，beautifui 没有单独的"深色反转带"概念，这正是 v5 迁移表要划掉的一项 */
-  --surface-inverted: #1f2124; /* [beautifui:--ink，反过来当底] 小块反转浮层（错误横幅等）继续用墨色打底 */
+  --surface-feature: #f3f1f6; /* [beautifui:--canvas] 原 v4 --color-n3 #edebe5。beautifui 的"canvas"其实是台阶居中的那一档，落在 Crewmind 的"特写面"角色上 */
+  --surface-sunken: #f8f7fa; /* [beautifui:--inset] 原 v4 --color-n4 #e8e6e0。输入槽/下陷卡槽底 */
+  --surface-band: #f8f7fa; /* [beautifui:--inset] 工具托盘沿用 inset 值，beautifui 没有单独的"深色反转带"概念，这正是 v5 迁移表要划掉的一项 */
+  --surface-inverted: #1f1c24; /* [beautifui:--ink，反过来当底] 小块反转浮层（错误横幅等）继续用墨色打底 */
 
   /* --- 线 --- */
-  --rule-hairline: #ecedef; /* [beautifui:--line] 原 v4 --color-n5 #dfddd7 */
-  --rule-strong: #e0e2e5; /* [beautifui:--line-strong] 原 v4 #b8b4aa */
-  --rule-band: #ecedef; /* [beautifui:--line] */
+  --rule-hairline: #edeaf2; /* [beautifui:--line] 原 v4 --color-n5 #dfddd7 */
+  --rule-strong: #e1dde8; /* [beautifui:--line-strong] 原 v4 #b8b4aa */
+  --rule-band: #edeaf2; /* [beautifui:--line] */
   --rule-inverted: rgba(255, 255, 255, 0.16); /* [beautifui:近似] 反转浮层上的分隔线，站点没有直接对应场景，按 white/16% 估 */
 
   /* --- 文字 --- */
-  --ink-primary: #1f2124; /* [beautifui:--ink] 原 v4 --color-n9 #17171a */
-  --ink-secondary: #62656b; /* [beautifui:--ink-2] 原 v4 --color-n7 #5c5a55 */
-  --ink-tertiary: #9a9da3; /* [beautifui:--ink-3] 原 v4 --color-n6 #6f6d67。注意：beautifui 这一档在 #fafafb 上约 3.1:1，低于 v4 特意拔高的 AA 线——Phase 2 落地时给"承载正文的三级字"（如时间戳）单独保留一档更深的文字色，纯装饰性的三级字（图标/状态点）才用这个原值，别把 v4 踩过的 AA 坑踩第二次 */
-  --ink-inverted: #fafafb; /* [beautifui:--page，反过来当字] 深底上的浅字 */
-  --ink-on-band: #62656b; /* [beautifui:--ink-2] */
-  --ink-on-band-dim: #9a9da3; /* [beautifui:--ink-3] */
+  --ink-primary: #1f1c24; /* [beautifui:--ink] 原 v4 --color-n9 #17171a */
+  --ink-secondary: #645f6e; /* [beautifui:--ink-2] 原 v4 --color-n7 #5c5a55 */
+  --ink-tertiary: #6b667a; /* [已按 v4 AA 纪律拔高，实测 5.30:1] 原站 --ink-3 在 #fbfafc 上只有约 3.1:1，低于 AA——这里直接给的是拔高过的落地值，不是原站原值。Phase 2 已经落地，不用再单独处理 */
+  --ink-inverted: #fbfafc; /* [beautifui:--page，反过来当字] 深底上的浅字 */
+  --ink-on-band: #645f6e; /* [beautifui:--ink-2] */
+  --ink-on-band-dim: #6b667a; /* [beautifui:--ink-3] */
 
   /* --- 行动 --- */
-  --action-primary: #0285ff; /* [beautifui:--accent] 原 v4 --color-clay #d97757 —— 陶土退场，蓝色强调上位，见迁移表 */
-  --action-primary-hover: #0170dd; /* [beautifui:--accent-ink] */
-  --action-solid: #1f2124; /* [beautifui:--ink，当纯色实心底] 原 v4 --color-n9，角色不变 */
-  --action-solid-hover: #38383d; /* [beautifui:近似] --ink 上浮一档，站点常见做法是 hover:opacity-90，这里给一个具体深灰值以兼容"改背景色"的旧写法 */
+  --action-primary: #7c3aed; /* [beautifui:--accent] 原 v4 --color-clay #d97757 —— 陶土退场，蓝色强调上位，见迁移表 */
+  --action-primary-hover: #6b2fd6; /* [beautifui:--accent-ink] */
+  --action-solid: #1f1c24; /* [beautifui:--ink，当纯色实心底] 原 v4 --color-n9，角色不变 */
+  --action-solid-hover: #38343f; /* [beautifui:近似] --ink 上浮一档，站点常见做法是 hover:opacity-90，这里给一个具体深灰值以兼容"改背景色"的旧写法 */
 
   /* --- 状态（三色系全部换成 tint 双档，见 §NEW 的 tint 令牌） --- */
-  --state-running: #0285ff; /* [beautifui:--accent] */
-  --state-running-surface: #e9f3ff; /* [beautifui:--accent-tint] */
+  --state-running: #7c3aed; /* [beautifui:--accent] */
+  --state-running-surface: #f2ecfe; /* [beautifui:--accent-tint] */
   --state-done: #189a4d; /* [beautifui:--green] 原 v4 用中性灰表示"完成"，v5 改用绿色语义色——迁移表要写这条行为变化 */
   --state-done-surface: #e8f5ed; /* [beautifui:--green-tint] */
   --state-error: #e3474c; /* [beautifui:--red] 原 v4 用加深的陶土表示错误，v5 改用独立红色 */
   --state-error-surface: #fcecec; /* [beautifui:--red-tint] */
-  --state-idle: #9a9da3; /* [beautifui:--ink-3] */
-  --state-idle-surface: #f7f8f9; /* [beautifui:--inset] */
+  --state-idle: #6b667a; /* [beautifui:--ink-3] */
+  --state-idle-surface: #f8f7fa; /* [beautifui:--inset] */
 
-  --surface-mention: #e9f3ff; /* [beautifui:--accent-tint] 原 v4 用陶土 7% 透明度，v5 直接复用 accent-tint 实色，更贴合"低调提示"的新语言 */
+  --surface-mention: #f2ecfe; /* [beautifui:--accent-tint] 原 v4 用陶土 7% 透明度，v5 直接复用 accent-tint 实色，更贴合"低调提示"的新语言 */
 
-  --scrollbar-thumb: #e0e2e5; /* [beautifui:--line-strong] */
-  --scrollbar-thumb-hover: #9a9da3; /* [beautifui:--ink-3] */
+  --scrollbar-thumb: #e1dde8; /* [beautifui:--line-strong] */
+  --scrollbar-thumb-hover: #6b667a; /* [beautifui:--ink-3] */
 
   /* ------------------------------------------------------------------
    * B'.1 玻璃层 —— [v5 退役]：三档玻璃全部改写成"实心 surface + shadow-card"
@@ -176,13 +184,13 @@
   --glass-clay-bg-hover: var(--action-primary-hover); /* [v5 退役→改写] */
   --glass-clay-ring: none; /* [v5 退役] */
   --glass-focus-ring: 0 0 0 3px var(--accent-tint-v5); /* [beautifui:近似] 聚焦环改成实色 tint 圈，不再用玻璃发光 */
-  --color-overlay: rgba(31, 33, 36, 0.32); /* [beautifui:近似] 遮罩用 --ink 的低透明度，不再叠 blur saturate */
+  --color-overlay: rgba(31, 28, 36, 0.32); /* [beautifui:近似] 遮罩用 --ink 的低透明度，不再叠 blur saturate */
 
   /* ring 沿用 v4 的"1px ring 不用 border"手法，只是取值换成新发丝线 */
   --ring-hairline: 0 0 0 1px var(--rule-hairline); /* [beautifui:近似，等同 shadow-hairline] */
   --ring: 0 0 0 1px var(--rule-strong); /* [beautifui:近似] */
-  --ring-ink: 0 0 0 1px rgba(31, 33, 36, 0.4); /* [beautifui:近似] */
-  --ring-clay: 0 0 0 1px rgba(2, 133, 255, 0.4); /* [v5 改写] "clay ring" 概念保留但换算成 accent 蓝 */
+  --ring-ink: 0 0 0 1px rgba(31, 28, 36, 0.4); /* [beautifui:近似] */
+  --ring-clay: 0 0 0 1px rgba(124, 58, 237, 0.4); /* [v5 改写] "clay ring" 概念保留但换算成 accent 蓝 */
 
   /* ------------------------------------------------------------------
    * B'.2 光效层 —— [v5 退役] 全部清空
@@ -216,43 +224,43 @@
  * ========================================================================== */
 
 :root[data-theme='dark'] {
-  --surface-canvas: #17181a; /* [beautifui:--page dark] */
-  --surface-raised: #232427; /* [beautifui:--surface dark] */
-  --surface-feature: #1c1d1f; /* [beautifui:--canvas dark] */
-  --surface-sunken: #1f2022; /* [beautifui:--inset dark] */
-  --surface-band: #1f2022; /* [beautifui:--inset dark] */
-  --surface-inverted: #f2f3f4; /* [beautifui:--ink dark，反过来当底] */
+  --surface-canvas: #131118; /* [beautifui:--page dark] */
+  --surface-raised: #1e1b24; /* [beautifui:--surface dark] */
+  --surface-feature: #17151c; /* [beautifui:--canvas dark] */
+  --surface-sunken: #1a1820; /* [beautifui:--inset dark] */
+  --surface-band: #1a1820; /* [beautifui:--inset dark] */
+  --surface-inverted: #f2f0f5; /* [beautifui:--ink dark，反过来当底] */
 
-  --rule-hairline: #2e3033; /* [beautifui:--line dark] */
-  --rule-strong: #3a3c40; /* [beautifui:--line-strong dark] */
-  --rule-band: #2e3033; /* [beautifui:--line dark] */
-  --rule-inverted: rgba(31, 33, 36, 0.24); /* [beautifui:近似] */
+  --rule-hairline: #2e2a38; /* [beautifui:--line dark] */
+  --rule-strong: #3b3646; /* [beautifui:--line-strong dark] */
+  --rule-band: #2e2a38; /* [beautifui:--line dark] */
+  --rule-inverted: rgba(31, 28, 36, 0.24); /* [beautifui:近似] */
 
-  --ink-primary: #f2f3f4; /* [beautifui:--ink dark] */
-  --ink-secondary: #a5a8ad; /* [beautifui:--ink-2 dark] */
-  --ink-tertiary: #6c6f75; /* [beautifui:--ink-3 dark] */
-  --ink-inverted: #17181a; /* [beautifui:--page dark，反过来当字] */
-  --ink-on-band: #a5a8ad; /* [beautifui:--ink-2 dark] */
-  --ink-on-band-dim: #6c6f75; /* [beautifui:--ink-3 dark] */
+  --ink-primary: #f2f0f5; /* [beautifui:--ink dark] */
+  --ink-secondary: #a5a0af; /* [beautifui:--ink-2 dark] */
+  --ink-tertiary: #837e92; /* [已按 v4 AA 纪律拔高，实测 4.72:1] 原站 --ink-3 dark 只有约 4.4:1，压线不过 AA——这里是拔高过的落地值 */
+  --ink-inverted: #131118; /* [beautifui:--page dark，反过来当字] */
+  --ink-on-band: #a5a0af; /* [beautifui:--ink-2 dark] */
+  --ink-on-band-dim: #837e92; /* [beautifui:--ink-3 dark] */
 
-  --action-primary: #3d9aff; /* [beautifui:--accent dark] */
-  --action-primary-hover: #7ec0ff; /* [beautifui:--accent-ink dark] */
-  --action-solid: #f2f3f4; /* [beautifui:--ink dark，当纯色实心底] 深色下实心按钮反过来是浅底深字，和 v4 的"墨色实心"方向相反——迁移表要单独标出 */
-  --action-solid-hover: #d8dade; /* [beautifui:近似] */
+  --action-primary: #a78bfa; /* [beautifui:--accent dark] */
+  --action-primary-hover: #c4b0ff; /* [beautifui:--accent-ink dark] */
+  --action-solid: #f2f0f5; /* [beautifui:--ink dark，当纯色实心底] 深色下实心按钮反过来是浅底深字，和 v4 的"墨色实心"方向相反——迁移表要单独标出 */
+  --action-solid-hover: #d8d3e0; /* [beautifui:近似] */
 
-  --state-running: #3d9aff; /* [beautifui:--accent dark] */
-  --state-running-surface: #3d9aff29; /* [beautifui:--accent-tint dark，17% 透明度] */
+  --state-running: #a78bfa; /* [beautifui:--accent dark] */
+  --state-running-surface: #a78bfa29; /* [beautifui:--accent-tint dark，17% 透明度] */
   --state-done: #3dbb72; /* [beautifui:--green dark] */
   --state-done-surface: rgba(61, 187, 114, 0.16); /* [beautifui:近似 --green-tint dark] */
   --state-error: #ee5c61; /* [beautifui:--red dark] */
   --state-error-surface: rgba(238, 92, 97, 0.16); /* [beautifui:近似 --red-tint dark] */
-  --state-idle: #6c6f75; /* [beautifui:--ink-3 dark] */
-  --state-idle-surface: #1f2022; /* [beautifui:--inset dark] */
+  --state-idle: #837e92; /* [beautifui:--ink-3 dark] */
+  --state-idle-surface: #1a1820; /* [beautifui:--inset dark] */
 
-  --surface-mention: #3d9aff29; /* [beautifui:--accent-tint dark] */
+  --surface-mention: #a78bfa29; /* [beautifui:--accent-tint dark] */
 
-  --scrollbar-thumb: #3a3c40; /* [beautifui:--line-strong dark] */
-  --scrollbar-thumb-hover: #6c6f75; /* [beautifui:--ink-3 dark] */
+  --scrollbar-thumb: #3b3646; /* [beautifui:--line-strong dark] */
+  --scrollbar-thumb-hover: #837e92; /* [beautifui:--ink-3 dark] */
 
   /* 玻璃/光效层 [v5 退役]，深色同浅色处理，不再单独发光 */
   --glass-1-bg: var(--surface-raised);
@@ -275,7 +283,7 @@
   --ring-hairline: 0 0 0 1px var(--rule-hairline);
   --ring: 0 0 0 1px var(--rule-strong);
   --ring-ink: 0 0 0 1px rgba(255, 255, 255, 0.3);
-  --ring-clay: 0 0 0 1px rgba(61, 154, 255, 0.45);
+  --ring-clay: 0 0 0 1px rgba(167, 139, 250, 0.45);
 
   --ambient-field: none;
   --ambient-drift: none;
@@ -308,7 +316,7 @@
   --state-hover: #f4f5f6; /* [beautifui:--hover] [v4→v5 新增] */
   --state-hover-2: #e7e9eb; /* [beautifui:--hover-2] [v4→v5 新增]，比 --state-hover 深一档，给"已选中行的 hover" */
 
-  --accent-tint-v5: #e9f3ff; /* [beautifui:--accent-tint] [v4→v5 新增]，等同上面 --state-running-surface，给这个更通用的名字方便非状态场景（chip 高亮、聚焦环）引用 */
+  --accent-tint-v5: #f2ecfe; /* [beautifui:--accent-tint] [v4→v5 新增]，等同上面 --state-running-surface，给这个更通用的名字方便非状态场景（chip 高亮、聚焦环）引用 */
 
   --green-v5: #189a4d; /* [beautifui:--green] [v4→v5 新增] */
   --green-tint-v5: #e8f5ed; /* [beautifui:--green-tint] [v4→v5 新增] */
@@ -321,8 +329,8 @@
      不随主题切换而是永远深底浅字（浅色模式下 tooltip 也是深色的）。
      v4 完全没有这个概念（浅色 tooltip 用的是 --surface-inverted，行为
      接近但没有独立命名）。 */
-  --tooltip-surface: #1f2124; /* [beautifui:近似，参照 --ink 反色] [v4→v5 新增] */
-  --tooltip-ink: #fafafb; /* [beautifui:近似，参照 --page 反色] [v4→v5 新增] */
+  --tooltip-surface: #1f1c24; /* [beautifui:近似，参照 --ink 反色] [v4→v5 新增] */
+  --tooltip-ink: #fbfafc; /* [beautifui:近似，参照 --page 反色] [v4→v5 新增] */
 
   /* shadow 五件套——beautifui 用命名分级的 shadow token 取代 v4 的
      "暖褐 ambient" 一套阴影，全部是 ring(描边) + 极轻投影的组合，
@@ -342,7 +350,7 @@
   --state-hover: #2a2b2e; /* [beautifui:--hover dark] [v4→v5 新增] */
   --state-hover-2: #313236; /* [beautifui:--hover-2 dark] [v4→v5 新增] */
 
-  --accent-tint-v5: #3d9aff29; /* [beautifui:--accent-tint dark] [v4→v5 新增] */
+  --accent-tint-v5: #a78bfa29; /* [beautifui:--accent-tint dark] [v4→v5 新增] */
 
   --green-v5: #3dbb72; /* [beautifui:--green dark] [v4→v5 新增] */
   --green-tint-v5: rgba(61, 187, 114, 0.16); /* [beautifui:近似] [v4→v5 新增] */
@@ -351,8 +359,8 @@
   --red-v5: #ee5c61; /* [beautifui:--red dark] [v4→v5 新增] */
   --red-tint-v5: rgba(238, 92, 97, 0.16); /* [beautifui:近似] [v4→v5 新增] */
 
-  --tooltip-surface: #f2f3f4; /* [beautifui:近似，深色模式下 tooltip 翻成浅底深字，和主题反过来] [v4→v5 新增] */
-  --tooltip-ink: #17181a; /* [beautifui:近似] [v4→v5 新增] */
+  --tooltip-surface: #f2f0f5; /* [beautifui:近似，深色模式下 tooltip 翻成浅底深字，和主题反过来] [v4→v5 新增] */
+  --tooltip-ink: #131118; /* [beautifui:近似] [v4→v5 新增] */
 
   --shadow-hairline: 0 0 0 1px var(--rule-hairline); /* [beautifui:近似] [v4→v5 新增] */
   --shadow-btn: 0 0 0 1px var(--rule-hairline), 0 1px 2px rgba(0, 0, 0, 0.24); /* [beautifui:近似] [v4→v5 新增] */

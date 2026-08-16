@@ -303,7 +303,13 @@ interface MotionEntry {
 }
 
 const MOTION_TABLE = {
-  /** 登录页环境背景。深色那支是螺旋星云，本轮视觉冲击最强的一段。 */
+  /**
+   * 登录页环境背景。v5.0 一度撤掉了登录页的图版/视频主视觉，改成纯色
+   * 居中卡片；v5.1 定版黑+紫时保留了这一条接线，但形态从 v4 占 46% 宽的
+   * 半屏主视觉降级成**铺满视口、压得很暗的背景层**（见 `JoinPage.tsx` /
+   * `styles/join.css` 的 `.join-backdrop`）——卡片完全不透明，视频只是
+   * 一点点若有若无的氛围，加载与否都不影响登录表单的可读性。
+   */
   login: { base: 'login-ambient', light: true, dark: true, poster: 'heroLogin' },
   /**
    * 空状态环境循环。素材已生成（浅色一族），但**目前刻意没有接线** ——

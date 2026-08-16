@@ -1,61 +1,21 @@
 /*
- * ★ 签名时刻其一的运行时 —— 发送迸发的那一小把粒子（v4）。
+ * ★ v4 签名时刻其一的运行时 —— 发送迸发的那一小把粒子。**v5 起退役。**
  *
- * 光环、冲击波、按钮的弹跳全部是纯 CSS（global.css 的 cm-send-charge /
- * cm-send-burst / cm-send-kick）。CSS 唯一做不了的是**朝随机方向飞出去的
- * 十几个点**，所以这里有这么二十行 JS。
+ * design/DESIGN-v5-draft.md §0.6：「发送迸发粒子」和 v5「没有 blur、没有
+ * 背景动画、没有发光」的新气质冲突，整个签名时刻退场，只保留"完成"的
+ * 对勾动效（改成无光效版本，见 global.css 的 `.cm-light-check-path`）。
  *
- * 三条纪律：
- *   1. **粒子只在发送的那一刻存在。** 生成 → 1 秒后整层 DOM 移除。
- *      页面上不会有一个常驻的粒子系统，也没有 rAF 循环 —— 动画由 CSS 跑，
- *      JS 只负责生和死。
- *   2. **数量克制**：12 颗。方向 04 的原型是 14 颗且绑在每次点击上；
- *      这里只绑发送这一个动作，所以宁可再少两颗。
- *   3. **prefers-reduced-motion 下一个节点都不生成**（不是"生成了再停"）——
- *      对晕动症用户和低电量设备，不做比做完再暂停更诚实。
+ * 这个文件按施工分工本该被**删除**，但 `Composer.tsx`（不在这次换装的
+ * 文件所有权范围内）仍然 `import { fireSendBurst } from '../sendBurst'`
+ * 并在 `handleSend()` 里调用它——真删掉这个文件会让 `Composer.tsx` 编译
+ * 失败。所以这里先把它降级成一个不生成任何 DOM、不做任何事的空函数，
+ * 保持导出签名不变：调用点不用改一行代码，粒子层（`.cm-burst-layer`，
+ * global.css 里也已经删掉了对应的 keyframes/规则）就再也不会出现。
  *
- * 层被挂在 document.body 而不是按钮里：按钮所在的 composer 是
- * `overflow: hidden` 的一块玻璃，粒子在里面会被裁成一个方块。
+ * 下一梯队接手 Composer.tsx 时，可以顺手删掉这次调用和这个文件——
+ * 那时候两边都在同一个人手里，删得干净。
  */
 
-const PARTICLE_COUNT = 12
-const LIFETIME_MS = 1000
-
-function prefersReducedMotion(): boolean {
-  return (
-    typeof window !== 'undefined' &&
-    !!window.matchMedia &&
-    window.matchMedia('(prefers-reduced-motion: reduce)').matches
-  )
-}
-
-/**
- * 从 `anchor` 的中心迸出一把粒子。
- * 调用点只需要在真正发出消息的那一行调一次，不需要任何状态或定时器。
- */
-export function fireSendBurst(anchor: HTMLElement | null): void {
-  if (!anchor || prefersReducedMotion()) return
-
-  const rect = anchor.getBoundingClientRect()
-  if (rect.width === 0 || rect.height === 0) return
-
-  const layer = document.createElement('span')
-  layer.className = 'cm-burst-layer'
-  layer.setAttribute('aria-hidden', 'true')
-  layer.style.transform = `translate(${rect.left + rect.width / 2}px, ${rect.top + rect.height / 2}px)`
-
-  for (let i = 0; i < PARTICLE_COUNT; i += 1) {
-    const dot = document.createElement('i')
-    // 角度整体偏上：消息是"发上去"的，粒子跟着那个方向散开才对得上手感
-    const angle = Math.random() * Math.PI * 2
-    const distance = 24 + Math.random() * 66
-    dot.style.setProperty('--dx', `${(Math.cos(angle) * distance).toFixed(1)}px`)
-    dot.style.setProperty('--dy', `${(Math.sin(angle) * distance - 16).toFixed(1)}px`)
-    dot.style.setProperty('--pd', `${520 + Math.random() * 360}ms`)
-    dot.style.setProperty('--size', `${(2.6 + Math.random() * 3).toFixed(1)}px`)
-    layer.appendChild(dot)
-  }
-
-  document.body.appendChild(layer)
-  window.setTimeout(() => layer.remove(), LIFETIME_MS)
+export function fireSendBurst(_anchor: HTMLElement | null): void {
+  // v5：故意什么都不做。见上面的说明。
 }

@@ -1,30 +1,35 @@
 /*
  * ============================================================================
- * 纸上玻璃 —— 全站交互控件层（v2）
+ * 实心表面 —— 全站交互控件层（v5「干净的 AI 工作台」）
  * ============================================================================
  *
- * 这个文件是 v2「纸上玻璃」的**应用层**：把 tokens.css 定义的三档玻璃、内高光
- * 与暖色 ambient，一次性铺到全站已有的控件类名上（按钮、输入框、下拉、弹层、
- * 抽屉、页签、开关、chip）。
+ * v4 这个文件叫「纸上玻璃」，铺的是三档半透明玻璃 + backdrop-filter。
+ * v5 整个材质假设作废：**没有 blur、没有背景动画、没有发光**，卡片就是
+ * 一块不透明的表面 + 1px 描边 + 一点点极轻的投影。这个文件因此从
+ * "玻璃应用层"变成"表面 + 五级阴影应用层"，但**职责不变**——
+ * 材质是一件事，必须全站一致，所以继续集中在这一个文件里，
+ * 不要散进各自的组件 CSS。
  *
- * 为什么集中在一个文件而不是散进各自的组件 CSS：
- *   · 材质是**一件事**。三档玻璃的手感必须全站一致，分散写迟早会漂。
- *   · 各面板的 CSS 分属不同工期，逐个改动的 diff 面积远大于收益。
- *   · 这里只改**材质**（底色 / 边 / 阴影 / 过渡），不动任何布局、尺寸、字号、
- *     圆角与颜色语义 —— 那些仍归各自的文件管。
+ * 五级阴影（tokens.css §B/§C）：
+ *   --shadow-hairline（描边）→ --shadow-btn → --shadow-card →
+ *   --shadow-raised → --shadow-overlay，级别越高浮层越靠前。
+ *   每一级都是"ring + 极轻投影"的组合，不再有"玻璃的浮起"与
+ *   "暖褐 ambient 的浮起"两套语言——它们现在是同一件事的深浅五档。
+ *
+ * v5 退役、整段删除的机制（不再需要，也没有组件依赖）：
+ *   · backdrop-filter 相关的 @supports 降级分支——全站零 backdrop-filter，
+ *     没有东西可降级。
+ *   · 按压光斑 / 边框通电的 ::before / ::after 伪元素机制——按压反馈
+ *     改用纯色 + `transform`（translateY 或 scale），不再有专属光效。
+ *   · `prefers-reduced-transparency` 的"玻璃退实心"分支——本来就是实心。
  *
  * 加载顺序：main.tsx 里放在最后一个 import，所以它稳定地压过组件 CSS。
- * 新增控件时，把类名加进下面对应的分组，不要在组件文件里另起一套玻璃。
- *
- * 性能纪律见 DESIGN.md §12。一句话版本：
- *   **只有"浮起来盖住别的东西"的层才配开 backdrop-filter；
- *     长列表的行、滚动容器本身、行内小控件，一律只用半透明。**
+ * 新增控件时，把类名加进下面对应的分组，不要在组件文件里另起一套材质。
  */
 
 /* ============================================================================
- * 一、浮起玻璃（3 档）—— 弹窗 / 抽屉 / 面板 / 下拉
- * 这些是唯一允许开 blur 的一类：它们盖住了内容，磨砂让下面的字"化开"
- * 而不是被一块硬板挡死。同屏一般只有 1-2 个同时存在。
+ * 一、浮层 —— 弹窗 / 抽屉 / 面板 / 下拉
+ * 同屏一般只有 1-2 个同时存在，用最高一级阴影把它们和内容分开。
  * ==========================================================================*/
 
 .sp-panel,
@@ -49,71 +54,19 @@
 .fwd-picker,
 .ann-panel,
 .ac-heat-tip {
-  background: var(--glass-3-bg);
-  border-color: var(--glass-border);
-  box-shadow: var(--glass-highlight), var(--shadow-ambient-lg);
+  background: var(--surface-raised);
+  border-color: var(--rule-hairline);
+  box-shadow: var(--shadow-overlay);
 }
 
-@supports ((backdrop-filter: blur(4px)) or (-webkit-backdrop-filter: blur(4px))) {
-  .sp-panel,
-  .cp-drawer,
-  .cp-modal,
-  .conflict-dialog,
-  .conflict-dialog-toast,
-  .ap-panel,
-  .mp-panel,
-  .ra-modal,
-  .sch-form-panel,
-  .sch-confirm-panel,
-  .files-panel-delete-panel,
-  .sidebar-delete-panel,
-  .tc-panel,
-  .ud-panel,
-  .files-panel-item-menu,
-  .task-step-handoff-menu,
-  .model-picker-menu,
-  .tl-row-menu,
-  .fwd-panel,
-  .fwd-picker,
-  .ann-panel,
-  .ac-heat-tip {
-    -webkit-backdrop-filter: var(--glass-3-blur);
-    backdrop-filter: var(--glass-3-blur);
-  }
-}
-
-/*
- * 遮罩：v1 是一层不透明度 .36 的墨色。v2 加一点点 blur ——
- * 少到只是让背景"退焦"，而不是把界面糊掉（2px，不是 20px）。
- * 遮罩与它上面的面板是同屏 blur 层数里最常见的一对，别再往里塞第三层。
- */
-.sp-overlay,
-.cp-overlay,
-.cp-modal-overlay,
-.conflict-dialog-overlay,
-.ap-overlay,
-.mp-overlay,
-.ra-modal-overlay,
-.sch-overlay,
-.files-panel-delete-overlay,
-.sidebar-delete-overlay,
-.fwd-overlay,
-.ann-overlay,
-.ud-overlay {
-  -webkit-backdrop-filter: blur(2px) saturate(115%);
-  backdrop-filter: blur(2px) saturate(115%);
-}
-
-/* 深色收尾带上的浮层（错误横幅）不玻璃化 —— 深色玻璃是另一种材质，
-   v2 不引入。它只补一层暖色 ambient，好让它真的"浮"在页面上。 */
+/* 深色收尾带上的浮层（错误横幅）：一块不透明表面 + 卡片级阴影，让它"浮"在页面上。 */
 .error-banner {
-  box-shadow: var(--shadow-ambient-lg);
+  box-shadow: var(--shadow-card);
 }
 
 /* ============================================================================
- * 二、抬起玻璃（2 档）—— 描边按钮
- * 全站绝大多数按钮。静止时是一片极薄的暖雾，hover 才浮起来。
- * 不开 blur：它们太多、太小，blur 的成本全花在看不见的地方。
+ * 二、按钮 —— 描边档
+ * 全站绝大多数按钮。静止时是最轻一级阴影，hover 才抬一级。
  * ==========================================================================*/
 
 .cp-btn-outline,
@@ -142,15 +95,9 @@
 .ann-btn,
 .fwd-record-download,
 .fe-download {
-  background: var(--glass-1-bg);
-  /*
-   * 描边改用 1px ring 而不是 border（v2.1「交互质感」）：ring 画在盒子外沿，
-   * 不占布局、不参与内外圆角计算，能和玻璃的 1px 内高光叠在一起而不打架，
-   * 边缘也更利落。原来的 border 留在原位但透明化，尺寸因此纹丝不动。
-   */
+  background: var(--surface-raised);
   border-color: transparent;
-  box-shadow: var(--ring), var(--glass-highlight-soft);
-  /* 快一档：hover/active 的颜色、ring、底色 100-150ms 同步发生 */
+  box-shadow: var(--shadow-btn);
   transition:
     background var(--transition-crisp),
     color var(--transition-crisp),
@@ -159,7 +106,7 @@
 }
 
 /*
- * hover 的微浮起：抬 1px + ambient 上一档。
+ * hover：底色切换 + ring 加深 + 微抬 1px。
  * 只改阴影与位移，**不改尺寸** —— 控件在 hover 时变大是廉价感的来源。
  */
 .cp-btn-outline:hover:not(:disabled),
@@ -188,11 +135,12 @@
 .ann-btn:hover:not(:disabled),
 .fwd-record-download:hover:not(:disabled),
 .fe-download:hover:not(:disabled) {
-  box-shadow: var(--ring-ink), var(--glass-highlight), var(--shadow-ambient-sm);
+  background: var(--state-hover);
+  box-shadow: var(--shadow-raised);
   transform: translateY(-1px);
 }
 
-/* 按下：沉回纸面，阴影收干净。三档按钮统一的 :active 手感。 */
+/* 按下：沉回原位，阴影收到最轻一级。三档按钮统一的 :active 手感。 */
 .cp-btn-outline:active:not(:disabled),
 .cr-hire:active:not(:disabled),
 .conflict-dialog-btn:active:not(:disabled),
@@ -215,52 +163,23 @@
 .task-thread-toggle:active:not(:disabled),
 .fe-download:active:not(:disabled) {
   transform: translateY(1px);
-  box-shadow: var(--ring);
+  box-shadow: var(--shadow-hairline);
 }
 
 /* 选中的页眉按钮（文件 / 任务已打开）保持"按住"的样子 */
 .room-header-btn-active,
 .room-header-btn-active:hover:not(:disabled) {
-  box-shadow: var(--ring-ink), inset 0 2px 5px rgba(var(--shadow-warm-rgb), 0.1);
+  background: var(--state-hover-2);
+  box-shadow: var(--ring-ink), var(--shadow-inset-field);
   transform: none;
 }
 
 /* ============================================================================
- * 二点五、按压质感（v3）—— 全站可点元素的统一"点下去"语言
- * ----------------------------------------------------------------------------
- * 形态与动画写在 global.css 的 `.cm-pressable`；这里只负责**把它铺到谁身上**。
- * 和上面的玻璃分组一样，集中在这个文件里，避免各组件各写一套。
- *
- * 两条纪律：
- *   · 位移型（translateY）与缩放型（scale）**二选一**，不叠加 ——
- *     描边/填充按钮本来就有 hover 抬起 + active 下沉的位移手感，
- *     所以它们走 `.cm-pressable-lift`，只吃光斑，不吃缩放；
- *     图标按钮、chip、页签这些没有位移语言的，才吃 scale(0.97)。
- *   · **长列表的行不进这个组**（消息、文件行、成员行、搜索结果）——
- *     几百个实例各带一个 ::before 是白付的成本，行的反馈用底色就够。
+ * 三、填充按钮（实心 / 强调主行动）
+ * 四角统一跟随 --radius-field / --radius-fill-btn——v4 仅下两角圆的签名圆角
+ * 在 v5 里作废，见 tokens.css §A.3。
  * ==========================================================================*/
 
-.cp-btn-outline,
-.cr-hire,
-.conflict-dialog-btn,
-.file-preview-edit,
-.file-preview-download-btn,
-.files-panel-item-primary,
-.files-panel-delete-cancel,
-.mp-btn-outline,
-.office-editor-close,
-.ac-btn-outline,
-.room-header-btn,
-.ra-restore,
-.ra-btn-outline,
-.sch-btn-ghost,
-.sidebar-logout,
-.sidebar-delete-cancel,
-.task-card-cancel-btn,
-.task-card-retry-btn,
-.task-step-file-handoff-btn,
-.task-thread-toggle,
-.fe-download,
 .ap-submit,
 .cp-btn-solid,
 .files-panel-delete-confirm,
@@ -271,106 +190,205 @@
 .sch-btn-solid,
 .sidebar-new-room-submit,
 .sidebar-delete-confirm,
-.task-thread-send,
-.join-submit {
-  /* 形态同 global.css 的 .cm-pressable，但这一组走位移档（不吃 scale） */
-  position: relative;
-  overflow: hidden;
-  /* 见 global.css：没有 isolation，z-index:-1 的光斑会穿到面板背后 */
-  isolation: isolate;
+.task-thread-send {
+  box-shadow: var(--shadow-btn);
+  transition:
+    background var(--transition-fast),
+    color var(--transition-fast),
+    box-shadow var(--transition-fast),
+    transform var(--transition-fast),
+    opacity var(--transition-fast);
 }
 
-.cp-btn-outline::before,
-.cr-hire::before,
-.conflict-dialog-btn::before,
-.file-preview-edit::before,
-.file-preview-download-btn::before,
-.files-panel-item-primary::before,
-.files-panel-delete-cancel::before,
-.mp-btn-outline::before,
-.office-editor-close::before,
-.ac-btn-outline::before,
-.room-header-btn::before,
-.ra-restore::before,
-.ra-btn-outline::before,
-.sch-btn-ghost::before,
-.sidebar-logout::before,
-.sidebar-delete-cancel::before,
-.task-card-cancel-btn::before,
-.task-card-retry-btn::before,
-.task-step-file-handoff-btn::before,
-.task-thread-toggle::before,
-.fe-download::before,
-.ap-submit::before,
-.cp-btn-solid::before,
-.files-panel-delete-confirm::before,
-.mp-btn-solid::before,
-.ac-btn-primary::before,
-.ac-btn-solid::before,
-.ra-btn-solid::before,
-.sch-btn-solid::before,
-.sidebar-new-room-submit::before,
-.sidebar-delete-confirm::before,
-.task-thread-send::before,
-.join-submit::before {
-  content: '';
-  position: absolute;
-  left: 0;
-  right: 0;
-  /* 形态与 global.css 的 .cm-pressable::before 完全同构，见那里的说明：
-     浅色是底边一条激光线，深色是一团光斑，切换只靠 --press-* 令牌。 */
-  top: var(--press-top);
-  bottom: var(--press-bottom);
-  height: var(--press-height);
-  /* 负一层 = 压在控件底色之上、文字与图标之下（见 global.css 的说明） */
-  z-index: -1;
-  pointer-events: none;
-  border-radius: inherit;
-  transform-origin: center;
-  opacity: 0;
-  background: var(--press-visual);
-  box-shadow: var(--press-visual-glow);
+.ap-submit:hover:not(:disabled),
+.cp-btn-solid:hover:not(:disabled),
+.files-panel-delete-confirm:hover:not(:disabled),
+.mp-btn-solid:hover:not(:disabled),
+.ac-btn-primary:hover:not(:disabled),
+.ac-btn-solid:hover:not(:disabled),
+.ra-btn-solid:hover:not(:disabled),
+.sch-btn-solid:hover:not(:disabled),
+.sidebar-new-room-submit:hover:not(:disabled),
+.sidebar-delete-confirm:hover:not(:disabled),
+.task-thread-send:hover:not(:disabled) {
+  box-shadow: var(--shadow-raised);
+  transform: translateY(-1px);
 }
 
-.cp-btn-outline:active:not(:disabled)::before,
-.cr-hire:active:not(:disabled)::before,
-.conflict-dialog-btn:active:not(:disabled)::before,
-.file-preview-edit:active:not(:disabled)::before,
-.file-preview-download-btn:active:not(:disabled)::before,
-.files-panel-item-primary:active:not(:disabled)::before,
-.files-panel-delete-cancel:active:not(:disabled)::before,
-.mp-btn-outline:active:not(:disabled)::before,
-.office-editor-close:active:not(:disabled)::before,
-.ac-btn-outline:active:not(:disabled)::before,
-.room-header-btn:active:not(:disabled)::before,
-.ra-restore:active:not(:disabled)::before,
-.ra-btn-outline:active:not(:disabled)::before,
-.sch-btn-ghost:active:not(:disabled)::before,
-.sidebar-logout:active:not(:disabled)::before,
-.sidebar-delete-cancel:active:not(:disabled)::before,
-.task-card-cancel-btn:active:not(:disabled)::before,
-.task-card-retry-btn:active:not(:disabled)::before,
-.task-step-file-handoff-btn:active:not(:disabled)::before,
-.task-thread-toggle:active:not(:disabled)::before,
-.fe-download:active:not(:disabled)::before,
-.ap-submit:active:not(:disabled)::before,
-.cp-btn-solid:active:not(:disabled)::before,
-.files-panel-delete-confirm:active:not(:disabled)::before,
-.mp-btn-solid:active:not(:disabled)::before,
-.ac-btn-primary:active:not(:disabled)::before,
-.ac-btn-solid:active:not(:disabled)::before,
-.ra-btn-solid:active:not(:disabled)::before,
-.sch-btn-solid:active:not(:disabled)::before,
-.sidebar-new-room-submit:active:not(:disabled)::before,
-.sidebar-delete-confirm:active:not(:disabled)::before,
-.task-thread-send:active:not(:disabled)::before,
-.join-submit:active:not(:disabled)::before {
-  animation: var(--press-anim) var(--press-dur) var(--ease-crisp) both;
+.ap-submit:active:not(:disabled),
+.cp-btn-solid:active:not(:disabled),
+.files-panel-delete-confirm:active:not(:disabled),
+.mp-btn-solid:active:not(:disabled),
+.ac-btn-primary:active:not(:disabled),
+.ac-btn-solid:active:not(:disabled),
+.ra-btn-solid:active:not(:disabled),
+.sch-btn-solid:active:not(:disabled),
+.sidebar-new-room-submit:active:not(:disabled),
+.sidebar-delete-confirm:active:not(:disabled),
+.task-thread-send:active:not(:disabled) {
+  transform: translateY(1px);
+  box-shadow: var(--shadow-hairline);
+}
+
+/* 强调色主行动：全站的用量没有变——一个界面最多一个。材质换成纯色。 */
+.ac-btn-primary:not(:disabled) {
+  background: var(--action-primary);
+  color: var(--ink-on-clay);
+  box-shadow: var(--shadow-btn);
+}
+
+.ac-btn-primary:hover:not(:disabled) {
+  background: var(--action-primary-hover);
+  box-shadow: var(--shadow-raised);
+}
+
+/*
+ * 这几处填充按钮的基类同时在上面的描边组里（形态一致），
+ * 所以底色必须在**这里**、在描边组之后覆盖一次——一个状态的底色只写一处。
+ */
+.sel-bar-btn-primary:not(:disabled),
+.ann-btn-primary:not(:disabled) {
+  background: var(--action-primary);
+  color: var(--ink-on-clay);
+  box-shadow: var(--shadow-btn);
+}
+
+.sel-bar-btn-primary:hover:not(:disabled),
+.ann-btn-primary:hover:not(:disabled) {
+  background: var(--action-primary-hover);
+  box-shadow: var(--shadow-raised);
+}
+
+.ap-mini-btn-solid:not(:disabled) {
+  background: var(--action-solid);
+  color: var(--ink-inverted);
+  box-shadow: var(--shadow-btn);
+}
+
+.ap-mini-btn-solid:hover:not(:disabled) {
+  background: var(--action-solid-hover);
+}
+
+/* ============================================================================
+ * 四、输入框 —— 下陷的槽
+ * 用内阴影表达下陷，聚焦时换成一圈实色 tint 环（不再是发光）。
+ * ==========================================================================*/
+
+.ap-input,
+.ac-principles-textarea,
+.cp-select,
+.join-input,
+.mp-search-input,
+.ac-textarea,
+.ac-tag-field,
+.sch-prompt-textarea,
+.sch-preset-option,
+.sidebar-new-room-input,
+.sp-input {
+  background: var(--surface-field);
+  border-color: var(--rule-hairline);
+  box-shadow: var(--shadow-inset-field);
+  transition:
+    border-color var(--transition-normal),
+    box-shadow var(--transition-normal),
+    background var(--transition-normal);
+}
+
+.ap-input:focus,
+.ac-principles-textarea:focus,
+.cp-select:focus,
+.mp-search-input:focus,
+.ac-textarea:focus,
+.ac-tag-field:focus-within,
+.sch-prompt-textarea:focus,
+.sidebar-new-room-input:focus {
+  border-color: var(--rule-strong);
+  box-shadow: var(--shadow-inset-field), var(--glass-focus-ring);
+}
+
+/*
+ * 搜索面板的输入行是个例外：它本身无边框、嵌在整行里，套 ring 会在行
+ * 内箍出一个突兀的框。聚焦反馈改为「整行底边描亮」。
+ */
+.sp-input:focus {
+  box-shadow: none;
+}
+
+.sp-search-row:focus-within {
+  border-bottom-color: var(--rule-strong);
+}
+
+/* ============================================================================
+ * 五、页签 / 分段控件 / chip / 开关
+ * 展示型只用最轻一级阴影（等同 ring），不加投影；可点的 hover 抬一级。
+ * ==========================================================================*/
+
+.files-panel-tab,
+.mp-tab,
+.ac-segment-btn,
+.ac-chip,
+.task-butler-tag,
+.task-butler-badge,
+.sch-preset-option,
+.ac-preset {
+  transition:
+    background var(--transition-crisp),
+    color var(--transition-crisp),
+    box-shadow var(--transition-crisp),
+    transform var(--transition-crisp);
+}
+
+/* 展示型 chip：只用最轻一级，不加投影 */
+.ac-chip,
+.task-butler-tag,
+.task-butler-badge {
+  border-color: transparent;
+  box-shadow: var(--shadow-hairline);
+}
+
+/* 可点的分段 / 页签：hover 时阴影加深与底色微变同步 */
+.ac-segment-btn:hover:not(:disabled),
+.files-panel-tab:hover:not(:disabled),
+.mp-tab:hover:not(:disabled),
+.ac-preset:hover:not(:disabled),
+.sch-preset-option:hover:not(:disabled) {
+  background: var(--state-hover);
+  box-shadow: var(--shadow-btn);
+}
+
+.ac-segment-btn:active:not(:disabled),
+.files-panel-tab:active:not(:disabled),
+.mp-tab:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.files-panel-tab-active,
+.mp-tab-active,
+.ac-segment-btn[aria-pressed='true'],
+.ac-segment-btn.ac-segment-btn-active,
+.ac-preset-selected,
+.ann-tool-on,
+.sch-preset-option[aria-pressed='true'] {
+  background: var(--state-hover-2);
+  box-shadow: var(--ring-ink);
+}
+
+/* 开关轨道：下陷槽 + 内阴影，滑块是一小片抬起的表面 */
+.ac-toggle-track,
+.sch-toggle-track {
+  box-shadow: var(--shadow-inset-field);
+}
+
+.ac-toggle-track::after,
+.sch-toggle-thumb {
+  box-shadow: var(--shadow-btn);
 }
 
 /*
  * 缩放档：没有位移语言的小控件 —— 图标按钮、chip、页签、开关。
- * 它们太小，1px 的位移看不出来，scale(0.97) 才有"按到了"的手感。
+ * 它们太小，1px 的位移看不出来，`scale(var(--press-scale))` 才有
+ * "按到了"的手感。这是 v5 里**唯一**保留的按压反馈机制，
+ * 没有伪元素、没有光斑，纯 `transform`。
  */
 .composer-icon-btn,
 .cm-chip,
@@ -397,8 +415,9 @@ button.cm-chip:active:not(:disabled),
 }
 
 /*
- * 页签 / 分段切换选中时的一次光泽闪动 —— 切换成功的即时确认。
- * 用 background-position 扫过去，不新增图层。
+ * 页签 / 分段切换选中时的一次背景闪动 —— 切换成功的即时确认。
+ * keyframe 定义在 global.css；v5 里 --sheen-line 已退役置零，
+ * 所以这个类现在触发的是一个视觉上不产生扫光的空动画，安全无害。
  */
 .files-panel-tab-active,
 .mp-tab-active,
@@ -407,368 +426,21 @@ button.cm-chip:active:not(:disabled),
 }
 
 /* ============================================================================
- * 二点七、边框「通电」（v4）—— 深色主题的签名 hover
- * ----------------------------------------------------------------------------
- * hover 时一道 120° 的斜光滑过控件那 1px 的边。形态写在 global.css 的
- * `.cm-edge-charge`（mask-composite 挖空中间，只给边打光，不是又描一圈）；
- * 这里只负责**把它铺到谁身上**，规矩和上面的玻璃分组一致。
- *
- * 浅色主题下 --edge-charge 是一道极淡的墨色斜光、透明度 0.5，
- * 读起来是"边被描清楚了一点"；深色下才是真正的"通电"。
- * 同一份 CSS，两种性格 —— 差别全在 tokens.css 的取值。
- *
- * 两条纪律：
- *   · **绝不进长列表**（消息、文件行、成员行、搜索结果、任务步骤）——
- *     几十个 mask 层同时算既贵又乱。这里全是"一屏最多十几个"的控件。
- *   · 只铺 ::after 空着的元素。`.composer-box` 的 ::before / ::after 分别
- *     被内侧光与胶囊上沿的光线占了，所以它**不在**这一组
- *     —— 它的聚焦光感由 --glass-focus-ring 承担，比扫边更合适。
- * ==========================================================================*/
-
-.cp-btn-outline,
-.cr-hire,
-.conflict-dialog-btn,
-.file-preview-edit,
-.file-preview-download-btn,
-.mp-btn-outline,
-.office-editor-close,
-.ac-btn-outline,
-.room-header-btn,
-.ra-restore,
-.ra-btn-outline,
-.sch-btn-ghost,
-.sidebar-logout,
-.task-card-cancel-btn,
-.task-card-retry-btn,
-.task-thread-toggle,
-.fe-download,
-.ap-submit,
-.cp-btn-solid,
-.mp-btn-solid,
-.ac-btn-primary,
-.ac-btn-solid,
-.ra-btn-solid,
-.sch-btn-solid,
-.sidebar-new-room-submit,
-.task-thread-send,
-.join-submit,
-.ac-card,
-.ac-bucket-card,
-.fe-card {
-  position: relative;
-}
-
-.cp-btn-outline::after,
-.cr-hire::after,
-.conflict-dialog-btn::after,
-.file-preview-edit::after,
-.file-preview-download-btn::after,
-.mp-btn-outline::after,
-.office-editor-close::after,
-.ac-btn-outline::after,
-.room-header-btn::after,
-.ra-restore::after,
-.ra-btn-outline::after,
-.sch-btn-ghost::after,
-.sidebar-logout::after,
-.task-card-cancel-btn::after,
-.task-card-retry-btn::after,
-.task-thread-toggle::after,
-.fe-download::after,
-.ap-submit::after,
-.cp-btn-solid::after,
-.mp-btn-solid::after,
-.ac-btn-primary::after,
-.ac-btn-solid::after,
-.ra-btn-solid::after,
-.sch-btn-solid::after,
-.sidebar-new-room-submit::after,
-.task-thread-send::after,
-.join-submit::after,
-.ac-card::after,
-.ac-bucket-card::after,
-.fe-card::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  z-index: 1;
-  padding: 1px;
-  border-radius: inherit;
-  pointer-events: none;
-  background: var(--edge-charge);
-  -webkit-mask:
-    linear-gradient(#000 0 0) content-box,
-    linear-gradient(#000 0 0);
-  -webkit-mask-composite: xor;
-  mask:
-    linear-gradient(#000 0 0) content-box,
-    linear-gradient(#000 0 0);
-  mask-composite: exclude;
-  opacity: 0;
-  transition: opacity var(--transition-normal);
-}
-
-.cp-btn-outline:hover:not(:disabled)::after,
-.cr-hire:hover:not(:disabled)::after,
-.conflict-dialog-btn:hover:not(:disabled)::after,
-.file-preview-edit:hover:not(:disabled)::after,
-.file-preview-download-btn:hover:not(:disabled)::after,
-.mp-btn-outline:hover:not(:disabled)::after,
-.office-editor-close:hover:not(:disabled)::after,
-.ac-btn-outline:hover:not(:disabled)::after,
-.room-header-btn:hover:not(:disabled)::after,
-.ra-restore:hover:not(:disabled)::after,
-.ra-btn-outline:hover:not(:disabled)::after,
-.sch-btn-ghost:hover:not(:disabled)::after,
-.sidebar-logout:hover:not(:disabled)::after,
-.task-card-cancel-btn:hover:not(:disabled)::after,
-.task-card-retry-btn:hover:not(:disabled)::after,
-.task-thread-toggle:hover:not(:disabled)::after,
-.fe-download:hover:not(:disabled)::after,
-.ap-submit:hover:not(:disabled)::after,
-.cp-btn-solid:hover:not(:disabled)::after,
-.mp-btn-solid:hover:not(:disabled)::after,
-.ac-btn-primary:hover:not(:disabled)::after,
-.ac-btn-solid:hover:not(:disabled)::after,
-.ra-btn-solid:hover:not(:disabled)::after,
-.sch-btn-solid:hover:not(:disabled)::after,
-.sidebar-new-room-submit:hover:not(:disabled)::after,
-.task-thread-send:hover:not(:disabled)::after,
-.join-submit:hover:not(:disabled)::after,
-.ac-card:hover::after,
-.ac-bucket-card:hover::after,
-.fe-card:hover::after {
-  opacity: var(--edge-charge-opacity);
-}
-
-/* ============================================================================
- * 三、填充按钮（墨色实心 / Clay 主行动）
- * 签名圆角（仅下两角）不变，只加内高光与 ambient —— 实心按钮也该有厚度。
- * ==========================================================================*/
-
-.ap-submit,
-.cp-btn-solid,
-.files-panel-delete-confirm,
-.mp-btn-solid,
-.ac-btn-primary,
-.ac-btn-solid,
-.ra-btn-solid,
-.sch-btn-solid,
-.sidebar-new-room-submit,
-.sidebar-delete-confirm,
-.task-thread-send {
-  box-shadow: var(--glass-highlight-soft), var(--shadow-ambient-sm);
-  transition:
-    background var(--transition-fast),
-    color var(--transition-fast),
-    box-shadow var(--transition-fast),
-    transform var(--transition-fast),
-    opacity var(--transition-fast);
-}
-
-.ap-submit:hover:not(:disabled),
-.cp-btn-solid:hover:not(:disabled),
-.files-panel-delete-confirm:hover:not(:disabled),
-.mp-btn-solid:hover:not(:disabled),
-.ac-btn-primary:hover:not(:disabled),
-.ac-btn-solid:hover:not(:disabled),
-.ra-btn-solid:hover:not(:disabled),
-.sch-btn-solid:hover:not(:disabled),
-.sidebar-new-room-submit:hover:not(:disabled),
-.sidebar-delete-confirm:hover:not(:disabled),
-.task-thread-send:hover:not(:disabled) {
-  box-shadow: var(--glass-highlight), var(--shadow-ambient-hover);
-  transform: translateY(-1px);
-}
-
-.ap-submit:active:not(:disabled),
-.cp-btn-solid:active:not(:disabled),
-.files-panel-delete-confirm:active:not(:disabled),
-.mp-btn-solid:active:not(:disabled),
-.ac-btn-primary:active:not(:disabled),
-.ac-btn-solid:active:not(:disabled),
-.ra-btn-solid:active:not(:disabled),
-.sch-btn-solid:active:not(:disabled),
-.sidebar-new-room-submit:active:not(:disabled),
-.sidebar-delete-confirm:active:not(:disabled),
-.task-thread-send:active:not(:disabled) {
-  transform: translateY(1px);
-  box-shadow: var(--glass-highlight-soft);
-}
-
-/* Clay 主行动玻璃化。全站的 Clay 用量一点没变 —— 变的只是材质。 */
-.ac-btn-primary:not(:disabled) {
-  background: var(--glass-clay-bg);
-  box-shadow: var(--glass-highlight-soft), var(--shadow-clay-ambient);
-}
-
-.ac-btn-primary:hover:not(:disabled) {
-  background: var(--glass-clay-bg-hover);
-  box-shadow: var(--glass-highlight), var(--shadow-clay-ambient), var(--glass-clay-ring);
-}
-
-/*
- * v4.1 新增的三处填充按钮。它们的基类同时在上面的描边组里（形态一致），
- * 所以底色必须在**这里**、在描边组之后覆盖一次 —— 和 `.ac-btn-primary`
- * 是同一个先例，也是 DESIGN §2.3 坑二说的"底色只写一处"。
- */
-.sel-bar-btn-primary:not(:disabled),
-.ann-btn-primary:not(:disabled) {
-  background: var(--glass-clay-bg);
-  color: var(--ink-on-clay);
-  box-shadow: var(--glass-highlight-soft), var(--shadow-clay-ambient);
-}
-
-.sel-bar-btn-primary:hover:not(:disabled),
-.ann-btn-primary:hover:not(:disabled) {
-  background: var(--glass-clay-bg-hover);
-  box-shadow: var(--glass-highlight), var(--shadow-clay-ambient), var(--glass-clay-ring);
-}
-
-.ap-mini-btn-solid:not(:disabled) {
-  background: var(--action-solid);
-  color: var(--ink-inverted);
-  box-shadow: inset 0 1px 0 rgba(255, 253, 246, 0.14), var(--shadow-ambient-sm);
-}
-
-.ap-mini-btn-solid:hover:not(:disabled) {
-  background: var(--action-solid-hover);
-}
-
-/* ============================================================================
- * 四、输入框 —— 下陷的玻璃槽
- * 玻璃不只会浮起，也能是一块嵌在纸里的窗。输入区用**内阴影**表达下陷，
- * 聚焦时换成暖光环。
- * ==========================================================================*/
-
-.ap-input,
-.ac-principles-textarea,
-.cp-select,
-.join-input,
-.mp-search-input,
-.ac-textarea,
-.ac-tag-field,
-.sch-prompt-textarea,
-.sch-preset-option,
-.sidebar-new-room-input,
-.sp-input {
-  background: var(--glass-2-bg);
-  border-color: var(--glass-border);
-  box-shadow: var(--shadow-inset-slot);
-  transition:
-    border-color var(--transition-normal),
-    box-shadow var(--transition-normal),
-    background var(--transition-normal);
-}
-
-.ap-input:focus,
-.ac-principles-textarea:focus,
-.cp-select:focus,
-.mp-search-input:focus,
-.ac-textarea:focus,
-.ac-tag-field:focus-within,
-.sch-prompt-textarea:focus,
-.sidebar-new-room-input:focus {
-  border-color: var(--glass-border-strong);
-  box-shadow: var(--shadow-inset-slot), var(--glass-focus-ring);
-}
-
-/*
- * 搜索面板的输入行是个例外：它本身无边框、嵌在整行里，套 ring 会在行
- * 内箍出一个突兀的框（深色下是一圈脏褐色——用户点名难看）。聚焦反馈
- * 改为「整行底边描亮」，与"边被描清/通电"的主题语言一致。
- */
-.sp-input:focus {
-  box-shadow: none;
-}
-
-.sp-search-row:focus-within {
-  border-bottom-color: var(--rule-strong);
-}
-
-/* ============================================================================
- * 五、页签 / 分段控件 / chip / 开关
- * 1 档：最薄的一层雾。它们不盖任何东西，只是"可以点"的暗示。
- * ==========================================================================*/
-
-.files-panel-tab,
-.mp-tab,
-.ac-segment-btn,
-.ac-chip,
-.task-butler-tag,
-.task-butler-badge,
-.sch-preset-option,
-.ac-preset {
-  transition:
-    background var(--transition-crisp),
-    color var(--transition-crisp),
-    box-shadow var(--transition-crisp),
-    transform var(--transition-crisp);
-}
-
-/* 展示型 chip：只用 ring，不加阴影 */
-.ac-chip,
-.task-butler-tag,
-.task-butler-badge {
-  border-color: transparent;
-  box-shadow: var(--ring-hairline);
-}
-
-/* 可点的分段 / 页签：hover 时 ring 加深与底色微变同步 */
-.ac-segment-btn:hover:not(:disabled),
-.files-panel-tab:hover:not(:disabled),
-.mp-tab:hover:not(:disabled),
-.ac-preset:hover:not(:disabled),
-.sch-preset-option:hover:not(:disabled) {
-  box-shadow: var(--ring);
-}
-
-.ac-segment-btn:active:not(:disabled),
-.files-panel-tab:active:not(:disabled),
-.mp-tab:active:not(:disabled) {
-  transform: translateY(1px);
-}
-
-.files-panel-tab-active,
-.mp-tab-active,
-.ac-segment-btn[aria-pressed='true'],
-.ac-segment-btn.ac-segment-btn-active,
-.ac-preset-selected,
-.ann-tool-on,
-.sch-preset-option[aria-pressed='true'] {
-  background: var(--glass-2-bg);
-  box-shadow: var(--ring-ink), var(--glass-highlight);
-}
-
-/* 开关轨道：玻璃槽 + 内阴影，滑块是一小片浮起的玻璃 */
-.ac-toggle-track,
-.sch-toggle-track {
-  box-shadow: var(--shadow-inset-slot);
-}
-
-.ac-toggle-track::after,
-.sch-toggle-thumb {
-  box-shadow: var(--glass-highlight), var(--shadow-ambient-sm);
-}
-
-/* ============================================================================
  * 六、卡片
- * 纸面上的普通卡片**不加阴影**（v1 铁律在这一层仍然有效），
- * 只把不透明底换成半透明，让下面的纸纹透上来。
+ * 纸面上的普通卡片用最轻一级阴影，需要真正"浮起来"的单个卡片才用 --shadow-card。
  * ==========================================================================*/
 
 .ac-card,
 .ac-bucket-card,
 .fe-card {
-  background: var(--glass-2-bg);
-  border-color: var(--glass-border);
-  box-shadow: var(--glass-highlight-soft);
+  background: var(--surface-raised);
+  border-color: var(--rule-hairline);
+  box-shadow: var(--shadow-hairline);
 }
 
 /* ============================================================================
- * 六点五、空状态图版
- * 每张空态插画都框成"放在纸上的一块玻璃底片"：发丝线 + 内高光 + 暖色 ambient。
- * 空状态是界面停留时间最长的一屏之一，值得这一点点重量。
+ * 七、空状态图版
+ * 每张空态插画配一圈清楚一档的描边 + 卡片级阴影。
  * ==========================================================================*/
 
 .timeline-empty-plate,
@@ -778,57 +450,6 @@ button.cm-chip:active:not(:disabled),
 .cr-empty-plate,
 .sp-empty-plate,
 .ac-denied-plate {
-  border-color: var(--glass-border-strong);
-  box-shadow: var(--glass-highlight), var(--shadow-ambient-md);
-}
-
-/* ============================================================================
- * 七、系统降级
- * 「减弱透明度」下所有玻璃退回实心暖面；厚度（内高光 + ambient）保留。
- * ==========================================================================*/
-
-@media (prefers-reduced-transparency: reduce) {
-  .sp-panel,
-  .cp-drawer,
-  .cp-modal,
-  .conflict-dialog,
-  .conflict-dialog-toast,
-  .ap-panel,
-  .mp-panel,
-  .ra-modal,
-  .sch-form-panel,
-  .sch-confirm-panel,
-  .files-panel-delete-panel,
-  .sidebar-delete-panel,
-  .tc-panel,
-  .ud-panel,
-  .files-panel-item-menu,
-  .task-step-handoff-menu,
-  .model-picker-menu,
-  .ac-heat-tip,
-  .composer-box,
-  .msg-card,
-  .task-card,
-  .ac-card,
-  .ac-bucket-card,
-  .fe-card {
-    background: var(--surface-raised);
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
-  }
-
-  .sp-overlay,
-  .cp-overlay,
-  .cp-modal-overlay,
-  .conflict-dialog-overlay,
-  .ap-overlay,
-  .mp-overlay,
-  .ra-modal-overlay,
-  .sch-overlay,
-  .files-panel-delete-overlay,
-  .sidebar-delete-overlay,
-  .ud-overlay {
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
-  }
+  border-color: var(--rule-strong);
+  box-shadow: var(--shadow-card);
 }

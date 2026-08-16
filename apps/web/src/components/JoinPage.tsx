@@ -9,22 +9,24 @@ import '../styles/join.css'
 type Tab = 'login' | 'register'
 
 /* --------------------------------------------------------------------------
- * 登录过场 —— 「光收拢」进入工作台（样式与 keyframes 在 global.css）。
+ * 登录过场（v5：简化）—— 一层纯色淡出，160ms（样式与 keyframe 在 global.css
+ * 的 `.cm-login-pass` / `cm-login-fade-out`）。
+ *
+ * v4 是「光从四沿收拢」的一整套 500ms 光环 + 220ms 淡出；v5「干净的 AI
+ * 工作台」不再有这种发光的签名时刻，改成最朴素的一层画布色淡出，
+ * 挡一下工作台的首帧装载，仅此而已。
  *
  * 只在**登录 / 注册成功的那一刻**播：autologin（已有 token 刷新页面）
- * 根本不会挂载 JoinPage，天然不播 —— 过场属于"登录动作"，不属于"回到页面"。
- *
+ * 根本不会挂载 JoinPage，天然不播——过场属于"登录动作"，不属于"回到页面"。
  * 层直接挂在 document.body 上而不是 React 树里：登录成功的下一帧 JoinPage
- * 就被卸载了，React 里的任何节点都活不过这次切换；body 上的这一层则稳稳
- * 盖在正在挂载的工作台之上，动画走完整层移除（与 sendBurst.ts 同一套
- * "只有生和死"的纪律）。
+ * 就被卸载了，React 里的任何节点都活不过这次切换。
  *
  * prefers-reduced-motion 下**直接跳过整个过场**（一个节点都不生成），
- * 不是加速 —— CSS 里另有一道 display:none 兜底。
+ * 不是加速——CSS 里另有一道 display:none 兜底。
  * -------------------------------------------------------------------------- */
 
-/** 收拢 500ms + 淡出 220ms，再留一点余量回收 DOM。 */
-const LOGIN_PASS_TOTAL_MS = 800
+/** 160ms 淡出，留一点余量回收 DOM。 */
+const LOGIN_PASS_TOTAL_MS = 220
 
 function playLoginTransition(): void {
   if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
@@ -101,42 +103,34 @@ export default function JoinPage(): React.ReactElement {
     }
   }
 
+  /*
+   * v5.1：单栏居中卡片，但**保留一枚 AmbientVideo 插槽**——用户点名黑+紫
+   * 定版之后，登录页允许铺一层极低调的全屏氛围视频（`motion/login-ambient-
+   * {light,dark}.mp4`），当**背景**而不是 v4 那种占半屏的主视觉。
+   *
+   * 素材由另一个 agent 制作，这里先接好线：<AmbientVideo> 自带四条老规矩
+   * （muted/autoplay/loop/playsInline、必须带 poster、reduced-motion 下
+   * 只渲染 poster、同屏最多一段）。视频文件在服务器上不存在也不会报错——
+   * `<video src>` 404 时浏览器就是请求失败 + 继续显示 `poster`，不抛
+   * JS 异常；`motionUrl()` 对 'login' 两个主题都标了 true，所以这里
+   * 始终会尝试挂视频，文件到位前用户看到的就是 poster 静态图。
+   *
+   * 视觉上极克制：铺满整个视口、低透明度、叠一层画布色 scrim，
+   * 卡片本身完全不透明——这不是 v4 的"半屏英雄图"，只是纯色背景上
+   * 一点点若有若无的氛围，卡片的可读性不依赖它是否加载成功。
+   */
   const loginMotion = motionUrl('login', theme)
   const loginPoster = artUrl(motionPosterKey('login'), theme)
 
   return (
     <div className="join-page">
-      {/*
-        左半幅是第一印象，v4 起是**双主题的主视觉**：
-
-          浅色「精密仪器」 hero-login-light：精密辐射线阵 + 同心弧，
-            右侧一枚陶土光核，左侧大留白。配 login-ambient-light 的缓慢漂移。
-          深色「暗夜引擎」 hero-login-dark：深底斜向透光带交叠 + 星云质感。
-            配 login-ambient-dark —— 缓慢流动的螺旋星云，本轮视觉冲击最强的一段，
-            所以给它整幅半屏，不压成小块（压小了动态感就埋没了）。
-
-        视频四条规矩由 <AmbientVideo> 保证：muted/autoplay/loop/playsInline、
-        必带 poster（就是同主题那张静态图）、reduced-motion 下根本不渲染
-        <video>、同屏最多一段。某个主题没有视频时 motionUrl 返回 null，
-        这里就只铺静态图 —— 绝不拿另一个主题的视频顶上。
-
-        v3 那三层纯 CSS 的光（网格 + 两团呼吸光晕 + 产品名）全部保留，
-        叠在主视觉之上：素材负责"第一眼"，光负责"活着"。
-      */}
-      <figure className="join-plate" aria-hidden>
+      <div className="join-backdrop" aria-hidden>
         {loginMotion ? (
-          <AmbientVideo className="join-plate-media" src={loginMotion} poster={loginPoster} />
+          <AmbientVideo className="join-backdrop-media" src={loginMotion} poster={loginPoster} />
         ) : (
-          <img className="join-plate-media" src={loginPoster} alt="" draggable={false} />
+          <img className="join-backdrop-media" src={loginPoster} alt="" draggable={false} />
         )}
-        <div className="join-plate-field">
-          <span className="join-plate-halo" />
-          <span className="join-plate-halo join-plate-halo-b" />
-        </div>
-        <div className="join-plate-mark">Crewmind</div>
-        <figcaption className="join-plate-caption">自托管团队 agent 工作台</figcaption>
-      </figure>
-
+      </div>
       <form className="join-card" onSubmit={handleSubmit}>
         <div className="join-mark">Crewmind</div>
 
