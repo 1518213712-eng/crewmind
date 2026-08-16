@@ -470,6 +470,34 @@
   color: var(--action-primary);
 }
 
+/* 像素网格 loader：3x3 格子，中列先亮、向两侧推开的雁形波前，取代三点脉动。
+   复用 global.css 的 cm-pulse-dot 关键帧（不新造 keyframes），每格用不同
+   animation-delay 错开（组件里的 TYPING_PIXEL_DELAYS_MS）。颜色吃
+   currentColor，跟 .timeline-typing-bubble 的 --action-primary 走。 */
+.timeline-typing-pixels {
+  display: grid;
+  grid-template-columns: repeat(3, 4px);
+  grid-template-rows: repeat(3, 4px);
+  gap: 1.5px;
+}
+
+.timeline-typing-pixels > i {
+  width: 4px;
+  height: 4px;
+  border-radius: 1px;
+  background: currentColor;
+  opacity: 0.28;
+  animation: cm-pulse-dot 650ms var(--ease-out) infinite;
+}
+
+/* reduced-motion：全局规则把 animation-iteration-count 压到 1，
+   跑完一轮后落回下面这个非关键帧态——静态的暗格子，不再有波前。 */
+@media (prefers-reduced-motion: reduce) {
+  .timeline-typing-pixels > i {
+    opacity: 0.55;
+  }
+}
+
 .timeline-typing-label {
   font-size: var(--ui-md);
   letter-spacing: var(--ui-tracking);

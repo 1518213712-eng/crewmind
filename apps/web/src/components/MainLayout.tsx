@@ -9,7 +9,7 @@ import UsageDashboard from './UsageDashboard'
 import MemberPanel from './MemberPanel'
 import AccountPanel from './AccountPanel'
 import SearchPanel from './SearchPanel'
-import { IconGauge, IconMoon, IconSearch, IconSun, IconThemeAuto } from './Icons'
+import { IconGauge, IconMoon, IconSun, IconThemeAuto } from './Icons'
 import { IconAdmin } from './admin/icons'
 import { goToAdmin } from './admin/adminRoute'
 import { artProps } from '../avatars'
@@ -92,19 +92,17 @@ export default function MainLayout(): React.ReactElement {
             hiddenRoomIds={hiddenRoomIds}
             onManageMembers={(roomId) => setMemberPanelRoomId(roomId)}
             onOpenAccount={() => setAccountOpen(true)}
+            onOpenSearch={() => setSearchOpen(true)}
           />
         </div>
         {/* 深色反转带：聊天侧唯一一处 #141413 面，把侧栏收口，
             也把"工具"和"对话"在视觉上分成两个世界。
-            这里只放跟本人有关的东西 —— 搜索、用量；账号设置的入口移到了
+            这里只放跟本人有关的东西 —— 用量；账号设置的入口移到了
             侧栏顶部自己的头像/名字区（点它就开），服务器配置全部
-            收进「管理后台」那一个入口，非管理员根本看不到它。 */}
+            收进「管理后台」那一个入口，非管理员根本看不到它。
+            「搜索」这一行已经搬到列表上方的快捷搜索框（RoomList.tsx），
+            入口只留一处，不再和这里重复。 */}
         <nav className="sidebar-tools">
-          <button className="sidebar-tool-btn" onClick={() => setSearchOpen(true)}>
-            <IconSearch size={15} />
-            搜索
-            <kbd className="sidebar-tool-kbd">⌘K</kbd>
-          </button>
           <button className="sidebar-tool-btn" onClick={() => setUsageOpen(true)}>
             <IconGauge size={15} />
             用量

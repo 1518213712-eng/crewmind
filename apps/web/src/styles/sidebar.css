@@ -162,11 +162,66 @@
 }
 
 /*
+ * 快捷搜索：假输入框（不接受输入，点它就打开 <SearchPanel>），
+ * design/beautifului-ref/SidebarNav.tsx 的 quick search 取样。
+ * --surface-field 底 + hairline ring，放大镜图标 + 占位字 + 右侧 ⌘K 提示，
+ * 三者都不许换行/被挤扁（DESIGN.md §14.2 第一条）。
+ * 底部工具带的「搜索」一行已经删掉——入口只留这一处。
+ */
+.sidebar-quick-search {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0 var(--space-4) var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-outline-btn);
+  background: var(--surface-field);
+  box-shadow: var(--shadow-hairline);
+  text-align: left;
+  transition: background var(--transition-fast), box-shadow var(--transition-fast);
+}
+
+.sidebar-quick-search:hover {
+  background: var(--state-hover);
+  box-shadow: var(--shadow-raised);
+}
+
+.sidebar-quick-search-icon {
+  flex-shrink: 0;
+  color: var(--ink-tertiary);
+}
+
+.sidebar-quick-search-placeholder {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-sans);
+  font-size: var(--ui-sm);
+  letter-spacing: var(--ui-tracking);
+  color: var(--ink-tertiary);
+}
+
+.sidebar-quick-search-kbd {
+  flex-shrink: 0;
+  white-space: nowrap;
+  font-family: var(--font-sans);
+  font-size: var(--ui-xs);
+  color: var(--ink-tertiary);
+  border: 1px solid var(--rule-hairline);
+  border-radius: var(--radius-sm);
+  padding: 0 4px;
+}
+
+/*
  * 醒目的新建入口：整行宽度，常驻在群列表上方（v4）。
  * 取代了原来挤在「群聊」小标题右边的一个 22px 的「+」——那个太小,
  * 也不该是"发现"来的操作。档位是墨色实心（--action-solid），
  * 跟 .sidebar-new-room-submit / .sidebar-delete-confirm 同一个材质，
- * 签名圆角只在下方两角。不用 Clay —— 这里不是发送。
+ * 四角同圆（v5 起填充按钮不再仅圆下两角，见 DESIGN.md §4）。
+ * 不用 Clay —— 这里不是发送。
  */
 .sidebar-new-room-cta {
   flex-shrink: 0;

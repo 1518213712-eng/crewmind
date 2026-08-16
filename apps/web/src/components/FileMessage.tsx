@@ -120,9 +120,11 @@ export default function FileMessage({
         ) : (
           /*
             文件卡本体：类型徽章 + 文件名 + 机器信息 + 下载。
-            cm-sheen：hover 时一道暖白斜光扫过卡面，**只播一次**。
-            文件卡是主流里唯一"物件感"最强的东西，值得这一下；
-            消息气泡不给（几十上百条同时扫光会乱）。
+            cm-sheen（v5 起纯结构类）：v4 是 hover 时一道暖白斜光扫过卡面，
+            v5 里 --sheen-line 已退役置零，扫光本身不再出现，这个类现在
+            只剩 position:relative + overflow:hidden 的裁切作用，用来兜住
+            圆角内容——组件不用为此改代码（global.css 里 .cm-sheen 的注释
+            原话），继续留着就好，不是没清理干净的残留。
           */
           <div className="fm-card cm-sheen">
             <FileBadge name={name} className="fm-badge" />

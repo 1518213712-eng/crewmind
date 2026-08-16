@@ -83,16 +83,6 @@
   color: var(--ink-on-band);
 }
 
-.sidebar-tool-kbd {
-  margin-left: auto;
-  font-family: var(--font-sans);
-  font-size: var(--ui-xs);
-  color: var(--ink-on-band-dim);
-  border: 1px solid var(--rule-band);
-  border-radius: var(--radius-sm);
-  padding: 0 4px;
-}
-
 /* ---- 主区 ---- */
 
 .app-main {
@@ -165,7 +155,10 @@
 
 /*
  * 空态图版框：固定 16:9，所以视频与它的静态替身换来换去时版面纹丝不动。
- * 一圈暖色 ambient 让它像被放在纸上的一块玻璃底片，而不是贴上去的一张图。
+ * v5 清扫：原来写的是退役别名 --glass-border-strong / --glass-highlight /
+ * --shadow-ambient-lg（tokens.css 里它们分别是 --rule-strong / 一个不产生
+ * 效果的 0 0 0 0 transparent / --shadow-overlay 的直接别名），换算值完全
+ * 一样，直接改用现名，视觉没有变化。
  */
 .app-empty-plate {
   display: block;
@@ -173,8 +166,8 @@
   aspect-ratio: 16 / 9;
   overflow: hidden;
   border-radius: var(--radius-card);
-  border: 1px solid var(--glass-border-strong);
-  box-shadow: var(--glass-highlight), var(--shadow-ambient-lg);
+  border: 1px solid var(--rule-strong);
+  box-shadow: var(--shadow-overlay);
   background: var(--surface-sunken);
 }
 

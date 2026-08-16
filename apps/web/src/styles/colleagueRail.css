@@ -411,57 +411,22 @@
   }
 }
 
+/*
+ * 窄屏（≤900px）默认收起同事栏，但这不再是这里的一条媒体查询强制的——
+ * 老 bug：以前这条媒体查询无条件把 .cr-rail 按成收起态，跟 RoomView.tsx
+ * 的 collapsed 状态各管各的，用户在窄屏下手动展开过，一刷新/一调窗口宽度
+ * 就被这里按回去，偏好等于白存。现在"窄屏默认收起、手动展开过则听用户的"
+ * 这套判断挪进了 RoomView.tsx（effectiveRailCollapsed，两把 localStorage
+ * key 分宽窄各存一份），JS 算出结果后照样落在 .cr-rail-collapsed 这一个
+ * class 上，跟宽屏手动收起走同一套视觉规则（上面那组 :is(...) 选择器），
+ * 这里不需要再重复一遍。
+ *
+ * 留在这里的只有一条真正的硬要求，不是偏好、不受"窄屏手动展开"覆盖：
+ * 文件面板 300px + 同事栏 60px + 阅读列下限 360px 在窄窗口里挤不下，
+ * 硬要并排就会横向溢出破版（DESIGN.md §9）。这时让同事栏先退场——
+ * 你正在看文件，同事栏不是当下要回答的问题。
+ */
 @media (max-width: 900px) {
-  /* 窄窗口一律收成头像列 —— 阅读列的宽度比这一栏的字重要 */
-  .cr-rail {
-    flex-basis: var(--cr-collapsed-width);
-  }
-
-  .cr-head-label,
-  .cr-head-count,
-  .cr-item-main,
-  .cr-hire-text,
-  .cr-empty-title,
-  .cr-empty-body,
-  .cr-note,
-  .cr-skeleton-lines {
-    display: none;
-  }
-
-  .cr-head {
-    padding: var(--space-3) var(--space-2);
-    justify-content: center;
-  }
-
-  .cr-toggle {
-    margin-left: 0;
-  }
-
-  .cr-item,
-  .cr-skeleton-row {
-    justify-content: center;
-    padding: var(--space-2) 0;
-  }
-
-  .cr-hire {
-    margin: var(--space-2) var(--space-2) var(--space-4);
-    padding: var(--space-2) 0;
-  }
-
-  .cr-empty {
-    padding: var(--space-3) 0;
-  }
-
-  .cr-empty-plate {
-    width: 40px;
-    height: 40px;
-  }
-
-  /*
-   * 文件面板 300px + 同事栏 60px + 阅读列下限 360px 在窄窗口里挤不下，
-   * 硬要并排就会横向溢出破版（DESIGN.md §9 的硬要求）。
-   * 这时让同事栏先退场：你正在看文件，同事栏不是当下要回答的问题。
-   */
   .room-body-files-open .cr-rail {
     display: none;
   }

@@ -21,8 +21,18 @@ import '../styles/messageSelect.css'
 /*
  * 同事栏折叠是纯粹的窗口偏好，不属于任何一个房间 —— 换群不该把它抖回去，
  * 刷新也不该。存在 localStorage 里就够了，没必要为它动全局 store。
+ *
+ * 宽窄两套偏好分开存（老 bug 修复）：以前窄屏（≤900px）收起是纯 CSS 媒体
+ * 查询强制的，跟这里的 railCollapsed 状态各管各的 —— 用户在窄屏下手动
+ * 展开过，一刷新、或者随便调一下窗口宽度，CSS 又把它按回收起态，
+ * 偏好等于白存。现在窄屏下有自己独立的一份"手动展开过"偏好
+ * （railNarrowExpanded），跟宽屏那份（railCollapsed）互不覆盖：
+ * 窄屏默认收起，除非这份偏好说展开过；宽屏继续照原来的 railCollapsed 走。
+ * 两把 key 分开存，宽窄来回切换不会互相打架。
  */
 const RAIL_COLLAPSED_KEY = 'crewmind_rail_collapsed'
+const RAIL_NARROW_EXPANDED_KEY = 'crewmind_rail_narrow_expanded'
+const RAIL_NARROW_QUERY = '(max-width: 900px)'
 
 function readRailCollapsed(): boolean {
   try {
@@ -30,6 +40,19 @@ function readRailCollapsed(): boolean {
   } catch {
     return false
   }
+}
+
+function readRailNarrowExpanded(): boolean {
+  try {
+    return localStorage.getItem(RAIL_NARROW_EXPANDED_KEY) === '1'
+  } catch {
+    return false
+  }
+}
+
+function readIsNarrowViewport(): boolean {
+  if (typeof window === 'undefined' || !window.matchMedia) return false
+  return window.matchMedia(RAIL_NARROW_QUERY).matches
 }
 
 export default function RoomView({ roomId }: { roomId: string }): React.ReactElement {
@@ -66,8 +89,35 @@ export default function RoomView({ roomId }: { roomId: string }): React.ReactEle
   /** 「过程」章点开的那条任务——独立浮层，不再依赖任务中心。 */
   const [processTaskId, setProcessTaskId] = useState<string | null>(null)
   const [railCollapsed, setRailCollapsed] = useState(readRailCollapsed)
+  const [railNarrowExpanded, setRailNarrowExpanded] = useState(readRailNarrowExpanded)
+  const [isNarrow, setIsNarrow] = useState(readIsNarrowViewport)
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return
+    const mql = window.matchMedia(RAIL_NARROW_QUERY)
+    function onChange(e: MediaQueryListEvent): void {
+      setIsNarrow(e.matches)
+    }
+    mql.addEventListener('change', onChange)
+    return () => mql.removeEventListener('change', onChange)
+  }, [])
+
+  /* 窄屏默认收起，除非用户在窄屏下手动展开过；宽屏走原来那份偏好。见上面的注释。 */
+  const effectiveRailCollapsed = isNarrow ? !railNarrowExpanded : railCollapsed
 
   const toggleRail = useCallback(() => {
+    if (isNarrow) {
+      setRailNarrowExpanded((prev) => {
+        const next = !prev
+        try {
+          localStorage.setItem(RAIL_NARROW_EXPANDED_KEY, next ? '1' : '0')
+        } catch {
+          // 隐私模式下写不进去也无所谓，这一轮的展开状态照样有效
+        }
+        return next
+      })
+      return
+    }
     setRailCollapsed((prev) => {
       const next = !prev
       try {
@@ -77,7 +127,7 @@ export default function RoomView({ roomId }: { roomId: string }): React.ReactEle
       }
       return next
     })
-  }, [])
+  }, [isNarrow])
 
   /* ------------------------------------------------------------------
    * 多选 + 合并转发（微信式）
@@ -320,7 +370,7 @@ export default function RoomView({ roomId }: { roomId: string }): React.ReactEle
           />
         )}
         {filesOpen && <FilesPanel roomId={roomId} onClose={() => setFilesOpen(false)} />}
-        <ColleagueRail roomId={roomId} collapsed={railCollapsed} onToggleCollapsed={toggleRail} />
+        <ColleagueRail roomId={roomId} collapsed={effectiveRailCollapsed} onToggleCollapsed={toggleRail} />
       </div>
     </div>
   )

@@ -8,7 +8,7 @@ import ElapsedClock from './ElapsedClock'
 import FileMessage, { type FileMessageSender } from './FileMessage'
 import { type RoomFileEvent } from './FileEventCard'
 import { openTaskProcess } from './TaskProcessPanel'
-import { IconCheckSquare, IconCopy, IconForward, IconTask, WorkingDots } from './Icons'
+import { IconCheckSquare, IconCopy, IconForward, IconTask } from './Icons'
 import { PortalMenu, PortalToast, type MenuAnchor, type MenuItem } from './PortalMenu'
 import { artProps, butlerAvatarUrl } from '../avatars'
 import { useResolvedTheme } from '../theme'
@@ -21,7 +21,8 @@ import '../styles/messageSelect.css'
 
 /**
  * 撤回图标 —— 内联画（Icons.tsx 归另一条施工线，本轮不碰）。
- * 24 视窗、1.5 描边、圆头圆角、currentColor，与全站图标线宽一致。
+ * 24 视窗、1.8 描边（v5 起图标描边定版 1.8，见 DESIGN.md §11，v4 的 1.5
+ * 已上调）、圆头圆角、currentColor，与全站图标线宽一致。
  */
 function IconRecallInline({ size = 14 }: { size?: number }): React.ReactElement {
   return (
@@ -31,7 +32,7 @@ function IconRecallInline({ size = 14 }: { size?: number }): React.ReactElement 
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
-      strokeWidth={1.5}
+      strokeWidth={1.8}
       strokeLinecap="round"
       strokeLinejoin="round"
       aria-hidden
@@ -39,6 +40,27 @@ function IconRecallInline({ size = 14 }: { size?: number }): React.ReactElement 
       <path d="M9 14 4 9l5-5" />
       <path d="M4 9h10a6 6 0 0 1 0 12h-3" />
     </svg>
+  )
+}
+
+/**
+ * 打字指示的像素网格 loader（design/beautifului-ref/LoadingState.tsx 的
+ * "Drive" 变体取样，本地重实现，不引第三方）——3x3 格子从中列向两侧推开
+ * 的雁形波前，取代原来的三点脉动。复用 global.css 已有的 cm-pulse-dot
+ * 关键帧（不新造 keyframes，DESIGN.md §7.0.1），只在每格上分别错开延时、
+ * 缩短周期，做出"格子依次点亮"的观感。颜色吃 currentColor，跟随
+ * .timeline-typing-bubble 的 --action-primary，深浅主题自动成立。
+ * Icons.tsx 归另一条施工线，本轮不碰，所以内联画在这里（同 IconRecallInline）。
+ */
+const TYPING_PIXEL_DELAYS_MS = [90, 180, 270, 0, 90, 180, 90, 180, 270]
+
+function TypingPixelGrid(): React.ReactElement {
+  return (
+    <span className="timeline-typing-pixels" aria-hidden>
+      {TYPING_PIXEL_DELAYS_MS.map((delay, i) => (
+        <i key={i} style={{ animationDelay: `${delay}ms` }} />
+      ))}
+    </span>
   )
 }
 
@@ -907,7 +929,7 @@ export default function Timeline({
         {typing && typing.names.length > 0 && (
           <div className="timeline-typing" role="status">
             <span className="timeline-typing-bubble" aria-hidden>
-              <WorkingDots />
+              <TypingPixelGrid />
             </span>
             <span className="timeline-typing-label">{typingLabel(typing.names)}</span>
             {/* 长任务的时间感：mm:ss 每秒只更新这一个小组件，不牵动整条时间线 */}

@@ -5,7 +5,7 @@ import * as api from '../api'
 import { ApiError } from '../api'
 import type { ArchivedRoom } from '../api'
 import * as agentApi from '../agentApi'
-import { IconChevronRight, IconFolder, IconMore, IconPlus, IconTrash, IconUsers } from './Icons'
+import { IconChevronRight, IconFolder, IconMore, IconPlus, IconSearch, IconTrash, IconUsers } from './Icons'
 import { IconArchiveBox, IconPencil, IconRestore } from './CollabIcons'
 import { PortalMenu, PortalPanel, PortalToast, anchorFromClick, anchorFromRect, type MenuAnchor, type MenuItem } from './PortalMenu'
 import { artProps } from '../avatars'
@@ -23,6 +23,8 @@ interface RoomListProps {
   onManageMembers: (roomId: string) => void
   /** Opens the account settings overlay — triggered by clicking the sidebar's own avatar/name area. */
   onOpenAccount: () => void
+  /** Opens the unified search panel — same target as the global ⌘K shortcut (MainLayout owns the state). */
+  onOpenSearch: () => void
 }
 
 const COLLAPSED_FOLDERS_KEY = 'crewmind:collapsedFolders'
@@ -62,7 +64,7 @@ function BackIcon({ size = 15 }: { size?: number }): React.ReactElement {
   )
 }
 
-export default function RoomList({ hiddenRoomIds, onManageMembers, onOpenAccount }: RoomListProps): React.ReactElement {
+export default function RoomList({ hiddenRoomIds, onManageMembers, onOpenAccount, onOpenSearch }: RoomListProps): React.ReactElement {
   const { state, actions } = useApp()
   const theme = useResolvedTheme()
   const [creating, setCreating] = useState(false)
@@ -610,6 +612,15 @@ export default function RoomList({ hiddenRoomIds, onManageMembers, onOpenAccount
           <IconPlus size={10} />
         </button>
       </div>
+
+      {/* 快捷搜索：假输入框，不接受输入，点它只是打开现有的 <SearchPanel>——
+          跟全局 ⌘K 是同一个目标，入口从侧栏底部工具带升到这里，不留双份
+          （design/beautifului-ref/SidebarNav.tsx 的 quick search 取样）。 */}
+      <button type="button" className="sidebar-quick-search" onClick={onOpenSearch} aria-label="打开搜索（⌘K）">
+        <IconSearch size={13} className="sidebar-quick-search-icon" />
+        <span className="sidebar-quick-search-placeholder">搜索</span>
+        <kbd className="sidebar-quick-search-kbd">⌘K</kbd>
+      </button>
 
       {/* 醒目的新建入口：整行宽度、常驻在列表上方，不再是小小的一个 +。
           档位是墨色实心（--action-solid），不是 Clay —— Clay 只留给发送。
