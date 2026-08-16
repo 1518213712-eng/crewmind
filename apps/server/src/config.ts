@@ -101,6 +101,12 @@ export const config = {
   // How long a `conflict_prompt` waits for a human answer before defaulting to
   // 'queue'. Configurable mainly so tests don't have to wait 15 real seconds.
   conflictTimeoutMs: intEnv('CREWMIND_CONFLICT_TIMEOUT_MS', 15_000, 0),
+  // How long a `capability_prompt` (管家询问式能力加载) waits for the asked
+  // user before resolving as declined. Longer than the conflict prompt's 15s on
+  // purpose: enabling a pack is a room-wide setting change, worth a moment's
+  // thought, and the task is NOT blocked on the answer — it already runs
+  // without the pack. 0 = never expires (answer or nothing).
+  capabilityPromptTimeoutMs: intEnv('CREWMIND_CAPABILITY_PROMPT_TIMEOUT_MS', 30_000, 0),
 
   // --- the butler's routing habits -----------------------------------------
   // How long a remembered routing decision stays applicable, in DAYS. After

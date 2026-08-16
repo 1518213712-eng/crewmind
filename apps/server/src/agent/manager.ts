@@ -15,7 +15,12 @@ import {
   type AgentMemberRow,
   type AgentMemberService,
 } from '../agents'
-import { namesForCapabilities, resolveCapabilities, setCapabilityDatabase } from '../agents/capabilities'
+import {
+  listCapabilities,
+  namesForCapabilities,
+  resolveCapabilities,
+  setCapabilityDatabase,
+} from '../agents/capabilities'
 import { config } from '../config'
 import type { Db } from '../db'
 import { ensureRoomWorkspace, listWorkspaceFiles, roomWorkspaceDir } from '../files'
@@ -34,6 +39,16 @@ import {
   type TurnOutcome,
 } from '../tasks/scheduler'
 import { createTaskStore, type TaskStore } from '../tasks/store'
+import {
+  createRoomCapabilityStore,
+  type CapabilityKind,
+  type RoomCapabilityStore,
+} from '../roomCapabilities/store'
+import {
+  CAPABILITY_DECLINE_COOLDOWN_MS,
+  createAskCooldownStore,
+  type AskCooldownStore,
+} from '../skills/askCooldown'
 import { pendingLockWaits, waitForLocksToClear } from '../sharedfolder/agentLocks'
 import { getLock } from '../sharedfolder/locks'
 import { PARTITION_DIRS } from '../sharedfolder/partitions'
@@ -282,6 +297,16 @@ export interface AgentManagerDeps {
   maxParallelTasks?: number
   chatContextMessages?: number
   conflictTimeoutMs?: number
+  /**
+   * Overrides `config.capabilityPromptTimeoutMs` — how long a
+   * `capability_prompt` waits for the asked user before defaulting to declined.
+   */
+  capabilityPromptTimeoutMs?: number
+  /**
+   * Overrides the 24h re-ask cooldown after a declined/expired
+   * `capability_prompt`. TESTS ONLY in practice.
+   */
+  capabilityCooldownMs?: number
   /** Overrides `config.injectKnowledge` (CREWMIND_INJECT_KNOWLEDGE). */
   injectKnowledge?: boolean
   /** Overrides `config.habitTtlMs`. 0 = habits never go stale. */
@@ -361,6 +386,15 @@ export interface AgentManager {
   sendToThread(roomId: string, taskId: string, prompt: string, requestedBy: User): boolean
   cancelTask(roomId: string, taskId: string, by: User): boolean
   resolveConflict(promptId: string, choice: ConflictChoice, by: User): boolean
+  /**
+   * Answers a `capability_prompt` (管家询问式能力加载). Only the user the
+   * question was addressed to (`askedOfId`) may answer; anybody else gets
+   * `false` and the prompt stays open. Accepting enables the pack for the whole
+   * room and attaches it to the asking task if that task has not started yet;
+   * declining starts the 24h re-ask cooldown. Returns false when the prompt is
+   * unknown, already settled, or the caller is not the asked user.
+   */
+  resolveCapability(promptId: string, accept: boolean, by: User): boolean
   listRoomTasks(roomId: string): TaskSummary[]
   /** Active colleagues in a room. The hub uses this to resolve `@<name>`. */
   listActiveAgents(roomId: string): { id: string; name: string }[]
@@ -401,6 +435,15 @@ export function createAgentManager(deps: AgentManagerDeps): AgentManager {
   // needs the SQLite handle. Handed over here rather than threaded through every
   // butler call because it is process-wide, exactly like the registry itself.
   setCapabilityDatabase(db.sqlite)
+
+  // Which packs each ROOM has switched on. ONE table shared with the REST
+  // 群设置 path (roomCapabilities/store.ts owns it; an accepted
+  // capability_prompt writes through the same store), plus the prompt flow's
+  // own don't-re-ask cooldown (skills/askCooldown.ts).
+  const roomCaps: RoomCapabilityStore = createRoomCapabilityStore(db.sqlite)
+  const askCooldowns: AskCooldownStore = createAskCooldownStore(db.sqlite)
+  const capabilityPromptTimeoutMs = deps.capabilityPromptTimeoutMs ?? config.capabilityPromptTimeoutMs
+  const capabilityCooldownMs = deps.capabilityCooldownMs ?? CAPABILITY_DECLINE_COOLDOWN_MS
 
   /**
    * Workspace paths each running task actually wrote, so output can be
@@ -943,6 +986,260 @@ export function createAgentManager(deps: AgentManagerDeps): AgentManager {
     maxParallel: deps.maxParallelTasks ?? config.maxParallelTasks,
     conflictTimeoutMs: deps.conflictTimeoutMs ?? config.conflictTimeoutMs,
   })
+
+  // -------------------------------------------------------------------------
+  // 管家询问式能力加载 (2026-08-16) — capability prompts
+  // -------------------------------------------------------------------------
+  //
+  // While planning, the butler splits every MATCHED pack three ways:
+  //
+  //   room-enabled            -> attached silently, no question.
+  //   installed, not enabled  -> a `capability_prompt` to the task's requester.
+  //   not installed           -> nothing to load, nothing to ask.
+  //
+  // Origin plays no role in the split: an owner-distributed 'official' pack and
+  // a team upload are both "installed", and both go through the same ask. The
+  // owner distributes; the room decides.
+  //
+  // NON-BLOCKING BY DESIGN, the same posture as the conflict prompt: the task
+  // this question arose from runs WITHOUT the pack, and the question rides
+  // alongside. This is deliberate — a capability is an enhancement, and holding
+  // a task 30s hostage to a settings question would cost more than the pack is
+  // worth. The one concession: if the asked user accepts while the task is
+  // still QUEUED (its first turn has not started), the pack is attached to this
+  // very task after all, because nothing has run yet that could miss it.
+  //
+  // Decline and timeout both start a per-(room, pack) 24h cooldown, persisted
+  // in SQLite (skills/askCooldown.ts), so the butler does not nag the same
+  // room about the same pack on every task. An accept clears any old cooldown.
+  // Multiple matched-but-unenabled packs produce multiple PARALLEL prompts (one
+  // per pack) — chosen over serial asking because each answer is independent
+  // and serialising them would need its own queue for no benefit.
+
+  interface CapabilityAsk {
+    kind: CapabilityKind
+    capabilityId: string
+    capabilityName: string
+  }
+
+  interface PendingCapabilityPrompt extends CapabilityAsk {
+    promptId: string
+    taskId: string
+    roomId: string
+    askedOfId: string
+    timer: ReturnType<typeof setTimeout> | null
+  }
+
+  const capabilityPrompts = new Map<string, PendingCapabilityPrompt>()
+  /** `(room, kind, pack)` triples with an OPEN prompt, so two racing tasks don't double-ask. */
+  const openAsks = new Set<string>()
+
+  function askKeyOf(roomId: string, kind: CapabilityKind, capabilityId: string): string {
+    return `${roomId}\u0000${kind}\u0000${capabilityId}`
+  }
+
+  /**
+   * Applies the room gate to a plan: returns a copy carrying only room-enabled
+   * packs (with their display names, for the butler_plan card), plus the list
+   * of installed-but-unenabled packs worth asking about. Never throws — on any
+   * failure the safe degradation is "attach nothing, ask nothing", which is
+   * exactly what shipped before capabilities existed.
+   */
+  async function gateCapabilitiesForRoom(
+    roomId: string,
+    plan: TaskPlan,
+  ): Promise<{ plan: TaskPlan; skillNames: string[]; mcpServerNames: string[]; asks: CapabilityAsk[] }> {
+    const gatedPlan: TaskPlan = { ...plan, skillIds: [], mcpServerIds: [] }
+    const empty = { plan: gatedPlan, skillNames: [], mcpServerNames: [], asks: [] }
+    if (plan.skillIds.length === 0 && plan.mcpServerIds.length === 0) return empty
+
+    // "Installed" = present in the registry and server-enabled; that is exactly
+    // what listCapabilities returns. A stale habit id that matches nothing here
+    // is silently dropped — there is nothing to load and nothing to ask about.
+    let names: { skill: Map<string, string>; mcp: Map<string, string> }
+    try {
+      const available = await listCapabilities()
+      names = {
+        skill: new Map(available.skills.map((s) => [s.id, s.name])),
+        mcp: new Map(available.mcpServers.map((s) => [s.id, s.name])),
+      }
+    } catch (err) {
+      console.error('[capabilities] room gate failed to list the registry; attaching nothing:', err)
+      return empty
+    }
+
+    const attachedIds = { skill: [] as string[], mcp: [] as string[] }
+    const attachedNames = { skill: [] as string[], mcp: [] as string[] }
+    const asks: CapabilityAsk[] = []
+
+    const consider = (kind: CapabilityKind, ids: readonly string[]) => {
+      for (const id of ids) {
+        const name = names[kind].get(id)
+        if (name === undefined) continue // not installed — nothing to load, don't ask
+
+        let enabled = false
+        try {
+          enabled = roomCaps.isEnabled(roomId, kind, id)
+        } catch (err) {
+          // A broken enablement table must not fail the task; treat the pack as
+          // not enabled and fall through to the ask (which the asked user can
+          // simply ignore).
+          console.error(`[capabilities] failed to read room enablement for ${kind} ${id}:`, err)
+        }
+        if (enabled) {
+          attachedIds[kind].push(id)
+          attachedNames[kind].push(name)
+          continue
+        }
+
+        let cooling = false
+        try {
+          cooling = askCooldowns.isCoolingDown(roomId, kind, id, capabilityCooldownMs)
+        } catch (err) {
+          console.error(`[capabilities] failed to read the ask cooldown for ${kind} ${id}:`, err)
+        }
+        if (cooling) continue
+        if (openAsks.has(askKeyOf(roomId, kind, id))) continue
+        asks.push({ kind, capabilityId: id, capabilityName: name })
+      }
+    }
+    consider('skill', plan.skillIds)
+    consider('mcp', plan.mcpServerIds)
+
+    gatedPlan.skillIds = attachedIds.skill
+    gatedPlan.mcpServerIds = attachedIds.mcp
+    return {
+      plan: gatedPlan,
+      skillNames: attachedNames.skill,
+      mcpServerNames: attachedNames.mcp,
+      asks,
+    }
+  }
+
+  /** Emits one `capability_prompt` and arms its no-answer timer. */
+  function openCapabilityPrompt(roomId: string, taskId: string, askedOf: User, ask: CapabilityAsk) {
+    // Re-checked here even though the gate already filtered on it: the gate is
+    // async and two tasks dispatched back-to-back can BOTH pass it before
+    // either reaches this point. This function is synchronous, so the second
+    // caller reliably sees the first one's reservation and skips — one open
+    // question per (room, pack), never two.
+    if (openAsks.has(askKeyOf(roomId, ask.kind, ask.capabilityId))) return
+
+    const promptId = nanoid()
+    const createdAt = Date.now()
+    const expiresAt = createdAt + capabilityPromptTimeoutMs
+
+    const pending: PendingCapabilityPrompt = {
+      ...ask,
+      promptId,
+      taskId,
+      roomId,
+      askedOfId: askedOf.id,
+      timer: null,
+    }
+    // Silence is a decline, not a hang: with resolvedBy null so the default is
+    // distinguishable from a human's "no". 0 = the prompt waits indefinitely.
+    if (capabilityPromptTimeoutMs > 0) {
+      pending.timer = setTimeout(() => settleCapabilityPrompt(pending, false, null), capabilityPromptTimeoutMs)
+      pending.timer.unref?.()
+    }
+    capabilityPrompts.set(promptId, pending)
+    openAsks.add(askKeyOf(roomId, ask.kind, ask.capabilityId))
+
+    emit(roomId, {
+      type: 'capability_prompt',
+      promptId,
+      taskId,
+      roomId,
+      askedOfId: askedOf.id,
+      kind: ask.kind,
+      capabilityId: ask.capabilityId,
+      capabilityName: ask.capabilityName,
+      reason: `这件任务和「${ask.capabilityName}」的用途对得上：包已安装，但这个群还没启用它。`,
+      expiresAt,
+      createdAt,
+    })
+  }
+
+  /**
+   * Settles a capability prompt exactly once. Shared by the human path
+   * (`resolveCapability`) and the timeout, exactly like the conflict prompt's
+   * settle. `by` is null only on the timeout default.
+   */
+  function settleCapabilityPrompt(pending: PendingCapabilityPrompt, accepted: boolean, by: User | null) {
+    if (!capabilityPrompts.has(pending.promptId)) return
+    capabilityPrompts.delete(pending.promptId)
+    openAsks.delete(askKeyOf(pending.roomId, pending.kind, pending.capabilityId))
+    if (pending.timer) clearTimeout(pending.timer)
+    pending.timer = null
+
+    if (accepted && by) {
+      try {
+        // Room-wide and durable: every future task in this room auto-attaches
+        // the pack from here on (the gate above reads this row).
+        roomCaps.setCapability({
+          roomId: pending.roomId,
+          kind: pending.kind,
+          capabilityId: pending.capabilityId,
+          enabled: true,
+          enabledBy: by.id,
+        })
+        askCooldowns.clearDeclined(pending.roomId, pending.kind, pending.capabilityId)
+      } catch (err) {
+        console.error(
+          `[capabilities] failed to enable ${pending.kind} ${pending.capabilityId} for room ${pending.roomId}:`,
+          err,
+        )
+      }
+
+      // The task the question came from: attach only while it is still QUEUED.
+      // Once its first turn is running the session has already opened without
+      // the pack, and splicing tools into a moving turn is not a thing any
+      // runtime supports — the NEXT task gets it via the room row instead.
+      try {
+        const task = scheduler.getTask(pending.taskId)
+        if (task && task.status === 'queued') {
+          const plan = taskPlans.get(pending.taskId)
+          if (plan) {
+            const list = pending.kind === 'skill' ? plan.skillIds : plan.mcpServerIds
+            if (!list.includes(pending.capabilityId)) list.push(pending.capabilityId)
+          }
+        }
+      } catch (err) {
+        console.error(`[capabilities] failed to attach ${pending.capabilityId} to task ${pending.taskId}:`, err)
+      }
+    } else if (!accepted) {
+      try {
+        askCooldowns.noteDeclined(pending.roomId, pending.kind, pending.capabilityId)
+      } catch (err) {
+        console.error(
+          `[capabilities] failed to record the decline cooldown for ${pending.capabilityId}:`,
+          err,
+        )
+      }
+    }
+
+    emit(pending.roomId, {
+      type: 'capability_resolved',
+      promptId: pending.promptId,
+      taskId: pending.taskId,
+      roomId: pending.roomId,
+      accepted,
+      resolvedBy: by ? by.name : null,
+      createdAt: Date.now(),
+    })
+  }
+
+  function resolveCapability(promptId: string, accept: boolean, by: User): boolean {
+    const pending = capabilityPrompts.get(promptId)
+    if (!pending) return false
+    // Only the asked user may answer — and a wrong user's click must NOT burn
+    // the prompt, so this returns before settling and the question stays open
+    // for the person it was addressed to.
+    if (by.id !== pending.askedOfId) return false
+    settleCapabilityPrompt(pending, accept, by)
+    return true
+  }
 
   // --- output files ---------------------------------------------------------
 
@@ -1595,6 +1892,20 @@ export function createAgentManager(deps: AgentManagerDeps): AgentManager {
       mcpServerNames = resolved.mcpServerNames
     }
 
+    // --- 2.5 the room's capability gate (管家询问式能力加载) ----------------
+    //
+    // The plan so far carries every INSTALLED pack the match found (habit and
+    // fresh paths alike — the habit deliberately remembers the UNGATED match,
+    // because enablement changes per room and per day and must be re-read at
+    // every dispatch). Only room-enabled packs stay attached; each
+    // installed-but-unenabled one becomes a `capability_prompt` to the
+    // requester, and THIS task runs without it rather than waiting on the
+    // answer. See the long note above gateCapabilitiesForRoom.
+    const gated = await gateCapabilitiesForRoom(roomId, plan)
+    plan = gated.plan
+    skillNames = gated.skillNames
+    mcpServerNames = gated.mcpServerNames
+
     // --- 3. reuse before hire ----------------------------------------------
     //
     // Reuse is the default and a model mismatch no longer disqualifies anybody —
@@ -1701,6 +2012,13 @@ export function createAgentManager(deps: AgentManagerDeps): AgentManager {
       fromHabit,
     })
 
+    // Asked AFTER the butler_plan card so a replayed timeline renders each
+    // question under the assignment it belongs to, and BEFORE dispatch so the
+    // events sit above the task's own output. The answer can only ever arrive
+    // later over the websocket, so the task cannot miss an accept that the
+    // still-queued attach path (settleCapabilityPrompt) would have honoured.
+    for (const ask of gated.asks) openCapabilityPrompt(roomId, taskId, requestedBy, ask)
+
     dispatchToAgent({ roomId, agent, prompt, requestedBy, triggerMessageId, taskId, plan })
   }
 
@@ -1720,6 +2038,7 @@ export function createAgentManager(deps: AgentManagerDeps): AgentManager {
     sendToThread,
     cancelTask: (roomId, taskId, by) => scheduler.cancelTask(roomId, taskId, by),
     resolveConflict: (promptId, choice, by) => scheduler.resolveConflict(promptId, choice, by),
+    resolveCapability,
     listRoomTasks: (roomId) => scheduler.listRoomTasks(roomId),
     listActiveAgents: (roomId) => agents.listActive(roomId).map((a) => ({ id: a.id, name: a.name })),
     noteThreadMessage: (message, taskId) => {

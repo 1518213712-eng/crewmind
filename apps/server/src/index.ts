@@ -19,6 +19,7 @@ import { registerOwnerRoutes } from './routes/owner'
 import { registerPreviewRoutes } from './routes/preview'
 import { registerPurgeRoutes } from './routes/purge'
 import { registerRoleRoutes } from './routes/roles'
+import { registerRoomCapabilityRoutes } from './routes/roomCapabilities'
 import { registerScheduleRoutes } from './routes/schedules'
 import { registerSearchRoutes } from './routes/search'
 import { registerSkillRoutes } from './routes/skills'
@@ -107,7 +108,8 @@ async function main() {
   registerHabitRoutes(app, { db })
   registerFolderRoutes(app, { db })
   registerPurgeRoutes(app, { db, workspacesDir: config.workspacesDir })
-  registerSkillRoutes(app, { db })
+  registerSkillRoutes(app, { db, workspacesDir: config.workspacesDir })
+  registerRoomCapabilityRoutes(app, { db })
   // Also runs the idempotent workspace partition upgrade on boot.
   registerFileRoutes(app, {
     db,
@@ -149,6 +151,7 @@ async function main() {
       agentManager.sendToThread(roomId, taskId, prompt, requestedBy),
     onCancelTask: (roomId, taskId, by) => agentManager.cancelTask(roomId, taskId, by),
     onResolveConflict: (promptId, choice, by) => agentManager.resolveConflict(promptId, choice, by),
+    onResolveCapability: (promptId, accept, by) => agentManager.resolveCapability(promptId, accept, by),
     listRoomTasks: (roomId) => agentManager.listRoomTasks(roomId),
   })
   listRoomTasksRef = (roomId) => agentManager.listRoomTasks(roomId)

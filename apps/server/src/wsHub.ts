@@ -113,6 +113,13 @@ export interface WsHubDeps {
   onThreadMessage?: (roomId: string, taskId: string, prompt: string, requestedBy: User) => boolean
   onCancelTask?: (roomId: string, taskId: string, by: User) => boolean
   onResolveConflict?: (promptId: string, choice: ConflictChoice, by: User) => boolean
+  /**
+   * Answers a `capability_prompt` (管家询问式能力加载). The manager enforces
+   * that only the asked user (`askedOfId`) may answer; false covers "already
+   * settled / timed out / not addressed to you" alike so the reply never leaks
+   * whether a prompt id exists.
+   */
+  onResolveCapability?: (promptId: string, accept: boolean, by: User) => boolean
   /** Full task list for a room, sent on join. */
   listRoomTasks?: (roomId: string) => TaskSummary[]
 }
@@ -230,6 +237,7 @@ export function createWsHub(server: HttpServer, deps: WsHubDeps): WsHub {
     onThreadMessage,
     onCancelTask,
     onResolveConflict,
+    onResolveCapability,
     listRoomTasks,
   } = deps
   const wss = new WebSocketServer({ server, path: '/ws' })
@@ -547,6 +555,24 @@ export function createWsHub(server: HttpServer, deps: WsHubDeps): WsHub {
           // Almost always a race with the 15s default — the room already saw a
           // `conflict_resolved` for it.
           send(ws, { type: 'error', error: '该冲突已被处理或已超时自动排队。' })
+        }
+        return
+      }
+
+      case 'resolve_capability': {
+        if (!state.user) {
+          send(ws, { type: 'error', error: 'Not authenticated' })
+          return
+        }
+        if (typeof frame.accept !== 'boolean') {
+          send(ws, { type: 'error', error: 'Invalid capability answer' })
+          return
+        }
+        const resolved = onResolveCapability?.(frame.promptId, frame.accept, state.user) ?? false
+        if (!resolved) {
+          // One message covers "settled / expired / not addressed to you" so
+          // the reply never confirms whether a prompt id exists.
+          send(ws, { type: 'error', error: '该询问已被处理、已超时，或这个问题不是问你的。' })
         }
         return
       }
