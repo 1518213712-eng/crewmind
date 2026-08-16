@@ -992,6 +992,18 @@ export interface FileVersion {
 //        the member's). The user's personal workspace room is archived, not
 //        deleted. Online connections of the removed user are closed.
 //
+// -- admin sudo gate (决策 2026-08-16: 管理员模式不是独立平台，而是
+//    用户端内的一次密码验证切换) --
+// POST /api/auth/verify-password      { password }           -> { ok: true }
+//        Re-verifies the CALLER's own password (401 on mismatch, rate-limited
+//        like login). Issues no new session and mutates nothing — it exists so
+//        the client can gate the switch into admin mode behind a fresh
+//        password check (sudo mode). The client keeps the confirmation
+//        in memory for ~15 minutes; the server stays stateless about it —
+//        actual admin endpoints remain protected by isAdmin as before, this
+//        gate is UX-level friction against an unlocked screen, not a new
+//        security boundary.
+//
 // -- own profile (name + avatar) --
 // PATCH /api/me                 { name?, avatar? }        -> { user: User }
 //       Renaming keeps the account (login name = display name, uniqueness
