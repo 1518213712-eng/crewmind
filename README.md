@@ -4,18 +4,17 @@
 
 ## 核心特性
 
-- **群聊式协作**：在项目群中 `@agent` 指挥 AI 处理任务，支持多轮对话和上下文连续
-- **服务器端工作区**：agent 在隔离的工作区运行，文件只存在服务器，防止本机污染
-- **可插拔 agent 运行时**：支持 Claude Agent SDK（API key / 可自定义 base URL）或本机 Codex CLI（使用 ChatGPT 订阅登录态，无需 API key）
-- **实时任务卡片**：WebSocket 事件流将 agent 工具调用、文件输出等实时推送为可交互卡片
-- **文件上传下载**：群聊内上传文件给 agent 处理，下载任务生成的结果文件
+- **群聊式协作**：在项目群中 `@agent` 指挥 AI 处理任务，多轮对话、任务线程、多 agent 并行；管家（小柯）负责选模型、匹配技能、先复用后雇佣
+- **IM 拟真**：撤回、已读与未读定位、群列表预览、合并转发、群文件夹（每用户）——像正常聊天软件一样用
+- **服务器端工作区**：agent 在每群独立的工作区运行，文件只存在服务器；改动捕获为不可变版本快照，支持办公文档预览与在线编辑（OnlyOffice 可选）
+- **多厂商模型供给**：API 态（Anthropic/OpenAI 兼容 + 自定义 base URL）与订阅态（本机 Codex / Claude Code 登录态，无需 API key）双轨，管理后台配置
+- **用量与额度**：按成员/群聊/厂商的消耗看板、订阅额度实时探测、单任务成本护栏
+- **双主题界面**：黑紫 v5 双主题（规范见 `apps/web/src/styles/DESIGN.md`），纯自研 CSS 令牌体系
+- **图形部署控制台**：`deploy/` 双击即用，环境检查、一键部署、起停与日志
 
-## 进行中
+## 路线图
 
-- [ ] 多厂商模型注册表与自定义 base URL 管理面板
-- [ ] 团队额度与消耗看板
-- [ ] 办公文档预览与版本历史
-- [ ] Agent 管家智能调度（多 agent 并行、任务优化排期）
+已立项事项与技术债见 [docs/ROADMAP.md](./docs/ROADMAP.md)。
 
 ## 快速开始
 
@@ -50,7 +49,9 @@
    ```bash
    npm run dev:web
    ```
-   浏览器打开 `http://localhost:5173`，输入昵称加入即可
+   浏览器打开 `http://localhost:5173`，注册账号即可（第一个注册的人自动成为管理员，可用 `CREWMIND_BOOTSTRAP_CODE` 锁住这个窗口）
+
+不想手动跑命令：双击 `deploy/Crewmind 控制台.command`（macOS）或 `deploy/crewmind-console.sh`（Linux）打开图形部署控制台。Docker 可选：`docker compose up -d gotenberg onlyoffice` 提供更好的文档预览与在线编辑，没有也能跑（预览退化为本机 LibreOffice）。
 
 ## 架构
 
@@ -84,18 +85,17 @@ Self-hosted team AI agent workspace. One group chat per project, where team memb
 
 ## Core Features
 
-- **Group chat collaboration**: Command AI via `@agent` in project channels, supporting multi-turn dialogue and persistent context
-- **Server-side workspaces**: Agents run in isolated workspaces; files live on the server only, keeping your machine clean
-- **Pluggable agent runtime**: Claude Agent SDK (with API key or custom base URL) or local Codex CLI (using ChatGPT subscription login, no API key needed)
-- **Real-time task cards**: WebSocket event stream broadcasts agent tool calls, file outputs, etc. as interactive cards in the chat
-- **File upload/download**: Upload files in the chat for agents to process; download task results
+- **Group chat collaboration**: Command AI via `@agent` in project channels — multi-turn dialogue, task threads, concurrent agents; a butler agent picks models, matches skills, and reuses colleagues before hiring new ones
+- **IM realism**: Message recall, read state and unread anchors, room-list previews, merged forwarding, per-user room folders — it works like a normal chat app
+- **Server-side workspaces**: Agents run in per-room workspaces; files live on the server only. Every change is captured as an immutable version snapshot, with office-document preview and optional online editing (OnlyOffice)
+- **Multi-vendor model supply**: API providers (Anthropic/OpenAI-compatible with custom base URLs) and subscription runtimes (local Codex / Claude Code login state, no API key) side by side, configured in the admin dashboard
+- **Usage and quotas**: Consumption dashboards by member/room/vendor, live subscription-quota probes, per-task budget guardrails
+- **Dual-theme UI**: Black-and-violet v5 dual theme (spec in `apps/web/src/styles/DESIGN.md`), hand-rolled CSS token system with no UI framework
+- **Graphical deploy console**: Double-click `deploy/` console for environment checks, one-click deploy, start/stop and logs
 
-## In Progress
+## Roadmap
 
-- [ ] Multi-vendor model registry and custom base URL management dashboard
-- [ ] Team quotas and consumption dashboard
-- [ ] Office document preview and version history
-- [ ] Agent orchestration (concurrent agents, task scheduling optimization)
+Planned work and technical debt live in [docs/ROADMAP.md](./docs/ROADMAP.md).
 
 ## Quick Start
 
@@ -130,7 +130,9 @@ Self-hosted team AI agent workspace. One group chat per project, where team memb
    ```bash
    npm run dev:web
    ```
-   Open `http://localhost:5173` in your browser, enter a nickname, and join
+   Open `http://localhost:5173` in your browser and register an account (the first registered user becomes the admin; set `CREWMIND_BOOTSTRAP_CODE` to lock that window)
+
+Prefer not to run commands: double-click `deploy/Crewmind 控制台.command` (macOS) or `deploy/crewmind-console.sh` (Linux) to open the graphical deploy console. Docker is optional: `docker compose up -d gotenberg onlyoffice` enables better document preview and online editing; without it, preview falls back to local LibreOffice.
 
 ## Architecture
 
