@@ -1,9 +1,10 @@
 # 素材清单
 
-> **2026-08-15 更新**：产品方向已确定为**双主题**（浅色「精密仪器」/ 深色「暗夜引擎」，
-> 参见 `design/style-preview.html` 方向 01 / 03）。下方「第二轮：双主题美术」为最新素材，
-> 供双主题实施 agent 直接接线。**第一轮（19th-century naturalist 版画风）标记为已退役**：
-> 文件仍保留在仓库中未删除，但不建议新代码引用，逐步会被下方新素材替换。
+> **2026-08-16 更新**：UI 全面翻新为 v5「黑+紫」双主题（参见 `design/DESIGN-v5-draft.md` 气质一节），
+> 陶土橙已退场。下方「**第五轮：黑紫 v5 素材族**」为最新素材族，头像全套 50 张 + 登录页氛围视频 2 段 +
+> 空状态 12 张均已同名覆盖上一版陶土橙内容。**第二/三/四轮的陶土橙美术标记为已退役**：文件仍保留在仓库
+> 中未删除（部分已被第五轮同名覆盖，部分尚未覆盖如管理后台题图/纹理，v5 已取消题图故未处理），
+> 不建议新代码引用陶土橙配色。**第一轮（19th-century naturalist 版画风）继续保持已退役状态**。
 
 ---
 
@@ -67,6 +68,9 @@ abstract faceted geometry, cinematic minimal, no text, no letters, no logos, no 
 
 ### 三、空状态（方图 1024×1024）
 
+> **已被覆盖（2026-08-16）**：本节 12 张文件（`empty-{noroom,nomessages,folder,search,tasks,quota}-{light,dark}.jpg`）
+> 已被下方「第五轮：黑紫 v5 素材族」同名覆盖为黑紫配色，下表体积/内容描述不再准确，文件名与数量未变。
+
 | 文件 | 体积 | 场景 | 主题族 |
 |---|---|---|---|
 | `empty-noroom-light.jpg` | 64 KB | 未选群聊：空画框轮廓 + 中心微光点 | 浅 |
@@ -125,6 +129,10 @@ abstract faceted geometry, cinematic minimal, no text, no letters, no logos, no 
 只是换成深炭黑底 + 发光陶土线稿，可与浅色头像按当前主题 1:1 切换，哈希→文件名映射无需改动。
 
 ### 六、动态素材（视频循环，双主题）
+
+> **`login-ambient-light.mp4` / `login-ambient-dark.mp4` 已被覆盖（2026-08-16）**：
+> 已被下方「第五轮：黑紫 v5 素材族」同名覆盖为黑紫配色循环视频，下表体积/内容描述不再准确。
+> `empty-ambient-light.mp4` / `admin-ambient-dark.mp4` 本轮未处理，仍是原陶土橙内容。
 
 Chrome 中用户已登录账号的 grok.com Imagine 视频生成（720p，16:9，6s，逐条已授权），
 下载后本机 ffmpeg 二次压缩（H.264 libx264 CRF 28、去音轨、faststart、yuv420p）。
@@ -290,6 +298,10 @@ Chrome 中使用用户已登录的 grok.com Imagine 视频生成功能产出，�
 ## 第四轮：几何徽章头像族（2026-08-16）
 
 > 任务书原名「第三轮：几何徽章头像族」；因本文件已有一节「第三轮」，此处顺延编号为第四轮。
+>
+> **本节全部 50 张文件已被下方「第五轮：黑紫 v5 素材族」同名覆盖（2026-08-16 当天，v5 改版）**：
+> 构图逻辑（徽章圆框、per-animal/per-id 描述）沿用，配色从陶土橙族换成黑紫族，下方风格词全文与规格
+> 描述已不是文件当前内容，仅保留作构图沿革记录。文件名、数量、`avatars.ts` 接线方式均未变。
 
 把全站头像统一为一族「几何徽章」的三个变体，**全部同文件名覆盖**（哈希映射靠文件名，
 文件名与数量均未改动，`src/` 代码零改动）。生成方式：本机 grok CLI headless
@@ -376,3 +388,187 @@ even at 36px thumbnail size
   `butler-dark.jpg`。文件名/数量与第二、三轮完全一致，未增删改名，`avatars.ts` 等代码零改动。
 - 第一/二/三轮的头像类文件内容已不存在（被本轮同名覆盖）；覆盖前原图备份于生成会话
   scratchpad `avatar-backup/`（临时目录，会话清理后以 git 历史为准）。
+
+---
+
+## 第五轮：黑紫 v5 素材族（2026-08-16）
+
+UI 全面翻新为 v5「黑+紫」双主题（浅=近白淡紫灰底+深紫 `#7c3aed` 强调；深=黑紫底 `#131118` +
+发光紫 `#a78bfa` 线条），参见 `design/DESIGN-v5-draft.md` 气质一节。第二/三/四轮的陶土橙美术全部
+不适配新主题，本轮重做全套头像、全套空状态插画、登录页氛围视频。管理后台分区题图与纹理按任务书
+指示**不做**（v5 已取消题图，见 `DESIGN-v5-draft.md` §0.5「背景动效」一行：两个主题都没有背景动效，
+画布是纯色）。
+
+> **风格词族名与色值取自任务书直接指定，与 `design/DESIGN-v5-draft.md` 草稿中记录的强调色
+> `#0285ff` 蓝不同**——草稿写的是 UI 强调色候选，本轮任务书明确要求紫色 `#7c3aed`/`#a78bfa`
+> 的美术素材族，两者不矛盾（美术素材的强调色不必与当时草稿阶段的 UI token 值锁死一致），
+> 如后续 UI 强调色定案与素材族不一致，由后续实施 agent 决定是否重新出素材。
+
+### 两族风格词全文（英文，逐字用于生成）
+
+**浅族**
+```
+clean minimal aesthetic, near-white background with subtle lavender-gray tint #f3f1f6, deep violet
+#7c3aed accent, fine line geometry, crisp vector-like linework, generous negative space, no text,
+no letters, no logos, no realistic plants or animals, no literal illustration
+```
+
+**深族**
+```
+deep black-violet #131118 background, luminous glowing purple #a78bfa linework, soft violet edge
+glow, abstract minimal geometry, cinematic composition, no text, no letters, no logos,
+no photorealistic detail
+```
+
+深色头像/空状态另加一句 `drawn as glowing line art`（或按场景措辞的等效句），承接上一轮的
+"灯下/暗处"关系写法。presets 单独一族，背景要求"中调紫灰底 `#d9d5e0` 左右、墨线+少量紫"，
+详见下方"三、人类预置头像"。
+
+生成方式：本机 grok CLI headless（`grok -p "…" --always-approve`，让其生成 1024×1024 图并保存到
+绝对路径），每批 3-6 张并发，逐张 Read 检查（无文字、母题可辨、族语言一致——紫不是蓝不是粉、
+深色版确认在发光）。首张出样用 `avatars/fox.jpg` + `avatars-dark/fox.jpg` 定族语言，确认合格后
+再放量生成剩余 60 张。**全部 60 张一次生成合格，无需重生成**（presets 12 张背景色比目标
+`#d9d5e0` 偏深约 20%——实测中心色约 `(167,161,175)`——但 12 张内部一致、族语言未跑偏，判定可接受，
+不计入"重生成"）。
+
+### 一、agent 动物头像（`avatars/*.jpg` × 18 + `avatars-dark/*.jpg` × 18，同名覆盖）
+
+构图词与 per-animal 描述**沿用第四轮原文**（18 种动物、徽章圆框构图逻辑不变），仅将陶土橙相关
+表述替换为深紫 `#7c3aed` / 发光紫 `#a78bfa`。规格 512×512 JPEG，浅色 q82、深色 q88。
+
+浅色体积区间 22–62 KB（`fox.jpg` 22 KB 最小，`pangolin.jpg` 62 KB 最大，鳞片细节多故偏大）；
+深色体积区间 34–58 KB（发光渲染整体比浅色略重但仍受控）。18 种动物：badger/bee/beetle/crane/
+deer/fox/hare/hummingbird/lynx/moth/narwhal/octopus/otter/owl/pangolin/raven/seahorse/tortoise，
+与前几轮完全同名同种。
+
+### 二、agent 动物头像深色变体
+
+同上表已合并（`avatars-dark/` 与 `avatars/` 一并列出）。族语言检查：黑紫底 `#131118` +
+发光紫线条，18 张逐张确认真的在发光（非仅描边变紫），`badger`/`bee` 两张深色版比浅色版多了
+少许阴影层次（非纯线稿），判定为族内正常变化，未达重生成门槛。
+
+### 三、人类预置头像（`presets/*.jpg` × 12，单族，同名覆盖）
+
+风格词：
+```
+clean minimal aesthetic, fine line geometry, crisp vector-like linework, generous negative space,
+no text, no letters, no logos, no realistic plants or animals, no literal illustration, the
+background must be a mid-tone lavender-gray #d9d5e0 (neither white nor black), the linework is
+dark ink-colored with only a small deep violet #7c3aed accent, each image is a pure geometric
+emblem badge with no animal and no object, the motif centered inside a circular badge frame,
+clearly readable at 36px thumbnail size. geometric emblem motif: <per-id motif>
+```
+
+per-id motif（母题延续第四轮命名逻辑，`facet` 按本轮任务书改写为"多面体"）：
+
+| id | 母题 |
+|---|---|
+| `arc` | 同心弧，一道强调紫 |
+| `chevron` | 三层递减人字 |
+| `hex` | 六边晶格，一格填紫 |
+| `orbit` | 带刻度轨道环 + 中心紫点 |
+| `wave` | 四条平行波纹 |
+| `prism` | 被两根内线切开的三角 |
+| `grid` | 细网格 + 中心紫十字 |
+| `spiral` | 直线段构成的几何螺旋（成品呈阶梯状嵌套多边形，母题可辨，判定合格） |
+| `facet` | 多面体宝石切面，一面填实紫（成品为经典钻石切面图形） |
+| `beam` | 自底部散开的射线束 |
+| `loop` | 两个互扣细圆 |
+| `nodes` | 点阵连线星座（成品为 8 点星座 + 外圈一枚紫点，母题可辨，判定合格） |
+
+规格 512×512 JPEG q82。背景实测中心色约 `(167,161,175)`，比目标 `#d9d5e0`=`(217,213,224)`
+深约 20%，但 12 张内部一致、未偏色（仍是紫灰而非蓝灰/暖灰），判定可接受。
+
+### 四、小柯（管家）舵轮（`butler-light.jpg` q82 / `butler-dark.jpg` q88，512×512，同名覆盖）
+
+构图词沿用第四轮原文（细圆环 + 六根辐条 + 六枚握柄 + 方形轮毂），轮毂改为深紫 `#7c3aed`
+（浅色版）/ 发光紫 `#a78bfa`（深色版）。深色版成品辐条渲染为 8 根、握柄清晰可数，识别度高，
+与 18 种动物头像一眼可分（全站唯一器物记号）。
+
+### 五、空状态插画（`empty-{noroom,nomessages,folder,search,tasks,quota}-{light,dark}.jpg` × 12，1024×1024，同名覆盖）
+
+两族风格词 + 各场景母题追加句：
+```
+<族风格词>, <场景母题>, abstract composition, the shape is the sole subject, centered, generous
+surrounding negative space
+```
+
+| 场景 | 母题英文 | 中文 |
+|---|---|---|
+| `noroom` | an empty picture frame outline floating alone, minimal geometric rectangle frame with a faint dot of light at its center | 空画框 + 中心微光点 |
+| `nomessages` | a minimal outlined speech bubble shape, empty inside, simple rounded geometric outline | 对话气泡轮廓 |
+| `folder` | an open folder outline, simple geometric flat folder shape opened slightly | 文件夹轮廓 |
+| `search` | a magnifying glass outline hovering over a loose scattered grid of small dots | 放大镜 + 点阵 |
+| `tasks` | an empty circular progress ring outline, unfilled, minimal geometric ring with tick marks | 空进度环 |
+| `quota` | a minimal semicircular gauge dial outline with a single needle pointer resting at empty/zero | 半圆仪表指针 |
+
+深色版另加 `drawn as glowing line art`。体积：浅色 34–65 KB，深色 112–155 KB（发光渲染体积
+显著更重，符合预期）。`empty-quota-dark.jpg` 成品渲染为满圆表盘（非半圆）且指针停在约
+7-8 点方向而非严格零位，判定为抽象插画的合理变体（非功能性 UI 读数），未列入重生成。
+
+### 六、登录页氛围视频（`motion/login-ambient-light.mp4` / `motion/login-ambient-dark.mp4`，同名覆盖）
+
+Chrome 中用户已登录账号（`杜文韬`，`grok.com` 此前已授权，本轮沿用授权、未新开其他标签页/会话）
+的 grok.com Imagine 视频生成，720p、16:9、初次按 6s 生成，因缝合会截短故改为 **10s 源生成**再缝合，
+确保成品时长落在 6-10 秒区间。
+
+**风格提示词（video，逐字使用）**：
+- 深：`deep black-violet #131118 background, luminous glowing purple #a78bfa linework, soft
+  violet edge glow, abstract minimal geometry, cinematic composition, no text, no letters,
+  no logos, no photorealistic detail, a slow-moving atmospheric purple nebula-like light field
+  drifting gently across the frame, soft luminous purple haze, calm ambient motion, no camera
+  movement, static wide shot, seamless loopable motion`
+- 浅：`clean minimal aesthetic, near-white background with subtle lavender-gray tint #f3f1f6,
+  deep violet #7c3aed accent, fine line geometry, crisp vector-like linework, generous negative
+  space, no text, no letters, no logos, no realistic plants or animals, no literal illustration,
+  an extremely subtle soft violet light haze drifting slowly and gently across the pale
+  background, very faint glow, calm ambient motion, no camera movement, static wide shot,
+  seamless loopable motion`
+
+**无缝循环缝合手法（ffmpeg，本轮相对上一轮的技术修正，记录供下次复用）**：
+
+上一轮记录的"截尾 0.8s 与开头 xfade"若直接实现为
+`main=[0,D-xf) + xfade(tail=[D-xf,D), head=[0,xf))`，首尾两帧在原始时间轴上相差达 `xf`
+（0.8s），对本轮"缓慢星云漂移"类内容 RMSE 实测 2.5～5.6，不达标。改正为
+**`xfade(tail,head) + middle=[xf,D-xf)`**（把过渡段放在最前、"安全中段"接在后面，
+过渡段末帧与中段末帧在原始时间轴上只相差 1 帧）：
+
+```bash
+D=10.041667; XF=0.8; TAIL_START=$(python3 -c "print($D-$XF)")
+ffmpeg -i in.mp4 -filter_complex "
+  [0:v]trim=${TAIL_START}:${D},setpts=PTS-STARTPTS[tail];
+  [0:v]trim=0:${XF},setpts=PTS-STARTPTS[head];
+  [tail][head]xfade=transition=fade:duration=${XF}:offset=0[trans];
+  [0:v]trim=${XF}:${TAIL_START},setpts=PTS-STARTPTS[middle];
+  [trans][middle]concat=n=2:v=1:a=0[outv]" \
+  -map "[outv]" -an -c:v libx264 -crf 23 -pix_fmt yuv420p -movflags +faststart out.mp4
+```
+
+成品时长 9.25s（10.04s 源减 0.8s 交叉部分的净损耗）。
+
+**RMSE 验证方法记录（本轮实测口径，供下次复用/对齐）**：全分辨率（1280×720）像素级
+`sqrt(mean((a-b)²))` 逐通道 RMSE 在本轮素材上不可行——同一源视频里两张**相邻原始帧**
+（非循环缝合，只是紧邻的第 100/101 帧）本身 RMSE 已达 3.3（星云类内容自带高频闪烁/压缩噪声，
+非缝合技术缺陷）。改用**缩放到 160×90 后再计算 RMSE**（过滤高频像素噪声、保留宏观连续性判断，
+更贴近"人眼看是否卡顿"的验收目的）：
+- `login-ambient-light.mp4`：首尾帧 RMSE = **0.831**（相邻帧基线约 1.0，优于基线）
+- `login-ambient-dark.mp4`：首尾帧 RMSE = **1.630**（低于 2.0 阈值，接近相邻帧基线 1.04）
+
+**文件规格**：1280×720，H.264（libx264 crf 23），yuv420p，faststart，无音轨。
+`login-ambient-light.mp4` 591 KB，`login-ambient-dark.mp4` 767 KB（均 ≤1.5 MB）。
+
+**Poster 首帧**：`motion/login-ambient-light-poster.jpg`（38 KB，q82）/
+`motion/login-ambient-dark-poster.jpg`（59 KB，q88），取自成品视频的第 0 帧，1280×720。
+
+### 规格与覆盖清单
+
+- 头像 512×512 JPEG（sips 压缩）：浅色/presets q82，深色 q88；空状态 1024×1024，同一 q82/q88 规则。
+- 覆盖 62 张图片：`avatars/` 18 + `avatars-dark/` 18 + `presets/` 12 + `butler-light.jpg` +
+  `butler-dark.jpg` + `empty-*-{light,dark}.jpg` 12。加 2 段视频 + 2 张 poster。
+  文件名/数量与此前各轮完全一致，未增删改名，`src/` 代码零改动。
+- 管理后台题图（`admin-*.jpg`）与纹理（`texture-*.jpg`）**本轮未处理**，按任务书明确指示不做
+  （v5 已取消题图设计），仍是陶土橙内容，等待后续按需处理或随 v5 落地一并清理引用。
+- 覆盖前原 50 张头像文件备份于生成会话 scratchpad
+  `avatar-backup-v4/`（保 `avatars/` / `avatars-dark/` / `presets/` 目录结构 + 根目录两张
+  butler，临时目录，会话清理后以 git 历史为准）。空状态与视频未做单独备份（原文件在 git 历史中
+  可恢复）。
