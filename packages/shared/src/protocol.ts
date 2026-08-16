@@ -377,6 +377,17 @@ export type AgentEvent =
    * distinctly from a normal reply so it does not get lost in the text.
    */
   | { type: 'agent_alert'; roomId: string; taskId: string; agentMemberId?: string; agentName: string; severity: 'info' | 'warning'; message: string; createdAt: number }
+  /**
+   * 管家询问式能力加载 (2026-08-16): while planning a task the butler found an
+   * INSTALLED but not-yet-room-enabled skill/MCP pack matching the task. It
+   * asks the requester once; accepting enables the pack FOR THIS ROOM (all
+   * agents, all future tasks) and attaches it to the current task. If nobody
+   * answers by `expiresAt` the server resolves as declined — a capability is
+   * opt-in, never silently switched on.
+   */
+  | { type: 'capability_prompt'; promptId: string; taskId: string; roomId: string; askedOfId: string; kind: 'skill' | 'mcp'; capabilityId: string; capabilityName: string; reason: string; expiresAt: number; createdAt: number }
+  /** Resolution of a `capability_prompt`, human-chosen or expired. */
+  | { type: 'capability_resolved'; promptId: string; taskId: string; roomId: string; accepted: boolean; resolvedBy: string | null; createdAt: number }
 
 // --- WebSocket frames ---
 export type ClientFrame =
@@ -401,6 +412,8 @@ export type ClientFrame =
   | { type: 'send_message'; roomId: string; text: string; threadId?: string; agentMemberId?: string; clientMsgId?: string }
   | { type: 'cancel_task'; roomId: string; taskId: string }
   | { type: 'resolve_conflict'; promptId: string; choice: ConflictChoice }
+  /** Answer a `capability_prompt`. Only the asked user may resolve it. */
+  | { type: 'resolve_capability'; promptId: string; accept: boolean }
   /**
    * Recall (撤回) one's own message within RECALL_WINDOW_MS of sending.
    * Server validates sender identity, window, and that the message is not
@@ -550,6 +563,15 @@ export interface AgentRole {
 // most of them never use. The butler attaches what this task needs and nothing
 // else.
 
+/** Where a capability pack came from (2026-08-16 能力包体系). */
+export type CapabilityOrigin =
+  /** Ships with Crewmind. */
+  | 'builtin'
+  /** Uploaded by the server owner through 总控 — surfaced to teams as 推荐. */
+  | 'official'
+  /** Uploaded by a team member/admin on this server. */
+  | 'team'
+
 /** An Agent Skills package (SKILL.md format) available to attach. */
 export interface SkillPack {
   id: string
@@ -561,6 +583,10 @@ export interface SkillPack {
   enabled: boolean
   /** Set when the pack ships with Crewmind rather than being added by a team. */
   isBuiltin: boolean
+  /** Provenance; `isBuiltin` stays for compatibility (origin 'builtin' ⇔ true). */
+  origin?: CapabilityOrigin
+  /** Display name of who uploaded it (origin 'team'). */
+  uploadedBy?: string
   createdAt: number
 }
 
@@ -778,6 +804,27 @@ export interface ClientVersionPolicy {
 // DELETE /api/owner/users/:id                   -> { ok: true }   (same semantics as admin member removal)
 // GET    /api/owner/invites                     -> { invites: Invite[] }
 // POST   /api/owner/invites                     -> { code, expiresAt }
+// DELETE /api/owner/invites/:code               -> { ok: true }   (unused codes only; used ones are history, 400)
+// PATCH  /api/owner/users/:id      { isAdmin }  -> { user }
+//        升/降管理员。Demoting the LAST admin is rejected with 400 — a server
+//        with zero admins cannot issue invites or manage members.
+// -- capability library (官方包分发 + 全站登记簿) --
+// GET    /api/owner/library                     -> { skills: SkillPack[], mcpServers: McpServer[] }
+//        Everything installed on this server regardless of origin — the
+//        owner's registry of what teams have uploaded.
+// POST   /api/owner/library/skills   (multipart zip)          -> { skill }   (origin 'official')
+// POST   /api/owner/library/mcp      { manifest }             -> { server }  (origin 'official')
+// DELETE /api/owner/library/:kind/:id           -> { ok: true }
+//        Official packs appear in every team's capability list marked 推荐;
+//        enabling them per room stays the team's own choice (capability_prompt
+//        or 群设置) — the owner distributes, never force-enables.
+// -- migration bundle (一键搬家) --
+// POST   /api/owner/migration-bundle            -> bytes (tar.gz attachment)
+//        One self-contained archive: source tree snapshot (node_modules and
+//        runtime dirs excluded), a fresh full backup (db + workspaces +
+//        versions), the deploy console, and MIGRATE.md. On the new machine:
+//        unpack → double-click the console → deploy → the console detects the
+//        bundled backup and offers one-click restore.
 // GET    /api/owner/version-policy              -> { policy }
 // PUT    /api/owner/version-policy   { minVersions?, latestVersions?, notes? } -> { policy }
 // GET    /api/owner/announcements               -> { announcements }  (including expired)
@@ -1004,6 +1051,11 @@ export interface FileVersion {
 //        gate is UX-level friction against an unlocked screen, not a new
 //        security boundary.
 //
+// -- invites (admin) --
+// DELETE /api/invites/:code            -> { ok: true }
+//        Admin only; deletes an UNUSED code (used codes are audit history,
+//        400). Mirrored by the owner API for 总控.
+//
 // -- own profile (name + avatar) --
 // PATCH /api/me                 { name?, avatar? }        -> { user: User }
 //       Renaming keeps the account (login name = display name, uniqueness
@@ -1054,6 +1106,24 @@ export interface FileVersion {
 // PATCH  /api/mcp-servers/:id                                 -> { server }
 // DELETE /api/mcp-servers/:id                                 -> { ok: true }
 //        Env values are write-only: they are stored but never returned.
+// -- capability packs: upload / room enablement (2026-08-16) --
+// POST /api/skills/upload            (multipart "file" zip)   -> { skill }
+//      A packaged skill (zip containing SKILL.md at its root or in a single
+//      top-level dir). Server unpacks into its skills dir, reads name/
+//      description from SKILL.md frontmatter, records origin 'team' +
+//      uploadedBy. Rejects >20MB, path traversal in entries, or a missing/
+//      unparsable SKILL.md.
+// POST /api/mcp-servers/import       { manifest }             -> { server }
+//      MCP "pack" = a config manifest (name/description/transport/command/
+//      args/url/envKeys), not binaries. Env VALUES are never accepted here —
+//      admins fill them in afterwards like any MCP server.
+// GET  /api/rooms/:id/capabilities                             -> { skillIds: string[], mcpServerIds: string[] }
+// PUT  /api/rooms/:id/capabilities   { kind, capabilityId, enabled } -> { ok }
+//      Room-level enablement, written either directly (群设置) or by an
+//      accepted capability_prompt. The butler auto-attaches room-enabled
+//      packs to every task without asking again; installed-but-not-enabled
+//      packs are what trigger the ask.
+//
 // GET    /api/rooms/:id/habits                                -> { habits: RoutingHabit[] }
 // PATCH  /api/rooms/:id/habits/:habitId  { plan?, pattern?, pinned? } -> { habit }
 // DELETE /api/rooms/:id/habits/:habitId                       -> { ok: true }
