@@ -3,6 +3,7 @@
 //
 // GET  /api/admin/users                            -> { users }
 // POST /api/auth/password       { currentPassword, newPassword }      -> { ok: true }
+// POST /api/auth/verify-password { password }                        -> { ok: true }
 // POST /api/admin/users/:userId/reset-password { newPassword? }       -> { ok: true, temporaryPassword? }
 //
 // Crewmind is self-hosted with no outbound mail, so there is no "forgot
@@ -16,7 +17,7 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import { listAccountsForAdmin } from '../accounts/adminQueries'
 import { createRateLimiter } from '../accounts/rateLimit'
-import { changePassword, deleteAccount, resetPassword } from '../accounts/service'
+import { changePassword, deleteAccount, resetPassword, verifyOwnPassword } from '../accounts/service'
 import type { AuthUser } from '../accounts/types'
 import { authUserFromAuthHeader, tokenFromAuthHeader } from '../auth'
 import type { Db } from '../db'
@@ -40,9 +41,22 @@ export interface AccountRoutesDeps {
  */
 const CHANGE_PASSWORD_RATE_LIMIT = { limit: 5, windowMs: 5 * 60_000 }
 
+/**
+ * Same reasoning as {@link CHANGE_PASSWORD_RATE_LIMIT}, keyed by user id
+ * rather than IP: the caller already holds a valid session by the time this
+ * route runs, so what's worth throttling is guesses against THIS account's
+ * current password, regardless of source address. `/api/auth/login`'s
+ * limiter (routes.ts's `authLimiter`) is IP-keyed and built for the
+ * unauthenticated case (register/login), which doesn't fit here — this
+ * reuses the same `createRateLimiter` mechanism with its own instance,
+ * mirroring the sibling `/api/auth/password` endpoint right above it.
+ */
+const VERIFY_PASSWORD_RATE_LIMIT = { limit: 5, windowMs: 60_000 }
+
 export function registerAccountRoutes(app: FastifyInstance, deps: AccountRoutesDeps): void {
   const { db } = deps
   const changePasswordLimiter = createRateLimiter(CHANGE_PASSWORD_RATE_LIMIT)
+  const verifyPasswordLimiter = createRateLimiter(VERIFY_PASSWORD_RATE_LIMIT)
 
   /** Auth only. Returns both the account and the session token making this request. */
   function requireUser(request: FastifyRequest, reply: FastifyReply): { user: AuthUser; token: string } | null {
@@ -98,6 +112,36 @@ export function registerAccountRoutes(app: FastifyInstance, deps: AccountRoutesD
     // A completed change proves the caller really knew the old password;
     // clear their budget so a few earlier typos don't linger as a throttle.
     changePasswordLimiter.reset(limitKey)
+    return { ok: true }
+  })
+
+  // --- POST /api/auth/verify-password ---------------------------------------
+  // See protocol.ts, "admin sudo gate", for the full contract: re-checks the
+  // caller's own password, issues no session, mutates nothing. The client
+  // uses a pass here to gate the switch into admin mode; `isAdmin` on every
+  // real admin endpoint remains the actual security boundary.
+  app.post('/api/auth/verify-password', async (request, reply) => {
+    const ctx = requireUser(request, reply)
+    if (!ctx) return
+    const { user } = ctx
+
+    const limitKey = user.id
+    const limit = verifyPasswordLimiter.check(limitKey)
+    if (!limit.allowed) {
+      reply.code(429)
+      reply.header('Retry-After', String(limit.retryAfterSec))
+      return { error: `操作过于频繁，请 ${limit.retryAfterSec} 秒后再试` }
+    }
+
+    const body = (request.body ?? {}) as { password?: unknown }
+    const result = verifyOwnPassword(db, user.id, { password: body.password })
+    if (!result.ok) {
+      reply.code(result.status)
+      return { error: result.error }
+    }
+    // A correct password proves the caller isn't the one being throttled;
+    // clear their budget so a couple of earlier typos don't linger.
+    verifyPasswordLimiter.reset(limitKey)
     return { ok: true }
   })
 

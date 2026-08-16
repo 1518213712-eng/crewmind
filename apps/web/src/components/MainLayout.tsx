@@ -10,6 +10,7 @@ import UpdatePrompt from './UpdatePrompt'
 import UsageDashboard from './UsageDashboard'
 import MemberPanel from './MemberPanel'
 import AccountPanel from './AccountPanel'
+import AdminSudoGate, { hasRecentAdminSudo } from './AdminSudoGate'
 import SearchPanel from './SearchPanel'
 import { IconGauge, IconMoon, IconSun, IconThemeAuto } from './Icons'
 import { IconAdmin } from './admin/icons'
@@ -52,6 +53,18 @@ export default function MainLayout(): React.ReactElement {
   const [accountOpen, setAccountOpen] = useState(false)
   const [searchOpen, setSearchOpen] = useState(false)
   const [memberPanelRoomId, setMemberPanelRoomId] = useState<string | null>(null)
+  const [sudoGateOpen, setSudoGateOpen] = useState(false)
+
+  // Admin sudo gate (protocol.ts "admin sudo gate"): a fresh password check
+  // stands between this button and #/admin, unless this tab already passed
+  // it in the last 15 minutes.
+  function handleAdminClick(): void {
+    if (hasRecentAdminSudo()) {
+      goToAdmin()
+    } else {
+      setSudoGateOpen(true)
+    }
+  }
 
   // Cmd/Ctrl+K opens unified search from anywhere in the app — this is a
   // command-palette convention users already expect.
@@ -180,7 +193,7 @@ export default function MainLayout(): React.ReactElement {
           </button>
           <ThemeQuickToggle />
           {state.isAdmin && (
-            <button className="sidebar-tool-btn sidebar-tool-btn-admin" onClick={() => goToAdmin()}>
+            <button className="sidebar-tool-btn sidebar-tool-btn-admin" onClick={handleAdminClick}>
               <IconAdmin size={15} />
               管理后台
             </button>
@@ -246,6 +259,15 @@ export default function MainLayout(): React.ReactElement {
       {searchOpen && <SearchPanel onClose={() => setSearchOpen(false)} />}
       {usageOpen && <UsageDashboard onClose={() => setUsageOpen(false)} />}
       {accountOpen && <AccountPanel onClose={() => setAccountOpen(false)} />}
+      {sudoGateOpen && (
+        <AdminSudoGate
+          onClose={() => setSudoGateOpen(false)}
+          onVerified={() => {
+            setSudoGateOpen(false)
+            goToAdmin()
+          }}
+        />
+      )}
       {memberPanelRoomId && (
         <MemberPanel
           roomId={memberPanelRoomId}

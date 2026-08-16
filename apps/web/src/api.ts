@@ -130,6 +130,16 @@ export function changePassword(token: string, currentPassword: string, newPasswo
   return request('/api/auth/password', { method: 'POST', body: JSON.stringify({ currentPassword, newPassword }) }, token)
 }
 
+/**
+ * Re-checks the caller's own password (see protocol.ts, "admin sudo gate").
+ * Issues no new session and changes nothing server-side — it exists so the
+ * client can gate switching into admin mode behind a fresh password prompt.
+ * 401 on a wrong password, 429 (rate-limited) after repeated wrong guesses.
+ */
+export function verifyPassword(token: string, password: string): Promise<{ ok: true }> {
+  return request('/api/auth/verify-password', { method: 'POST', body: JSON.stringify({ password }) }, token)
+}
+
 export interface AdminUser {
   id: string
   name: string

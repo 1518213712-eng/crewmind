@@ -265,6 +265,33 @@ export function issueInvite(db: Db, adminId: string, ttlMs: number = INVITE_TTL_
   return db.createInviteCode(generateInviteCode(), adminId, ttlMs)
 }
 
+export interface VerifyPasswordInput {
+  password: unknown
+}
+
+/**
+ * Re-verifies the CALLER's own password (see protocol.ts, "admin sudo gate").
+ *
+ * This is the read-path half of the one-write-path principle: the actual
+ * credential comparison is the exact same {@link verifyPassword} scrypt
+ * check {@link changePassword} and {@link loginAccount} already use, just
+ * with no write on success — no new session, no password change, no session
+ * revocation. It exists only so the web client can gate switching into admin
+ * mode behind a fresh password prompt (sudo mode); the real authorization
+ * boundary remains `isAdmin` on every actual admin endpoint, unchanged by
+ * this ever being called.
+ */
+export function verifyOwnPassword(db: Db, userId: string, input: VerifyPasswordInput): ServiceResult<{ ok: true }> {
+  const account = db.getAccountById(userId)
+  if (!account) return fail(404, '账号不存在')
+
+  const password = typeof input.password === 'string' ? input.password : ''
+  if (!verifyPassword(password, account.passwordHash, account.salt)) {
+    return fail(401, '密码不正确')
+  }
+  return { ok: true, value: { ok: true } }
+}
+
 export interface ChangePasswordInput {
   currentPassword: unknown
   newPassword: unknown
