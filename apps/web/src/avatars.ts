@@ -199,15 +199,12 @@ const ART_TABLE = {
   /** 还没接入 MCP 服务器 */
   emptyConnectors: { base: 'empty-folder', light: true, dark: true },
 
-  /* --- 管理后台 8 个分区的题图（3:1 横幅）。深色只做了 4 张高频分区。 --- */
-  adminOverview: { base: 'admin-overview', light: true, dark: true },
-  adminModelSupply: { base: 'admin-model-supply', light: true, dark: true },
-  adminBudget: { base: 'admin-budget', light: true, dark: true },
-  adminMembers: { base: 'admin-members', light: true, dark: true },
-  adminSkills: { base: 'admin-skills', light: true, dark: false },
-  adminGuidelines: { base: 'admin-guidelines', light: true, dark: false },
-  adminHabits: { base: 'admin-habits', light: true, dark: false },
-  adminBackup: { base: 'admin-backup', light: true, dark: false },
+  /*
+   * 管理后台 8 分区的题图曾经计划过（admin-overview.jpg 等，MANIFEST 第二轮），
+   * 但 v5 明确取消了这个设计（DESIGN.md §0.5「背景动效」一行：两个主题都没有
+   * 背景动效/题图，画布是纯色）——没有任何调用点引用过这组 key，素材本身也还是
+   * 未更新的陶土橙内容（MANIFEST 第五轮说明）。整段删掉，不留死引用。
+   */
 } as const satisfies Record<string, ArtEntry>
 
 export type ArtKey = keyof typeof ART_TABLE
@@ -318,8 +315,12 @@ const MOTION_TABLE = {
    * 将来若把空态判定为装饰区，接上这一条即可（调用点见 MainLayout）。
    */
   empty: { base: 'empty-ambient', light: true, dark: false, poster: 'emptyRoom' },
-  /** 后台概览页横幅（只有深色一族）。 */
-  adminOverview: { base: 'admin-ambient', light: false, dark: true, poster: 'adminOverview' },
+  /*
+   * 后台概览页横幅视频曾经计划过（admin-ambient-dark.mp4），跟 ART_TABLE
+   * 那组 adminOverview 等题图 key 同一批，同样没有任何调用点、同样是
+   * v5 取消题图设计后留下的死引用（素材本身也还是陶土橙，MANIFEST
+   * 第五轮说明），一并删掉。
+   */
 } as const satisfies Record<string, MotionEntry>
 
 export type MotionKey = keyof typeof MOTION_TABLE

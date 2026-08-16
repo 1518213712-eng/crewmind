@@ -350,6 +350,16 @@
   border-color: transparent;
 }
 
+/*
+ * 底色/描边/阴影不在这里写：`.ac-heat-tip` 和 `.ud-panel`/`.mp-panel`/
+ * `.fwd-picker` 等所有浮层共用 glass.css「一、浮层」分组的材质
+ * （`--surface-raised` + `--rule-hairline` + `--shadow-overlay`，main.tsx
+ * 把 glass.css 排在最后一个 import 就是为了让它稳定压过这里）——这不是
+ * "永远反色"的迷你 tooltip（那是 `--tooltip-surface`/`-ink` 的角色，
+ * 目前全站没有组件在用），是一块跟主题走的普通浮层，字色因此要配
+ * 普通的 `--ink-*`，不能配反色 token，否则两个主题下都会撞出"字被
+ * 底色吃掉"——见 DESIGN.md §2.3。
+ */
 .ac-heat-tip {
   position: absolute;
   z-index: var(--z-dropdown);
@@ -360,8 +370,7 @@
   gap: 1px;
   min-width: 9rem;
   padding: var(--space-2) var(--space-3);
-  background: var(--surface-inverted);
-  border: 1px solid var(--rule-inverted);
+  border: 1px solid transparent;
   border-radius: var(--radius-outline-btn);
   animation: cm-fade-in var(--dur-fast) var(--ease-out) both;
 }
@@ -377,7 +386,7 @@
   font-family: var(--font-sans);
   font-size: var(--ui-md);
   font-weight: var(--font-weight-semibold);
-  color: var(--ink-inverted);
+  color: var(--ink-primary);
   white-space: nowrap;
 }
 
@@ -388,15 +397,16 @@
   white-space: nowrap;
 }
 
-/* 深色小浮层里的成本文字要跟着反转 */
+/*
+ * 字号收一档、字色压到 secondary 造出主次（主数字 --ink-primary 加粗，
+ * 成本行退一步）。.ac-cost-plan 的虚线下划线不在这里覆盖——交给
+ * panelKit.css 的基础规则，那条已经是配普通 --surface-raised 的
+ * --rule-hairline，跟这里的浮层背景一致，不用再写一份反色版本
+ * （同一个坑，见上面 .ac-heat-tip 的注释）。
+ */
 .ac-heat-tip .ac-cost {
   font-size: var(--ui-xs);
-  color: var(--ink-inverted);
-}
-
-.ac-heat-tip .ac-cost-plan {
-  color: var(--ink-tertiary);
-  border-bottom-color: var(--rule-inverted);
+  color: var(--ink-secondary);
 }
 
 .ac-heatmap-foot {

@@ -660,11 +660,13 @@
 }
 
 .ac-bar-track-warning {
-  background: var(--surface-feature);
+  background: var(--color-orange-tint);
 }
 
 .ac-bar-fill-warning {
-  background: var(--action-primary);
+  /* "接近上限"是警示语义，不是行动号召——用 --color-orange，
+     不许借用强调色紫（那个名额只给主按钮，见 DESIGN.md §1 铁律 3）。 */
+  background: var(--color-orange);
 }
 
 .ac-bar-track-danger {

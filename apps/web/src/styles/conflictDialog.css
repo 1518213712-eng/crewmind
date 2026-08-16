@@ -197,16 +197,24 @@
   padding: 0 var(--space-2) var(--space-3);
 }
 
-/* ---- 离场提示 toast ---- */
-
+/*
+ * ---- 离场提示 toast ----
+ * 底色/描边不在这里写：`.conflict-dialog-toast` 在 glass.css「一、浮层」
+ * 分组里，跟 `.ud-panel`/`.sp-panel` 等共用普通浮层材质
+ * （`--surface-raised` + `--rule-hairline`，main.tsx 把 glass.css 排在
+ * 最后一个 import 就是为了让它稳定压过这里）——不是反色小浮层，字色
+ * 因此要配普通的 `--ink-*`。这里原来写的是 `--surface-inverted` +
+ * `--ink-inverted`，两个主题下都会撞成"字被底色吃掉"（白字压白底 /
+ * 黑字压黑底），是 DESIGN.md §2.3 点名的那类 bug，见 usage.css 里
+ * `.ac-heat-tip` 的同款修法。
+ */
 .conflict-dialog-toast {
   position: fixed;
   left: 50%;
   bottom: var(--space-6);
   transform: translateX(-50%);
-  background: var(--surface-inverted);
-  color: var(--ink-inverted);
-  border: 1px solid var(--rule-inverted);
+  color: var(--ink-primary);
+  border: 1px solid transparent;
   border-radius: var(--radius-outline-btn);
   padding: var(--space-3) var(--space-4);
   font-family: var(--font-sans);
