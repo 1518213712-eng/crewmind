@@ -11,7 +11,10 @@
     "dev:server": "npm run dev -w @crewmind/server",
     "dev:web": "npm run dev -w @crewmind/web",
     "build": "npm run build -w @crewmind/server && npm run build -w @crewmind/web",
-    "typecheck": "npm run typecheck -w @crewmind/server && npm run typecheck -w @crewmind/web"
+    "typecheck": "npm run typecheck -w @crewmind/server && npm run typecheck -w @crewmind/web",
+    "start": "npm run start -w @crewmind/server",
+    "start:web": "npm run preview -w @crewmind/web",
+    "console": "node deploy/console.mjs"
   },
   "engines": {
     "node": ">=20"

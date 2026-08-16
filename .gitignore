@@ -16,3 +16,6 @@ coverage/
 
 # 运行时数据：用户上传的头像
 /avatars/
+
+# 部署控制台：进程 pid / 日志
+/deploy/run/

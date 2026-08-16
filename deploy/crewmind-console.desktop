@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Crewmind 控制台
+Comment=Crewmind 部署 / 启动控制台
+# Edit this path to wherever you copied the repo before using this file —
+# desktop entries can't use relative paths or $HOME expansion reliably
+# across desktop environments.
+Exec=bash -lc "/absolute/path/to/Crewmind/deploy/crewmind-console.sh"
+Terminal=true
+Icon=utilities-terminal
+Categories=Development;
