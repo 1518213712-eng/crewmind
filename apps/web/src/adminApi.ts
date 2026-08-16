@@ -111,6 +111,17 @@ export function deleteSkill(token: string, id: string): Promise<{ ok: boolean }>
   return request(`/api/skills/${encodeURIComponent(id)}`, { method: 'DELETE' }, token)
 }
 
+/**
+ * 上传技能包（2026-08-16 能力包体系）：zip（根目录或唯一顶层目录里有
+ * SKILL.md）。服务端解包进自己的 skills 目录、从 frontmatter 读名称/描述，
+ * 记 origin 'team' + uploadedBy。>20MB、路径穿越、缺 SKILL.md 都会被拒。
+ */
+export function uploadSkillPack(token: string, file: File): Promise<{ skill: SkillPack }> {
+  const form = new FormData()
+  form.append('file', file)
+  return request('/api/skills/upload', { method: 'POST', body: form }, token)
+}
+
 // ===========================================================================
 // MCP servers
 // ===========================================================================
@@ -159,6 +170,58 @@ export function updateMcpServer(token: string, id: string, patch: McpPatchInput)
 
 export function deleteMcpServer(token: string, id: string): Promise<{ ok: boolean }> {
   return request(`/api/mcp-servers/${encodeURIComponent(id)}`, { method: 'DELETE' }, token)
+}
+
+/**
+ * MCP「包」= 一份配置 manifest（name/description/transport/command/args/url/
+ * envKeys），不是二进制。env 的值这里绝不接受 —— 导入后由管理员像普通
+ * MCP 服务器一样补填。
+ */
+export interface McpManifest {
+  name: string
+  description?: string
+  transport: 'stdio' | 'http'
+  command?: string
+  args?: string[]
+  url?: string
+  /** Names only; values are filled in afterwards through the normal editor. */
+  envKeys?: string[]
+}
+
+export function importMcpServer(token: string, manifest: McpManifest): Promise<{ server: McpServer }> {
+  return request('/api/mcp-servers/import', { method: 'POST', body: JSON.stringify({ manifest }) }, token)
+}
+
+// ===========================================================================
+// Room-level capability enablement (群设置「能力」页签 + 管家询问卡)
+// ===========================================================================
+//
+// GET/PUT /api/rooms/:id/capabilities — which installed packs THIS room's
+// agents may use on every task. Written either directly (群设置) or by an
+// accepted capability_prompt; installed-but-not-enabled is what triggers the
+// butler's ask.
+
+export interface RoomCapabilities {
+  skillIds: string[]
+  mcpServerIds: string[]
+}
+
+export function getRoomCapabilities(token: string, roomId: string): Promise<RoomCapabilities> {
+  return request(`/api/rooms/${encodeURIComponent(roomId)}/capabilities`, {}, token)
+}
+
+export function setRoomCapability(
+  token: string,
+  roomId: string,
+  kind: 'skill' | 'mcp',
+  capabilityId: string,
+  enabled: boolean,
+): Promise<{ ok: true }> {
+  return request(
+    `/api/rooms/${encodeURIComponent(roomId)}/capabilities`,
+    { method: 'PUT', body: JSON.stringify({ kind, capabilityId, enabled }) },
+    token,
+  )
 }
 
 // ===========================================================================

@@ -13,6 +13,7 @@ import type {
   TaskSummary,
   User,
 } from '@shared/protocol'
+import { BUTLER_DISPLAY_NAME } from '@shared/protocol'
 import * as api from '../api'
 import { ApiError } from '../api'
 import type { AuthUser, NewProviderInput, ProviderPatchInput, ProviderPreset, ProviderTestResult } from '../api'
@@ -31,6 +32,9 @@ type AuthStatus = 'unauthenticated' | 'restoring' | 'authenticated'
 
 /** A `conflict_prompt` event this client's user has been asked to resolve. */
 export type ConflictPromptEvent = Extract<AgentEvent, { type: 'conflict_prompt' }>
+
+/** A `capability_prompt` event this client's user has been asked to resolve（管家询问式能力加载）。 */
+export type CapabilityPromptEvent = Extract<AgentEvent, { type: 'capability_prompt' }>
 
 interface RoomData {
   messages: ChatMessage[]
@@ -86,6 +90,18 @@ interface AppState {
    * default while I was away" and say so instead of just vanishing.
    */
   resolvedConflictInfo: Record<string, { choice: ConflictChoice; resolvedBy: string | null }>
+  /**
+   * capability_prompt events addressed to the current user (askedOfId === user.id)
+   * that have not yet been resolved. CapabilityDialog renders the earliest one.
+   * 与 activeConflicts 同构 —— 管家问「要为本群启用这个包吗」，只问被点名的人。
+   */
+  activeCapabilityPrompts: CapabilityPromptEvent[]
+  /**
+   * How a capability ask THIS user got resolved, keyed by promptId — from
+   * `capability_resolved`, so CapabilityDialog can say "超时按未启用处理了/
+   * 已被别人处理" instead of just vanishing. Mirrors resolvedConflictInfo.
+   */
+  resolvedCapabilityInfo: Record<string, { accepted: boolean; resolvedBy: string | null }>
   /**
    * Per-room 群列表 meta（微信式预览）：最近一条摘要 + 本人的未读数。
    * 权威来源是 GET /api/rooms 的 RoomWithMeta 与 room_preview 帧；
@@ -162,6 +178,8 @@ type Action =
   | { type: 'TASK_UPDATE'; task: TaskSummary }
   | { type: 'CONFLICT_PROMPT_REMOVE'; promptId: string }
   | { type: 'CLEAR_RESOLVED_CONFLICT_INFO'; promptId: string }
+  | { type: 'CAPABILITY_PROMPT_REMOVE'; promptId: string }
+  | { type: 'CLEAR_RESOLVED_CAPABILITY_INFO'; promptId: string }
   | { type: 'SET_FOLDERS'; folders: RoomFolder[]; assignments: Record<string, string> }
   | { type: 'UPSERT_FOLDER'; folder: RoomFolder }
   | { type: 'REMOVE_FOLDER'; id: string }
@@ -218,6 +236,8 @@ function reducer(state: AppState, action: Action): AppState {
         users: {},
         activeConflicts: [],
         resolvedConflictInfo: {},
+        activeCapabilityPrompts: [],
+        resolvedCapabilityInfo: {},
         roomMeta: {},
         lastReadAtJoin: {},
         historyStamp: {},
@@ -404,6 +424,8 @@ function reducer(state: AppState, action: Action): AppState {
       const existing = roomData[roomId]!
       let activeConflicts = state.activeConflicts
       let resolvedConflictInfo = state.resolvedConflictInfo
+      let activeCapabilityPrompts = state.activeCapabilityPrompts
+      let resolvedCapabilityInfo = state.resolvedCapabilityInfo
       if (event.type === 'conflict_prompt') {
         // Only the person asked to decide sees the modal; dedupe on promptId
         // in case a reconnect replays room history.
@@ -422,11 +444,32 @@ function reducer(state: AppState, action: Action): AppState {
             [event.promptId]: { choice: event.choice, resolvedBy: event.resolvedBy },
           }
         }
+      } else if (event.type === 'capability_prompt') {
+        // Same shape as conflict_prompt: only the asked person gets the modal;
+        // dedupe on promptId against reconnect history replays.
+        if (
+          state.user &&
+          event.askedOfId === state.user.id &&
+          !activeCapabilityPrompts.some((c) => c.promptId === event.promptId)
+        ) {
+          activeCapabilityPrompts = [...activeCapabilityPrompts, event]
+        }
+      } else if (event.type === 'capability_resolved') {
+        const wasOurs = activeCapabilityPrompts.some((c) => c.promptId === event.promptId)
+        activeCapabilityPrompts = activeCapabilityPrompts.filter((c) => c.promptId !== event.promptId)
+        if (wasOurs) {
+          resolvedCapabilityInfo = {
+            ...resolvedCapabilityInfo,
+            [event.promptId]: { accepted: event.accepted, resolvedBy: event.resolvedBy },
+          }
+        }
       }
       return {
         ...state,
         activeConflicts,
         resolvedConflictInfo,
+        activeCapabilityPrompts,
+        resolvedCapabilityInfo,
         roomData: { ...roomData, [roomId]: { ...existing, events: [...existing.events, event] } },
       }
     }
@@ -500,6 +543,17 @@ function reducer(state: AppState, action: Action): AppState {
       const next = { ...state.resolvedConflictInfo }
       delete next[action.promptId]
       return { ...state, resolvedConflictInfo: next }
+    }
+    case 'CAPABILITY_PROMPT_REMOVE':
+      return {
+        ...state,
+        activeCapabilityPrompts: state.activeCapabilityPrompts.filter((c) => c.promptId !== action.promptId),
+      }
+    case 'CLEAR_RESOLVED_CAPABILITY_INFO': {
+      if (!(action.promptId in state.resolvedCapabilityInfo)) return state
+      const next = { ...state.resolvedCapabilityInfo }
+      delete next[action.promptId]
+      return { ...state, resolvedCapabilityInfo: next }
     }
     case 'SET_FOLDERS':
       return { ...state, folders: action.folders, folderAssignments: action.assignments, foldersLoaded: true }
@@ -592,6 +646,8 @@ function initialState(): AppState {
     users: cached?.user ? { [cached.user.id]: cached.user } : {},
     activeConflicts: [],
     resolvedConflictInfo: {},
+    activeCapabilityPrompts: [],
+    resolvedCapabilityInfo: {},
     roomMeta: {},
     lastReadAtJoin: {},
     historyStamp: {},
@@ -639,6 +695,12 @@ interface AppActions {
   dismissConflict: (promptId: string) => void
   /** Consumes the transient "how did this conflict resolve" note once ConflictDialog has shown it. */
   clearResolvedConflictInfo: (promptId: string) => void
+  /** Answers a capability_prompt（管家询问式能力加载）：accept=true 为本群永续启用该包。 */
+  resolveCapability: (promptId: string, accept: boolean) => void
+  /** Clears a capability prompt locally without notifying the server — used when the client-side countdown expires. */
+  dismissCapabilityPrompt: (promptId: string) => void
+  /** Consumes the transient "how did this ask resolve" note once CapabilityDialog has shown it. */
+  clearResolvedCapabilityInfo: (promptId: string) => void
   uploadFile: (file: File) => Promise<void>
   /** Rename and/or pick a preset avatar. Rejects with ApiError(409) on a name collision. */
   updateProfile: (patch: { name?: string; avatar?: string | null }) => Promise<User>
@@ -740,6 +802,17 @@ export function AppProvider({ children }: { children: React.ReactNode }): React.
       if (event.type === 'conflict_prompt') {
         if (event.askedOfId !== cur.user.id) return
         notifyIfNeeded({ roomId, title: '有冲突等待你决定', body: event.newPrompt, tag: `conflict-${event.promptId}` })
+        return
+      }
+
+      if (event.type === 'capability_prompt') {
+        if (event.askedOfId !== cur.user.id) return
+        notifyIfNeeded({
+          roomId,
+          title: `${BUTLER_DISPLAY_NAME}想为本群启用一个能力`,
+          body: `「${event.capabilityName}」${event.reason}`,
+          tag: `capability-${event.promptId}`,
+        })
         return
       }
 
@@ -1188,6 +1261,24 @@ export function AppProvider({ children }: { children: React.ReactNode }): React.
   }, [])
 
   /**
+   * 管家询问式能力加载的回答帧。走 sendClientFrame 而不是给 ws.ts 加方法
+   * （文件所有权见 utils/clientFrames.ts 顶注）；乐观关卡，服务端的
+   * capability_resolved 回声兜底一致性 —— 与 resolveConflict 同一套路。
+   */
+  const resolveCapability = useCallback((promptId: string, accept: boolean) => {
+    sendClientFrame(socketRef.current, { type: 'resolve_capability', promptId, accept })
+    dispatch({ type: 'CAPABILITY_PROMPT_REMOVE', promptId })
+  }, [])
+
+  const dismissCapabilityPrompt = useCallback((promptId: string) => {
+    dispatch({ type: 'CAPABILITY_PROMPT_REMOVE', promptId })
+  }, [])
+
+  const clearResolvedCapabilityInfo = useCallback((promptId: string) => {
+    dispatch({ type: 'CLEAR_RESOLVED_CAPABILITY_INFO', promptId })
+  }, [])
+
+  /**
    * Uploading is now message-first: the server turns the upload into a real
    * `ChatMessage` carrying `file` and broadcasts it (see the upload route), so
    * the sender gets the same file message as everybody else, over the socket,
@@ -1353,6 +1444,9 @@ export function AppProvider({ children }: { children: React.ReactNode }): React.
       resolveConflict,
       dismissConflict,
       clearResolvedConflictInfo,
+      resolveCapability,
+      dismissCapabilityPrompt,
+      clearResolvedCapabilityInfo,
       uploadFile,
       updateProfile,
       uploadAvatar,
@@ -1387,6 +1481,9 @@ export function AppProvider({ children }: { children: React.ReactNode }): React.
       resolveConflict,
       dismissConflict,
       clearResolvedConflictInfo,
+      resolveCapability,
+      dismissCapabilityPrompt,
+      clearResolvedCapabilityInfo,
       uploadFile,
       updateProfile,
       uploadAvatar,

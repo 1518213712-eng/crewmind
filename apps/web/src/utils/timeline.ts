@@ -142,11 +142,19 @@ export type TaskCancelledEvent = Extract<AgentEvent, { type: 'task_cancelled' }>
 export type ConflictPromptEvent = Extract<AgentEvent, { type: 'conflict_prompt' }>
 export type ConflictResolvedEvent = Extract<AgentEvent, { type: 'conflict_resolved' }>
 export type FileContentionEvent = Extract<AgentEvent, { type: 'file_contention' }>
+export type CapabilityPromptEvent = Extract<AgentEvent, { type: 'capability_prompt' }>
+export type CapabilityResolvedEvent = Extract<AgentEvent, { type: 'capability_resolved' }>
 
 /** One conflict raised on this task, paired with its resolution once one arrives. */
 export interface ConflictEntry {
   prompt: ConflictPromptEvent
   resolved?: ConflictResolvedEvent
+}
+
+/** 管家的一次能力询问（capability_prompt），配上到达后的裁决。与 ConflictEntry 同构。 */
+export interface CapabilityEntry {
+  prompt: CapabilityPromptEvent
+  resolved?: CapabilityResolvedEvent
 }
 
 /** One rendered file row. `file` is null when only file_version events arrived for this relPath (no matching file_output — shouldn't normally happen, but handled). */
@@ -172,6 +180,8 @@ export interface TaskView {
   steps: TaskStep[]
   /** In first-seen order; each entry gains `resolved` once its resolution arrives. */
   conflicts: ConflictEntry[]
+  /** 能力询问（若服务端把它落成事件）；resolved 后 TaskCard 留一行系统字。 */
+  capabilities: CapabilityEntry[]
   contentions: FileContentionEvent[]
 }
 
@@ -242,6 +252,7 @@ export function buildTaskView(group: TaskGroup): TaskView {
   let done: TaskDoneEvent | undefined
   let error: TaskErrorEvent | undefined
   const conflictsByPromptId = new Map<string, ConflictEntry>()
+  const capabilitiesByPromptId = new Map<string, CapabilityEntry>()
   const contentions: FileContentionEvent[] = []
 
   for (const event of events) {
@@ -274,6 +285,16 @@ export function buildTaskView(group: TaskGroup): TaskView {
         if (existing) conflictsByPromptId.set(event.promptId, { ...existing, resolved: event })
         break
       }
+      case 'capability_prompt': {
+        const existing = capabilitiesByPromptId.get(event.promptId)
+        capabilitiesByPromptId.set(event.promptId, { prompt: event, resolved: existing?.resolved })
+        break
+      }
+      case 'capability_resolved': {
+        const existing = capabilitiesByPromptId.get(event.promptId)
+        if (existing) capabilitiesByPromptId.set(event.promptId, { ...existing, resolved: event })
+        break
+      }
       case 'file_contention':
         contentions.push(event)
         break
@@ -292,6 +313,7 @@ export function buildTaskView(group: TaskGroup): TaskView {
     error,
     steps: buildTaskSteps(events),
     conflicts: [...conflictsByPromptId.values()],
+    capabilities: [...capabilitiesByPromptId.values()],
     contentions,
   }
 }

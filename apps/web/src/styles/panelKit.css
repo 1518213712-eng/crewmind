@@ -527,6 +527,23 @@
   color: var(--ink-tertiary);
 }
 
+/*
+ * 「推荐」——官方（owner library）分发的能力包徽章。紫 tint 底是产品钦定
+ * （2026-08-16 能力包体系）：它说的是「服务器拥有者替你筛过」这个状态，
+ * 与 model-picker 选中态同款配方（--accent-tint 底 + --action-primary 字），
+ * 不新造颜色。
+ */
+.ac-badge-accent {
+  background: var(--accent-tint);
+  box-shadow: var(--ring-hairline);
+  color: var(--action-primary);
+}
+
+/* 隐藏的原生 file input —— 触发靠旁边的普通按钮（上传技能包）。 */
+.ac-file-input {
+  display: none;
+}
+
 .ac-chip-row {
   display: flex;
   flex-wrap: wrap;

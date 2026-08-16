@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react'
 import { AGENT_SENDER_NAME } from '@shared/protocol'
 import { useApp } from '../store/AppContext'
 import ConflictDialog from './ConflictDialog'
+import CapabilityDialog from './CapabilityDialog'
 import RoomList from './RoomList'
 import RoomView from './RoomView'
 import ChatBackdrop from './ChatBackdrop'
@@ -180,6 +181,8 @@ export default function MainLayout(): React.ReactElement {
           switching to another — RoomView remounts per room, which would reset
           the dialog's paused countdown and let the prompt time out unseen. */}
       <ConflictDialog />
+      {/* 管家询问式能力加载 —— 与冲突弹窗同理挂在房间之外，切房不丢。 */}
+      <CapabilityDialog />
 
       {isMobile ? (
         <div className="mstack">

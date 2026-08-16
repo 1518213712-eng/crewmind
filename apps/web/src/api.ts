@@ -120,6 +120,14 @@ export function listInvites(token: string): Promise<{ invites: Invite[] }> {
   return request('/api/invites', {}, token)
 }
 
+/**
+ * Admin only. Deletes an UNUSED invite code — used codes are audit history and
+ * the server answers 400 for them (protocol.ts "invites (admin)").
+ */
+export function deleteInvite(token: string, code: string): Promise<{ ok: true }> {
+  return request(`/api/invites/${encodeURIComponent(code)}`, { method: 'DELETE' }, token)
+}
+
 // --- Password change & recovery ---
 // Self-hosted Crewmind has no outbound mail, so there is no "forgot password"
 // email link: a signed-in user changes their own password here, and an admin

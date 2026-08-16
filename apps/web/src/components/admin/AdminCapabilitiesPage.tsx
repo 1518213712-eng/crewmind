@@ -13,12 +13,46 @@
  * stored value, and neither can anything else.
  */
 
-import React, { useCallback, useEffect, useState } from 'react'
-import type { McpServer, SkillPack } from '@shared/protocol'
+import React, { useCallback, useEffect, useRef, useState } from 'react'
+import type { CapabilityOrigin, McpServer, SkillPack } from '@shared/protocol'
 import { useApp } from '../../store/AppContext'
 import Dropdown from '../Dropdown'
 import * as adminApi from '../../adminApi'
 import { AdminCard, AdminPageHeader, Badge, EmptyState, Field, Note, SkeletonRows, Toggle } from '../panelKit'
+
+/**
+ * origin 徽标（2026-08-16 能力包体系）：内置 / 官方（owner library 分发，
+ * 标「推荐」紫 tint）/ 团队上传（带上传者名）。旧服务端没有 origin 字段时
+ * 回落到 isBuiltin —— 没有就什么都不标，静默降级。
+ *
+ * McpServer 的协议 shape 还没长出 origin/uploadedBy（SkillPack 已有），
+ * 服务端若随行返回也照样展示 —— 这里统一按可选字段读。
+ */
+export function OriginBadge({
+  origin,
+  isBuiltin,
+  uploadedBy,
+}: {
+  origin?: CapabilityOrigin
+  isBuiltin?: boolean
+  uploadedBy?: string
+}): React.ReactElement | null {
+  if (origin === 'official') {
+    return (
+      <Badge tone="accent" title="服务器拥有者从总控分发的官方包，是否启用仍由团队自己决定">
+        推荐
+      </Badge>
+    )
+  }
+  if (origin === 'team') {
+    return <Badge tone="neutral" title={uploadedBy ? `由 ${uploadedBy} 上传` : '本服务器团队上传'}>{uploadedBy ? `${uploadedBy} 上传` : '团队上传'}</Badge>
+  }
+  if (origin === 'builtin' || isBuiltin) return <Badge tone="feature">内置</Badge>
+  return null
+}
+
+/** McpServer 尚未在协议里长出 origin —— 服务端提前返回时按可选字段读。 */
+type McpServerWithOrigin = McpServer & { origin?: CapabilityOrigin; uploadedBy?: string }
 
 // ===========================================================================
 // Skills
@@ -52,6 +86,13 @@ function SkillsCard(): React.ReactElement {
   const [formError, setFormError] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
 
+  // 上传技能包（zip → POST /api/skills/upload）。前端只挡两道粗筛
+  // （扩展名 + 20MB），SKILL.md 校验是服务端的事。
+  const uploadRef = useRef<HTMLInputElement>(null)
+  const [uploading, setUploading] = useState(false)
+  const [uploadError, setUploadError] = useState<string | null>(null)
+  const [uploadedName, setUploadedName] = useState<string | null>(null)
+
   const load = useCallback(() => {
     if (!token) return
     setLoading(true)
@@ -64,6 +105,36 @@ function SkillsCard(): React.ReactElement {
   }, [token])
 
   useEffect(load, [load])
+
+  async function handleUpload(e: React.ChangeEvent<HTMLInputElement>): Promise<void> {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (!file || !token) return
+    setUploadError(null)
+    setUploadedName(null)
+    if (!/\.zip$/i.test(file.name)) {
+      setUploadError('技能包是一个 zip 文件（根目录或唯一顶层目录里有 SKILL.md）。')
+      return
+    }
+    if (file.size > 20 * 1024 * 1024) {
+      setUploadError('技能包不能超过 20MB。')
+      return
+    }
+    setUploading(true)
+    try {
+      const { skill } = await adminApi.uploadSkillPack(token, file)
+      setSkills((prev) => (prev.some((s) => s.id === skill.id) ? prev.map((s) => (s.id === skill.id ? skill : s)) : [...prev, skill]))
+      setUploadedName(skill.name)
+    } catch (err) {
+      setUploadError(
+        adminApi.isNotImplemented(err)
+          ? '服务端还没上上传端点（施工中），先用「登记技能包」按路径登记。'
+          : adminApi.errorText(err),
+      )
+    } finally {
+      setUploading(false)
+    }
+  }
 
   async function handleToggle(skill: SkillPack): Promise<void> {
     if (!token) return
@@ -141,22 +212,41 @@ function SkillsCard(): React.ReactElement {
       hint="SKILL.md 格式的技能包，记录的是服务器上的安装路径 —— Crewmind 不复制它们的内容。"
       actions={
         !formOpen && (
-          <button
-            type="button"
-            className="ac-btn ac-btn-outline"
-            onClick={() => {
-              setForm(emptySkillForm())
-              setFormError(null)
-              setFormOpen(true)
-            }}
-          >
-            登记技能包
-          </button>
+          <>
+            <button
+              type="button"
+              className="ac-btn ac-btn-outline"
+              onClick={() => uploadRef.current?.click()}
+              disabled={uploading}
+            >
+              {uploading ? '上传中…' : '上传技能包'}
+            </button>
+            <button
+              type="button"
+              className="ac-btn ac-btn-outline"
+              onClick={() => {
+                setForm(emptySkillForm())
+                setFormError(null)
+                setFormOpen(true)
+              }}
+            >
+              登记技能包
+            </button>
+          </>
         )
       }
     >
+      <input
+        ref={uploadRef}
+        type="file"
+        accept=".zip,application/zip,application/x-zip-compressed"
+        className="ac-file-input"
+        onChange={(e) => void handleUpload(e)}
+      />
       {loadError && <Note tone="error">{loadError}</Note>}
       {rowError && <Note tone="error">{rowError}</Note>}
+      {uploadError && <Note tone="error">{uploadError}</Note>}
+      {uploadedName && <Note tone="success">已上传技能包「{uploadedName}」。要让某个群用上它，去那个群的「群设置 → 能力」里打开。</Note>}
       {loading && <SkeletonRows rows={3} />}
 
       {!loading && !loadError && skills.length === 0 && (
@@ -174,7 +264,7 @@ function SkillsCard(): React.ReactElement {
               <div className="ac-list-main">
                 <div className="ac-list-title-line">
                   <span className="ac-list-title">{skill.name}</span>
-                  {skill.isBuiltin && <Badge tone="feature">内置</Badge>}
+                  <OriginBadge origin={skill.origin} isBuiltin={skill.isBuiltin} uploadedBy={skill.uploadedBy} />
                   {!skill.enabled && <Badge tone="muted">已停用</Badge>}
                 </div>
                 {skill.description && <p className="ac-list-desc">{skill.description}</p>}
@@ -337,6 +427,14 @@ function McpCard(): React.ReactElement {
   const [formError, setFormError] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
 
+  // 导入 MCP 包：一份配置 manifest（JSON），不是二进制。env 值不在
+  // manifest 里 —— 导入后照常在编辑表单里补填。
+  const [importOpen, setImportOpen] = useState(false)
+  const [importDraft, setImportDraft] = useState('')
+  const [importError, setImportError] = useState<string | null>(null)
+  const [importing, setImporting] = useState(false)
+  const [importedName, setImportedName] = useState<string | null>(null)
+
   const load = useCallback(() => {
     if (!token) return
     setLoading(true)
@@ -349,6 +447,49 @@ function McpCard(): React.ReactElement {
   }, [token])
 
   useEffect(load, [load])
+
+  async function handleImport(e: React.FormEvent): Promise<void> {
+    e.preventDefault()
+    if (!token) return
+    setImportedName(null)
+    let manifest: adminApi.McpManifest
+    try {
+      const parsed: unknown = JSON.parse(importDraft)
+      // 宽容一层：有人会把整份 { "manifest": {…} } 贴进来。
+      const m = (parsed && typeof parsed === 'object' && 'manifest' in (parsed as Record<string, unknown>)
+        ? (parsed as { manifest: unknown }).manifest
+        : parsed) as adminApi.McpManifest
+      if (!m || typeof m !== 'object' || typeof m.name !== 'string' || !m.name.trim()) {
+        setImportError('manifest 里至少要有 name 字段。')
+        return
+      }
+      if (m.transport !== 'stdio' && m.transport !== 'http') {
+        setImportError('manifest 的 transport 必须是 stdio 或 http。')
+        return
+      }
+      manifest = m
+    } catch {
+      setImportError('这段不是合法的 JSON —— 检查引号和逗号。')
+      return
+    }
+    setImporting(true)
+    setImportError(null)
+    try {
+      const { server } = await adminApi.importMcpServer(token, manifest)
+      setServers((prev) => (prev.some((s) => s.id === server.id) ? prev.map((s) => (s.id === server.id ? server : s)) : [...prev, server]))
+      setImportedName(server.name)
+      setImportOpen(false)
+      setImportDraft('')
+    } catch (err) {
+      setImportError(
+        adminApi.isNotImplemented(err)
+          ? '服务端还没上导入端点（施工中），先用「添加 MCP 服务器」手工登记。'
+          : adminApi.errorText(err),
+      )
+    } finally {
+      setImporting(false)
+    }
+  }
 
   async function handleToggle(server: McpServer): Promise<void> {
     if (!token) return
@@ -446,23 +587,38 @@ function McpCard(): React.ReactElement {
       title="MCP 服务器"
       hint="管家按任务需要临时挂载。工具定义每次调用都要占输入 token，所以这里登记得越克制，日常任务越便宜。"
       actions={
-        !formOpen && (
-          <button
-            type="button"
-            className="ac-btn ac-btn-outline"
-            onClick={() => {
-              setForm(emptyMcpForm())
-              setFormError(null)
-              setFormOpen(true)
-            }}
-          >
-            添加 MCP 服务器
-          </button>
+        !formOpen &&
+        !importOpen && (
+          <>
+            <button
+              type="button"
+              className="ac-btn ac-btn-outline"
+              onClick={() => {
+                setImportDraft('')
+                setImportError(null)
+                setImportOpen(true)
+              }}
+            >
+              导入 MCP
+            </button>
+            <button
+              type="button"
+              className="ac-btn ac-btn-outline"
+              onClick={() => {
+                setForm(emptyMcpForm())
+                setFormError(null)
+                setFormOpen(true)
+              }}
+            >
+              添加 MCP 服务器
+            </button>
+          </>
         )
       }
     >
       {loadError && <Note tone="error">{loadError}</Note>}
       {rowError && <Note tone="error">{rowError}</Note>}
+      {importedName && <Note tone="success">已导入「{importedName}」。有环境变量要填的话，点它那行的「编辑」补上。</Note>}
       {loading && <SkeletonRows rows={2} />}
 
       {!loading && !loadError && servers.length === 0 && (
@@ -481,6 +637,10 @@ function McpCard(): React.ReactElement {
                 <div className="ac-list-title-line">
                   <span className="ac-list-title">{server.name}</span>
                   <Badge tone="neutral">{server.transport}</Badge>
+                  <OriginBadge
+                    origin={(server as McpServerWithOrigin).origin}
+                    uploadedBy={(server as McpServerWithOrigin).uploadedBy}
+                  />
                   {!server.enabled && <Badge tone="muted">已停用</Badge>}
                 </div>
                 {server.description && <p className="ac-list-desc">{server.description}</p>}
@@ -538,6 +698,40 @@ function McpCard(): React.ReactElement {
             </li>
           ))}
         </ul>
+      )}
+
+      {importOpen && (
+        <form className="ac-form ac-form-inset" onSubmit={(e) => void handleImport(e)}>
+          <Field
+            label="MCP manifest"
+            htmlFor="ac-mcp-manifest"
+            hint={
+              <>
+                一份 JSON 配置（<span className="ac-mono">name / description / transport / command / args / url / envKeys</span>）。
+                环境变量的<strong>值</strong>不走导入 —— 导入完在那行的「编辑」里填，跟普通 MCP 服务器一样。
+              </>
+            }
+          >
+            <textarea
+              id="ac-mcp-manifest"
+              className="ac-textarea ac-mono"
+              rows={6}
+              value={importDraft}
+              onChange={(e) => setImportDraft(e.target.value)}
+              placeholder={'{\n  "name": "github",\n  "description": "读写团队的 GitHub 仓库",\n  "transport": "stdio",\n  "command": "npx",\n  "args": ["-y", "@modelcontextprotocol/server-github"],\n  "envKeys": ["GITHUB_TOKEN"]\n}'}
+              spellCheck={false}
+            />
+          </Field>
+          {importError && <Note tone="error">{importError}</Note>}
+          <div className="ac-form-actions">
+            <button type="button" className="ac-btn ac-btn-outline" onClick={() => setImportOpen(false)}>
+              取消
+            </button>
+            <button type="submit" className="ac-btn ac-btn-solid" disabled={importing || !importDraft.trim()}>
+              {importing ? '导入中…' : '导入'}
+            </button>
+          </div>
+        </form>
       )}
 
       {formOpen && (

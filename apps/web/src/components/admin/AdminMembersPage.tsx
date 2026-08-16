@@ -50,6 +50,10 @@ function InvitesCard(): React.ReactElement {
   const [error, setError] = useState<string | null>(null)
   const [issuing, setIssuing] = useState(false)
   const [freshCode, setFreshCode] = useState<string | null>(null)
+  // 删除走两段确认（armed）：第一次点武装成「确认删除」，再点才真删。
+  // 只有未用码给入口 —— 用过的码是审计历史，服务端也会 400。
+  const [armedCode, setArmedCode] = useState<string | null>(null)
+  const [deletingCode, setDeletingCode] = useState<string | null>(null)
 
   const load = useCallback(() => {
     if (!token) return
@@ -76,6 +80,27 @@ function InvitesCard(): React.ReactElement {
       setError(errorText(err, '只有管理员能签发邀请码。'))
     } finally {
       setIssuing(false)
+    }
+  }
+
+  async function handleDelete(invite: Invite): Promise<void> {
+    if (!token) return
+    if (armedCode !== invite.code) {
+      setArmedCode(invite.code)
+      return
+    }
+    setArmedCode(null)
+    setDeletingCode(invite.code)
+    setError(null)
+    try {
+      await api.deleteInvite(token, invite.code)
+      setInvites((prev) => prev.filter((i) => i.code !== invite.code))
+      // 刚签的码要是被删了，那张「新邀请码」的成功提示也不该再挂着。
+      if (freshCode === invite.code) setFreshCode(null)
+    } catch (err) {
+      setError(errorText(err, '只有管理员能删除邀请码。'))
+    } finally {
+      setDeletingCode(null)
     }
   }
 
@@ -115,6 +140,20 @@ function InvitesCard(): React.ReactElement {
                   {invite.expiresAt ? ` · ${formatDateTime(invite.expiresAt)} 过期` : ' · 不过期'}
                 </div>
               </div>
+              {/* 用过的码是审计历史，不给删除入口（服务端同样会 400 拒绝）。 */}
+              {!invite.usedBy && (
+                <div className="ac-list-actions">
+                  <button
+                    type="button"
+                    className={`ac-btn ${armedCode === invite.code ? 'ac-btn-solid' : 'ac-btn-outline ac-btn-quiet'}`}
+                    onClick={() => handleDelete(invite)}
+                    onBlur={() => setArmedCode((code) => (code === invite.code ? null : code))}
+                    disabled={deletingCode === invite.code}
+                  >
+                    {deletingCode === invite.code ? '删除中…' : armedCode === invite.code ? '确认删除' : '删除'}
+                  </button>
+                </div>
+              )}
             </li>
           ))}
         </ul>

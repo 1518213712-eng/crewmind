@@ -369,6 +369,30 @@ img.ap-profile-avatar {
   display: none;
 }
 
+/* ---- 关于与更新 ---- */
+
+.ap-about-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+}
+
+.ap-about-version {
+  font-family: var(--font-sans);
+  font-size: var(--text-body-sm);
+  color: var(--ink-secondary);
+  white-space: nowrap;
+}
+
+/* 版本号是机器的东西 —— 等宽（DESIGN.md §3） */
+.ap-about-version-code {
+  font-family: var(--font-mono);
+  font-size: var(--ui-sm);
+  color: var(--ink-primary);
+}
+
 .ap-name-row {
   display: flex;
   align-items: center;

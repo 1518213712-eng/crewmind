@@ -23,8 +23,8 @@ import '../styles/announcement.css'
 
 const DISMISSED_KEY = 'crewmind:update-prompt:dismissed'
 
-/** 逐段数字比较；段缺省按 0，非数字段跳过（协议只承诺数字 semver）。 */
-function compareVersions(a: string, b: string): number {
+/** 逐段数字比较；段缺省按 0，非数字段跳过（协议只承诺数字 semver）。设置页「检查更新」复用。 */
+export function compareVersions(a: string, b: string): number {
   const pa = a.split('.').map((s) => Number.parseInt(s, 10))
   const pb = b.split('.').map((s) => Number.parseInt(s, 10))
   const len = Math.max(pa.length, pb.length)
@@ -39,8 +39,9 @@ function compareVersions(a: string, b: string): number {
 /**
  * 刷新即更新：先叫醒 waiting 的新 SW（skipWaiting → 接管），再整页 reload。
  * 没有 SW（首次访问 / dev）时就是普通刷新，一样成立。
+ * 设置页「关于与更新」的「立即更新」也走这一个函数 —— web 的更新机制只有一份。
  */
-async function refreshToUpdate(): Promise<void> {
+export async function refreshToUpdate(): Promise<void> {
   try {
     const reg = await navigator.serviceWorker?.getRegistration()
     reg?.waiting?.postMessage({ type: 'SKIP_WAITING' })

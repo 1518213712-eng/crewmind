@@ -114,7 +114,8 @@ export function Badge({
   title,
 }: {
   children: React.ReactNode
-  tone?: 'neutral' | 'feature' | 'muted'
+  /** `accent` = 紫 tint 底的「推荐」徽章（官方分发的能力包），全站唯一的彩色徽章档。 */
+  tone?: 'neutral' | 'feature' | 'muted' | 'accent'
   title?: string
 }): React.ReactElement {
   return (

@@ -200,6 +200,72 @@
   color: var(--ink-secondary);
 }
 
+/* ---- 「能力」页签：技能/MCP 行 + 开关 ---- */
+
+.mp-cap-group-label {
+  font-family: var(--font-sans);
+  font-size: var(--ui-xs);
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: var(--ui-tracking-wide);
+  text-transform: uppercase;
+  color: var(--ink-tertiary);
+  padding-top: var(--space-2);
+}
+
+.mp-cap-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.mp-cap-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-2);
+  border-bottom: 1px solid var(--rule-hairline);
+}
+
+.mp-cap-row:last-child {
+  border-bottom: none;
+}
+
+.mp-cap-main {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.mp-cap-title-line {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.mp-cap-name {
+  font-family: var(--font-sans);
+  font-size: var(--text-body-sm);
+  color: var(--ink-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.mp-cap-desc {
+  font-family: var(--font-sans);
+  font-size: var(--ui-sm);
+  line-height: var(--line-height-normal);
+  color: var(--ink-secondary);
+  /* 描述可以两行，再长裁掉 —— 行高稳定，开关不跳 */
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
 /* ---- 成员 / 候选人行 ---- */
 
 .mp-member-list,
@@ -405,6 +471,24 @@
   .mp-close {
     width: 44px;
     height: 44px;
+  }
+
+  /* 五个页签在 375px 上放不下一整排 —— 页签行自己横滚，页面不许破版
+     （DESIGN.md §9）。页签是短标签，nowrap 防止被挤成竖排（§14.2）。 */
+  .mp-tabs {
+    overflow-x: auto;
+    padding-left: var(--space-4);
+    padding-right: var(--space-4);
+    scrollbar-width: none;
+  }
+
+  .mp-tabs::-webkit-scrollbar {
+    display: none;
+  }
+
+  .mp-tab {
+    flex-shrink: 0;
+    white-space: nowrap;
   }
 }
 

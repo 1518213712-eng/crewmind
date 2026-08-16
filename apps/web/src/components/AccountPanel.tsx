@@ -20,6 +20,7 @@ import { IconAdmin } from './admin/icons'
 import { IconClose, IconGauge, IconLogout, IconMoon, IconSun, IconThemeAuto } from './Icons'
 import { PRESET_AVATARS, presetAssetUrl, type PresetAvatarId } from '../avatars'
 import UserAvatar from './UserAvatar'
+import { compareVersions, refreshToUpdate } from './UpdatePrompt'
 import { setThemePref, THEME_OPTIONS, useThemePref, type ThemePref } from '../theme'
 import { setMentionSoundEnabled, useMentionSoundPref } from '../utils/mentionSound'
 import { useIsMobile } from '../utils/useIsMobile'
@@ -111,6 +112,95 @@ function MentionSoundSetting(): React.ReactElement {
       <p className="ap-theme-hint">
         开启后，任何群里有人 @ 你时会极轻地响一声，页面在后台也响。只在这台设备生效。
       </p>
+    </section>
+  )
+}
+
+/**
+ * 关于与更新 —— 当前版本 + 手动「检查更新」。
+ *
+ * UpdatePrompt 是被动的（登录后自动拉一次版本门禁，静默）；这里是主动的
+ * 那一半：用户怀疑自己落后时，点一下拿到确定的答案。比较逻辑与更新机制
+ * （SW skipWaiting → reload）都从 UpdatePrompt 里抽出来复用 —— web 端
+ * 的「更新」只有一份实现。GET /api/version-policy 404（服务端还没上）
+ * 就说服务端没配版本信息，不装作已是最新。
+ */
+function AboutSection(): React.ReactElement {
+  const { state } = useApp()
+  const token = state.token
+
+  type CheckState =
+    | { phase: 'idle' }
+    | { phase: 'checking' }
+    | { phase: 'latest' }
+    | { phase: 'update'; latest: string; notes?: string }
+    | { phase: 'unavailable' }
+    | { phase: 'error'; message: string }
+
+  const [check, setCheck] = useState<CheckState>({ phase: 'idle' })
+  const [updating, setUpdating] = useState(false)
+
+  async function handleCheck(): Promise<void> {
+    if (!token) return
+    setCheck({ phase: 'checking' })
+    try {
+      const { policy } = await api.getVersionPolicy(token)
+      const latest = policy?.latestVersions?.web
+      if (!latest) {
+        setCheck({ phase: 'unavailable' })
+        return
+      }
+      if (compareVersions(__APP_VERSION__, latest) < 0) {
+        setCheck({ phase: 'update', latest, notes: policy.notes })
+      } else {
+        setCheck({ phase: 'latest' })
+      }
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 404) {
+        // 服务端还没上版本门禁端点 —— 没法比较，不冒充「已是最新」。
+        setCheck({ phase: 'unavailable' })
+      } else {
+        setCheck({ phase: 'error', message: err instanceof Error ? err.message : '检查失败，请重试' })
+      }
+    }
+  }
+
+  function handleUpdate(): void {
+    setUpdating(true)
+    void refreshToUpdate()
+  }
+
+  return (
+    <section className="ap-section">
+      <span className="ap-label">关于与更新</span>
+      <div className="ap-about-row">
+        <span className="ap-about-version">
+          当前版本 <code className="ap-about-version-code">{__APP_VERSION__}</code>
+        </span>
+        {check.phase !== 'update' && (
+          <button
+            type="button"
+            className="ap-mini-btn"
+            onClick={() => void handleCheck()}
+            disabled={check.phase === 'checking'}
+          >
+            {check.phase === 'checking' ? '检查中…' : '检查更新'}
+          </button>
+        )}
+        {check.phase === 'update' && (
+          <button type="button" className="ap-mini-btn ap-mini-btn-solid" onClick={handleUpdate} disabled={updating}>
+            {updating ? '更新中…' : `立即更新到 ${check.latest}`}
+          </button>
+        )}
+      </div>
+      {check.phase === 'latest' && <p className="ap-hint-ok">已是最新版本。</p>}
+      {check.phase === 'update' && (
+        <p className="ap-theme-hint">
+          新版本 {check.latest} 已发布{check.notes ? `：${check.notes}` : ''}。更新就是刷新一次页面，聊天记录都在服务器上，什么都不会丢。
+        </p>
+      )}
+      {check.phase === 'unavailable' && <p className="ap-theme-hint">服务端还没有配置版本信息，暂时没法比较 —— 需要的话直接刷新页面即可拿到最新构建。</p>}
+      {check.phase === 'error' && <p className="ap-hint-error">{check.message}</p>}
     </section>
   )
 }
@@ -472,6 +562,7 @@ export default function AccountPanel({
             <ProfileSection />
             <ThemeSetting />
             <MentionSoundSetting />
+            <AboutSection />
             <MobileAccountExtras onOpenUsage={onOpenUsage} onOpenAdmin={onOpenAdmin} />
             <div className="ap-actions">
               <button type="button" className="ap-submit" onClick={onClose}>
@@ -484,6 +575,7 @@ export default function AccountPanel({
             <ProfileSection />
             <ThemeSetting />
             <MentionSoundSetting />
+            <AboutSection />
             <MobileAccountExtras onOpenUsage={onOpenUsage} onOpenAdmin={onOpenAdmin} />
 
             <p className="ap-lede">

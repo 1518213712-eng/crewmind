@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import type { AgentEvent, AgentMember, ChatMessage, FileVersion, TaskStatus, User, WorkspaceFile } from '@shared/protocol'
-import { AGENT_SENDER_NAME } from '@shared/protocol'
+import { AGENT_SENDER_NAME, BUTLER_DISPLAY_NAME } from '@shared/protocol'
 import type { TaskGroup, TaskStep } from '../utils/timeline'
 import { buildTaskView } from '../utils/timeline'
 import { useApp, useRoomData, useRoomTasks } from '../store/AppContext'
@@ -241,7 +241,7 @@ export default function TaskCard({ task }: { task: TaskGroup }): React.ReactElem
   const summary = useMemo(() => roomTasks.find((t) => t.taskId === task.taskId), [roomTasks, task.taskId])
 
   const view = useMemo(() => buildTaskView(task), [task])
-  const { butlerPlan, started, queued, cancelled, done, error: taskError, steps, conflicts, contentions } = view
+  const { butlerPlan, started, queued, cancelled, done, error: taskError, steps, conflicts, capabilities, contentions } = view
 
   // agent_alert events carry a taskId (see isTaskEvent in the protocol) but
   // buildTaskView doesn't surface them yet — timeline.ts isn't a file this
@@ -569,6 +569,32 @@ export default function TaskCard({ task }: { task: TaskGroup }): React.ReactElem
                 </span>
               </div>
             ))}
+
+            {/*
+              管家询问式能力加载在其他人视角只留一行系统字（被点名的人看的是
+              CapabilityDialog）：resolved 之前提示在等谁，resolved 之后说结果。
+              渲染完全跟随事件 —— 服务端没把它落成事件就什么都不画。
+            */}
+            {capabilities.map((c) => {
+              const name = c.prompt.capabilityName
+              if (!c.resolved) {
+                // 被点名的人自己正对着弹窗，不用再在卡里重复一行
+                if (state.user && c.prompt.askedOfId === state.user.id) return null
+                const askedName = resolveUserName(roomData.presence, roomData.messages, c.prompt.askedOfId)
+                return (
+                  <div className="task-conflict-hint" key={`capability-${c.prompt.promptId}`}>
+                    {BUTLER_DISPLAY_NAME}建议为本群启用「{name}」，等待 {askedName} 决定
+                  </div>
+                )
+              }
+              return (
+                <div className="task-conflict-hint" key={`capability-${c.prompt.promptId}`}>
+                  {c.resolved.accepted
+                    ? `已为本群启用「${name}」${c.resolved.resolvedBy ? `（${c.resolved.resolvedBy} 同意）` : ''}`
+                    : `「${name}」暂未启用${c.resolved.resolvedBy ? `（${c.resolved.resolvedBy} 选择暂不）` : '（超时未回应）'}`}
+                </div>
+              )
+            })}
 
             {conflicts
               .filter((c) => !c.resolved && state.user && c.prompt.askedOfId !== state.user.id)

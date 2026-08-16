@@ -21,6 +21,29 @@ import type { TabKey } from '../MemberPanel'
 import { IconBook, IconFolder, IconSliders, IconTask, IconTrash, IconUsers } from '../Icons'
 import { MobileGroupedRow, MobileGroupedSection, MobilePage } from './MobileKit'
 
+/**
+ * 「能力」行的图标 —— Phosphor Duotone puzzle-piece，路径取自
+ * @phosphor-icons/core@2.1.1 assets/duotone/puzzle-piece-duotone.svg（MIT）。
+ * 内联在本文件而不是加进 Icons.tsx：图标文件归另一条施工线所有（2026-08-16
+ * 图标修复施工中），画法与 Icons.tsx 的 duoSvgProps 约定一致（256 视窗、
+ * 底形层 var(--icon-duo-tint, currentColor) 20% + 主形层 currentColor）。
+ */
+function IconPuzzle({ size = 16 }: { size?: number }): React.ReactElement {
+  return (
+    <svg width={size} height={size} viewBox="0 0 256 256" aria-hidden focusable={false}>
+      <path
+        fill="var(--icon-duo-tint, currentColor)"
+        opacity=".2"
+        d="M204,168a28,28,0,0,0,12-2.69V208a8,8,0,0,1-8,8H64a8,8,0,0,1-8-8V165.31a28,28,0,1,1,0-50.62V72a8,8,0,0,1,8-8h46.69a28,28,0,1,1,50.61,0H208a8,8,0,0,1,8,8v42.69A28,28,0,1,0,204,168Z"
+      />
+      <path
+        fill="currentColor"
+        d="M220.27,158.54a8,8,0,0,0-7.7-.46,20,20,0,1,1,0-36.16A8,8,0,0,0,224,114.69V72a16,16,0,0,0-16-16H171.78a35.36,35.36,0,0,0,.22-4,36.15,36.15,0,0,0-11.36-26.25,36,36,0,0,0-60.55,23.63,36.56,36.56,0,0,0,.14,6.62H64A16,16,0,0,0,48,72v32.22a35.36,35.36,0,0,0-4-.22,36.12,36.12,0,0,0-26.24,11.36,35.7,35.7,0,0,0-9.69,27,36.08,36.08,0,0,0,33.31,33.6,36.56,36.56,0,0,0,6.62-.14V208a16,16,0,0,0,16,16H208a16,16,0,0,0,16-16V165.31A8,8,0,0,0,220.27,158.54ZM208,208H64V165.31a8,8,0,0,0-11.43-7.23,20,20,0,1,1,0-36.16A8,8,0,0,0,64,114.69V72h46.69a8,8,0,0,0,7.23-11.43,20,20,0,1,1,36.16,0A8,8,0,0,0,161.31,72H208v32.23a35.68,35.68,0,0,0-6.62-.14A36,36,0,0,0,204,176a35.36,35.36,0,0,0,4-.22Z"
+      />
+    </svg>
+  )
+}
+
 interface RoomDetailPageProps {
   room: Room | undefined
   roomId: string
@@ -84,6 +107,7 @@ export default function RoomDetailPage({
             value={room?.model ?? '服务器默认'}
             onClick={() => onOpenMemberTab('model')}
           />
+          <MobileGroupedRow icon={<IconPuzzle size={17} />} label="能力" onClick={() => onOpenMemberTab('capabilities')} />
           <MobileGroupedRow icon={<IconBook size={17} />} label="群知识" onClick={() => onOpenMemberTab('memory')}
           />
           <MobileGroupedRow icon={<IconTask size={17} />} label="定时任务" onClick={() => onOpenMemberTab('schedules')} />

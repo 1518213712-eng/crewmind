@@ -15,13 +15,16 @@
  */
 
 import React, { useEffect, useMemo, useState } from 'react'
-import type { Room, User } from '@shared/protocol'
+import type { McpServer, Room, SkillPack, User } from '@shared/protocol'
 import { useApp } from '../store/AppContext'
 import * as api from '../api'
+import * as adminApi from '../adminApi'
 import RoomMemoryPanel from './RoomMemoryPanel'
 import SchedulePanel from './SchedulePanel'
 import ModelPicker, { type ModelPickerValue } from './ModelPicker'
 import UserAvatar from './UserAvatar'
+import { OriginBadge } from './admin/AdminCapabilitiesPage'
+import { Toggle } from './panelKit'
 import { IconClose } from './Icons'
 import '../styles/memberPanel.css'
 
@@ -38,14 +41,199 @@ interface MemberPanelProps {
   initialTab?: TabKey
 }
 
-export type TabKey = 'members' | 'model' | 'memory' | 'schedules'
+export type TabKey = 'members' | 'model' | 'capabilities' | 'memory' | 'schedules'
 
 const TABS: { key: TabKey; label: string }[] = [
   { key: 'members', label: '成员' },
   { key: 'model', label: '默认模型' },
+  { key: 'capabilities', label: '能力' },
   { key: 'memory', label: '群记忆' },
   { key: 'schedules', label: '定时任务' },
 ]
+
+/**
+ * 「能力」页签（2026-08-16 能力包体系）—— 服务器上已安装的技能包与 MCP
+ * 服务器，每项一枚开关 = 本群级启用（PUT /api/rooms/:id/capabilities）。
+ * 启用后管家给本群每个任务自动挂上，不再逐次询问；没启用的、跟任务匹配
+ * 的包才会触发管家在群里问一次（capability_prompt）。
+ *
+ * 静默降级：GET /api/rooms/:id/capabilities 404（服务端并行施工中）时
+ * 列表只读展示、开关禁用，配一句说明；技能/MCP 列表接口 403（未来若收紧
+ * 为管理员专属）时同样降一句提示，不弹错误横幅。
+ */
+function CapabilitiesTab({ roomId }: { roomId: string }): React.ReactElement {
+  const { state } = useApp()
+  const token = state.token
+
+  const [skills, setSkills] = useState<SkillPack[]>([])
+  const [servers, setServers] = useState<McpServer[]>([])
+  const [enabledSkillIds, setEnabledSkillIds] = useState<Set<string>>(new Set())
+  const [enabledMcpIds, setEnabledMcpIds] = useState<Set<string>>(new Set())
+  /** false = 房间能力端点还没上线（404），开关只读。 */
+  const [capsSupported, setCapsSupported] = useState(true)
+  const [loaded, setLoaded] = useState(false)
+  const [loadError, setLoadError] = useState<string | null>(null)
+  const [rowError, setRowError] = useState<string | null>(null)
+  const [busyKey, setBusyKey] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (!token) return
+    let cancelled = false
+    setLoaded(false)
+    setLoadError(null)
+    Promise.all([
+      adminApi.listSkills(token),
+      adminApi.listMcpServers(token),
+      adminApi.getRoomCapabilities(token, roomId).catch((err: unknown) => {
+        if (adminApi.isNotImplemented(err)) return null
+        throw err
+      }),
+    ])
+      .then(([{ skills: s }, { servers: m }, caps]) => {
+        if (cancelled) return
+        // 后台停用的包管家不会考虑，这里也不列 —— 货架上没有的东西不给开关。
+        setSkills(s.filter((x) => x.enabled))
+        setServers(m.filter((x) => x.enabled))
+        if (caps === null) {
+          setCapsSupported(false)
+        } else {
+          setCapsSupported(true)
+          setEnabledSkillIds(new Set(caps.skillIds))
+          setEnabledMcpIds(new Set(caps.mcpServerIds))
+        }
+      })
+      .catch((err: unknown) => {
+        if (!cancelled) {
+          setLoadError(
+            adminApi.isForbidden(err)
+              ? '当前账号看不到服务器的能力包清单（可能已收紧为管理员可见）。'
+              : adminApi.errorText(err),
+          )
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoaded(true)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [token, roomId])
+
+  async function handleToggle(kind: 'skill' | 'mcp', id: string, next: boolean): Promise<void> {
+    if (!token || !capsSupported) return
+    const key = `${kind}:${id}`
+    setBusyKey(key)
+    setRowError(null)
+    // 乐观翻转，失败再拨回来 —— 开关等一个网络往返才动会显得"坏了"。
+    const apply = (set: Set<string>, on: boolean): Set<string> => {
+      const copy = new Set(set)
+      if (on) copy.add(id)
+      else copy.delete(id)
+      return copy
+    }
+    const setter = kind === 'skill' ? setEnabledSkillIds : setEnabledMcpIds
+    setter((prev) => apply(prev, next))
+    try {
+      await adminApi.setRoomCapability(token, roomId, kind, id, next)
+    } catch (err) {
+      setter((prev) => apply(prev, !next))
+      setRowError(
+        adminApi.isNotImplemented(err)
+          ? '服务端的房间能力端点还没上线，这个开关暂时保存不了。'
+          : adminApi.errorText(err),
+      )
+    } finally {
+      setBusyKey(null)
+    }
+  }
+
+  const empty = loaded && !loadError && skills.length === 0 && servers.length === 0
+
+  return (
+    <>
+      <div className="mp-section">
+        <div className="cm-label mp-section-title">能力</div>
+        <p className="mp-model-desc">
+          服务器上装好的技能包和 MCP 服务器。启用后本群所有同事的任务都可使用 ——
+          管家会自动挂上，不再逐次询问；标「推荐」的是服务器拥有者分发的官方包。
+        </p>
+
+        {!capsSupported && (
+          <div className="mp-disabled-note">服务端的房间级能力开关还没上线 —— 下面先只读展示已安装的能力包。</div>
+        )}
+        {loadError && <div className="mp-error">{loadError}</div>}
+        {rowError && <div className="mp-error">{rowError}</div>}
+
+        {!loaded && (
+          <div className="mp-skeletons" aria-label="加载能力包">
+            {[0, 1, 2].map((i) => (
+              <span className="cm-skeleton mp-skeleton-line" key={i} />
+            ))}
+          </div>
+        )}
+
+        {empty && <div className="mp-empty">服务器上还没有安装任何能力包 —— 让管理员去「管理后台 → 技能与 MCP」里添加。</div>}
+
+        {loaded && skills.length > 0 && (
+          <>
+            <div className="mp-cap-group-label">技能包</div>
+            <div className="mp-cap-list">
+              {skills.map((skill) => {
+                const on = enabledSkillIds.has(skill.id)
+                return (
+                  <div className="mp-cap-row" key={skill.id}>
+                    <div className="mp-cap-main">
+                      <div className="mp-cap-title-line">
+                        <span className="mp-cap-name">{skill.name}</span>
+                        <OriginBadge origin={skill.origin} isBuiltin={skill.isBuiltin} uploadedBy={skill.uploadedBy} />
+                      </div>
+                      {skill.description && <p className="mp-cap-desc">{skill.description}</p>}
+                    </div>
+                    <Toggle
+                      checked={on}
+                      disabled={!capsSupported || busyKey === `skill:${skill.id}`}
+                      onChange={(next) => void handleToggle('skill', skill.id, next)}
+                      label={on ? `停用技能包「${skill.name}」` : `为本群启用技能包「${skill.name}」`}
+                    />
+                  </div>
+                )
+              })}
+            </div>
+          </>
+        )}
+
+        {loaded && servers.length > 0 && (
+          <>
+            <div className="mp-cap-group-label">MCP 服务器</div>
+            <div className="mp-cap-list">
+              {servers.map((server) => {
+                const on = enabledMcpIds.has(server.id)
+                const extra = server as McpServer & { origin?: SkillPack['origin']; uploadedBy?: string }
+                return (
+                  <div className="mp-cap-row" key={server.id}>
+                    <div className="mp-cap-main">
+                      <div className="mp-cap-title-line">
+                        <span className="mp-cap-name">{server.name}</span>
+                        <OriginBadge origin={extra.origin} uploadedBy={extra.uploadedBy} />
+                      </div>
+                      {server.description && <p className="mp-cap-desc">{server.description}</p>}
+                    </div>
+                    <Toggle
+                      checked={on}
+                      disabled={!capsSupported || busyKey === `mcp:${server.id}`}
+                      onChange={(next) => void handleToggle('mcp', server.id, next)}
+                      label={on ? `停用「${server.name}」` : `为本群启用「${server.name}」`}
+                    />
+                  </div>
+                )
+              })}
+            </div>
+          </>
+        )}
+      </div>
+    </>
+  )
+}
 
 export default function MemberPanel({ roomId, onClose, onSelfLeave, initialTab }: MemberPanelProps): React.ReactElement {
   const { state, actions } = useApp()
@@ -347,6 +535,7 @@ export default function MemberPanel({ roomId, onClose, onSelfLeave, initialTab }
             </div>
           )}
 
+          {room && tab === 'capabilities' && <CapabilitiesTab roomId={room.id} />}
           {room && tab === 'memory' && <RoomMemoryPanel roomId={room.id} />}
           {room && tab === 'schedules' && <SchedulePanel roomId={room.id} />}
         </div>
