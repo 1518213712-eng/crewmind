@@ -137,6 +137,35 @@ export interface RoomListMeta {
 export interface RoomWithMeta extends Room, RoomListMeta {}
 
 // ---------------------------------------------------------------------------
+// Room folders — PER-USER sidebar organization (决策 2026-08-16)
+// ---------------------------------------------------------------------------
+//
+// Folders are personal: how one member groups the room list never affects
+// anyone else (Slack-sections semantics, not Discord categories). They are
+// pure presentation — membership, unread state and previews are untouched.
+// A room not assigned to any folder sits in the implicit ungrouped section.
+// Server stores (userId, folderId, name, order) + (userId, roomId -> folderId).
+// No WS frames: REST only, loaded with the room list; a collapsed folder
+// shows the sum of its rooms' unread counts client-side.
+
+export interface RoomFolder {
+  id: string
+  name: string
+  /** Sort position among the user's folders, ascending. */
+  order: number
+}
+
+// GET    /api/me/folders                 -> { folders: RoomFolder[], assignments: Record<string /*roomId*/, string /*folderId*/> }
+//        Assignments referencing rooms the user has since left are pruned
+//        server-side; folders may be empty.
+// POST   /api/me/folders  { name }       -> { folder }   (name 1–24 chars, unique per user, 409 on dup)
+// PATCH  /api/me/folders/:id { name?, order? } -> { folder }
+// DELETE /api/me/folders/:id             -> { ok: true } (its rooms fall back to ungrouped)
+// PUT    /api/me/folders/assign { roomId, folderId } -> { ok: true }
+//        `folderId: null` moves the room back to ungrouped. Caller must be a
+//        member of the room; folder must be the caller's own.
+
+// ---------------------------------------------------------------------------
 // Forwarded chat records — cross-room sharing without breaking room isolation
 // ---------------------------------------------------------------------------
 //
@@ -922,6 +951,16 @@ export interface FileVersion {
 // POST   /api/rooms/:id/restore                               -> { room: Room }
 //        Without these two, archiving would be a one-way door with a SQL
 //        session as its only undo — which defeats the point of not deleting.
+// DELETE /api/rooms/:id/purge                                 -> { ok: true }
+//        ADMIN ONLY (决策 2026-08-16: purge is the one genuinely irreversible
+//        room operation, so it does not follow the everyone-may-act rule).
+//        The room must already be ARCHIVED — purging a live room is a 400;
+//        archive first, purge second, so the destructive path always has a
+//        deliberate two-step shape. Deletes messages, events, versions, the
+//        workspace directory on disk, room memory/knowledge, schedules,
+//        agent members, read state and folder assignments. USAGE RECORDS ARE
+//        KEPT (they are billing history, already denormalized with roomName).
+//        UI must require typing the room name to confirm (GitHub-style).
 //
 // -- capabilities the butler draws on --
 // GET    /api/skills                                          -> { skills: SkillPack[] }
