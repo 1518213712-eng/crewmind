@@ -150,6 +150,96 @@ function ensureSchema(sqlite: SqliteDb) {
   sqlite.exec(
     `CREATE INDEX IF NOT EXISTS idx_usage_records_agent_created ON usage_records (agent_member_id, created_at);`,
   )
+
+  mergeOrphanProviderRows(sqlite)
+}
+
+/**
+ * One-time data fix, re-run (as a no-op) on every boot: folds usage rows
+ * written against a placeholder provider into the real provider they were
+ * actually run against.
+ *
+ * Before a room had a resolved `providerId`, {@link recordTaskUsage} fell back
+ * to `DEFAULT_PROVIDER_ID` ('default') and stamped `provider_name`/`model`
+ * with whatever runtime string resolve.ts was using at the time (e.g.
+ * 'codex') — see the fallback in `recordTaskUsage` below. Once the matching
+ * subscription provider row existed, later tasks on the very same room
+ * correctly recorded against its real id, but the earlier rows were never
+ * rewritten. Every summary/daily breakdown groups by `provider_id`, so the
+ * same vendor then shows up as two rows — e.g. both "Codex (ChatGPT
+ * subscription) · default" and "codex · codex" in the usage-page tabs —
+ * even though it was always one provider.
+ *
+ * This only touches rows whose `provider_id` does not match any live
+ * `providers.id` (i.e. genuinely orphaned snapshots), and only merges a group
+ * into a real provider when that provider's `runtime` column matches the
+ * orphan's `provider_name` — the orphan's `provider_name` IS the runtime
+ * string it was stamped with, so this is a same-vendor join, never a
+ * cross-vendor one. An api-kind provider (no runtime) can never match, so a
+ * legitimate distinct provider like DeepSeek is untouched. The row's `model`
+ * is rewritten to whatever model the real provider's own (non-orphan) rows
+ * already use, so the merged rows read exactly like the formal ones instead
+ * of keeping a stale placeholder like 'codex'. Idempotent: once no orphan
+ * `provider_id` remains, the SELECT returns nothing and this is a no-op.
+ * Verified against a copy of the real dev db (2026-08-16): row count and
+ * summed tokens/cost identical before and after, second run merges zero rows.
+ */
+function mergeOrphanProviderRows(sqlite: SqliteDb) {
+  const orphanGroups = sqlite
+    .prepare(
+      `SELECT provider_id AS providerId, provider_name AS providerName, model, COUNT(*) AS n
+       FROM usage_records
+       WHERE provider_id NOT IN (SELECT id FROM providers)
+       GROUP BY provider_id, provider_name, model`,
+    )
+    .all() as { providerId: string; providerName: string; model: string; n: number }[]
+  if (orphanGroups.length === 0) return
+
+  const runtimeProviders = sqlite
+    .prepare(`SELECT id, name, runtime FROM providers WHERE runtime IS NOT NULL`)
+    .all() as { id: string; name: string; runtime: string }[]
+  if (runtimeProviders.length === 0) return
+
+  const modelForProvider = sqlite.prepare(
+    `SELECT model FROM usage_records WHERE provider_id = ? GROUP BY model ORDER BY COUNT(*) DESC LIMIT 1`,
+  )
+  const remap = sqlite.prepare(
+    `UPDATE usage_records SET provider_id = ?, provider_name = ?, model = ?
+     WHERE provider_id = ? AND provider_name = ? AND model = ?`,
+  )
+
+  let mergedRows = 0
+  const mergedPairs: string[] = []
+  for (const group of orphanGroups) {
+    const target = runtimeProviders.find(
+      (p) => p.runtime.toLowerCase() === group.providerName.trim().toLowerCase(),
+    )
+    if (!target) continue // no live provider for this runtime yet — leave the orphan rows alone
+
+    const modelRow = modelForProvider.get(target.id) as { model: string } | undefined
+    const targetModel = modelRow?.model ?? group.model
+
+    const info = remap.run(
+      target.id,
+      target.name,
+      targetModel,
+      group.providerId,
+      group.providerName,
+      group.model,
+    )
+    mergedRows += info.changes
+    if (info.changes > 0) {
+      mergedPairs.push(
+        `(${group.providerId}/${group.providerName}/${group.model}) x${info.changes} -> ` +
+          `(${target.id}/${target.name}/${targetModel})`,
+      )
+    }
+  }
+  if (mergedRows > 0) {
+    console.log(
+      `[usage] merged ${mergedRows} legacy usage_records row(s) into their current provider: ${mergedPairs.join('; ')}`,
+    )
+  }
 }
 
 /** SQLite has no `ADD COLUMN IF NOT EXISTS`; PRAGMA first makes this idempotent. */
