@@ -571,7 +571,6 @@ function SelectableRow({
   copyText,
   taskId,
   recall,
-  className,
   selection,
   children,
 }: {
@@ -586,8 +585,6 @@ function SelectableRow({
    * RECALL_WINDOW_MS）之前出现；菜单开着跨过期限时那一项就地消失。
    */
   recall?: { until: number; onRecall: () => void }
-  /** 附加在 .tl-row 上的修饰类（@我 的淡高亮底）。 */
-  className?: string
   selection?: TimelineSelection
   children: React.ReactNode
 }): React.ReactElement {
@@ -610,8 +607,7 @@ function SelectableRow({
     return () => window.clearTimeout(timer)
   }, [anchor, recall])
 
-  const extraClass = className ? ` ${className}` : ''
-  if (!selection || !messageId) return <div className={`tl-row${extraClass}`}>{children}</div>
+  if (!selection || !messageId) return <div className="tl-row">{children}</div>
 
   const checked = selection.selected.has(messageId)
 
@@ -656,7 +652,7 @@ function SelectableRow({
 
   return (
     <div
-      className={`tl-row${extraClass}${selection.active ? ' tl-row-selectable' : ''}${checked ? ' tl-row-checked' : ''}`}
+      className={`tl-row${selection.active ? ' tl-row-selectable' : ''}${checked ? ' tl-row-checked' : ''}`}
       onContextMenu={(e) => {
         // 多选态下右键没有意义（该做的事都在底部操作条上），让系统菜单照常出来。
         if (selection.active) return
@@ -994,10 +990,9 @@ export default function Timeline({
                   ? { until: m.createdAt + RECALL_WINDOW_MS, onRecall: () => actions.recallMessage(roomId, m.id) }
                   : undefined
               }
-              className={mentionsMe ? 'tl-row-mention' : undefined}
               selection={selection}
             >
-              <ChatMessageBubble message={m} startsGroup={row.startsGroup} />
+              <ChatMessageBubble message={m} startsGroup={row.startsGroup} isMentioned={mentionsMe} />
             </SelectableRow>
           )
         })}

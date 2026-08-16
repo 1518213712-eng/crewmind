@@ -110,11 +110,16 @@
   color: var(--ink-secondary);
 }
 
-/* ---- @我 的淡高亮底：整行一层极淡的陶土洗，是提示不是警报 ---- */
+/* ---- @我 的淡高亮底：只在消息气泡本身，不再通栏铺底 ---- */
 
-.tl-row-mention {
+.msg-card.msg-mention {
+  background: var(--surface-mention);
+}
+
+.msg-agent-main.msg-mention {
   background: var(--surface-mention);
   border-radius: var(--radius-card);
+  padding: var(--space-3) var(--space-5);
 }
 
 /* ---- 已读上报的底部哨兵：零高度，只给 IntersectionObserver 用 ---- */

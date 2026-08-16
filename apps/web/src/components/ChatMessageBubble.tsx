@@ -23,6 +23,10 @@ interface ChatMessageBubbleProps {
    * 是气泡的附属小记号，不是第五种主流形态。
    */
   pending?: { status: 'sending' | 'failed'; onRetry: () => void }
+  /**
+   * @我 的消息高亮标记 —— 在气泡上显示淡色背景（只在气泡，不在整行）。
+   */
+  isMentioned?: boolean
 }
 
 /*
@@ -91,7 +95,7 @@ function TaskStamp({ taskId }: { taskId: string }): React.ReactElement {
  *                   （群聊要分得清是谁在说话，这点比"人类一律靠右"更重要）。
  *   系统        —— 居中、小号、无衬线的灰字，不占视觉重量。
  */
-export default function ChatMessageBubble({ message, startsGroup = true, pending }: ChatMessageBubbleProps): React.ReactElement {
+export default function ChatMessageBubble({ message, startsGroup = true, pending, isMentioned }: ChatMessageBubbleProps): React.ReactElement {
   const { state } = useApp()
   const theme = useResolvedTheme()
 
@@ -117,7 +121,7 @@ export default function ChatMessageBubble({ message, startsGroup = true, pending
         <div className="msg-agent-gutter">
           {startsGroup && <img className="msg-avatar" src={avatarSrc} alt="" draggable={false} />}
         </div>
-        <div className="msg-agent-main">
+        <div className={`msg-agent-main${isMentioned ? ' msg-mention' : ''}`}>
           {startsGroup && (
             <div className="msg-meta">
               <span className="msg-meta-name">{message.senderName}</span>
@@ -179,7 +183,7 @@ export default function ChatMessageBubble({ message, startsGroup = true, pending
           const card = message.forward ? (
             <ForwardCard bundle={message.forward} roomId={message.roomId} />
           ) : (
-            <div className={`msg-card${pending?.status === 'sending' ? ' msg-card-pending' : ''}`}>
+            <div className={`msg-card${pending?.status === 'sending' ? ' msg-card-pending' : ''}${isMentioned ? ' msg-mention' : ''}`}>
               <div className="msg-prose">{message.text}</div>
             </div>
           )
