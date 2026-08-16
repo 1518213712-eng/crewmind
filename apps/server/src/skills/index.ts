@@ -42,3 +42,9 @@ export {
   type StoredMcpServer,
   type StoredSkillPack,
 } from './types'
+
+// 能力包体系 (2026-08-16): zip upload / manifest import, shared by
+// routes/skills.ts (origin 'team') and routes/owner.ts (origin 'official').
+export { SkillZipError, extractSkillZip, type ExtractedSkillZip } from './zip'
+export { skillsDir } from './paths'
+export { buildMcpImportInput, uploadSkillZip, type McpManifest, type UploadSkillZipInput } from './upload'

@@ -29,6 +29,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type Database from 'better-sqlite3'
 import { nanoid } from 'nanoid'
+import type { CapabilityOrigin } from '../../../../packages/shared/src/protocol'
 import type { ResolvedMcpServer, StoredMcpServer, StoredSkillPack } from './types'
 import { toResolvedMcpServer } from './types'
 
@@ -192,6 +193,8 @@ interface SkillRow {
   path: string
   enabled: number
   is_builtin: number
+  origin: string
+  uploaded_by: string | null
   created_at: number
 }
 
@@ -205,19 +208,30 @@ interface McpRow {
   url: string | null
   env: string | null
   enabled: number
+  origin: string
+  uploaded_by: string | null
   created_at: number
 }
 
+/** Tolerates a corrupt/pre-migration column value rather than throwing. */
+function toOrigin(raw: string | null | undefined, isBuiltin: boolean): CapabilityOrigin {
+  if (raw === 'builtin' || raw === 'official' || raw === 'team') return raw
+  return isBuiltin ? 'builtin' : 'team'
+}
+
 function rowToSkill(row: SkillRow): StoredSkillPack {
-  return {
+  const out: StoredSkillPack = {
     id: row.id,
     name: row.name,
     description: row.description,
     path: row.path,
     enabled: row.enabled !== 0,
     isBuiltin: row.is_builtin !== 0,
+    origin: toOrigin(row.origin, row.is_builtin !== 0),
     createdAt: row.created_at,
   }
+  if (row.uploaded_by) out.uploadedBy = row.uploaded_by
+  return out
 }
 
 /** Tolerates a corrupt JSON column rather than taking a listing down. */
@@ -239,8 +253,10 @@ function rowToMcp(row: McpRow): StoredMcpServer {
     description: row.description,
     transport,
     enabled: row.enabled !== 0,
+    origin: toOrigin(row.origin, false),
     createdAt: row.created_at,
   }
+  if (row.uploaded_by) out.uploadedBy = row.uploaded_by
   if (transport === 'stdio') {
     if (row.command) out.command = row.command
     const args = parseJson<string[]>(row.args, [])
@@ -268,6 +284,19 @@ interface Statements {
 
 const statementsCache = new WeakMap<SqliteDb, Statements>()
 
+/**
+ * Additive column migration, same pattern as db.ts's ensureColumn: PRAGMA
+ * table_info is checked first so this is a no-op on an already-migrated DB
+ * (SQLite has no `ADD COLUMN IF NOT EXISTS`). Returns true only when the
+ * column was actually just added, so callers can run a one-time backfill.
+ */
+function ensureColumn(sqlite: SqliteDb, table: string, column: string, definition: string): boolean {
+  const columns = sqlite.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]
+  if (columns.some((c) => c.name === column)) return false
+  sqlite.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`)
+  return true
+}
+
 function ensureSchema(sqlite: SqliteDb) {
   sqlite.exec(`
     CREATE TABLE IF NOT EXISTS skill_packs (
@@ -294,6 +323,23 @@ function ensureSchema(sqlite: SqliteDb) {
       created_at INTEGER NOT NULL
     );
   `)
+
+  // 能力包体系 (2026-08-16): provenance columns, added after both tables
+  // already existed in the field. `origin` defaults to 'team' at ALTER time —
+  // right for every pre-existing MCP row (no builtin concept there) and for
+  // every pre-existing skill row EXCEPT the builtin ones, which the one-time
+  // backfill below corrects. `uploaded_by` has no default: NULL means
+  // "unknown/not team-uploaded", exactly toOrigin()/rowToSkill()'s existing
+  // "falsy = omit" handling for that column.
+  const skillOriginJustAdded = ensureColumn(sqlite, 'skill_packs', 'origin', `TEXT NOT NULL DEFAULT 'team'`)
+  ensureColumn(sqlite, 'skill_packs', 'uploaded_by', 'TEXT')
+  if (skillOriginJustAdded) {
+    const { changes } = sqlite.prepare(`UPDATE skill_packs SET origin = 'builtin' WHERE is_builtin = 1`).run()
+    console.log(`[skills] migrated skill_packs: added origin/uploaded_by (backfilled ${changes} builtin row(s))`)
+  }
+
+  ensureColumn(sqlite, 'mcp_servers', 'origin', `TEXT NOT NULL DEFAULT 'team'`)
+  ensureColumn(sqlite, 'mcp_servers', 'uploaded_by', 'TEXT')
 }
 
 function statementsFor(sqlite: SqliteDb): Statements {
@@ -305,16 +351,16 @@ function statementsFor(sqlite: SqliteDb): Statements {
     getSkill: sqlite.prepare(`SELECT * FROM skill_packs WHERE id = ?`),
     getSkillByPath: sqlite.prepare(`SELECT * FROM skill_packs WHERE path = ?`),
     insertSkill: sqlite.prepare(
-      `INSERT INTO skill_packs (id, name, description, path, enabled, is_builtin, created_at)
-       VALUES (@id, @name, @description, @path, @enabled, @isBuiltin, @createdAt)`,
+      `INSERT INTO skill_packs (id, name, description, path, enabled, is_builtin, origin, uploaded_by, created_at)
+       VALUES (@id, @name, @description, @path, @enabled, @isBuiltin, @origin, @uploadedBy, @createdAt)`,
     ),
     deleteSkill: sqlite.prepare(`DELETE FROM skill_packs WHERE id = ?`),
     countSkills: sqlite.prepare(`SELECT COUNT(*) AS n FROM skill_packs`),
     listMcp: sqlite.prepare(`SELECT * FROM mcp_servers ORDER BY created_at ASC`),
     getMcp: sqlite.prepare(`SELECT * FROM mcp_servers WHERE id = ?`),
     insertMcp: sqlite.prepare(
-      `INSERT INTO mcp_servers (id, name, description, transport, command, args, url, env, enabled, created_at)
-       VALUES (@id, @name, @description, @transport, @command, @args, @url, @env, @enabled, @createdAt)`,
+      `INSERT INTO mcp_servers (id, name, description, transport, command, args, url, env, enabled, origin, uploaded_by, created_at)
+       VALUES (@id, @name, @description, @transport, @command, @args, @url, @env, @enabled, @origin, @uploadedBy, @createdAt)`,
     ),
     deleteMcp: sqlite.prepare(`DELETE FROM mcp_servers WHERE id = ?`),
   }
@@ -332,6 +378,16 @@ export interface NewSkillInput {
   path: string
   enabled?: boolean
   isBuiltin?: boolean
+  /**
+   * Provenance. NOT accepted from an arbitrary client body — same discipline
+   * as `isBuiltin` (see routes/skills.ts). Callers that upload/import on a
+   * user's behalf (routes/skills.ts's zip upload, routes/owner.ts's library
+   * endpoints) pass this explicitly; the plain POST /api/skills route leaves
+   * it unset, which defaults to 'builtin' when isBuiltin is true, else 'team'.
+   */
+  origin?: CapabilityOrigin
+  /** Display name of who uploaded it. Only meaningful for origin 'team'. */
+  uploadedBy?: string
 }
 
 export interface SkillPatch {
@@ -350,6 +406,10 @@ export interface NewMcpInput {
   url?: string
   env?: Record<string, string>
   enabled?: boolean
+  /** Provenance. Same "not accepted from an arbitrary client body" rule as NewSkillInput.origin. Defaults to 'team'. */
+  origin?: CapabilityOrigin
+  /** Display name of who imported it. Only meaningful for origin 'team'. */
+  uploadedBy?: string
 }
 
 export interface McpPatch {
@@ -410,8 +470,8 @@ export function createCapabilityStore(sqlite: SqliteDb): CapabilityStore {
   function writeSkill(s: StoredSkillPack): StoredSkillPack {
     sqlite
       .prepare(
-        `INSERT INTO skill_packs (id, name, description, path, enabled, is_builtin, created_at)
-         VALUES (@id, @name, @description, @path, @enabled, @isBuiltin, @createdAt)
+        `INSERT INTO skill_packs (id, name, description, path, enabled, is_builtin, origin, uploaded_by, created_at)
+         VALUES (@id, @name, @description, @path, @enabled, @isBuiltin, @origin, @uploadedBy, @createdAt)
          ON CONFLICT(id) DO UPDATE SET
            name = excluded.name, description = excluded.description,
            path = excluded.path, enabled = excluded.enabled`,
@@ -423,6 +483,8 @@ export function createCapabilityStore(sqlite: SqliteDb): CapabilityStore {
         path: s.path,
         enabled: s.enabled ? 1 : 0,
         isBuiltin: s.isBuiltin ? 1 : 0,
+        origin: s.origin,
+        uploadedBy: s.uploadedBy ?? null,
         createdAt: s.createdAt,
       })
     return s
@@ -431,8 +493,8 @@ export function createCapabilityStore(sqlite: SqliteDb): CapabilityStore {
   function writeMcp(s: StoredMcpServer): StoredMcpServer {
     sqlite
       .prepare(
-        `INSERT INTO mcp_servers (id, name, description, transport, command, args, url, env, enabled, created_at)
-         VALUES (@id, @name, @description, @transport, @command, @args, @url, @env, @enabled, @createdAt)
+        `INSERT INTO mcp_servers (id, name, description, transport, command, args, url, env, enabled, origin, uploaded_by, created_at)
+         VALUES (@id, @name, @description, @transport, @command, @args, @url, @env, @enabled, @origin, @uploadedBy, @createdAt)
          ON CONFLICT(id) DO UPDATE SET
            name = excluded.name, description = excluded.description,
            transport = excluded.transport, command = excluded.command,
@@ -449,6 +511,8 @@ export function createCapabilityStore(sqlite: SqliteDb): CapabilityStore {
         url: s.url ?? null,
         env: s.env && Object.keys(s.env).length > 0 ? JSON.stringify(s.env) : null,
         enabled: s.enabled ? 1 : 0,
+        origin: s.origin,
+        uploadedBy: s.uploadedBy ?? null,
         createdAt: s.createdAt,
       })
     return s
@@ -477,6 +541,8 @@ export function createCapabilityStore(sqlite: SqliteDb): CapabilityStore {
       const fm = readSkillFrontmatter(dir)
       const name = (input.name ?? '').trim() || fm.name || path.basename(dir)
       const description = (input.description ?? '').trim() || fm.description || ''
+      const isBuiltin = input.isBuiltin ?? false
+      const origin: CapabilityOrigin = input.origin ?? (isBuiltin ? 'builtin' : 'team')
 
       const skill: StoredSkillPack = {
         id: nanoid(),
@@ -484,7 +550,9 @@ export function createCapabilityStore(sqlite: SqliteDb): CapabilityStore {
         description,
         path: dir,
         enabled: input.enabled ?? true,
-        isBuiltin: input.isBuiltin ?? false,
+        isBuiltin,
+        origin,
+        ...(input.uploadedBy ? { uploadedBy: input.uploadedBy } : {}),
         createdAt: Date.now(),
       }
       stmts.insertSkill.run({
@@ -494,6 +562,8 @@ export function createCapabilityStore(sqlite: SqliteDb): CapabilityStore {
         path: skill.path,
         enabled: skill.enabled ? 1 : 0,
         isBuiltin: skill.isBuiltin ? 1 : 0,
+        origin: skill.origin,
+        uploadedBy: skill.uploadedBy ?? null,
         createdAt: skill.createdAt,
       })
       return skill
@@ -550,6 +620,8 @@ export function createCapabilityStore(sqlite: SqliteDb): CapabilityStore {
         description: (input.description ?? '').trim(),
         transport: input.transport,
         enabled: input.enabled ?? true,
+        origin: input.origin ?? 'team',
+        ...(input.uploadedBy ? { uploadedBy: input.uploadedBy } : {}),
         createdAt: Date.now(),
       }
       if (input.transport === 'stdio') {

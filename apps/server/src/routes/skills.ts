@@ -1,27 +1,42 @@
 // Capability registry CRUD — the eight endpoints from the protocol's
-// "capabilities the butler draws on" section.
+// "capabilities the butler draws on" section, plus the two upload/import
+// endpoints from the 能力包体系 (2026-08-16) addendum.
 //
 // GET    /api/skills                                          -> { skills: SkillPack[] }
 // POST   /api/skills    { name?, description?, path }         -> { skill }
 // PATCH  /api/skills/:id                                      -> { skill }
 // DELETE /api/skills/:id                                      -> { ok: true }   400 for built-ins
+// POST   /api/skills/upload   (multipart "file" zip, admin)   -> { skill }      origin 'team'
 // GET    /api/mcp-servers                                     -> { servers: McpServer[] }
 // POST   /api/mcp-servers { name, description, transport, ... } -> { server }
 // PATCH  /api/mcp-servers/:id                                 -> { server }
 // DELETE /api/mcp-servers/:id                                 -> { ok: true }
+// POST   /api/mcp-servers/import { manifest } (admin)         -> { server }     origin 'team'
 //
 // SECURITY: every MCP server leaves this module through toPublicMcpServer(),
 // which drops env VALUES and exposes only `envKeys`. Env is write-only — the
 // same discipline routes/providers.ts applies to `apiKey`. Raw StoredMcpServer
 // values must never be returned, and no error message here may quote one.
+//
+// Upload/import are ADMIN-gated (unlike the plain CRUD above, which is
+// member-only) because they write to the server's filesystem (skill zip ->
+// skills dir) or register a config manifest sight-unseen — the same trust
+// level as routes/owner.ts's library endpoints, just scoped to this team
+// rather than distributed server-wide. Both wrap the exact same
+// skills/upload.ts helpers routes/owner.ts's official-origin equivalents call,
+// so "what counts as a valid zip / manifest" can never diverge between the two
+// entry points.
 
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
-import { userFromAuthHeader } from '../auth'
+import { authUserFromAuthHeader, userFromAuthHeader } from '../auth'
 import type { Db } from '../db'
 import {
+  buildMcpImportInput,
   CapabilityInputError,
   createCapabilityStore,
   seedBuiltinSkillsIfEmpty,
+  SkillZipError,
+  uploadSkillZip,
   type CapabilityStore,
   type McpPatch,
   type NewMcpInput,
@@ -31,6 +46,8 @@ import { toPublicMcpServer, toPublicSkill } from '../skills/types'
 
 export interface SkillRoutesDeps {
   db: Db
+  /** Root under which uploaded skill zips are unpacked — see skills/paths.ts's skillsDir(). */
+  workspacesDir: string
 }
 
 function requireAuth(db: Db, request: FastifyRequest, reply: FastifyReply) {
@@ -38,6 +55,22 @@ function requireAuth(db: Db, request: FastifyRequest, reply: FastifyReply) {
   if (!user) {
     reply.code(401)
     reply.send({ error: 'Unauthorized' })
+    return null
+  }
+  return user
+}
+
+/** Same 403-not-404 convention as routes.ts's requireAdmin: existence isn't a secret. */
+function requireAdmin(db: Db, request: FastifyRequest, reply: FastifyReply) {
+  const user = authUserFromAuthHeader(db, request.headers.authorization)
+  if (!user) {
+    reply.code(401)
+    reply.send({ error: 'Unauthorized' })
+    return null
+  }
+  if (!user.isAdmin) {
+    reply.code(403)
+    reply.send({ error: '需要管理员权限' })
     return null
   }
   return user
@@ -68,7 +101,7 @@ function asEnvMap(value: unknown): Record<string, string> | null {
 }
 
 export function registerSkillRoutes(app: FastifyInstance, deps: SkillRoutesDeps): void {
-  const { db } = deps
+  const { db, workspacesDir } = deps
   const store: CapabilityStore = createCapabilityStore(db.sqlite)
 
   // First-run seeding lives here rather than in index.ts, which this feature
@@ -213,6 +246,37 @@ export function registerSkillRoutes(app: FastifyInstance, deps: SkillRoutesDeps)
       return { error: '内置技能不能删除；如果不想用它，把 enabled 改成 false。' }
     }
     return { ok: store.deleteSkill(id) }
+  })
+
+  // --- POST /api/skills/upload ---------------------------------------------
+  // multipart "file" zip, admin only. See skills/upload.ts (uploadSkillZip)
+  // and skills/zip.ts (extractSkillZip) for the validation/extraction —
+  // size cap, zip-slip defense, and the SKILL.md-name/description requirement
+  // all live there, shared with routes/owner.ts's official-origin equivalent.
+  app.post('/api/skills/upload', async (request, reply) => {
+    const admin = requireAdmin(db, request, reply)
+    if (!admin) return
+
+    const data = await request.file()
+    if (!data) {
+      reply.code(400)
+      return { error: 'file is required (multipart field "file")' }
+    }
+    const buf = await data.toBuffer()
+
+    try {
+      const skill = await uploadSkillZip({ store, workspacesDir, buf, origin: 'team', uploadedBy: admin.name })
+      reply.code(201)
+      return { skill: toPublicSkill(skill) }
+    } catch (err) {
+      if (err instanceof SkillZipError) {
+        reply.code(400)
+        return { error: err.message }
+      }
+      const handled = handleInputError(err, reply)
+      if (handled) return handled
+      throw err
+    }
   })
 
   // =========================================================================
@@ -400,5 +464,26 @@ export function registerSkillRoutes(app: FastifyInstance, deps: SkillRoutesDeps)
       return { error: 'MCP server not found' }
     }
     return { ok: store.deleteMcpServer(id) }
+  })
+
+  // --- POST /api/mcp-servers/import -----------------------------------------
+  // { manifest } JSON body, admin only. A "pack" here is config, never
+  // binaries — see skills/upload.ts's buildMcpImportInput, which is what
+  // enforces "env VALUES are never accepted, only envKeys".
+  app.post('/api/mcp-servers/import', async (request, reply) => {
+    const admin = requireAdmin(db, request, reply)
+    if (!admin) return
+
+    const body = (request.body ?? {}) as { manifest?: unknown }
+    try {
+      const input: NewMcpInput = buildMcpImportInput(body.manifest, 'team', admin.name)
+      const server = store.createMcpServer(input)
+      reply.code(201)
+      return { server: toPublicMcpServer(server) }
+    } catch (err) {
+      const handled = handleInputError(err, reply)
+      if (handled) return handled
+      throw err
+    }
   })
 }

@@ -18,10 +18,10 @@
 // messages, agent_events, room_members, room_reads, read_state, file_versions,
 // room_memory, agent_handoff, agent_members, routing_habits, schedules,
 // agent_tasks, agent_thread_messages, agent_context_cursor, file_locks,
-// room_folder_assignments, the search index, and the rooms row itself. Every
-// table not owned by db.ts (agent_members, room_memory, ... — see each
-// module's own ensureSchema()) may not exist yet on a server where that
-// feature was never touched, hence the sqlite_master guard below.
+// room_folder_assignments, room_capabilities, the search index, and the rooms
+// row itself. Every table not owned by db.ts (agent_members, room_memory,
+// ... — see each module's own ensureSchema()) may not exist yet on a server
+// where that feature was never touched, hence the sqlite_master guard below.
 //
 // DISK: the workspace directory, the file-versions cache and the preview-
 // cache directory are removed AFTER the db transaction commits — the db row
@@ -93,6 +93,10 @@ function purgeRoomData(db: Db, roomId: string): void {
     deleteWhere(sqlite, 'agent_thread_messages', 'room_id', roomId)
     deleteWhere(sqlite, 'agent_context_cursor', 'room_id', roomId)
     deleteWhere(sqlite, 'room_folder_assignments', 'room_id', roomId)
+    // 能力包体系 (2026-08-16): room-level capability enablement — see
+    // ../roomCapabilities/store.ts. A room's opt-in list is meaningless once
+    // the room itself is gone.
+    deleteWhere(sqlite, 'room_capabilities', 'room_id', roomId)
     // Not in the protocol's explicit list, but a scope='room' budget row
     // (see Budget in protocol.ts) would otherwise survive as a phantom entry
     // pointing at a room that no longer exists — usage_records is billing

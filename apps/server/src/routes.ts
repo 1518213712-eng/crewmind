@@ -17,6 +17,7 @@ import type {
 } from '../../../packages/shared/src/protocol'
 import { createRateLimiter } from './accounts/rateLimit'
 import {
+  deleteInvite,
   getBootstrapStatus,
   issueInvite,
   loginAccount,
@@ -318,6 +319,20 @@ export function registerRoutes(app: FastifyInstance, deps: RouteDeps) {
     const admin = requireAdmin(db, request, reply)
     if (!admin) return
     return { invites: db.listUnusedInviteCodes() }
+  })
+
+  /**
+   * Deletes an unused invite code. Admin only. A USED code is registration
+   * history and stays (400) — see accounts/service.ts's deleteInvite, the
+   * single write path this and `DELETE /api/owner/invites/:code` both call.
+   */
+  app.delete('/api/invites/:code', async (request, reply) => {
+    const admin = requireAdmin(db, request, reply)
+    if (!admin) return
+    const { code } = request.params as { code: string }
+    const result = deleteInvite(db, code)
+    if (!unwrap(result, reply)) return
+    return { ok: true }
   })
 
   /**

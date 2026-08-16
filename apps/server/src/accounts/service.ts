@@ -265,6 +265,34 @@ export function issueInvite(db: Db, adminId: string, ttlMs: number = INVITE_TTL_
   return db.createInviteCode(generateInviteCode(), adminId, ttlMs)
 }
 
+/**
+ * Deletes an invite code — but only one nobody has redeemed yet.
+ *
+ * A USED code is registration history (who invited whom, and when — see
+ * db.ts's invite_codes table), so deleting it would be erasing an audit trail
+ * for no operational benefit; the one-shot guarantee already means it can
+ * never be redeemed again regardless. Only an unused code — one that is still
+ * a live credential someone could type in — is actually deletable, which is
+ * the "revoke a code I handed out by mistake / no longer want valid" use
+ * case this exists for.
+ *
+ * Single write path for BOTH `DELETE /api/invites/:code` (routes.ts, admin)
+ * and `DELETE /api/owner/invites/:code` (routes/owner.ts) — same semantics,
+ * same function, so the two doors can never disagree about what "deletable"
+ * means.
+ */
+export function deleteInvite(db: Db, rawCode: string): ServiceResult<{ ok: true }> {
+  const code = normalizeInviteCode(rawCode)
+  const row = db.sqlite.prepare(`SELECT used_by FROM invite_codes WHERE code = ?`).get(code) as
+    | { used_by: string | null }
+    | undefined
+  if (!row) return fail(404, '邀请码不存在')
+  if (row.used_by !== null) return fail(400, '该邀请码已被使用，不能删除（已使用的邀请码是注册记录）')
+
+  db.sqlite.prepare(`DELETE FROM invite_codes WHERE code = ? AND used_by IS NULL`).run(code)
+  return { ok: true, value: { ok: true } }
+}
+
 export interface VerifyPasswordInput {
   password: unknown
 }
@@ -446,4 +474,41 @@ export function deleteAccount(
   tx()
 
   return { ok: true, value: { archivedPersonalRoomIds } }
+}
+
+export interface SetUserAdminResult {
+  user: AuthUser
+}
+
+/**
+ * Promotes/demotes a user's admin flag (owner console only — see
+ * `PATCH /api/owner/users/:id` in routes/owner.ts).
+ *
+ * Demoting the server's LAST admin is rejected: a server with zero admins can
+ * never issue another invite, reset a locked-out teammate's password, or
+ * remove a member again — every one of those doors requires `isAdmin`. The
+ * count is taken BEFORE the change and only blocks the demotion that would
+ * actually reach zero, not every demotion of an admin who happens to be one
+ * of several.
+ *
+ * Takes effect immediately for the target's EXISTING sessions, with no
+ * separate invalidation step needed: `isAdmin` is read fresh from the `users`
+ * row on every request (auth.ts's `authUserFromAuthHeader` ->
+ * `db.getAccountByToken` -> a `sessions JOIN users` query run per call, never
+ * cached on the token/session row — see db.ts's `getSessionAccountStmt`), so
+ * the very next request this user makes already sees the new value.
+ */
+export function setUserAdmin(db: Db, targetUserId: string, isAdmin: boolean): ServiceResult<SetUserAdminResult> {
+  const target = db.getAccountById(targetUserId)
+  if (!target) return fail(404, '用户不存在')
+
+  if (!isAdmin && target.isAdmin) {
+    const { n } = db.sqlite.prepare(`SELECT COUNT(*) AS n FROM users WHERE is_admin = 1`).get() as { n: number }
+    if (n <= 1) return fail(400, '不能取消最后一个管理员，服务器至少需要保留一名管理员')
+  }
+
+  db.setAdmin(targetUserId, isAdmin)
+  const refreshed = db.getAccountById(targetUserId)
+  if (!refreshed) return fail(500, '角色更新失败，请重试')
+  return { ok: true, value: { user: toAuthUser(refreshed) } }
 }

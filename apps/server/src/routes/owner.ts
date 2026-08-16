@@ -18,7 +18,7 @@ import path from 'node:path'
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import type { Announcement } from '../../../../packages/shared/src/protocol'
 import { listAccountsForAdmin } from '../accounts/adminQueries'
-import { deleteAccount, issueInvite, resetPassword } from '../accounts/service'
+import { deleteAccount, deleteInvite, issueInvite, resetPassword, setUserAdmin } from '../accounts/service'
 import { createBackup } from '../backup/create'
 import { dirSizeBytes } from '../backup/fsutil'
 import { backupDir, crewmindVersion, resolveBackupPath } from '../backup/paths'
@@ -26,6 +26,7 @@ import { restoreBackup } from '../backup/restore'
 import type { Db } from '../db'
 import { getServerHealth } from '../owner/health'
 import { requireOwner } from '../owner/auth'
+import { streamMigrationBundle } from '../owner/migrationBundle'
 import {
   CLIENT_PLATFORMS,
   createAnnouncement,
@@ -37,6 +38,15 @@ import {
   type VersionPolicyPatch,
 } from '../owner/store'
 import { userFromAuthHeader } from '../auth'
+import {
+  buildMcpImportInput,
+  CapabilityInputError,
+  createCapabilityStore,
+  SkillZipError,
+  uploadSkillZip,
+  type CapabilityStore,
+} from '../skills'
+import { toPublicMcpServer, toPublicSkill } from '../skills/types'
 import { summarize } from '../usage/store'
 
 export interface OwnerRoutesDeps {
@@ -207,6 +217,41 @@ export function registerOwnerRoutes(app: FastifyInstance, deps: OwnerRoutesDeps)
     return { code: invite.code, expiresAt: invite.expiresAt }
   })
 
+  // Wraps accounts/service.ts's deleteInvite — the exact function
+  // DELETE /api/invites/:code calls. Used codes are registration history and
+  // stay (400); only an unused code is actually deletable.
+  app.delete('/api/owner/invites/:code', async (request, reply) => {
+    if (!requireOwner(request, reply)) return
+    const { code } = request.params as { code: string }
+    const result = deleteInvite(db, code)
+    if (!result.ok) {
+      reply.code(result.status)
+      return { error: result.error }
+    }
+    return { ok: true }
+  })
+
+  // --- user roles -----------------------------------------------------------
+  // Wraps accounts/service.ts's setUserAdmin — see that function's doc comment
+  // for the last-admin protection and the "why no separate session
+  // invalidation step is needed" reasoning (isAdmin is read live from the db
+  // on every request, never cached on a session).
+  app.patch('/api/owner/users/:userId', async (request, reply) => {
+    if (!requireOwner(request, reply)) return
+    const { userId } = request.params as { userId: string }
+    const body = (request.body ?? {}) as { isAdmin?: unknown }
+    if (typeof body.isAdmin !== 'boolean') {
+      reply.code(400)
+      return { error: 'isAdmin must be a boolean' }
+    }
+    const result = setUserAdmin(db, userId, body.isAdmin)
+    if (!result.ok) {
+      reply.code(result.status)
+      return { error: result.error }
+    }
+    return { user: result.value.user }
+  })
+
   // --- version policy ---------------------------------------------------------
   app.get('/api/owner/version-policy', async (request, reply) => {
     if (!requireOwner(request, reply)) return
@@ -375,5 +420,109 @@ export function registerOwnerRoutes(app: FastifyInstance, deps: OwnerRoutesDeps)
     reply.header('Content-Type', backupContentType(resolved))
     reply.header('Content-Disposition', `attachment; filename="${path.basename(resolved)}"`)
     return reply.send(fs.createReadStream(resolved))
+  })
+
+  // ===========================================================================
+  // Capability library (官方包分发 + 全站登记簿, 2026-08-16)
+  // ===========================================================================
+  // Wraps the exact same skills/store.ts CapabilityStore and skills/upload.ts
+  // helpers routes/skills.ts's team-scoped endpoints use — the only
+  // difference at this door is `origin: 'official'` (and no `uploadedBy`: the
+  // owner console is a machine credential, not a user — see OWNER_ACTOR_ID
+  // above; official packs simply carry no uploader name).
+  const capabilities: CapabilityStore = createCapabilityStore(db.sqlite)
+
+  app.get('/api/owner/library', async (request, reply) => {
+    if (!requireOwner(request, reply)) return
+    return {
+      skills: capabilities.listSkills().map(toPublicSkill),
+      mcpServers: capabilities.listMcpServers().map(toPublicMcpServer),
+    }
+  })
+
+  app.post('/api/owner/library/skills', async (request, reply) => {
+    if (!requireOwner(request, reply)) return
+    const data = await request.file()
+    if (!data) {
+      reply.code(400)
+      return { error: 'file is required (multipart field "file")' }
+    }
+    const buf = await data.toBuffer()
+    try {
+      const skill = await uploadSkillZip({ store: capabilities, workspacesDir, buf, origin: 'official' })
+      reply.code(201)
+      return { skill: toPublicSkill(skill) }
+    } catch (err) {
+      if (err instanceof SkillZipError || err instanceof CapabilityInputError) {
+        reply.code(400)
+        return { error: err.message }
+      }
+      throw err
+    }
+  })
+
+  app.post('/api/owner/library/mcp', async (request, reply) => {
+    if (!requireOwner(request, reply)) return
+    const body = (request.body ?? {}) as { manifest?: unknown }
+    try {
+      const input = buildMcpImportInput(body.manifest, 'official')
+      const server = capabilities.createMcpServer(input)
+      reply.code(201)
+      return { server: toPublicMcpServer(server) }
+    } catch (err) {
+      if (err instanceof CapabilityInputError) {
+        reply.code(400)
+        return { error: err.message }
+      }
+      throw err
+    }
+  })
+
+  // Owner may delete ANY registered pack regardless of origin — including a
+  // builtin one, which is a deliberate difference from `DELETE
+  // /api/skills/:id` (member door, blocks isBuiltin with a 400). The owner
+  // console is the one place with authority over the whole registry; a
+  // deleted builtin's underlying installed directory is untouched, only its
+  // registration row goes away (it will not reappear on restart: seeding only
+  // runs while the table is empty — see skills/store.ts's
+  // seedBuiltinSkillsIfEmpty).
+  app.delete('/api/owner/library/:kind/:id', async (request, reply) => {
+    if (!requireOwner(request, reply)) return
+    const { kind, id } = request.params as { kind: string; id: string }
+    if (kind === 'skills') {
+      if (!capabilities.getSkill(id)) {
+        reply.code(404)
+        return { error: 'Skill not found' }
+      }
+      return { ok: capabilities.deleteSkill(id) }
+    }
+    if (kind === 'mcp') {
+      if (!capabilities.getMcpServer(id)) {
+        reply.code(404)
+        return { error: 'MCP server not found' }
+      }
+      return { ok: capabilities.deleteMcpServer(id) }
+    }
+    reply.code(400)
+    return { error: "kind must be 'skills' or 'mcp'" }
+  })
+
+  // ===========================================================================
+  // Migration bundle (一键搬家, 2026-08-16)
+  // ===========================================================================
+  app.post('/api/owner/migration-bundle', async (request, reply) => {
+    if (!requireOwner(request, reply)) return
+    try {
+      // MUST be `return`ed, not merely awaited — see streamMigrationBundle's
+      // doc comment: Fastify only waits for the streamed body to drain when
+      // the FastifyReply return value propagates back to the route handler.
+      return await streamMigrationBundle(reply, { db, dbPath, workspacesDir })
+    } catch (err) {
+      request.log.error({ err }, '[owner] migration bundle failed')
+      if (!reply.sent) {
+        reply.code(500)
+        return { error: err instanceof Error ? err.message : '生成迁移包失败' }
+      }
+    }
   })
 }

@@ -11,7 +11,7 @@
 // only `envKeys`. Raw `StoredMcpServer` values must never be returned from a
 // route, put in an AgentEvent, or logged.
 
-import type { McpServer, SkillPack } from '../../../../packages/shared/src/protocol'
+import type { CapabilityOrigin, McpServer, SkillPack } from '../../../../packages/shared/src/protocol'
 
 export interface StoredSkillPack {
   id: string
@@ -21,6 +21,10 @@ export interface StoredSkillPack {
   path: string
   enabled: boolean
   isBuiltin: boolean
+  /** Provenance. Always set (defaults to 'builtin'/'team' from isBuiltin when not given explicitly). */
+  origin: CapabilityOrigin
+  /** Display name of who uploaded it. Only meaningful for origin 'team'. */
+  uploadedBy?: string
   createdAt: number
 }
 
@@ -37,6 +41,14 @@ export interface StoredMcpServer {
   /** RAW SECRETS — never serialize this. Write-only from the client's point of view. */
   env?: Record<string, string>
   enabled: boolean
+  /**
+   * Provenance. Tracked for the owner library / import endpoints even though
+   * the protocol's public `McpServer` type has no `origin` field (unlike
+   * `SkillPack`) — this stays server-side bookkeeping only. Always set.
+   */
+  origin: CapabilityOrigin
+  /** Display name of who imported it. Only meaningful for origin 'team'. */
+  uploadedBy?: string
   createdAt: number
 }
 
@@ -66,15 +78,18 @@ export interface AttachedSkill {
 
 /** The ONLY sanctioned way to hand a skill pack to a client. */
 export function toPublicSkill(s: StoredSkillPack): SkillPack {
-  return {
+  const out: SkillPack = {
     id: s.id,
     name: s.name,
     description: s.description,
     path: s.path,
     enabled: s.enabled,
     isBuiltin: s.isBuiltin,
+    origin: s.origin,
     createdAt: s.createdAt,
   }
+  if (s.uploadedBy) out.uploadedBy = s.uploadedBy
+  return out
 }
 
 /**
