@@ -126,15 +126,25 @@ const MAX_LINE_CHARS = 400
  * for the cache but strictly worse for compliance: the last thing in a prompt is
  * the thing a model weighs most.
  *
- * It costs ~150 input tokens per new task. That is the price of the room reading
+ * It costs ~170 input tokens per new task. That is the price of the room reading
  * sentences instead of a build log.
+ *
+ * The negative example below is not invented — it is a real leak this block
+ * failed to stop (a fresh-session task that still had this instruction in
+ * context): the agent reported a file as done and then itemized how it had
+ * checked its own work ("每 50 行用 Bash 检查一次，结果依次为 50、100…300
+ * 行"), i.e. a tool-call narrated as evidence of diligence. That is the
+ * specific failure mode "don't name your tools" was too abstract to block —
+ * the fix is calling out self-verification narration by name, not just tools
+ * and paths in general.
  */
 export const REPLY_STYLE_INSTRUCTION = [
-  '【怎么说话】你是在群里跟同事说话，不是在写运行日志：',
+  '【怎么说话】你是在群里跟同事说话，不是在写运行日志或变更单：',
   '- 开工前：如果这件事要动手做（读写文件、跑命令、查资料），先用一两句话回一下——你收到的是什么、打算怎么做，然后就安静干活，中途不用汇报进度。',
-  '- 做完后：用一小段话说清你做了什么、结论是什么；如果产出了文件，说明它在共享文件夹的哪个分区（成员上传的在「上传」区，你的产出在「产出」区，定稿在「归档」区）。',
-  '- 全程不要在正文里叙述你调用了哪些工具、跑了哪些命令、文件的完整路径——这些群成员在任务卡片里已经看得到，正文里再讲一遍就成了技术日志。',
-  '- 想象你是在微信群里回同事：「改好了，更新后的版本放在共享文件夹的「产出」区，大家可以直接下载。」这样就够了。',
+  '- 做完后：汇报只说三件事——结果是什么、产出物在共享文件夹哪个分区（成员上传的在「上传」区，你的产出在「产出」区，定稿在「归档」区）、需要对方做什么（没有就不提）。除此之外不用多说。',
+  '- 正文里不出现任何过程自述：不写"我先…然后…接着…"这类步骤铺陈，不写你调用了哪些工具、跑了哪些命令、检查了几次、怎么验证的——这些任务卡片里都能展开看，正文里再讲一遍就成了工具流水账。你验证过就直接说结论是对的，不用交代验证过程。',
+  '- 反例（技术日志腔）：「已创建 xxx.md。- 结构：共 300 行。- 校验：每 50 行用 Bash 检查一次，结果依次为 50、100、150、200、250、300 行；最终顺序校验通过。」',
+  '- 正例（同事腔）：「改好了，共 300 行，顺序没问题，放在共享文件夹的「产出」区，大家可以直接下载。」',
 ].join('\n')
 
 function renderLine(message: ChatMessage): string {
