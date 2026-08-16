@@ -87,12 +87,12 @@ function TaskStamp({ taskId }: { taskId: string }): React.ReactElement {
 }
 
 /**
- * 消息形态（复刻 claude.ai，适配群聊）：
+ * 消息形态（v5：beautifui ChatComposer/StreamingText 取样，适配群聊）：
  *
- *   agent / 管家 —— 平铺在画布上，无气泡框，左侧圆形博物版画头像 + 名字 +
- *                   衬线正文。这就是 Claude 回答的样子。
- *   人类        —— 浅象牙圆角卡片。自己的靠右，别人的靠左并带头像和名字
- *                   （群聊要分得清是谁在说话，这点比"人类一律靠右"更重要）。
+ *   自己的消息 —— 灰底胶囊卡（--surface-field，圆角 14），靠右。
+ *   别人的消息 / agent —— 平铺在画布上，无气泡框，左侧圆形头像 + 名字 +
+ *                        小字元信息 + 正文。群聊要分得清是谁在说话，
+ *                        这一点由头像+名字承担，不再需要卡片区分"是不是人"。
  *   系统        —— 居中、小号、无衬线的灰字，不占视觉重量。
  */
 export default function ChatMessageBubble({ message, startsGroup = true, pending, isMentioned }: ChatMessageBubbleProps): React.ReactElement {
@@ -114,7 +114,7 @@ export default function ChatMessageBubble({ message, startsGroup = true, pending
   if (isAgent) {
     const isButler = message.senderId === AGENT_SENDER_ID
     const avatarSrc = isButler ? butlerAvatarUrl(theme) : avatarUrlForId(message.senderId, theme)
-    // ★ 刚到达的任务汇报：正文被一道光轨扫过一次，名字那行划出一枚对勾
+    // ★ 刚到达的任务汇报：名字那行划出一枚对勾
     const justDone = isFreshReport(message.id, message.taskId, message.createdAt)
     return (
       <div className={`msg-agent cm-enter${startsGroup ? '' : ' msg-agent-cont'}`}>
@@ -140,17 +140,17 @@ export default function ChatMessageBubble({ message, startsGroup = true, pending
               )}
             </div>
           )}
-          <div className={`msg-prose${justDone ? ' cm-trail' : ''}`}>{message.text}</div>
+          <div className="msg-prose">{message.text}</div>
         </div>
       </div>
     )
   }
 
-  // 人类消息：象牙卡片
-  const senderUser = state.users[message.senderId]
-  return (
-    <div className={`msg-human${isOwn ? ' msg-human-own' : ''} cm-enter${startsGroup ? '' : ' msg-human-cont'}`}>
-      {!isOwn && (
+  // 别人的人类消息：和 agent 同一种平铺形态（v5：只有自己的消息才是卡片）
+  if (!isOwn) {
+    const senderUser = state.users[message.senderId]
+    return (
+      <div className={`msg-agent cm-enter${startsGroup ? '' : ' msg-agent-cont'}`}>
         <div className="msg-agent-gutter">
           {startsGroup && (
             /*
@@ -166,11 +166,29 @@ export default function ChatMessageBubble({ message, startsGroup = true, pending
             />
           )}
         </div>
-      )}
+        <div className={`msg-agent-main${isMentioned ? ' msg-mention' : ''}`}>
+          {startsGroup && (
+            <div className="msg-meta">
+              <span className="msg-meta-name">{message.senderName}</span>
+              <span className="msg-meta-time">{formatTime(message.createdAt)}</span>
+            </div>
+          )}
+          {message.forward ? (
+            <ForwardCard bundle={message.forward} roomId={message.roomId} />
+          ) : (
+            <div className="msg-prose">{message.text}</div>
+          )}
+        </div>
+      </div>
+    )
+  }
+
+  // 自己的消息：灰底胶囊卡，靠右
+  return (
+    <div className={`msg-human msg-human-own cm-enter${startsGroup ? '' : ' msg-human-cont'}`}>
       <div className="msg-human-main">
         {startsGroup && (
           <div className="msg-meta">
-            {!isOwn && <span className="msg-meta-name">{message.senderName}</span>}
             <span className="msg-meta-time">{formatTime(message.createdAt)}</span>
           </div>
         )}

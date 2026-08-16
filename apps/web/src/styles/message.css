@@ -113,11 +113,11 @@
 /* ---- @我 的淡高亮底：只在消息气泡本身，不再通栏铺底 ---- */
 
 .msg-card.msg-mention {
-  background: var(--surface-mention);
+  background: var(--accent-tint);
 }
 
 .msg-agent-main.msg-mention {
-  background: var(--surface-mention);
+  background: var(--accent-tint);
   border-radius: var(--radius-card);
   padding: var(--space-3) var(--space-5);
 }
@@ -287,9 +287,14 @@
   align-items: center;
   flex-shrink: 0;
   white-space: nowrap;
-  color: var(--action-primary);
+  color: var(--state-done);
 }
 
+/*
+ * 「过程」章 —— 照 StreamingText.tsx 的 source chip 语言：小小一枚 pill，
+ * 底色是下陷的 --surface-sunken（和正文分得开但不抢注意力），hover 才
+ * 抬到 --state-hover + 墨色字。没有描边、没有专属投影，就是一枚 chip。
+ */
 .msg-task-stamp {
   display: inline-flex;
   align-items: center;
@@ -297,31 +302,25 @@
   white-space: nowrap;
   gap: 3px;
   padding: 1px 6px;
-  border-radius: var(--radius-badge);
-  border: 1px solid var(--glass-border);
-  background: var(--glass-1-bg);
-  box-shadow: var(--glass-highlight-soft);
+  border-radius: var(--radius-chip-sm);
+  background: var(--surface-sunken);
+  box-shadow: var(--shadow-hairline);
   font-family: var(--font-sans);
   font-size: var(--ui-xs);
   letter-spacing: var(--ui-tracking-wide);
   color: var(--ink-tertiary);
   transition:
-    color var(--transition-fast),
-    border-color var(--transition-fast),
-    box-shadow var(--transition-fast),
-    transform var(--transition-fast);
+    background var(--transition-crisp),
+    color var(--transition-crisp);
 }
 
 .msg-task-stamp:hover {
+  background: var(--state-hover);
   color: var(--ink-primary);
-  border-color: var(--glass-border-strong);
-  box-shadow: var(--glass-highlight), var(--shadow-ambient-sm);
-  transform: translateY(-1px);
 }
 
 .msg-task-stamp:active {
-  transform: translateY(1px);
-  box-shadow: var(--glass-highlight-soft);
+  transform: scale(var(--press-scale));
 }
 
 /* 正文永远是衬线 —— 这是整套设计的灵魂 */
@@ -335,7 +334,7 @@
 }
 
 /* ====================================================================
- * 人类消息：浅象牙圆角卡片
+ * 自己的消息：灰底胶囊卡（v5：beautifui ChatComposer 的 user bubble）
  * ==================================================================== */
 
 .msg-human {
@@ -360,15 +359,11 @@
 }
 
 /*
- * 人类气泡：2 档玻璃的**无 blur 版**。
- * 半透明暖白让底下的纸纹理透上来 + 1px 内高光 + 极轻的暖色 ambient，
- * 已经足够"有厚度"；而在一条可能上千行的消息流里开 blur 是不可接受的开销。
- * 这就是 v2 性能纪律里"长列表行内不用 blur"的样板。
+ * 灰底胶囊卡：--surface-field 平底，没有描边、没有投影 —— 靠底色和画布的
+ * 对比撑出"这是一张卡"的感觉就够了，不需要再叠一层阴影讲"浮起来"的故事。
  */
 .msg-card {
-  background: var(--glass-2-bg);
-  border: 1px solid var(--glass-border);
-  box-shadow: var(--glass-highlight), var(--shadow-ambient-sm);
+  background: var(--surface-field);
   border-radius: var(--radius-card);
   padding: var(--space-3) var(--space-5);
 }
@@ -465,14 +460,13 @@
   animation: cm-fade-in var(--dur-slow) var(--ease-out) both;
 }
 
-/* 空气泡：和别人的消息卡同一种材质，只是里面装的是三个点 */
+/* 空气泡：--surface-field 平底，和自己消息的卡片同一种材质，只是里面装的是三个点 */
 .timeline-typing-bubble {
   display: inline-flex;
   align-items: center;
   padding: var(--space-2) var(--space-3);
   border-radius: var(--radius-card);
-  background: var(--glass-2-bg);
-  box-shadow: var(--ring-hairline), var(--glass-highlight-soft);
+  background: var(--surface-field);
   color: var(--action-primary);
 }
 

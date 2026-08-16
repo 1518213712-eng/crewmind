@@ -253,14 +253,11 @@ export default function RoomView({ roomId }: { roomId: string }): React.ReactEle
       {/*
         过程浮层的锚点：一条零高度的定位行，紧贴页眉下沿。
 
-        为什么不挂在页眉里面：`.room-header` 开了 backdrop-filter，而
-        backdrop-filter 会**同时**创建层叠上下文与定位包含块 —— 弹层被关在
-        页眉内部，它的 z-index 再高也只在页眉这一层里排序，而页眉在 DOM 里
-        排在 `.room-body` 前面，于是整块面板被后画的消息流和同事栏盖住。
-
-        挪到页眉外面当兄弟节点就彻底绕开了这件事：零高度不占版面，
-        在 flex 列里天然落在页眉下沿（页眉多高都对），自己带 z-index
-        压过 `.room-body`。
+        v5：`.room-header` 已经不开 backdrop-filter 了（全站零 blur，见
+        DESIGN.md §12.1），但这个锚点仍然挂在页眉外面当兄弟节点 ——
+        它在 DOM 顺序上排在 `.room-body` 之前，自带 z-index 压过它，
+        零高度不占版面，在 flex 列里天然落在页眉下沿（页眉多高都对）。
+        挂在页眉内部依然要看页眉自己的层叠上下文，挪出来更稳妥。
       */}
       {processTaskId && (
         <div className="room-popover-anchor">

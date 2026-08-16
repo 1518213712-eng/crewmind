@@ -7,7 +7,6 @@ import ModelPicker from './ModelPicker'
 import ImageAnnotator from './ImageAnnotator'
 import { IconArrowUp, IconAt, IconPaperclip } from './Icons'
 import { avatarUrlForId, butlerAvatarUrl } from '../avatars'
-import { fireSendBurst } from '../sendBurst'
 import { useResolvedTheme } from '../theme'
 import '../styles/composer.css'
 
@@ -26,16 +25,11 @@ export default function Composer(): React.ReactElement {
   const [text, setText] = useState('')
   const [uploading, setUploading] = useState(false)
   const [focused, setFocused] = useState(false)
+  // 发出去那一刻的按压确认：改这个 key 触发按钮重播一次 cm-send-confirm
+  // 缩放动画（v5：没有蓄能/迸发两段式，只有一次纯色确认，见 composer.css）。
   const [sendPulse, setSendPulse] = useState(0)
-  /*
-   * ★ 签名时刻其一「两段式发送」的第一段。
-   * 按下发送键（或按住 Enter）时为 true：按钮缩到 0.93、一圈光从外向内收拢。
-   * 松开才迸发 —— 蓄能与释放是两个动作，手感上要能分得开。
-   */
-  const [charging, setCharging] = useState(false)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
-  const sendBtnRef = useRef<HTMLButtonElement>(null)
   const theme = useResolvedTheme()
 
   const token = state.token
@@ -175,17 +169,8 @@ export default function Composer(): React.ReactElement {
     actions.sendMessage(trimmed)
     setText('')
     closeMention()
-    /*
-     * ★ 签名时刻其一 —— 两段式发送的第二段「迸发」。
-     *
-     * 光环、冲击波、按钮弹跳全是纯 CSS：改按钮的 React `key` → 节点重建 →
-     * 动画重播，不需要状态或定时器（v3 起就是这个机制，v4 只是把动画换成
-     * 两段式）。CSS 做不了的只有那一小把朝随机方向飞的粒子，交给 sendBurst。
-     * 粒子只在这一刻存在，1 秒后整层 DOM 回收 —— 其余时间页面上一个都没有。
-     */
-    setCharging(false)
+    // 改按钮 key → 节点重建 → cm-send-confirm 重播一次（纯缩放，不涉及光/色）。
     setSendPulse((n) => n + 1)
-    fireSendBurst(sendBtnRef.current)
   }
 
   function handleKeyDown(e: React.KeyboardEvent<HTMLTextAreaElement>): void {
@@ -214,9 +199,6 @@ export default function Composer(): React.ReactElement {
     }
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault()
-      // 键盘也要有"蓄能"这一段：keydown 亮起来，handleSend 里再迸发。
-      // 长按 Enter 时浏览器会连发 keydown，setCharging(true) 是幂等的。
-      if (canSend) setCharging(true)
       handleSend()
     }
   }
@@ -369,14 +351,8 @@ export default function Composer(): React.ReactElement {
               {roomId && <ModelPicker roomId={roomId} variant="inline" />}
               <button
                 key={sendPulse}
-                ref={sendBtnRef}
-                className={`composer-send-btn${charging ? ' composer-send-btn-charging' : ''}`}
+                className="composer-send-btn composer-send-btn-confirm"
                 onClick={handleSend}
-                onPointerDown={() => {
-                  if (canSend) setCharging(true)
-                }}
-                onPointerUp={() => setCharging(false)}
-                onPointerLeave={() => setCharging(false)}
                 disabled={!canSend}
                 title="发送（Enter）"
                 aria-label="发送"

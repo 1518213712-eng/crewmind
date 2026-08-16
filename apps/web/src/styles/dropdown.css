@@ -1,12 +1,11 @@
 /*
- * <Dropdown> —— 全站唯一的选择器（v4「原生控件清剿」）。
+ * <Dropdown> —— 全站唯一的选择器（v4「原生控件清剿」，v5 换成实心表面）。
  *
- * 材质完全走令牌，所以它天生就是双主题的：
- *   收起态 = 下陷的玻璃槽（和 input 同一档，两者并排时看起来是一家的）
- *   弹层   = 3 档浮起玻璃（和搜索面板、模型菜单同一档）
+ * 材质完全走语义令牌，所以它天生就是双主题的：
+ *   收起态 = 下陷的灰底槽（--surface-field，和 input 同一档，两者并排看起来是一家的）
+ *   弹层   = 实心浮层，--surface-raised + --shadow-overlay（和搜索面板、模型菜单同一档）
  *
- * 弹层是**同屏 blur 预算里的一层**（见 DESIGN.md §12）：一次只会开一个，
- * 且它内部的选项一律不再开 blur。
+ * v5 没有 blur 可开，弹层材质集中在这里写一次，不在组件文件里另起一套。
  */
 
 .cm-dd {
@@ -23,30 +22,25 @@
   width: 100%;
   min-width: 0;
   padding: var(--space-2) var(--space-3);
-  border: 1px solid var(--glass-border);
   border-radius: var(--radius-field);
-  background: var(--glass-2-bg);
-  box-shadow: var(--shadow-inset-slot);
+  background: var(--surface-field);
+  box-shadow: var(--shadow-inset-field), var(--shadow-hairline);
   font-family: var(--font-sans);
   font-size: var(--ui-md);
   letter-spacing: var(--ui-tracking);
   color: var(--ink-primary);
   text-align: left;
-  transition:
-    border-color var(--transition-normal),
-    box-shadow var(--transition-normal),
-    background var(--transition-normal);
+  transition: box-shadow var(--transition-normal);
 }
 
 .cm-dd-trigger:hover:not(:disabled) {
-  border-color: var(--glass-border-strong);
+  box-shadow: var(--shadow-inset-field), var(--ring);
 }
 
 .cm-dd-trigger:focus-visible,
 .cm-dd-trigger-open {
   outline: none;
-  border-color: var(--glass-border-strong);
-  box-shadow: var(--shadow-inset-slot), var(--glass-focus-ring);
+  box-shadow: var(--shadow-inset-field), var(--glass-focus-ring), var(--ring);
 }
 
 .cm-dd-trigger:disabled {
@@ -92,12 +86,11 @@
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: var(--space-1);
-  border: 1px solid var(--glass-border);
-  border-radius: var(--radius-outline-btn);
-  background: var(--glass-3-bg);
-  -webkit-backdrop-filter: var(--glass-3-blur);
-  backdrop-filter: var(--glass-3-blur);
-  box-shadow: var(--glass-highlight), var(--shadow-ambient-lg);
+  /* v5 弹层语言：菜单类浮层（选择器 / 右键菜单）统一圆角 8，
+     和内容更丰的面板（--radius-card 14）区分开。 */
+  border-radius: var(--radius-chip);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-overlay);
   transform-origin: top center;
   animation: cm-pop-in var(--dur-fast) var(--ease-out) both;
 }
@@ -149,8 +142,7 @@
  * 否则用方向键移到第三项时，鼠标停在第一项上会同时亮两行。
  */
 .cm-dd-option[data-active='true'] {
-  background: var(--glass-1-bg);
-  box-shadow: var(--ring-hairline);
+  background: var(--state-hover);
   color: var(--ink-primary);
 }
 

@@ -1,9 +1,14 @@
 /*
- * Composer —— 复刻 claude.ai：底部一个大的圆角容器，多行自适应 textarea
- * 自身无边框，容器内部下沿一排小控件。
+ * Composer → v5 Prompt Bar 形态（design/beautifului-ref/PromptBar.tsx 取样）。
  *
- * v2：这个容器是整个聊天区**最重要的一块玻璃**（2 档）。
- * 半透明暖白 + 磨砂 + 1px 内高光 + 暖色 ambient，浮在羊皮纸画布上。
+ * v4/v5.0 这里是一块玻璃胶囊（半透明 + blur + 对角光斑）。v5.1 换成
+ * beautifui 的语言：一条下陷的灰底圆角输入槽（--surface-field +
+ * --shadow-inset-field），没有 blur、没有对角光斑、没有发送迸发粒子。
+ *
+ * 2026-08 回归修复：v5.0 材质换血后，`.composer-box::before/::after`
+ * 这套「玻璃内衬光斑」伪元素糊在了实色底上，深色主题下是一块明显的斜向
+ * 脏色补丁（DESIGN.md §8 点名的最高优先级破相）——整套连同触发它的
+ * charging/burst 状态机一起删除，改成 §7.1 规定的纯色按压反馈。
  */
 
 .composer {
@@ -19,74 +24,19 @@
   margin: 0 auto;
 }
 
-/*
- * composer 的形状是两个主题差得最开的一处（也是最该差开的一处）：
- *   浅色「精密仪器」 8px 圆角、几乎实心、一圈 1px 实线 —— 一块仪器面板。
- *   深色「暗夜引擎」 22px 圆角的**悬浮发光玻璃胶囊**，上沿一线白光，
- *                    聚焦时整圈泛陶土光。
- * 差别全部由 --radius-composer / --glass-* / --glass-focus-ring 承担，
- * 这里一条 [data-theme] 分支都没有。
- */
+/* ---- 输入槽本体：下陷的灰底圆角条 ---- */
+
 .composer-box {
   position: relative;
-  isolation: isolate;
-  background: var(--glass-2-bg);
-  -webkit-backdrop-filter: var(--glass-2-blur);
-  backdrop-filter: var(--glass-2-blur);
-  border: 1px solid var(--glass-border);
-  box-shadow: var(--glass-highlight), var(--shadow-ambient-md);
+  background: var(--surface-field);
+  box-shadow: var(--shadow-inset-field), var(--shadow-hairline);
   border-radius: var(--radius-composer);
-  padding: var(--space-4) var(--space-4) var(--space-2);
-  transition:
-    border-color var(--transition-normal),
-    box-shadow var(--dur-slow) var(--ease-out),
-    transform var(--dur-slow) var(--ease-out);
+  padding: var(--space-3) var(--space-3) var(--space-2);
+  transition: box-shadow var(--transition-normal);
 }
 
-/*
- * 聚焦光感：边框加深 + ambient 抬高一档 + 一圈光。
- * 浅色下是 2px 极淡的陶土环（"被照到了"），
- * 深色下 --glass-focus-ring 换成 4px 光晕 + 40px 外发光（"整圈泛起陶土光"）。
- */
 .composer-box-focused {
-  border-color: var(--glass-border-strong);
-  box-shadow: var(--glass-highlight), var(--shadow-ambient-md), var(--glass-focus-ring);
-  transform: translateY(-1px);
-}
-
-/*
- * 胶囊上沿的那一线光（方向 03）。浅色主题下 --glow-warm-rgb 的这一档
- * 在暖白底上几乎看不见，正好 —— 这道光是深色的语言，不是浅色的。
- */
-.composer-box::after {
-  content: '';
-  position: absolute;
-  left: 14%;
-  right: 14%;
-  top: -1px;
-  height: 1px;
-  pointer-events: none;
-  background: linear-gradient(
-    90deg,
-    transparent,
-    rgba(var(--glow-warm-rgb), 0.55),
-    transparent
-  );
-}
-
-/* 玻璃内侧的光：磨砂后面透出的是斜上方那盏灯，不是一片没来历的雾 */
-.composer-box::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  pointer-events: none;
-  border-radius: inherit;
-  background-image: linear-gradient(
-    145deg,
-    rgba(var(--glow-warm-rgb), 0.6) 0%,
-    rgba(var(--glow-warm-rgb), 0) 45%
-  );
+  box-shadow: var(--shadow-inset-field), var(--glass-focus-ring), 0 0 0 1px var(--rule-strong);
 }
 
 .composer-textarea {
@@ -96,7 +46,6 @@
   border: none;
   outline: none;
   background: transparent;
-  /* 输入的是正文，所以用衬线，和发出去之后的样子一致 */
   font-family: var(--font-sans);
   font-size: var(--text-body);
   line-height: var(--line-height-normal);
@@ -110,7 +59,7 @@
   color: var(--ink-tertiary);
 }
 
-/* ---- 容器内下沿的控件排 ---- */
+/* ---- 槽内下沿的控件排 ---- */
 
 .composer-controls {
   display: flex;
@@ -133,9 +82,8 @@
 }
 
 /*
- * 工具图标按钮：静止时完全透明（不跟 composer 玻璃打架），
- * hover 才浮出 1 档玻璃的一小片 —— 像玻璃上被按了一下的指印。
- * 1 档不开 blur（它已经在一块玻璃里面了，叠 blur 是浪费），只用半透明 + 内高光。
+ * 工具图标按钮（+ 附件、@ 呼叫）：静止时透明，hover 才浮出一档 --state-hover
+ * 底色 —— 没有专属光效，只是普通的 chip 式反馈。
  */
 .composer-icon-btn {
   display: flex;
@@ -145,26 +93,19 @@
   height: 30px;
   border-radius: var(--radius-outline-btn);
   color: var(--ink-secondary);
-  border: 1px solid transparent;
   transition:
-    background var(--transition-fast),
-    color var(--transition-fast),
-    border-color var(--transition-fast),
-    box-shadow var(--transition-fast),
-    transform var(--transition-fast);
+    background var(--transition-crisp),
+    color var(--transition-crisp),
+    transform var(--transition-crisp);
 }
 
 .composer-icon-btn:hover:not(:disabled) {
-  background: var(--glass-1-bg);
-  border-color: var(--glass-border);
-  box-shadow: var(--glass-highlight-soft), var(--shadow-ambient-sm);
+  background: var(--state-hover);
   color: var(--ink-primary);
-  transform: translateY(-1px);
 }
 
 .composer-icon-btn:active:not(:disabled) {
-  transform: translateY(1px);
-  box-shadow: none;
+  transform: scale(var(--press-scale));
 }
 
 .composer-icon-btn:disabled {
@@ -182,10 +123,7 @@
   display: none;
 }
 
-/* ---- 发送按钮：全站唯一允许用 Clay 的地方之一 ----
- * v2：Clay 也玻璃化 —— 88% 不透明的陶土 + 磨砂 + 内高光，
- * 底下透出一点纸色，比纯色块温润。它仍然是全站唯一的彩色控件。
- */
+/* ---- 发送按钮：圆形，全站唯一的强调色主行动之一 ---- */
 
 .composer-send-btn {
   position: relative;
@@ -195,107 +133,46 @@
   justify-content: center;
   width: 32px;
   height: 32px;
-  /* 浅色是 4px 的方键（仪器上的行程键），深色是发光的圆胶囊 */
-  border-radius: var(--radius-send);
-  /*
-   * 只用半透明，**不开 blur**：底色已经 88% 不透明，磨砂在这后面什么也做不了，
-   * 却要白占一个 backdrop-filter 层。透出来的那一点纸色才是它温润的原因。
-   * （性能纪律 §12：常驻控件能省一层就省一层。）
-   */
-  background: var(--glass-clay-bg);
+  border-radius: var(--radius-pill);
+  background: var(--action-primary);
   color: var(--ink-on-clay);
-  box-shadow: var(--glass-highlight-soft), var(--shadow-clay-ambient);
+  box-shadow: var(--shadow-btn);
   transition:
-    background var(--transition-fast),
-    box-shadow var(--transition-fast),
-    transform var(--transition-fast),
-    opacity var(--transition-fast);
-  /*
-   * key 变化时重播一次「迸发」：弹到 1.14 再回位。
-   * --ease-spring 在全站只有两处豁免，这是第二处（另一处是未读徽章）——
-   * "发出去了"值得一点点回弹，别的地方不值得。
-   */
-  animation: cm-send-kick 380ms var(--ease-spring);
+    background var(--transition-crisp),
+    box-shadow var(--transition-crisp),
+    transform var(--transition-crisp),
+    opacity var(--transition-crisp);
 }
 
-/* 图标跟着按钮"往发送方向推一下"—— 动的是箭头，不是整个圆 */
 .composer-send-btn > svg {
-  animation: cm-send-lift var(--dur-slow) var(--ease-out);
-  /* 图标要压在下面那圈收拢的光之上 */
   position: relative;
-  z-index: 1;
-}
-
-/*
- * ★ 签名时刻其一 —— 「光点汇入」。
- *
- * 发出消息的瞬间，一圈陶土光从发送键外面迅速**收拢**到中心再消失，
- * 像刚打的那段字被吸进了消息流。方向是关键：全站所有别的光效都在扩散，
- * 只有这一处在收，所以它一眼就和"按了个按钮"区分得开。
- *
- * 触发方式沿用已有的那套：Composer 在发送时改这个按钮的 React `key`，
- * 节点重建 → 动画重播。不需要任何状态、定时器或类名切换。
- *
- * 画在 ::after（::before 被按压光斑占了），overflow 必须可见，
- * 所以这一处**不进** glass.css 的按压组（那组会 overflow:hidden 把光裁掉）。
- */
-.composer-send-btn::after {
-  content: '';
-  position: absolute;
-  inset: -6px;
-  z-index: 0;
-  pointer-events: none;
-  border-radius: inherit;
-  box-shadow:
-    0 0 0 2px rgba(var(--glow-accent-rgb), 0.7),
-    0 0 26px 8px rgba(var(--glow-accent-rgb), 0.32);
-  /* 第二段：迸发 —— 冲击波向外炸开 */
-  animation: cm-send-burst 620ms var(--ease-out) both;
-}
-
-/*
- * 第一段：蓄能 —— 按住时按钮缩到 0.93，一圈光反过来从外**收拢**。
- * 方向是关键：全站所有别的光效都在扩散，只有蓄能这一下在收，
- * 所以"按住"和"发出去"一眼分得开。
- */
-.composer-send-btn-charging {
-  transform: scale(0.93);
-  box-shadow: var(--glass-highlight), var(--shadow-clay-ambient), var(--glass-clay-ring);
-  animation: none;
-}
-
-.composer-send-btn-charging::after {
-  animation: cm-send-charge 220ms var(--ease-crisp) forwards;
-}
-
-/* 没得发的时候不该有光 */
-.composer-send-btn:disabled::after {
-  animation: none;
-  opacity: 0;
 }
 
 .composer-send-btn:hover:not(:disabled) {
-  background: var(--glass-clay-bg-hover);
-  box-shadow: var(--glass-highlight), var(--shadow-clay-ambient), var(--glass-clay-ring);
+  background: var(--action-primary-hover);
+  box-shadow: var(--shadow-raised);
   transform: translateY(-1px);
 }
 
-/* :active 的位移交给「蓄能」那一档，这里只收阴影 */
+/* 按下：纯色缩放确认，没有光环、没有粒子迸发（v5 退场，见 DESIGN.md §7.3） */
 .composer-send-btn:active:not(:disabled) {
-  box-shadow: var(--glass-highlight-soft), var(--shadow-ambient-sm);
+  transform: translateY(1px) scale(var(--press-scale));
+  box-shadow: var(--shadow-hairline);
 }
 
 .composer-send-btn:disabled {
-  background: var(--glass-disabled-bg);
+  background: var(--state-hover-2);
   color: var(--ink-tertiary);
-  box-shadow: var(--glass-highlight-soft);
-  opacity: 1;
+  box-shadow: var(--shadow-hairline);
+}
+
+/* 发出去那一刻：一次轻微缩放确认（改按钮 key 触发重播，纯缩放不涉及颜色/光） */
+.composer-send-btn-confirm {
+  animation: cm-send-confirm var(--dur-slow) var(--ease-out);
 }
 
 /* ====================================================================
- * 内嵌模型选择器（ModelPicker variant="inline"）
- * 无边框、小号、无衬线，像一句元信息而不是一个按钮。
- * 这里覆盖 modelPicker.css 的独立形态样式 —— 那个文件属于别的工期，不去动它。
+ * 内嵌模型选择器（ModelPicker variant="inline"）—— chip 化，收进条内
  * ==================================================================== */
 
 .model-picker-inline {
@@ -308,31 +185,21 @@
   align-items: center;
   gap: 2px;
   max-width: 15rem;
-  border: none;
   background: transparent;
-  border-radius: var(--radius-outline-btn);
-  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-chip);
+  padding: var(--chip-pad-y) var(--chip-pad-x);
   font-family: var(--font-sans);
   font-size: var(--ui-sm);
   letter-spacing: var(--ui-tracking);
   color: var(--ink-secondary);
-  transition: background var(--transition-fast), color var(--transition-fast);
-}
-
-.model-picker-inline .model-picker-trigger {
-  border: 1px solid transparent;
   transition:
-    background var(--transition-fast),
-    color var(--transition-fast),
-    border-color var(--transition-fast),
-    box-shadow var(--transition-fast);
+    background var(--transition-crisp),
+    color var(--transition-crisp);
 }
 
 .model-picker-inline .model-picker-trigger:hover:not(:disabled),
 .model-picker-inline .model-picker-trigger-active {
-  background: var(--glass-1-bg);
-  border-color: var(--glass-border);
-  box-shadow: var(--glass-highlight-soft);
+  background: var(--state-hover);
   color: var(--ink-primary);
 }
 
@@ -357,13 +224,9 @@
   min-width: 17rem;
   max-height: 320px;
   overflow-y: auto;
-  /* 3 档浮起玻璃：它盖在消息流上，磨砂让下面的字化开而不是硬挡住 */
-  background: var(--glass-3-bg);
-  -webkit-backdrop-filter: var(--glass-3-blur);
-  backdrop-filter: var(--glass-3-blur);
-  border: 1px solid var(--glass-border);
-  box-shadow: var(--glass-highlight), var(--shadow-ambient-lg);
-  border-radius: var(--radius-outline-btn);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-overlay);
+  border-radius: var(--radius-card);
   padding: var(--space-2);
   animation: cm-pop-in var(--dur-fast) var(--ease-out) both;
   transform-origin: bottom right;
@@ -403,12 +266,9 @@
   display: flex;
   flex-direction: column;
   gap: 1px;
-  background: var(--glass-3-bg);
-  -webkit-backdrop-filter: var(--glass-3-blur);
-  backdrop-filter: var(--glass-3-blur);
-  border: 1px solid var(--glass-border);
-  box-shadow: var(--glass-highlight), var(--shadow-ambient-lg);
-  border-radius: var(--radius-outline-btn);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-overlay);
+  border-radius: var(--radius-card);
   padding: var(--space-2);
   z-index: var(--z-dropdown);
   animation: cm-pop-in var(--dur-fast) var(--ease-out) both;
@@ -423,12 +283,12 @@
   padding: var(--space-2);
   border-radius: var(--radius-sm);
   text-align: left;
-  transition: background var(--transition-fast);
+  transition: background var(--transition-crisp);
 }
 
 .composer-mention-item:hover,
 .composer-mention-item-active {
-  background: var(--surface-sunken);
+  background: var(--state-hover);
 }
 
 .composer-mention-avatar {

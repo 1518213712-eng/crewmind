@@ -11,35 +11,31 @@
 }
 
 /*
- * v2：任务卡是"贴在纸上的一张装置"，不是浮起的弹层 —— 所以用**无 blur 的
- * 半透明暖白**（让纸纹透上来）+ 内高光 + 最轻一档 ambient。
- * 它可能在消息流里出现几十张，开 blur 是不划算的（见性能纪律）。
+ * v5：任务卡是嵌在阅读列里的一块装置，不是浮起的弹层 —— 实心 --surface-raised
+ * 面 + 长列表默认最轻一级阴影（--shadow-hairline），只在展开时抬一级到
+ * --shadow-card。没有 blur、没有发光。
  */
 .task-card {
   position: relative;
   overflow: hidden;
-  background: var(--glass-2-bg);
-  border: 1px solid var(--glass-border);
-  box-shadow: var(--glass-highlight), var(--shadow-ambient-sm);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-hairline);
   border-radius: var(--radius-card);
-  transition:
-    border-color var(--transition-normal),
-    box-shadow var(--dur-slow) var(--ease-out);
+  transition: box-shadow var(--dur-slow) var(--ease-out);
 }
 
 .task-card-expanded {
-  border-color: var(--glass-border-strong);
-  box-shadow: var(--glass-highlight), var(--shadow-ambient-md);
+  box-shadow: var(--shadow-card);
 }
 
 .task-card-error {
-  border-color: var(--state-error);
+  box-shadow: 0 0 0 1px var(--state-error);
 }
 
 /*
- * 运行中：左侧一条细竖条呼吸 —— Clay 的少数合法用途之一。
- * v2 升级：竖条本体保留呼吸，再叠一道**沿竖条向下缓慢流过的暖光**，
- * 让"在动"这件事有方向感（3.2s 一轮，比呼吸慢，两者不同步才像活的）。
+ * 运行中：左侧一条细竖条呼吸，颜色走 --state-running（Clay 的少数合法用途之一）。
+ * 竖条本体保留呼吸，再叠一道**沿竖条向下缓慢流过的高光**，让"在动"这件事
+ * 有方向感（3.2s 一轮，比呼吸慢，两者不同步才像活的）。
  */
 .task-card-pulse {
   position: absolute;
@@ -48,7 +44,7 @@
   bottom: 0;
   width: 3px;
   overflow: hidden;
-  background: var(--action-primary);
+  background: var(--state-running);
   animation: cm-breathe 1.9s var(--ease-out) infinite;
 }
 
@@ -74,12 +70,12 @@
   align-items: center;
   gap: var(--space-3);
   padding: var(--space-3) var(--space-4);
-  cursor: var(--cursor-hand), var(--cursor-hand-fallback), pointer;
-  transition: background var(--transition-fast);
+  cursor: pointer;
+  transition: background var(--transition-crisp);
 }
 
 .task-card-header:hover {
-  background: var(--color-bg-hover);
+  background: var(--state-hover);
 }
 
 .task-card-avatar {
@@ -153,7 +149,7 @@
 .task-status-badge-running,
 .task-status-badge-planning {
   background: var(--state-running-surface);
-  color: var(--state-error);
+  color: var(--state-running);
 }
 
 .task-status-badge-error {
@@ -433,7 +429,7 @@
   font-family: var(--font-sans);
   font-size: var(--ui-sm);
   color: var(--ink-secondary);
-  cursor: var(--cursor-hand), var(--cursor-hand-fallback), pointer;
+  cursor: pointer;
   list-style: none;
 }
 
@@ -483,15 +479,15 @@
   padding: 3px var(--space-1);
   border-radius: var(--radius-sm);
   min-width: 0;
-  transition: background var(--transition-fast);
+  transition: background var(--transition-crisp);
 }
 
 .task-step-tool-line:hover:not(:disabled) {
-  background: var(--color-bg-hover);
+  background: var(--state-hover);
 }
 
 .task-step-tool-line:disabled {
-  cursor: var(--cursor-arrow), var(--cursor-arrow-fallback), default;
+  cursor: default;
 }
 
 .task-step-caret {
@@ -636,8 +632,8 @@
 
 /* 微浮起：产出物是这张卡里最值钱的东西，值得对指针有反应 */
 .task-step-file:hover {
-  background: var(--glass-1-bg);
-  box-shadow: var(--glass-highlight-soft), var(--shadow-ambient-sm);
+  background: var(--state-hover);
+  box-shadow: var(--shadow-btn);
   transform: translateY(-1px);
 }
 

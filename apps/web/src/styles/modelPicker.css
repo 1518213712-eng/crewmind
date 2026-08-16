@@ -10,22 +10,26 @@
   position: relative;
 }
 
+/* 独立形态（room-header 里的按钮）—— chip 语言：--radius-chip + shadow-btn。 */
 .model-picker-trigger {
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  border: 1px solid var(--color-border-strong);
-  background: var(--color-bg-elevated);
-  color: var(--color-text-secondary);
-  border-radius: var(--radius-md);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-btn);
+  color: var(--ink-secondary);
+  border-radius: var(--radius-chip);
   padding: var(--space-2) var(--space-3);
-  font-size: var(--font-size-sm);
+  font-size: var(--ui-md);
   max-width: 220px;
-  transition: background var(--transition-fast), color var(--transition-fast), border-color var(--transition-fast);
+  transition:
+    background var(--transition-crisp),
+    color var(--transition-crisp),
+    box-shadow var(--transition-crisp);
 }
 
 .model-picker-trigger:hover:not(:disabled) {
-  background: var(--color-bg-hover);
+  background: var(--state-hover);
 }
 
 .model-picker-trigger:disabled {
@@ -34,9 +38,9 @@
 }
 
 .model-picker-trigger-active {
-  background: var(--color-accent-soft);
-  color: var(--color-accent);
-  border-color: var(--color-accent);
+  background: var(--accent-tint);
+  color: var(--action-primary);
+  box-shadow: var(--ring-clay);
 }
 
 .model-picker-label {
@@ -47,8 +51,8 @@
 
 .model-picker-caret {
   flex-shrink: 0;
-  font-size: var(--font-size-xs);
-  color: var(--color-text-tertiary);
+  font-size: var(--ui-xs);
+  color: var(--ink-tertiary);
 }
 
 .model-picker-menu {
@@ -59,15 +63,15 @@
   max-width: 340px;
   max-height: 360px;
   overflow-y: auto;
-  background: var(--color-bg-elevated);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  box-shadow: var(--shadow-md);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-overlay);
+  border-radius: var(--radius-card);
   padding: var(--space-2);
   z-index: var(--z-dropdown);
   display: flex;
   flex-direction: column;
   gap: 2px;
+  animation: cm-pop-in var(--dur-fast) var(--ease-out) both;
 }
 
 .model-picker-group {
@@ -85,11 +89,11 @@
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  font-size: var(--font-size-xs);
+  font-size: var(--ui-xs);
   font-weight: var(--font-weight-semibold);
-  color: var(--color-text-tertiary);
+  color: var(--ink-tertiary);
   text-transform: uppercase;
-  letter-spacing: 0.03em;
+  letter-spacing: var(--ui-tracking-wide);
   padding: var(--space-1) var(--space-2);
 }
 
@@ -100,55 +104,55 @@
   white-space: nowrap;
 }
 
+/* 「订阅」这类短标签：nowrap + flex-shrink:0，供应商名再长也不会把它挤成竖排
+   （DESIGN.md §14.2 第一条 —— 这里正是文档点名的实锤案例）。 */
 .model-picker-badge {
   display: inline-flex;
   align-items: center;
   flex-shrink: 0;
+  white-space: nowrap;
   font-size: 10px;
   font-weight: var(--font-weight-semibold);
-  text-transform: none;
-  letter-spacing: normal;
-  white-space: nowrap;
   padding: 0 var(--space-2);
   border-radius: var(--radius-pill);
-  background: var(--color-badge-subscription-bg);
-  color: var(--color-badge-subscription-text);
+  background: var(--surface-sunken);
+  color: var(--ink-secondary);
 }
 
 .model-picker-option {
   display: block;
   width: 100%;
   text-align: left;
-  border: none;
   background: none;
-  color: var(--color-text-primary);
+  color: var(--ink-primary);
   border-radius: var(--radius-sm);
   padding: var(--space-2);
-  font-size: var(--font-size-sm);
+  font-size: var(--ui-md);
   font-family: var(--font-mono);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  transition: background var(--transition-crisp), color var(--transition-crisp);
 }
 
 .model-picker-option:hover {
-  background: var(--color-bg-hover);
+  background: var(--state-hover);
 }
 
 .model-picker-option-active {
-  background: var(--color-accent-soft);
-  color: var(--color-accent);
+  background: var(--accent-tint);
+  color: var(--action-primary);
 }
 
 .model-picker-empty {
-  font-size: var(--font-size-xs);
-  color: var(--color-text-tertiary);
+  font-size: var(--ui-xs);
+  color: var(--ink-tertiary);
   padding: var(--space-3) var(--space-2);
   text-align: center;
 }
 
 .model-picker-error {
-  font-size: var(--font-size-xs);
-  color: var(--color-status-error);
+  font-size: var(--ui-xs);
+  color: var(--state-error);
   padding: var(--space-2);
 }

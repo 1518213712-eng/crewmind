@@ -273,7 +273,7 @@
 }
 
 .sidebar-room-row:hover {
-  background: var(--color-bg-hover);
+  background: var(--state-hover);
 }
 
 /* 选中态：暖面 + 左侧墨色竖线。竖线用伪元素做，切换时高度从 0 长出来 */
@@ -372,7 +372,9 @@
   color: var(--ink-tertiary);
 }
 
-/* ---- 未读徽标：唯一允许 spring 曲线的地方 ---- */
+/* ---- 未读徽标：唯一允许 spring 曲线的地方 ----
+ * 默认未读只是个数字，不是"必须行动"——底色走 --surface-field（和输入槽
+ * 同一档中性面）+ 墨字，不占强调色名额。只有「有人 @ 你」才配得上 Clay。 */
 
 .sidebar-room-badge {
   flex-shrink: 0;
@@ -383,15 +385,14 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  background: var(--color-badge-unread-bg);
-  color: var(--color-badge-unread-text);
+  background: var(--surface-field);
+  color: var(--ink-primary);
   font-family: var(--font-sans);
   font-size: var(--ui-xs);
   font-weight: var(--font-weight-semibold);
   animation: cm-badge-in var(--dur-slow) var(--ease-spring) both;
 }
 
-/* 有人 @ 你才配得上 Clay */
 .sidebar-room-badge-mention {
   background: var(--action-primary);
   color: var(--ink-on-clay);
@@ -558,7 +559,7 @@ img.sidebar-avatar {
 }
 
 .sidebar-folder-header:hover {
-  background: var(--color-bg-hover);
+  background: var(--state-hover);
 }
 
 .sidebar-folder-toggle {

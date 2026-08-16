@@ -21,8 +21,9 @@
   position: fixed;
   z-index: var(--z-popover);
   padding: var(--space-1);
-  border: 1px solid var(--glass-border);
-  border-radius: var(--radius-card);
+  /* v5 弹层语言：菜单类浮层圆角 8（materials — background/ring/shadow-overlay —
+     来自 glass.css 的浮层分组，这里只管形状）。 */
+  border-radius: var(--radius-chip);
   animation: cm-pop-in var(--dur-normal) var(--ease-out) both;
 }
 
@@ -78,7 +79,7 @@
   font-family: var(--font-sans);
   font-size: var(--ui-md);
   white-space: nowrap;
-  box-shadow: var(--shadow-ambient-lg);
+  box-shadow: var(--shadow-overlay);
 }
 
 /* --- 多选态 --------------------------------------------------------- */
@@ -99,7 +100,7 @@
   border: none;
   border-radius: var(--radius-sm);
   background: var(--surface-sunken);
-  box-shadow: var(--ring), var(--glass-highlight-soft);
+  box-shadow: var(--ring);
   transition:
     background var(--transition-crisp),
     box-shadow var(--transition-crisp);
@@ -197,7 +198,7 @@
   font-family: var(--font-sans);
   font-size: var(--ui-md);
   white-space: nowrap;
-  box-shadow: var(--shadow-ambient-lg);
+  box-shadow: var(--shadow-overlay);
 }
 
 @media (max-width: 900px) {
