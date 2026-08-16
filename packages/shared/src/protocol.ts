@@ -606,6 +606,9 @@ export interface McpServer {
   /** Names only; values are stored server-side and never serialized. */
   envKeys?: string[]
   enabled: boolean
+  /** Provenance, same semantics as SkillPack.origin (2026-08-16 补齐对称性). */
+  origin?: CapabilityOrigin
+  uploadedBy?: string
   createdAt: number
 }
 
