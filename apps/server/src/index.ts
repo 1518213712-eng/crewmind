@@ -15,6 +15,7 @@ import { registerFileRoutes } from './routes/files'
 import { registerFolderRoutes } from './routes/folders'
 import { registerHabitRoutes } from './routes/habits'
 import { registerKnowledgeRoutes } from './routes/knowledge'
+import { registerOwnerRoutes } from './routes/owner'
 import { registerPreviewRoutes } from './routes/preview'
 import { registerPurgeRoutes } from './routes/purge'
 import { registerRoleRoutes } from './routes/roles'
@@ -116,6 +117,14 @@ async function main() {
   // Builds the full-text index once at startup, then lazily per room.
   registerSearchRoutes(app, { db, workspacesDir: config.workspacesDir })
   registerBackupRoutes(app, { db, dbPath: config.dbPath, workspacesDir: config.workspacesDir })
+  // `hub` doesn't exist yet here — same late-bound closure pattern as every
+  // other hub-dependent registration above.
+  registerOwnerRoutes(app, {
+    db,
+    dbPath: config.dbPath,
+    workspacesDir: config.workspacesDir,
+    broadcastAnnouncement: (announcement) => hub.broadcastAnnouncement(announcement),
+  })
 
   await app.ready()
 

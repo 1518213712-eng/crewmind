@@ -10,6 +10,7 @@ import {
 } from '../../../packages/shared/src/protocol'
 import type {
   AgentEvent,
+  Announcement,
   ChatMessage,
   ClientFrame,
   ConflictChoice,
@@ -59,6 +60,13 @@ export interface WsHub {
    * online member immediately instead of on their next reconnect attempt.
    */
   closeUserSockets(userId: string): void
+  /**
+   * Pushes a freshly-posted owner announcement to EVERY authenticated live
+   * connection, regardless of which room(s) it's joined — this is a
+   * site-wide banner (see routes/owner.ts, protocol.ts `Announcement`), not
+   * room-scoped content, so it does not go through broadcastToRoom.
+   */
+  broadcastAnnouncement(announcement: Announcement): void
 }
 
 export interface WsHubDeps {
@@ -702,6 +710,15 @@ export function createWsHub(server: HttpServer, deps: WsHubDeps): WsHub {
       // actual cleanup (states/connectionsByRoom/presence) — closing the
       // socket here is enough to trigger it, no need to duplicate that logic.
       for (const ws of socketsOfUser(userId)) ws.close(4001, 'account removed')
+    },
+    broadcastAnnouncement(announcement) {
+      // Every authenticated socket, not just ones sitting in a room right
+      // now — a site-wide banner must reach a connection that is only ever
+      // idle on the sidebar. Unauthenticated sockets (mid-handshake) have
+      // nothing to render it against, so they're skipped rather than erroring.
+      for (const [ws, state] of states) {
+        if (state.user) send(ws, { type: 'announcement', announcement })
+      }
     },
   }
 }
