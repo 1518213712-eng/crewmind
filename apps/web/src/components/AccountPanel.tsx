@@ -16,12 +16,16 @@ import React, { useEffect, useRef, useState } from 'react'
 import * as api from '../api'
 import { ApiError } from '../api'
 import { useApp } from '../store/AppContext'
-import { IconClose, IconMoon, IconSun, IconThemeAuto } from './Icons'
+import { IconAdmin } from './admin/icons'
+import { IconClose, IconGauge, IconLogout, IconMoon, IconSun, IconThemeAuto } from './Icons'
 import { PRESET_AVATARS, presetAssetUrl, type PresetAvatarId } from '../avatars'
 import UserAvatar from './UserAvatar'
 import { setThemePref, THEME_OPTIONS, useThemePref, type ThemePref } from '../theme'
 import { setMentionSoundEnabled, useMentionSoundPref } from '../utils/mentionSound'
+import { useIsMobile } from '../utils/useIsMobile'
+import { MobileGroupedRow, MobileGroupedSection } from './mobile/MobileKit'
 import '../styles/accountPanel.css'
+import '../styles/mobileShell.css'
 
 const THEME_ICON: Record<ThemePref, (props: { size?: number }) => React.ReactElement> = {
   light: IconSun,
@@ -108,6 +112,40 @@ function MentionSoundSetting(): React.ReactElement {
         开启后，任何群里有人 @ 你时会极轻地响一声，页面在后台也响。只在这台设备生效。
       </p>
     </section>
+  )
+}
+
+/**
+ * 手机端专属的补充入口——这个面板在 ≤640px 下就是「设置」整页
+ * （accountPanel.css 已经把它全屏化），桌面侧栏那条深色带上的「用量」
+ * 「管理后台」两枚快捷钮，以及原本挂在侧栏顶部的「退出」按钮，在手机端
+ * 页面栈里都没有位置——列表页只剩大标题/搜索/chips，不再有那条工具带
+ * （MainLayout.tsx）。三者移进这里，跟「进设置看什么」这件事本身是一体的。
+ *
+ * `useIsMobile()` 而不是纯 CSS 断点：这几行要接真实的回调（打开用量
+ * 面板、走一遍 sudo 门再跳管理后台、退出登录），JS 判断比"渲染出来但
+ * CSS 隐藏"更干净——不会有隐藏状态下仍然可以被键盘 Tab 到的问题。
+ */
+function MobileAccountExtras({
+  onOpenUsage,
+  onOpenAdmin,
+}: {
+  onOpenUsage?: () => void
+  onOpenAdmin?: () => void
+}): React.ReactElement | null {
+  const isMobile = useIsMobile()
+  const { state, actions } = useApp()
+
+  if (!isMobile) return null
+
+  return (
+    <MobileGroupedSection>
+      {onOpenUsage && <MobileGroupedRow icon={<IconGauge size={17} />} label="用量" onClick={onOpenUsage} />}
+      {state.isAdmin && onOpenAdmin && (
+        <MobileGroupedRow icon={<IconAdmin size={17} />} label="管理后台" onClick={onOpenAdmin} />
+      )}
+      <MobileGroupedRow icon={<IconLogout size={17} />} label="退出登录" danger chevron={false} onClick={() => actions.logout()} />
+    </MobileGroupedSection>
   )
 }
 
@@ -354,7 +392,17 @@ function ProfileSection(): React.ReactElement {
   )
 }
 
-export default function AccountPanel({ onClose }: { onClose: () => void }): React.ReactElement {
+export default function AccountPanel({
+  onClose,
+  onOpenUsage,
+  onOpenAdmin,
+}: {
+  onClose: () => void
+  /** 手机端「设置」页里的「用量」行——桌面不传，桌面用量入口还在侧栏工具带。 */
+  onOpenUsage?: () => void
+  /** 手机端「设置」页里的「管理后台」行（管理员可见）——复用 MainLayout 已有的 sudo 门流程。 */
+  onOpenAdmin?: () => void
+}): React.ReactElement {
   const { state } = useApp()
   const token = state.token
 
@@ -424,6 +472,7 @@ export default function AccountPanel({ onClose }: { onClose: () => void }): Reac
             <ProfileSection />
             <ThemeSetting />
             <MentionSoundSetting />
+            <MobileAccountExtras onOpenUsage={onOpenUsage} onOpenAdmin={onOpenAdmin} />
             <div className="ap-actions">
               <button type="button" className="ap-submit" onClick={onClose}>
                 完成
@@ -435,6 +484,7 @@ export default function AccountPanel({ onClose }: { onClose: () => void }): Reac
             <ProfileSection />
             <ThemeSetting />
             <MentionSoundSetting />
+            <MobileAccountExtras onOpenUsage={onOpenUsage} onOpenAdmin={onOpenAdmin} />
 
             <p className="ap-lede">
               改完之后，除了当前这台设备，其他地方的登录都会被踢掉。

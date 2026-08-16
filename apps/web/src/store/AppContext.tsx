@@ -621,6 +621,8 @@ interface AppActions {
   logout: () => void
   selectRoom: (roomId: string) => Promise<void>
   createRoom: (name: string) => Promise<Room>
+  /** Re-fetches the room list from the server. Used by the mobile list page's pull-to-refresh. */
+  reloadRooms: () => Promise<void>
   /** `threadId` addresses an existing task's agent; omit it to start a new task. */
   sendMessage: (text: string, threadId?: string) => void
   /** 点失败气泡旁的红色感叹号 → 用同一个 clientMsgId 重发。 */
@@ -1025,6 +1027,18 @@ export function AppProvider({ children }: { children: React.ReactNode }): React.
     return room
   }, [])
 
+  /**
+   * 手动重拉整份房间列表——手机端列表页的下拉刷新用这个（RoomList.tsx）。
+   * 跟登录时那次自动拉取走的是同一个 SET_ROOMS，语义上就是"当作刚登录
+   * 那次重新跑一遍"，不需要额外的 reducer 分支。
+   */
+  const reloadRooms = useCallback(async () => {
+    const token = stateRef.current.token
+    if (!token) return
+    const { rooms } = await api.listRooms(token)
+    dispatch({ type: 'SET_ROOMS', rooms })
+  }, [])
+
   /* ------------------------------------------------------------------
    * 发送状态（协议 clientMsgId 语义）
    * ------------------------------------------------------------------
@@ -1329,6 +1343,7 @@ export function AppProvider({ children }: { children: React.ReactNode }): React.
       logout,
       selectRoom,
       createRoom,
+      reloadRooms,
       sendMessage,
       retryPending,
       recallMessage,
@@ -1362,6 +1377,7 @@ export function AppProvider({ children }: { children: React.ReactNode }): React.
       logout,
       selectRoom,
       createRoom,
+      reloadRooms,
       sendMessage,
       retryPending,
       recallMessage,

@@ -277,50 +277,11 @@
 }
 
 /*
- * ---- 手机断点（≤640px）：侧栏抽屉化 ----
+ * ---- 手机断点（≤640px）----
  *
- * 390-430 宽的屏幕塞不下"侧栏 + 聊天区"并排——200px 侧栏就已经吃掉手机
- * 屏幕的一半。这里侧栏从常驻的第一列改成覆盖式抽屉：默认整条移出视口
- * （transform 而不是 display:none，抽屉滑入滑出要有动效），页眉的汉堡钮
- * （RoomView.tsx 的 .room-header-menu-btn）唤出，配一层遮罩，点遮罩或
- * 选中一个群都会关闭（MainLayout.tsx 的 sidebarOpen 状态）。
- *
- * 只在这一个断点内生效：宽屏下 .sidebar-wrap-open 这个 class 完全不出现
- * 在任何选择器里，行为跟侧栏一直可见时一模一样。
+ * 侧栏在这个宽度下不再是"抽屉"：MainLayout.tsx 按 useIsMobile() 分叉，
+ * ≤640px 整个不渲染 .sidebar-wrap / .app-main 这套桌面结构，换成
+ * .mstack 页面栈（列表页 ⟷ 聊天页，push/pop + 右滑手势返回）。
+ * 上一版的抽屉/遮罩/汉堡钮规则已经整段删除——.mstack 相关样式见
+ * styles/mobileShell.css，跟这份桌面专属的外壳样式分开维护。
  */
-@media (max-width: 640px) {
-  .sidebar-wrap {
-    position: fixed;
-    inset: 0 auto 0 0;
-    z-index: var(--z-modal);
-    width: min(86vw, 320px);
-    max-width: 320px;
-    border-right: none;
-    box-shadow: var(--shadow-overlay);
-    transform: translateX(-100%);
-    transition: transform var(--transition-normal);
-    /* 抽屉滑进来的时候不能被键盘/齐刘海吃掉顶部——跟手机安全区对齐 */
-    padding-top: env(safe-area-inset-top);
-    padding-bottom: env(safe-area-inset-bottom);
-  }
-
-  .sidebar-wrap-open {
-    transform: translateX(0);
-  }
-
-  .sidebar-scrim {
-    position: fixed;
-    inset: 0;
-    z-index: calc(var(--z-modal) - 1);
-    background: var(--color-overlay);
-    animation: cm-fade-in var(--dur-normal) var(--ease-out) both;
-  }
-}
-
-/* 宽屏（>640px）下遮罩永远不装配 DOM 意义上的交互面——媒体查询外直接不显示，
-   防止它万一在某个中间态渲染出来时挡住点击。 */
-@media (min-width: 641px) {
-  .sidebar-scrim {
-    display: none;
-  }
-}

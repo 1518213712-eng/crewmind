@@ -12,6 +12,8 @@
 
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { useIsMobile } from '../utils/useIsMobile'
+import '../styles/actionSheet.css'
 
 export interface MenuItem {
   key: string
@@ -124,7 +126,52 @@ export function PortalPanel({
   )
 }
 
-/** 标准的一列菜单项——右键菜单、⋯ 菜单共用的形态。 */
+/**
+ * ≤640px 的呈现形态：底部滑入的 iOS action sheet，不再钉在锚点坐标上——
+ * 长按/⋯ 在手机上本来就没有"鼠标指针位置"这个概念，`anchor` 参数在这个
+ * 分支里就没用上。菜单项数据结构（MenuItem[]）跟桌面分支完全一样，
+ * 只是危险项在这里靠 `.as-item-danger` 而不是 `.tl-row-menu-item-danger`
+ * 上色——两套呈现互不影响。
+ */
+function ActionSheet({
+  items,
+  onClose,
+  ariaLabel = '操作菜单',
+}: {
+  items: MenuItem[]
+  onClose: () => void
+  ariaLabel?: string
+}): React.ReactElement {
+  return createPortal(
+    <div className="as-overlay" onClick={(e) => e.target === e.currentTarget && onClose()}>
+      <div className="as-sheet" role="menu" aria-label={ariaLabel}>
+        <div className="as-group">
+          {items.map((item) => (
+            <button
+              key={item.key}
+              type="button"
+              role="menuitem"
+              className={`as-item${item.danger ? ' as-item-danger' : ''}`}
+              onClick={() => {
+                if (!item.keepOpen) onClose()
+                item.onSelect()
+              }}
+            >
+              <span className="as-item-icon">{item.icon}</span>
+              {item.label}
+            </button>
+          ))}
+        </div>
+        <button type="button" className="as-cancel" onClick={onClose}>
+          取消
+        </button>
+      </div>
+    </div>,
+    document.body,
+  )
+}
+
+/** 标准的一列菜单项——右键菜单、⋯ 菜单共用的形态。≤640px 自动换成底部动作板（见上面的 ActionSheet）。 */
 export function PortalMenu({
   anchor,
   items,
@@ -140,6 +187,7 @@ export function PortalMenu({
   ariaLabel?: string
   className?: string
 }): React.ReactElement {
+  const isMobile = useIsMobile()
   const listRef = useRef<HTMLDivElement>(null)
   const [active, setActive] = useState(0)
 
@@ -171,6 +219,10 @@ export function PortalMenu({
       focusItem(items.length - 1)
     }
     // Esc 由 PortalPanel 的全局监听处理，这里不用重复
+  }
+
+  if (isMobile) {
+    return <ActionSheet items={items} onClose={onClose} ariaLabel={ariaLabel} />
   }
 
   return (

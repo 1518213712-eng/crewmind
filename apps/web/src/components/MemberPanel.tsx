@@ -30,9 +30,15 @@ interface MemberPanelProps {
   onClose: () => void
   /** Called after the current user successfully leaves this room. */
   onSelfLeave: (roomId: string) => void
+  /**
+   * 手机端「群详情」页的每一行（默认模型/群记忆/定时任务/成员管理）都
+   * push 进这同一个面板，只是想直接落在不同页签上——桌面的入口
+   * （RoomList「群设置」）仍然只给 undefined，落在原来的默认页签。
+   */
+  initialTab?: TabKey
 }
 
-type TabKey = 'members' | 'model' | 'memory' | 'schedules'
+export type TabKey = 'members' | 'model' | 'memory' | 'schedules'
 
 const TABS: { key: TabKey; label: string }[] = [
   { key: 'members', label: '成员' },
@@ -41,7 +47,7 @@ const TABS: { key: TabKey; label: string }[] = [
   { key: 'schedules', label: '定时任务' },
 ]
 
-export default function MemberPanel({ roomId, onClose, onSelfLeave }: MemberPanelProps): React.ReactElement {
+export default function MemberPanel({ roomId, onClose, onSelfLeave, initialTab }: MemberPanelProps): React.ReactElement {
   const { state, actions } = useApp()
   const token = state.token
   const currentUserId = state.user?.id ?? null
@@ -51,7 +57,7 @@ export default function MemberPanel({ roomId, onClose, onSelfLeave }: MemberPane
   // list (AppContext has no action wired for membership changes).
   const [room, setRoom] = useState<Room | null>(() => state.rooms.find((r) => r.id === roomId) ?? null)
 
-  const [tab, setTab] = useState<TabKey>('members')
+  const [tab, setTab] = useState<TabKey>(initialTab ?? 'members')
 
   const [users, setUsers] = useState<User[]>([])
   const [usersLoaded, setUsersLoaded] = useState(false)

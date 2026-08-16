@@ -1,0 +1,549 @@
+/*
+ * 手机端（≤640px）页面栈壳 —— 取代上一版的侧栏抽屉模型。
+ *
+ * 整份文件只在 ≤640px 生效（每条规则自己套 @media，不依赖外层媒体查询
+ * 包一整块——跟仓库里其余 *.css 的约定一致，方便单条规则搜索定位）。
+ * 宽屏（>640px）下这里的类名要么不会出现在 DOM 里（MainLayout.tsx /
+ * RoomView.tsx 按 useIsMobile() 分叉渲染），要么就是纯粹没人用。
+ */
+
+/* ==========================================================================
+ * 顶层页面栈：列表页 ⟷ 聊天页
+ * ========================================================================== */
+
+@media (max-width: 640px) {
+  .mstack {
+    position: relative;
+    height: 100%;
+    min-height: 0;
+    overflow: hidden;
+    background: var(--surface-canvas);
+  }
+
+  .mstack-page {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    background: var(--surface-canvas);
+    transition: transform 280ms var(--ease-out);
+    will-change: transform;
+  }
+
+  /* 列表页永远在最底下，聊天页盖在上面——down 用位移，不用 opacity，
+     这样两页都保持挂载（composer 草稿、滚动位置、群详情子页全都不丢）。 */
+  .mstack-page-list {
+    transform: translateX(0);
+    z-index: 1;
+  }
+
+  .mstack-page-room {
+    transform: translateX(100%);
+    z-index: 2;
+    box-shadow: var(--shadow-overlay);
+  }
+
+  .mstack-page-room-active {
+    transform: translateX(0);
+  }
+
+  /* 跟手拖拽时关掉 transition——由 JS 直接写 transform，松手那一下才需要
+     动效把它稳到终点（见 MainLayout.tsx 的 dragging 分支）。 */
+  .mstack-page-dragging {
+    transition: none;
+  }
+}
+
+@media (max-width: 640px) and (prefers-reduced-motion: reduce) {
+  .mstack-page {
+    transition: opacity var(--dur-normal) linear;
+  }
+
+  .mstack-page-room {
+    transform: translateX(100%);
+  }
+
+  .mstack-page-room-active {
+    transform: translateX(0);
+  }
+
+  .mstack-page-list {
+    opacity: 1;
+  }
+
+  .mstack-page-room:not(.mstack-page-room-active) {
+    opacity: 0;
+  }
+
+  .mstack-page-room-active {
+    opacity: 1;
+  }
+}
+
+/* ==========================================================================
+ * 一屏 push 进来的子页（群详情 / 精简管理）—— 跟同事栏/文件面板同一套
+ * "铺满视口 + cm-pop-in" 材质，只是内容换成分组列表。
+ * ========================================================================== */
+
+@media (max-width: 640px) {
+  .mk-page {
+    position: fixed;
+    inset: 0;
+    z-index: var(--z-modal);
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    background: var(--surface-canvas);
+    padding-top: env(safe-area-inset-top);
+    padding-bottom: env(safe-area-inset-bottom);
+    animation: cm-pop-in var(--dur-normal) var(--ease-out) both;
+  }
+
+  .mk-page-header {
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    height: var(--layout-header-height);
+    padding: 0 var(--space-2);
+    border-bottom: 1px solid var(--rule-hairline);
+  }
+
+  .mk-page-back {
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    height: 44px;
+    color: var(--ink-secondary);
+    transition: color var(--transition-fast);
+  }
+
+  .mk-page-back:active {
+    color: var(--ink-primary);
+  }
+
+  .mk-page-title {
+    flex: 1;
+    min-width: 0;
+    text-align: center;
+    font-family: var(--font-sans);
+    font-size: var(--text-subtitle);
+    color: var(--ink-primary);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    /* 标题在返回箭头和右侧动作之间视觉居中：两边留同宽的占位。 */
+    margin: 0 -44px;
+    padding: 0 44px;
+  }
+
+  .mk-page-header-right {
+    flex-shrink: 0;
+    min-width: 44px;
+    display: flex;
+    justify-content: flex-end;
+  }
+
+  .mk-page-body {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    padding: var(--space-5) var(--space-4) var(--space-8);
+  }
+}
+
+/* ==========================================================================
+ * iOS 设置风格分组列表（群详情 / 精简管理共用）
+ * ========================================================================== */
+
+@media (max-width: 640px) {
+  .mk-group {
+    margin-bottom: var(--space-6);
+  }
+
+  .mk-group-label {
+    padding: 0 var(--space-2) var(--space-2);
+    font-family: var(--font-sans);
+    font-size: var(--ui-xs);
+    letter-spacing: var(--ui-tracking-wide);
+    text-transform: uppercase;
+    color: var(--ink-tertiary);
+  }
+
+  .mk-group-card {
+    background: var(--surface-raised);
+    border: 1px solid var(--rule-hairline);
+    border-radius: var(--radius-card);
+    overflow: hidden;
+  }
+
+  .mk-group-footer {
+    margin: 0;
+    padding: var(--space-2) var(--space-2) 0;
+    font-family: var(--font-sans);
+    font-size: var(--ui-sm);
+    line-height: var(--line-height-normal);
+    color: var(--ink-tertiary);
+  }
+
+  .mk-row {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    min-height: 50px;
+    padding: var(--space-3) var(--space-4);
+    border-bottom: 1px solid var(--rule-hairline);
+    font-family: var(--font-sans);
+    font-size: var(--ui-lg);
+    color: var(--ink-primary);
+    text-align: left;
+    transition: background var(--transition-fast);
+  }
+
+  .mk-group-card .mk-row:last-child {
+    border-bottom: none;
+  }
+
+  .mk-row:active {
+    background: var(--surface-sunken);
+  }
+
+  .mk-row-disabled {
+    color: var(--ink-tertiary);
+  }
+
+  .mk-row-disabled:active {
+    background: transparent;
+  }
+
+  .mk-row-danger {
+    color: var(--state-error);
+  }
+
+  .mk-row-icon {
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--ink-tertiary);
+  }
+
+  .mk-row-danger .mk-row-icon {
+    color: var(--state-error);
+  }
+
+  .mk-row-label {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .mk-row-value {
+    flex-shrink: 0;
+    font-size: var(--ui-md);
+    color: var(--ink-tertiary);
+    max-width: 40%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .mk-row-chevron {
+    flex-shrink: 0;
+    display: flex;
+    color: var(--ink-tertiary);
+    opacity: 0.7;
+  }
+
+  .mk-close-btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    height: 44px;
+    color: var(--ink-tertiary);
+  }
+
+  .mk-toast {
+    position: fixed;
+    left: 50%;
+    bottom: calc(env(safe-area-inset-bottom) + var(--space-6));
+    transform: translateX(-50%);
+    z-index: var(--z-toast);
+    background: var(--surface-inverted);
+    color: var(--ink-inverted);
+    border-radius: var(--radius-outline-btn);
+    padding: var(--space-3) var(--space-4);
+    font-family: var(--font-sans);
+    font-size: var(--ui-md);
+    box-shadow: var(--shadow-overlay);
+    max-width: calc(100vw - var(--space-8));
+    text-align: center;
+  }
+
+  /* 危险区确认框：跟 roomArchive.css 的 .ra-modal 同一套材质，独立一份
+     class 避免手机专属组件反过来 import 桌面侧栏才用的样式表。 */
+  .mk-confirm-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: var(--z-modal);
+    background: var(--color-overlay);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: var(--space-6);
+    animation: cm-fade-in var(--dur-normal) var(--ease-out) both;
+  }
+
+  .mk-confirm-card {
+    width: min(24rem, 100%);
+    background: var(--surface-raised);
+    border: 1px solid var(--rule-hairline);
+    border-radius: var(--radius-card);
+    box-shadow: var(--shadow-overlay);
+    padding: var(--space-5);
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    animation: cm-pop-in var(--dur-normal) var(--ease-out) both;
+  }
+
+  .mk-confirm-title {
+    font-family: var(--font-sans);
+    font-size: var(--text-subtitle);
+    color: var(--ink-primary);
+  }
+
+  .mk-confirm-body {
+    margin: 0;
+    font-family: var(--font-sans);
+    font-size: var(--ui-md);
+    line-height: var(--line-height-normal);
+    color: var(--ink-secondary);
+  }
+
+  .mk-confirm-error {
+    color: var(--state-error);
+    font-size: var(--ui-sm);
+  }
+
+  .mk-confirm-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: var(--space-2);
+    margin-top: var(--space-1);
+  }
+
+  .mk-confirm-btn {
+    padding: var(--space-2) var(--space-4);
+    border-radius: var(--radius-outline-btn);
+    font-family: var(--font-sans);
+    font-size: var(--ui-md);
+  }
+
+  .mk-confirm-btn-outline {
+    border: 1px solid var(--rule-hairline);
+    color: var(--ink-secondary);
+  }
+
+  .mk-confirm-btn-solid {
+    background: var(--state-error);
+    color: #fff;
+  }
+
+  .mk-confirm-btn:disabled {
+    opacity: 0.55;
+  }
+}
+
+/* ==========================================================================
+ * 列表页（Crewmind 首页）—— 大标题 / 搜索框 / 文件夹横滑 chips / 下拉刷新
+ * ========================================================================== */
+
+@media (max-width: 640px) {
+  .mk-list-header {
+    flex-shrink: 0;
+    padding: calc(env(safe-area-inset-top) + var(--space-2)) var(--space-4) var(--space-2);
+  }
+
+  .mk-list-title-row {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    min-height: 40px;
+  }
+
+  .mk-list-avatar-btn {
+    flex-shrink: 0;
+    display: flex;
+    border-radius: var(--radius-pill);
+  }
+
+  .mk-list-title {
+    flex: 1;
+    min-width: 0;
+    font-family: var(--font-sans);
+    font-size: var(--text-display);
+    font-weight: var(--font-weight-semibold);
+    color: var(--ink-primary);
+    transition: font-size var(--transition-fast);
+  }
+
+  /* 滚动收缩态：大标题让位给一个居中的小标题，跟 iOS 的 large title
+     collapse 是同一个视觉手势，靠 JS 滚动监听切一个 class（RoomList.tsx）。 */
+  .mk-list-header-collapsed .mk-list-title {
+    font-size: var(--text-subtitle);
+  }
+
+  .mk-list-new-btn {
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 34px;
+    height: 34px;
+    border-radius: var(--radius-pill);
+    background: var(--action-solid);
+    color: var(--ink-inverted);
+  }
+
+  .mk-list-new-btn:active {
+    transform: scale(0.94);
+  }
+
+  .mk-list-search {
+    margin-top: var(--space-3);
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    width: 100%;
+    height: 38px;
+    padding: 0 var(--space-3);
+    border-radius: var(--radius-field);
+    background: var(--surface-sunken);
+    color: var(--ink-tertiary);
+    font-family: var(--font-sans);
+    font-size: var(--ui-lg);
+  }
+
+  .mk-list-search:active {
+    background: var(--surface-sunken);
+    opacity: 0.85;
+  }
+
+  /* ---- 文件夹横滑 chips ---- */
+
+  .mk-chip-row {
+    display: flex;
+    gap: var(--space-2);
+    padding: var(--space-3) var(--space-4);
+    overflow-x: auto;
+    overflow-y: hidden;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+  }
+
+  .mk-chip-row::-webkit-scrollbar {
+    display: none;
+  }
+
+  .mk-chip {
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    height: 30px;
+    padding: 0 var(--space-3);
+    border-radius: var(--radius-pill);
+    border: 1px solid var(--rule-hairline);
+    background: var(--surface-raised);
+    color: var(--ink-secondary);
+    font-family: var(--font-sans);
+    font-size: var(--ui-md);
+    white-space: nowrap;
+  }
+
+  .mk-chip-active {
+    border-color: transparent;
+    background: var(--surface-inverted);
+    color: var(--ink-inverted);
+  }
+
+  .mk-chip-count {
+    color: var(--ink-tertiary);
+    font-size: var(--ui-xs);
+  }
+
+  .mk-chip-active .mk-chip-count {
+    color: var(--ink-inverted);
+    opacity: 0.7;
+  }
+
+  /* ---- 下拉刷新 ---- */
+
+  .mk-list-scroll {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior-y: contain;
+  }
+
+  .mk-pull-indicator {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: 0;
+    overflow: hidden;
+    color: var(--ink-tertiary);
+    transition: height var(--transition-fast);
+  }
+
+  .mk-pull-indicator-visible {
+    height: var(--pull-h, 44px);
+  }
+
+  .mk-pull-spinner {
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    border: 2px solid var(--rule-hairline);
+    border-top-color: var(--ink-secondary);
+    animation: mk-spin 700ms linear infinite;
+  }
+
+  .mk-pull-indicator:not(.mk-pull-spinning) .mk-pull-spinner {
+    animation: none;
+    transform: rotate(calc(var(--pull-progress, 0) * 360deg));
+  }
+}
+
+@keyframes mk-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* ==========================================================================
+ * 长按 = 底部动作板（PortalMenu.tsx 内按断点分叉渲染，见 actionSheet.css）
+ * 这里只放列表页/群详情页会用到、跟动作板无关的其余手机专属细节。
+ * ========================================================================== */
+
+@media (max-width: 640px) {
+  /* 「新建群聊」输入行改从「+」触发，位置挪到列表滚动区顶部，
+     跟桌面那条常驻横幅按钮（.sidebar-new-room-cta）二选一显示。 */
+  .sidebar-new-room-cta {
+    display: none;
+  }
+
+  .mk-new-room-form {
+    padding: 0 var(--space-4) var(--space-3);
+  }
+}

@@ -1,0 +1,109 @@
+/*
+ * 手机断点（≤640px）的长按动作板 —— PortalMenu.tsx 在这个宽度下不再画
+ * 锚点弹出菜单（那是鼠标右键 / ⋯ 按钮的语言），换成从底部滑入的 iOS
+ * action sheet：遮罩 + 一张圆角卡片装菜单项 + 单独一枚大「取消」键。
+ * 菜单项数据结构（MenuItem[]）不变，这里只换呈现。
+ */
+
+.as-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-modal);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  background: var(--color-overlay);
+  padding: var(--space-3);
+  padding-bottom: calc(env(safe-area-inset-bottom) + var(--space-3));
+  animation: cm-fade-in var(--dur-normal) var(--ease-out) both;
+}
+
+.as-sheet {
+  width: 100%;
+  max-width: 480px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  transform: translateY(0);
+  animation: as-slide-up var(--dur-normal) var(--ease-out) both;
+}
+
+@keyframes as-slide-up {
+  from {
+    transform: translateY(16px);
+    opacity: 0;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+
+.as-group {
+  background: var(--surface-raised);
+  border-radius: var(--radius-card);
+  overflow: hidden;
+  box-shadow: var(--shadow-overlay);
+}
+
+.as-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 52px;
+  padding: var(--space-3) var(--space-4);
+  border-bottom: 1px solid var(--rule-hairline);
+  font-family: var(--font-sans);
+  font-size: var(--ui-lg);
+  color: var(--ink-primary);
+  text-align: left;
+  transition: background var(--transition-fast);
+}
+
+.as-group .as-item:last-child {
+  border-bottom: none;
+}
+
+.as-item:active {
+  background: var(--surface-sunken);
+}
+
+.as-item-danger {
+  color: var(--state-error);
+}
+
+.as-item-danger .as-item-icon {
+  color: var(--state-error);
+}
+
+.as-item-icon {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--ink-tertiary);
+}
+
+.as-cancel {
+  width: 100%;
+  min-height: 52px;
+  background: var(--surface-raised);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-overlay);
+  font-family: var(--font-sans);
+  font-size: var(--ui-lg);
+  font-weight: var(--font-weight-semibold);
+  color: var(--ink-primary);
+  transition: background var(--transition-fast);
+}
+
+.as-cancel:active {
+  background: var(--surface-sunken);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .as-sheet {
+    animation: cm-fade-in var(--dur-normal) linear both;
+  }
+}

@@ -26,52 +26,6 @@
   background: transparent;
 }
 
-/*
- * 汉堡钮 / 「同事」入口按钮 —— 只在手机断点（≤640px）出现，见文件末尾
- * 的媒体查询。宽屏下这两枚按钮直接 display:none，不占页眉的版面，
- * JSX 里常驻渲染（RoomView.tsx）也无所谓。
- */
-.room-header-menu-btn {
-  position: relative;
-  display: none;
-  flex-shrink: 0;
-  align-items: center;
-  justify-content: center;
-  width: 32px;
-  height: 32px;
-  border-radius: var(--radius-outline-btn);
-  color: var(--ink-secondary);
-  transition: background var(--transition-fast), color var(--transition-fast);
-}
-
-.room-header-menu-btn:hover {
-  background: var(--surface-sunken);
-  color: var(--ink-primary);
-}
-
-.room-header-menu-btn:active {
-  transform: scale(var(--press-scale));
-}
-
-/* 未读汇总小红点：跟侧栏行内徽章一套配色纪律——有人 @ 你用强调色，
-   纯未读用墨色，都是很小的一个圆点，不重复显示数字（DESIGN.md §1
-   强调色用量纪律：「侧栏『有人 @ 你』徽章」本就是唯一合法场合之一，
-   这里只是把它从行内搬到了汉堡钮的右上角）。 */
-.room-header-menu-dot {
-  position: absolute;
-  top: 2px;
-  right: 2px;
-  width: 8px;
-  height: 8px;
-  border-radius: var(--radius-pill);
-  background: var(--ink-primary);
-  border: 2px solid var(--surface-canvas);
-}
-
-.room-header-menu-dot-mention {
-  background: var(--action-primary);
-}
-
 .room-header-title {
   display: flex;
   align-items: baseline;
@@ -233,36 +187,54 @@
     padding: var(--space-2) var(--space-3);
   }
 
-  /* 汉堡钮登场，侧栏从这里被叫出来（layout.css 的抽屉规则） */
-  .room-header-menu-btn {
-    display: flex;
-  }
-
-  /* 「同事」入口也在这个断点登场，唤出全屏化的同事栏（colleagueRail.css） */
-  .room-header-colleagues-btn {
-    display: flex;
-  }
-
-  /*
-   * 「文件」「同事」的文案在这个宽度让位给图标——页眉这时只剩汉堡钮 +
-   * 房间名 + 两枚动作按钮的空间。按钮的文字是跟图标同级的裸文本节点，
-   * 没有单独套 <span>，直接把父级 font-size 收零最省事：图标是内联 SVG，
-   * 尺寸由 width/height 像素属性决定，不随 font-size 缩放，视觉不受影响。
-   */
-  .room-header-btn {
-    padding: var(--space-2);
-    gap: 0;
-    font-size: 0;
-    min-width: 44px;
-    min-height: 44px;
-  }
-
-  .room-header-menu-btn {
-    width: 44px;
-    height: 44px;
-  }
-
   .room-header-title {
     gap: var(--space-2);
+  }
+}
+
+/*
+ * ---- 手机端页眉（页面栈壳，取代上一版的汉堡钮）----
+ *
+ * RoomView.tsx 在 isMobile 时整块换掉页眉的 JSX（返回箭头 + 可点击的
+ * 标题区，不再有「同事」「文件」这两枚快捷键——它们挪进了群详情页，
+ * 见 mobile/RoomDetailPage.tsx），所以这里也是新建规则而不是复用
+ * 上一条 ≤640px 媒体查询里的旧类名。
+ */
+@media (max-width: 640px) {
+  .room-header-mobile {
+    padding: var(--space-2) var(--space-2);
+    gap: var(--space-1);
+  }
+
+  .room-header-back {
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    height: 44px;
+    color: var(--ink-secondary);
+    transition: color var(--transition-fast);
+  }
+
+  .room-header-back:active {
+    color: var(--ink-primary);
+  }
+
+  /* 整块页眉可点 push 进群详情——重置按钮的默认外观，视觉上还是原来
+     那个「标题 + 元信息」两行块，只是现在整块可点、有按压反馈。 */
+  .room-header-title-btn {
+    flex: 1;
+    min-width: 0;
+    background: none;
+    border: none;
+    padding: var(--space-1) var(--space-2);
+    border-radius: var(--radius-outline-btn);
+    text-align: left;
+    transition: background var(--transition-fast);
+  }
+
+  .room-header-title-btn:active {
+    background: var(--surface-sunken);
   }
 }

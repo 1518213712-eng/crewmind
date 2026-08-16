@@ -1,0 +1,151 @@
+/*
+ * 群详情页（手机端专属）—— 聚合桌面那几块侧挂面板（同事栏 / 文件面板 /
+ * 群设置弹窗的四个页签）成一份 iOS 设置风格的分组列表。每一行 push 进的
+ * 都是已经存在、已经在别的入口验证过的全屏面板（同事栏 / 文件面板在
+ * ≤640px 本来就是全屏浮层，见 colleagueRail.css / filesPanel.css；
+ * 群设置弹窗在 ≤640px 本来就是全屏，见 memberPanel.css），这一页自己
+ * 不重新画任何一块面板的内部，只负责"点哪一行开哪一块"。
+ *
+ * 唯一真正新增的内容是危险区（删除群聊）—— 桌面那份删除确认框在
+ * RoomList.tsx 里，跟它的归档列表 / 本地隐藏状态强耦合，不方便从这里
+ * 直接复用；这里另起一份等价的确认框（同样调 agentApi.deleteRoom，
+ * 同样的文案），删除成功后交给 MainLayout 把这个群从列表隐藏并把
+ * 页面栈退回列表页（见 MainLayout.tsx 的 handleRoomDeletedOnMobile）。
+ */
+
+import React, { useState } from 'react'
+import type { Room } from '@shared/protocol'
+import * as agentApi from '../../agentApi'
+import { useApp } from '../../store/AppContext'
+import type { TabKey } from '../MemberPanel'
+import { IconBook, IconFolder, IconSliders, IconTask, IconTrash, IconUsers } from '../Icons'
+import { MobileGroupedRow, MobileGroupedSection, MobilePage } from './MobileKit'
+
+interface RoomDetailPageProps {
+  room: Room | undefined
+  roomId: string
+  presenceCount: number
+  onBack: () => void
+  onOpenColleagues: () => void
+  onOpenFiles: () => void
+  onOpenMemberTab: (tab: TabKey) => void
+  onDeleted: (roomId: string) => void
+}
+
+export default function RoomDetailPage({
+  room,
+  roomId,
+  presenceCount,
+  onBack,
+  onOpenColleagues,
+  onOpenFiles,
+  onOpenMemberTab,
+  onDeleted,
+}: RoomDetailPageProps): React.ReactElement {
+  const { state } = useApp()
+  const isPersonal = !!room?.isPersonal
+
+  const [confirmOpen, setConfirmOpen] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  async function handleConfirmDelete(): Promise<void> {
+    if (!state.token || busy) return
+    setBusy(true)
+    setError(null)
+    try {
+      await agentApi.deleteRoom(state.token, roomId)
+      setConfirmOpen(false)
+      onDeleted(roomId)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <MobilePage title="群详情" onBack={onBack}>
+      <MobileGroupedSection label="这个群里">
+        <MobileGroupedRow
+          icon={<IconUsers size={17} />}
+          label="同事"
+          value={`${presenceCount} 人在线`}
+          onClick={onOpenColleagues}
+        />
+        <MobileGroupedRow icon={<IconFolder size={17} />} label="共享文件" onClick={onOpenFiles} />
+      </MobileGroupedSection>
+
+      {!isPersonal && (
+        <MobileGroupedSection label="群设置">
+          <MobileGroupedRow
+            icon={<IconSliders size={17} />}
+            label="默认模型"
+            value={room?.model ?? '服务器默认'}
+            onClick={() => onOpenMemberTab('model')}
+          />
+          <MobileGroupedRow icon={<IconBook size={17} />} label="群知识" onClick={() => onOpenMemberTab('memory')}
+          />
+          <MobileGroupedRow icon={<IconTask size={17} />} label="定时任务" onClick={() => onOpenMemberTab('schedules')} />
+          <MobileGroupedRow
+            icon={<IconUsers size={17} />}
+            label="成员管理"
+            value={room ? `${room.memberIds.length} 人` : undefined}
+            onClick={() => onOpenMemberTab('members')}
+          />
+        </MobileGroupedSection>
+      )}
+
+      {!isPersonal && (
+        <MobileGroupedSection label="危险区" footer="删除只是归档：聊天记录、工作区文件都还在服务器上，可以从电脑端的「已归档」里恢复。">
+          <MobileGroupedRow
+            icon={<IconTrash size={17} />}
+            label="删除群聊"
+            danger
+            chevron={false}
+            onClick={() => {
+              setError(null)
+              setConfirmOpen(true)
+            }}
+          />
+        </MobileGroupedSection>
+      )}
+
+      {confirmOpen && (
+        <div
+          className="mk-confirm-overlay"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !busy) setConfirmOpen(false)
+          }}
+        >
+          <div className="mk-confirm-card" role="dialog" aria-modal="true" aria-label="删除群聊确认">
+            <h3 className="mk-confirm-title">删除「{room?.name ?? '这个群'}」？</h3>
+            <p className="mk-confirm-body">
+              这个群会从列表里消失，正在跑的任务会被终止、定时任务会停掉。但什么都不会丢：
+              聊天记录、工作区文件和版本历史都留在服务器上，之后可以在电脑端从「已归档」里一键恢复。
+            </p>
+            {error && <p className="mk-confirm-error">{error}</p>}
+            <div className="mk-confirm-actions">
+              <button
+                type="button"
+                className="mk-confirm-btn mk-confirm-btn-outline"
+                onClick={() => setConfirmOpen(false)}
+                disabled={busy}
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                className="mk-confirm-btn mk-confirm-btn-solid"
+                onClick={() => void handleConfirmDelete()}
+                disabled={busy}
+              >
+                {busy ? '删除中…' : '删除并归档'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </MobilePage>
+  )
+}

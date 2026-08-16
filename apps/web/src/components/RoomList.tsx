@@ -11,11 +11,16 @@ import { PortalMenu, PortalPanel, PortalToast, anchorFromClick, anchorFromRect, 
 import { artProps } from '../avatars'
 import UserAvatar from './UserAvatar'
 import { useResolvedTheme } from '../theme'
+import { useIsMobile } from '../utils/useIsMobile'
 import { formatClock } from '../utils/format'
 import { formatListTime, roomDigestLabel } from '../utils/preview'
 import '../styles/sidebar.css'
 import '../styles/roomArchive.css'
 import '../styles/messageSelect.css'
+import '../styles/mobileShell.css'
+
+/** 下拉刷新判定为"松手就刷新"的位移阈值，跟 iOS 系统列表的手感对齐。 */
+const PULL_REFRESH_THRESHOLD = 64
 
 interface RoomListProps {
   /** Rooms the current user just left — hidden until the next full reload. */
@@ -101,6 +106,64 @@ export default function RoomList({ hiddenRoomIds, onManageMembers, onOpenAccount
 
   function showToast(text: string): void {
     setToast(text)
+  }
+
+  /*
+   * ---- 手机端专属：大标题收缩 / 文件夹横滑 chips / 下拉刷新 ----
+   * 桌面分支完全不读这些状态——按 isMobile 分叉渲染时天然不会订阅它们
+   * 引发的重渲染带来的观感差异，但 hooks 本身不能按条件调用，所以还是
+   * 无条件声明在组件顶层，跟其余 useState 一样。
+   */
+  const isMobile = useIsMobile()
+  const [mobileFilter, setMobileFilter] = useState<string>('__all__')
+  const [titleCollapsed, setTitleCollapsed] = useState(false)
+  const mobileScrollRef = useRef<HTMLDivElement>(null)
+  const [pullY, setPullY] = useState(0)
+  const [refreshing, setRefreshing] = useState(false)
+  const pullStartY = useRef<number | null>(null)
+
+  function handleMobileListScroll(e: React.UIEvent<HTMLDivElement>): void {
+    setTitleCollapsed(e.currentTarget.scrollTop > 24)
+  }
+
+  function handlePullTouchStart(e: React.TouchEvent): void {
+    if (refreshing) return
+    const el = mobileScrollRef.current
+    if (!el || el.scrollTop > 0) {
+      pullStartY.current = null
+      return
+    }
+    pullStartY.current = e.touches[0]?.clientY ?? null
+  }
+
+  function handlePullTouchMove(e: React.TouchEvent): void {
+    if (pullStartY.current === null) return
+    const dy = (e.touches[0]?.clientY ?? pullStartY.current) - pullStartY.current
+    if (dy <= 0) {
+      setPullY(0)
+      return
+    }
+    // 阻尼：手指划的距离打对折，越往下拉越"沉"，跟系统列表手感对齐。
+    setPullY(Math.min(dy * 0.5, PULL_REFRESH_THRESHOLD * 1.4))
+  }
+
+  async function handlePullTouchEnd(): Promise<void> {
+    if (pullStartY.current === null) return
+    pullStartY.current = null
+    if (pullY >= PULL_REFRESH_THRESHOLD) {
+      setRefreshing(true)
+      setPullY(PULL_REFRESH_THRESHOLD)
+      try {
+        await actions.reloadRooms()
+      } catch (err) {
+        showToast(friendlyError(err))
+      } finally {
+        setRefreshing(false)
+        setPullY(0)
+      }
+    } else {
+      setPullY(0)
+    }
   }
 
   useEffect(() => {
@@ -347,6 +410,23 @@ export default function RoomList({ hiddenRoomIds, onManageMembers, onOpenAccount
     }
   }
 
+  /*
+   * 手机端用横滑 chips 取代桌面那套可折叠文件夹小节（见 DESIGN 任务书：
+   * 折叠小节在拇指宽度的屏幕上要展开/收起来回点，chips 是一次点选）。
+   * 复用上面已经按文件夹分好的 roomsByFolder / ungroupedRooms，不重新分组一遍。
+   */
+  const mobileChips = [
+    { key: '__all__', label: '全部', count: visibleRooms.length },
+    ...sortedFolders.map((f) => ({ key: f.id, label: f.name, count: (roomsByFolder.get(f.id) ?? []).length })),
+    { key: '__ungrouped__', label: '未分组', count: ungroupedRooms.length },
+  ]
+  const mobileFilteredRooms =
+    mobileFilter === '__all__'
+      ? visibleRooms
+      : mobileFilter === '__ungrouped__'
+        ? ungroupedRooms
+        : (roomsByFolder.get(mobileFilter) ?? [])
+
   function folderAggregate(rooms: Room[]): { count: number; mention: boolean } {
     let count = 0
     let mention = false
@@ -570,169 +650,264 @@ export default function RoomList({ hiddenRoomIds, onManageMembers, onOpenAccount
 
   return (
     <aside className="sidebar">
-      <div className="sidebar-header">
-        {/* 点头像/名字区打开账号设置 —— 原来侧栏底部工具带的「账号设置」一行
-            并入了这里，同一件事只留一个入口。原生 <button> 自带
-            role="button" 与键盘可达（Enter/Space 触发），不用自己再补。 */}
-        <button type="button" className="sidebar-user" onClick={onOpenAccount} aria-label="打开账号设置">
-          <UserAvatar
-            name={state.user?.name ?? '?'}
-            avatar={state.user?.avatar}
-            className="sidebar-avatar"
-            initialClassName="sidebar-avatar-initial"
-          />
-          <div className="sidebar-user-info">
-            <div className="sidebar-user-name">{state.user?.name ?? '未登录'}</div>
-            <div className={`sidebar-status sidebar-status-${state.wsStatus}`}>
-              <span className="sidebar-status-dot" />
-              {statusLabel[state.wsStatus] ?? state.wsStatus}
-            </div>
-          </div>
-        </button>
-        <button className="sidebar-logout" onClick={actions.logout} title="退出登录">
-          退出
-        </button>
-      </div>
-
-      <div className="sidebar-rooms-header">
-        <span>群聊</span>
-        <button
-          type="button"
-          className="sidebar-folder-add-btn"
-          onClick={(e) => {
-            e.stopPropagation()
-            setNewFolderName('')
-            setNewFolderError(null)
-            setNewFolderPanel({ anchor: anchorFromRect(e.currentTarget.getBoundingClientRect()), forRoomId: null })
-          }}
-          title="新建文件夹"
-          aria-label="新建文件夹"
-        >
-          <IconFolder size={13} />
-          <IconPlus size={10} />
-        </button>
-      </div>
-
-      {/* 快捷搜索：假输入框，不接受输入，点它只是打开现有的 <SearchPanel>——
-          跟全局 ⌘K 是同一个目标，入口从侧栏底部工具带升到这里，不留双份
-          （design/beautifului-ref/SidebarNav.tsx 的 quick search 取样）。 */}
-      <button type="button" className="sidebar-quick-search" onClick={onOpenSearch} aria-label="打开搜索（⌘K）">
-        <IconSearch size={13} className="sidebar-quick-search-icon" />
-        <span className="sidebar-quick-search-placeholder">搜索</span>
-        <kbd className="sidebar-quick-search-kbd">⌘K</kbd>
-      </button>
-
-      {/* 醒目的新建入口：整行宽度、常驻在列表上方，不再是小小的一个 +。
-          档位是墨色实心（--action-solid），不是 Clay —— Clay 只留给发送。
-          点击后展开的输入流程跟之前完全一样，只是换了个更显眼的开关。 */}
-      <button
-        type="button"
-        className="sidebar-new-room-cta"
-        onClick={() => setCreating((v) => !v)}
-        aria-expanded={creating}
-      >
-        <IconPlus size={14} />
-        新建群聊
-      </button>
-
-      {creating && (
-        <form className="sidebar-new-room-form" onSubmit={handleCreate}>
-          <input
-            className="sidebar-new-room-input"
-            placeholder="群聊名称"
-            value={newName}
-            onChange={(e) => setNewName(e.target.value)}
-            autoFocus
-            maxLength={60}
-          />
-          <button className="sidebar-new-room-submit" type="submit" disabled={!newName.trim() || busy}>
-            创建
-          </button>
-        </form>
-      )}
-
-      <div className="sidebar-room-list">
-        {state.roomsLoaded && visibleRooms.length === 0 && (
-          <div className="sidebar-empty">还没有群聊，点上方「新建群聊」创建一个</div>
-        )}
-
-        {sortedFolders.map((folder) => {
-          const folderRooms = roomsByFolder.get(folder.id) ?? []
-          const collapsed = collapsedFolders.has(folder.id)
-          const { count: unreadCount, mention } = folderAggregate(folderRooms)
-          const showAggBadge = collapsed && unreadCount > 0
-          const renaming = renamingFolderId === folder.id
-          return (
-            <div className="sidebar-folder" key={folder.id}>
-              <div
-                className="sidebar-folder-header"
-                onContextMenu={(e) => {
-                  e.preventDefault()
-                  setFolderMenu({ folderId: folder.id, anchor: anchorFromClick(e) })
-                }}
+      {isMobile ? (
+        <>
+          {/*
+            手机端首页：iOS 大标题「Crewmind」（滚动收缩为居中小标题）+
+            头像（左，进设置）+「+」（右，新建群）+ 下方搜索框 + 文件夹
+            横滑 chips，取代桌面那份「身份行 / 群聊小节 / 快捷搜索 / 新建
+            横幅」四段式——桌面分支原样不动，见上面的 :else 分支。
+          */}
+          <div className={`mk-list-header${titleCollapsed ? ' mk-list-header-collapsed' : ''}`}>
+            <div className="mk-list-title-row">
+              <button type="button" className="mk-list-avatar-btn" onClick={onOpenAccount} aria-label="打开设置">
+                <UserAvatar
+                  name={state.user?.name ?? '?'}
+                  avatar={state.user?.avatar}
+                  className="sidebar-avatar"
+                  initialClassName="sidebar-avatar-initial"
+                />
+              </button>
+              <h1 className="mk-list-title">Crewmind</h1>
+              <button
+                type="button"
+                className="mk-list-new-btn"
+                onClick={() => setCreating((v) => !v)}
+                aria-expanded={creating}
+                aria-label="新建群聊"
               >
-                <button
-                  type="button"
-                  className="sidebar-folder-toggle"
-                  onClick={() => toggleFolderCollapsed(folder.id)}
-                  aria-expanded={!collapsed}
-                >
-                  <span className={`sidebar-folder-caret${collapsed ? '' : ' sidebar-folder-caret-open'}`}>
-                    <IconChevronRight size={12} />
-                  </span>
-                  <IconFolder size={13} />
-                  {renaming ? (
-                    <input
-                      className="sidebar-folder-rename-input"
-                      value={renameValue}
-                      autoFocus
-                      disabled={renameBusy}
-                      onClick={(e) => e.stopPropagation()}
-                      onChange={(e) => setRenameValue(e.target.value)}
-                      onBlur={() => void commitRenameFolder(folder)}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter') {
-                          e.preventDefault()
-                          void commitRenameFolder(folder)
-                        } else if (e.key === 'Escape') {
-                          e.preventDefault()
-                          setRenamingFolderId(null)
-                        }
-                      }}
-                      maxLength={24}
-                    />
-                  ) : (
-                    <span className="sidebar-folder-name" title={folder.name}>
-                      {folder.name}
-                    </span>
-                  )}
-                  <span className="sidebar-folder-count">{folderRooms.length}</span>
-                </button>
-                {showAggBadge && (
-                  <span className={`sidebar-room-badge sidebar-folder-badge${mention ? ' sidebar-room-badge-mention' : ''}`}>
-                    {mention ? '@' : unreadCount >= 99 ? '99+' : unreadCount}
-                  </span>
-                )}
-                <button
-                  type="button"
-                  className="sidebar-room-menu-btn sidebar-folder-menu-btn"
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    setFolderMenu({ folderId: folder.id, anchor: anchorFromRect(e.currentTarget.getBoundingClientRect()) })
-                  }}
-                  title="文件夹操作"
-                  aria-label={`${folder.name} 文件夹操作`}
-                >
-                  <IconMore size={14} />
-                </button>
-              </div>
-              {!collapsed && <div className="sidebar-folder-rooms">{folderRooms.map(renderRoomRow)}</div>}
+                <IconPlus size={16} />
+              </button>
             </div>
-          )
-        })}
+            <button type="button" className="mk-list-search" onClick={onOpenSearch} aria-label="打开搜索">
+              <IconSearch size={14} />
+              搜索
+            </button>
+          </div>
 
-        {ungroupedRooms.map(renderRoomRow)}
-      </div>
+          {creating && (
+            <form className="mk-new-room-form sidebar-new-room-form" onSubmit={handleCreate}>
+              <input
+                className="sidebar-new-room-input"
+                placeholder="群聊名称"
+                value={newName}
+                onChange={(e) => setNewName(e.target.value)}
+                autoFocus
+                maxLength={60}
+              />
+              <button className="sidebar-new-room-submit" type="submit" disabled={!newName.trim() || busy}>
+                创建
+              </button>
+            </form>
+          )}
+
+          <div className="mk-chip-row" role="tablist" aria-label="按文件夹筛选">
+            {mobileChips.map((chip) => (
+              <button
+                key={chip.key}
+                type="button"
+                role="tab"
+                aria-selected={mobileFilter === chip.key}
+                className={`mk-chip${mobileFilter === chip.key ? ' mk-chip-active' : ''}`}
+                onClick={() => setMobileFilter(chip.key)}
+              >
+                {chip.label}
+                {chip.count > 0 && <span className="mk-chip-count">{chip.count}</span>}
+              </button>
+            ))}
+          </div>
+
+          <div
+            className="mk-list-scroll"
+            ref={mobileScrollRef}
+            onScroll={handleMobileListScroll}
+            onTouchStart={handlePullTouchStart}
+            onTouchMove={handlePullTouchMove}
+            onTouchEnd={() => void handlePullTouchEnd()}
+          >
+            <div
+              className={`mk-pull-indicator${pullY > 0 ? ' mk-pull-indicator-visible' : ''}${refreshing ? ' mk-pull-spinning' : ''}`}
+              style={{ '--pull-h': `${pullY}px`, '--pull-progress': String(Math.min(pullY / PULL_REFRESH_THRESHOLD, 1)) } as React.CSSProperties}
+            >
+              <span className="mk-pull-spinner" />
+            </div>
+
+            {state.roomsLoaded && mobileFilteredRooms.length === 0 && (
+              <div className="sidebar-empty">
+                {mobileFilter === '__all__' ? '还没有群聊，点右上角「+」创建一个' : '这个筛选下还没有群聊'}
+              </div>
+            )}
+
+            {mobileFilteredRooms.map(renderRoomRow)}
+          </div>
+        </>
+      ) : (
+        <>
+          <div className="sidebar-header">
+            {/* 点头像/名字区打开账号设置 —— 原来侧栏底部工具带的「账号设置」一行
+                并入了这里，同一件事只留一个入口。原生 <button> 自带
+                role="button" 与键盘可达（Enter/Space 触发），不用自己再补。 */}
+            <button type="button" className="sidebar-user" onClick={onOpenAccount} aria-label="打开账号设置">
+              <UserAvatar
+                name={state.user?.name ?? '?'}
+                avatar={state.user?.avatar}
+                className="sidebar-avatar"
+                initialClassName="sidebar-avatar-initial"
+              />
+              <div className="sidebar-user-info">
+                <div className="sidebar-user-name">{state.user?.name ?? '未登录'}</div>
+                <div className={`sidebar-status sidebar-status-${state.wsStatus}`}>
+                  <span className="sidebar-status-dot" />
+                  {statusLabel[state.wsStatus] ?? state.wsStatus}
+                </div>
+              </div>
+            </button>
+            <button className="sidebar-logout" onClick={actions.logout} title="退出登录">
+              退出
+            </button>
+          </div>
+
+          <div className="sidebar-rooms-header">
+            <span>群聊</span>
+            <button
+              type="button"
+              className="sidebar-folder-add-btn"
+              onClick={(e) => {
+                e.stopPropagation()
+                setNewFolderName('')
+                setNewFolderError(null)
+                setNewFolderPanel({ anchor: anchorFromRect(e.currentTarget.getBoundingClientRect()), forRoomId: null })
+              }}
+              title="新建文件夹"
+              aria-label="新建文件夹"
+            >
+              <IconFolder size={13} />
+              <IconPlus size={10} />
+            </button>
+          </div>
+
+          {/* 快捷搜索：假输入框，不接受输入，点它只是打开现有的 <SearchPanel>——
+              跟全局 ⌘K 是同一个目标，入口从侧栏底部工具带升到这里，不留双份
+              （design/beautifului-ref/SidebarNav.tsx 的 quick search 取样）。 */}
+          <button type="button" className="sidebar-quick-search" onClick={onOpenSearch} aria-label="打开搜索（⌘K）">
+            <IconSearch size={13} className="sidebar-quick-search-icon" />
+            <span className="sidebar-quick-search-placeholder">搜索</span>
+            <kbd className="sidebar-quick-search-kbd">⌘K</kbd>
+          </button>
+
+          {/* 醒目的新建入口：整行宽度、常驻在列表上方，不再是小小的一个 +。
+              档位是墨色实心（--action-solid），不是 Clay —— Clay 只留给发送。
+              点击后展开的输入流程跟之前完全一样，只是换了个更显眼的开关。 */}
+          <button
+            type="button"
+            className="sidebar-new-room-cta"
+            onClick={() => setCreating((v) => !v)}
+            aria-expanded={creating}
+          >
+            <IconPlus size={14} />
+            新建群聊
+          </button>
+
+          {creating && (
+            <form className="sidebar-new-room-form" onSubmit={handleCreate}>
+              <input
+                className="sidebar-new-room-input"
+                placeholder="群聊名称"
+                value={newName}
+                onChange={(e) => setNewName(e.target.value)}
+                autoFocus
+                maxLength={60}
+              />
+              <button className="sidebar-new-room-submit" type="submit" disabled={!newName.trim() || busy}>
+                创建
+              </button>
+            </form>
+          )}
+
+          <div className="sidebar-room-list">
+            {state.roomsLoaded && visibleRooms.length === 0 && (
+              <div className="sidebar-empty">还没有群聊，点上方「新建群聊」创建一个</div>
+            )}
+
+            {sortedFolders.map((folder) => {
+              const folderRooms = roomsByFolder.get(folder.id) ?? []
+              const collapsed = collapsedFolders.has(folder.id)
+              const { count: unreadCount, mention } = folderAggregate(folderRooms)
+              const showAggBadge = collapsed && unreadCount > 0
+              const renaming = renamingFolderId === folder.id
+              return (
+                <div className="sidebar-folder" key={folder.id}>
+                  <div
+                    className="sidebar-folder-header"
+                    onContextMenu={(e) => {
+                      e.preventDefault()
+                      setFolderMenu({ folderId: folder.id, anchor: anchorFromClick(e) })
+                    }}
+                  >
+                    <button
+                      type="button"
+                      className="sidebar-folder-toggle"
+                      onClick={() => toggleFolderCollapsed(folder.id)}
+                      aria-expanded={!collapsed}
+                    >
+                      <span className={`sidebar-folder-caret${collapsed ? '' : ' sidebar-folder-caret-open'}`}>
+                        <IconChevronRight size={12} />
+                      </span>
+                      <IconFolder size={13} />
+                      {renaming ? (
+                        <input
+                          className="sidebar-folder-rename-input"
+                          value={renameValue}
+                          autoFocus
+                          disabled={renameBusy}
+                          onClick={(e) => e.stopPropagation()}
+                          onChange={(e) => setRenameValue(e.target.value)}
+                          onBlur={() => void commitRenameFolder(folder)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault()
+                              void commitRenameFolder(folder)
+                            } else if (e.key === 'Escape') {
+                              e.preventDefault()
+                              setRenamingFolderId(null)
+                            }
+                          }}
+                          maxLength={24}
+                        />
+                      ) : (
+                        <span className="sidebar-folder-name" title={folder.name}>
+                          {folder.name}
+                        </span>
+                      )}
+                      <span className="sidebar-folder-count">{folderRooms.length}</span>
+                    </button>
+                    {showAggBadge && (
+                      <span className={`sidebar-room-badge sidebar-folder-badge${mention ? ' sidebar-room-badge-mention' : ''}`}>
+                        {mention ? '@' : unreadCount >= 99 ? '99+' : unreadCount}
+                      </span>
+                    )}
+                    <button
+                      type="button"
+                      className="sidebar-room-menu-btn sidebar-folder-menu-btn"
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        setFolderMenu({ folderId: folder.id, anchor: anchorFromRect(e.currentTarget.getBoundingClientRect()) })
+                      }}
+                      title="文件夹操作"
+                      aria-label={`${folder.name} 文件夹操作`}
+                    >
+                      <IconMore size={14} />
+                    </button>
+                  </div>
+                  {!collapsed && <div className="sidebar-folder-rooms">{folderRooms.map(renderRoomRow)}</div>}
+                </div>
+              )
+            })}
+
+            {ungroupedRooms.map(renderRoomRow)}
+          </div>
+        </>
+      )}
 
       {/* ---- 已归档：删除是可撤销的，所以撤销的入口必须常驻 ---- */}
       <div className="ra-section">

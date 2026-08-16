@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import { AGENT_SENDER_NAME } from '@shared/protocol'
 import { useApp } from '../store/AppContext'
 import ConflictDialog from './ConflictDialog'
@@ -8,7 +8,7 @@ import ErrorBanner from './ErrorBanner'
 import AnnouncementBanner from './AnnouncementBanner'
 import UpdatePrompt from './UpdatePrompt'
 import UsageDashboard from './UsageDashboard'
-import MemberPanel from './MemberPanel'
+import MemberPanel, { type TabKey } from './MemberPanel'
 import AccountPanel from './AccountPanel'
 import AdminSudoGate, { hasRecentAdminSudo } from './AdminSudoGate'
 import SearchPanel from './SearchPanel'
@@ -19,11 +19,14 @@ import { artProps, artUrl, motionPosterKey, motionUrl } from '../avatars'
 import AmbientVideo from './AmbientMedia'
 import { cycleThemePref, themeLabel, useThemePref } from '../theme'
 import { useResolvedTheme } from '../theme'
+import { useIsMobile } from '../utils/useIsMobile'
+import { useSwipeBack } from './mobile/MobileKit'
 import '../styles/layout.css'
 import '../styles/searchPanel.css'
+import '../styles/mobileShell.css'
 
 /**
- * 侧栏深色带上的主题快捷钮（v4）。
+ * 侧栏深色带上的主题快捷钮（v4，桌面专属）。
  *
  * 点一下**循环**三档 浅色 → 深色 → 跟随系统，而不是开一个菜单：
  * 这是"现在就想换一下"的场景，多一次点击就不叫快捷了。
@@ -49,15 +52,25 @@ function ThemeQuickToggle(): React.ReactElement {
 export default function MainLayout(): React.ReactElement {
   const { state } = useApp()
   const theme = useResolvedTheme()
+  const isMobile = useIsMobile()
   const [usageOpen, setUsageOpen] = useState(false)
   const [accountOpen, setAccountOpen] = useState(false)
   const [searchOpen, setSearchOpen] = useState(false)
   const [memberPanelRoomId, setMemberPanelRoomId] = useState<string | null>(null)
+  const [memberPanelTab, setMemberPanelTab] = useState<TabKey | undefined>(undefined)
   const [sudoGateOpen, setSudoGateOpen] = useState(false)
+
+  function openMemberSettings(roomId: string, tab?: TabKey): void {
+    setMemberPanelTab(tab)
+    setMemberPanelRoomId(roomId)
+  }
 
   // Admin sudo gate (protocol.ts "admin sudo gate"): a fresh password check
   // stands between this button and #/admin, unless this tab already passed
-  // it in the last 15 minutes.
+  // it in the last 15 minutes. Shared by the desktop sidebar button and the
+  // mobile settings page's "管理后台" row (AccountPanel.tsx) — both land on
+  // the same #/admin route; AdminConsole.tsx itself picks the mobile-lite
+  // shell vs the full desktop console based on viewport width.
   function handleAdminClick(): void {
     if (hasRecentAdminSudo()) {
       goToAdmin()
@@ -78,21 +91,6 @@ export default function MainLayout(): React.ReactElement {
     document.addEventListener('keydown', onKeyDown)
     return () => document.removeEventListener('keydown', onKeyDown)
   }, [])
-
-  /*
-   * 手机断点（≤640px）侧栏抽屉化：宽屏下这个状态完全不影响视觉
-   * （.sidebar-wrap 只在窄断点内才会响应 -open 这个 class），所以不需要
-   * 额外判断"是不是手机"——CSS 媒体查询自己会决定要不要生效。
-   *
-   * 默认态跟着"有没有选中的群"走：没有群可看（空态）就没道理把唯一能
-   * 交互的东西（群列表）藏起来；选中一个群之后随之收起，这样从别处
-   * 刷新进来、或者点了归档区的「恢复」直接跳进一个群，抽屉不会挡着聊天。
-   * 汉堡钮点开之后，选中新群聊时这条 effect 会再收一次——就是"点群即关"。
-   */
-  const [sidebarOpen, setSidebarOpen] = useState(!state.currentRoomId)
-  useEffect(() => {
-    setSidebarOpen(!state.currentRoomId)
-  }, [state.currentRoomId])
 
   /*
    * 手机键盘遮挡兜底：iOS/部分 Android 浏览器打开系统键盘时只收窄
@@ -116,13 +114,14 @@ export default function MainLayout(): React.ReactElement {
     }
   }, [])
 
-  // Rooms the current user just left. AppContext has no dispatch action for
-  // membership changes, so this component tracks locally which rooms should
-  // no longer be shown — that's enough to hide them from the sidebar and to
-  // fall back to the empty state if the one you left was the open room.
+  // Rooms the current user just left, or just deleted from the mobile
+  // detail page's danger zone. AppContext has no dispatch action for
+  // membership/lifecycle changes, so this component tracks locally which
+  // rooms should no longer be shown — that's enough to hide them from the
+  // sidebar and to fall back to the empty state if the one you left was open.
   const [hiddenRoomIds, setHiddenRoomIds] = useState<Set<string>>(new Set())
 
-  function handleSelfLeave(roomId: string): void {
+  function hideRoomLocally(roomId: string): void {
     setHiddenRoomIds((prev) => {
       const next = new Set(prev)
       next.add(roomId)
@@ -130,26 +129,43 @@ export default function MainLayout(): React.ReactElement {
     })
   }
 
+  function handleSelfLeave(roomId: string): void {
+    hideRoomLocally(roomId)
+  }
+
   const currentRoomHidden = !!state.currentRoomId && hiddenRoomIds.has(state.currentRoomId)
   const showRoom = !!state.currentRoomId && !currentRoomHidden
 
   /*
-   * 手机汉堡钮上的未读小红点：跟 RoomList.tsx 的 folderAggregate 同一套算法
-   * （排除当前正开着的群——那个你已经在看），只是把范围从"一个文件夹"
-   * 扩到"整份列表"，因为抽屉收起来的时候整份列表都看不见。
+   * 手机端页面栈：列表页 ⟷ 聊天页，取代上一版的侧栏抽屉（layout.css 里
+   * 那套 .sidebar-wrap-open/.sidebar-scrim 已经整段删除，见该文件顶部
+   * 注释）。`mobileScreen` 只是"现在看哪一屏"，跟"选中了哪个群"
+   * （state.currentRoomId）分开：从聊天页返回列表不会清空选中的群，
+   * 再点回同一行是"回到刚才那屏"而不是重新加载一次。
    */
-  const sidebarBadge = useMemo(() => {
-    let count = 0
-    let mention = false
-    for (const room of state.rooms) {
-      if (room.id === state.currentRoomId || hiddenRoomIds.has(room.id)) continue
-      const meta = state.roomMeta[room.id]
-      if (!meta) continue
-      count += meta.unreadCount ?? 0
-      if (meta.unreadMention) mention = true
-    }
-    return { show: count > 0, mention }
-  }, [state.rooms, state.roomMeta, state.currentRoomId, hiddenRoomIds])
+  const [mobileScreen, setMobileScreen] = useState<'list' | 'room'>(() => (state.currentRoomId ? 'room' : 'list'))
+
+  useEffect(() => {
+    if (state.currentRoomId) setMobileScreen('room')
+  }, [state.currentRoomId])
+
+  useEffect(() => {
+    if (!showRoom) setMobileScreen('list')
+  }, [showRoom])
+
+  function handleRoomDeletedOnMobile(roomId: string): void {
+    hideRoomLocally(roomId)
+    setMobileScreen('list')
+  }
+
+  /*
+   * 右滑返回列表：手势跟手的 dragX 直接写在「聊天页」这个滑动容器的
+   * transform 上——它是唯一真正移动的那一层，列表页永远钉在 translateX(0)，
+   * 拖出来的空当天然露出列表页。触摸从群详情 / 同事栏 / 文件面板这类
+   * 全屏子浮层上开始时不触发（这些浮层是 RoomView 的后代节点，但事件
+   * 冒泡得上来，靠 closest() 认出来直接放行不拦截）。
+   */
+  const swipe = useSwipeBack(isMobile && mobileScreen === 'room', () => setMobileScreen('list'))
 
   return (
     <div className="app-frame">
@@ -159,106 +175,136 @@ export default function MainLayout(): React.ReactElement {
           .app-frame 注释：横幅把外壳往下顶，不遮内容。 */}
       <UpdatePrompt />
       <AnnouncementBanner />
-      <div className="app-shell">
       {/* Mounted above the room so a conflict raised in one room survives
           switching to another — RoomView remounts per room, which would reset
           the dialog's paused countdown and let the prompt time out unseen. */}
       <ConflictDialog />
-      {/*
-        手机断点（≤640px）的抽屉遮罩：宽屏下这个 class 靠媒体查询直接
-        display:none，不占版面、不吃点击。点它 = 点空白处关抽屉，
-        跟"点群即关"是同一件事的两个入口。
-      */}
-      {sidebarOpen && <div className="sidebar-scrim" onClick={() => setSidebarOpen(false)} />}
-      <div className={`sidebar-wrap${sidebarOpen ? ' sidebar-wrap-open' : ''}`}>
-        <div className="sidebar-wrap-rooms">
-          <RoomList
-            hiddenRoomIds={hiddenRoomIds}
-            onManageMembers={(roomId) => setMemberPanelRoomId(roomId)}
-            onOpenAccount={() => setAccountOpen(true)}
-            onOpenSearch={() => setSearchOpen(true)}
-          />
-        </div>
-        {/* 深色反转带：聊天侧唯一一处 #141413 面，把侧栏收口，
-            也把"工具"和"对话"在视觉上分成两个世界。
-            这里只放跟本人有关的东西 —— 用量；账号设置的入口移到了
-            侧栏顶部自己的头像/名字区（点它就开），服务器配置全部
-            收进「管理后台」那一个入口，非管理员根本看不到它。
-            「搜索」这一行已经搬到列表上方的快捷搜索框（RoomList.tsx），
-            入口只留一处，不再和这里重复。 */}
-        <nav className="sidebar-tools">
-          <button className="sidebar-tool-btn" onClick={() => setUsageOpen(true)}>
-            <IconGauge size={15} />
-            用量
-          </button>
-          <ThemeQuickToggle />
-          {state.isAdmin && (
-            <button className="sidebar-tool-btn sidebar-tool-btn-admin" onClick={handleAdminClick}>
-              <IconAdmin size={15} />
-              管理后台
-            </button>
-          )}
-        </nav>
-      </div>
-      <main className="app-main">
-        {showRoom ? (
-          <RoomView
-            key={state.currentRoomId!}
-            roomId={state.currentRoomId!}
-            onOpenSidebar={() => setSidebarOpen(true)}
-            sidebarBadge={sidebarBadge}
-          />
-        ) : (
-          <div className="app-empty">
-            {/*
-              空态是这个界面停留时间最长的一屏（还没选群的时候），
-              所以它值得一段会呼吸的画面：中央一团缓慢旋涌的紫色光核
-              （深）/ 极淡的紫色光晕缓慢呼吸漂移（浅），9.25s 无缝循环，
-              MOTION.workspaceAmbient（MANIFEST 第六轮）。框固定 16:9，
-              用 object-fit: cover 裁 —— 氛围镜头怎么裁都成立，版面纹丝不动。
-              poster / reduced-motion 替身复用原来那张 empty-room 插画
-              （跟 join 页 login 条目复用 heroLogin 同一约定）。见
-              AmbientMedia.tsx 的四条视频规则；motionUrl 缺文件时整段回落
-              成原来的静态插画，不留半个视频容器。
-            */}
-            <figure className="app-empty-figure">
-              <div className="app-empty-plate">
-                {(() => {
-                  const workspaceVideoSrc = motionUrl('workspaceAmbient', theme)
-                  return workspaceVideoSrc ? (
-                    <AmbientVideo
-                      className="app-empty-media"
-                      src={workspaceVideoSrc}
-                      poster={artUrl(motionPosterKey('workspaceAmbient'), theme)}
-                    />
-                  ) : (
-                    <img {...artProps('emptyRoom', theme, 'app-empty-media')} alt="" draggable={false} />
-                  )
-                })()}
-              </div>
-            </figure>
-            {/* 装饰花纹：这一屏唯一的一处点缀，在图版与标题之间当分隔 */}
-            {currentRoomHidden ? (
-              <>
-                <h2 className="app-empty-title">你已退出该群聊</h2>
-                <p className="app-empty-subtitle">在左侧选择其他群聊，或新建一个继续协作。</p>
-              </>
-            ) : (
-              <>
-                <h2 className="app-empty-title">选择一个群聊</h2>
-                <p className="app-empty-subtitle">
-                  每个项目一个群。在群里 <code>@{AGENT_SENDER_NAME}</code> 就能指挥服务器上的 agent 干活，
-                  产出的文件留在这个群的工作区里。
-                </p>
-              </>
-            )}
+
+      {isMobile ? (
+        <div className="mstack">
+          <div className="mstack-page mstack-page-list">
+            <RoomList
+              hiddenRoomIds={hiddenRoomIds}
+              onManageMembers={(roomId) => openMemberSettings(roomId)}
+              onOpenAccount={() => setAccountOpen(true)}
+              onOpenSearch={() => setSearchOpen(true)}
+            />
           </div>
-        )}
-      </main>
+          {showRoom && (
+            <div
+              className={`mstack-page mstack-page-room${mobileScreen === 'room' ? ' mstack-page-room-active' : ''}${swipe.dragging ? ' mstack-page-dragging' : ''}`}
+              style={swipe.dragging ? { transform: `translateX(${swipe.dragX}px)` } : undefined}
+              onTouchStart={(e) => {
+                const target = e.target as HTMLElement
+                // 这几个 class 都是 RoomView 内部会全屏铺开的子浮层——
+                // 触摸从它们身上开始时，这次手势不属于"返回列表"。
+                if (target.closest('.mk-page, .files-panel, .cr-rail:not(.cr-rail-collapsed)')) return
+                swipe.handlers.onTouchStart(e)
+              }}
+              onTouchMove={swipe.handlers.onTouchMove}
+              onTouchEnd={swipe.handlers.onTouchEnd}
+            >
+              <RoomView
+                key={state.currentRoomId!}
+                roomId={state.currentRoomId!}
+                onBack={() => setMobileScreen('list')}
+                onOpenMemberSettings={openMemberSettings}
+                onRoomDeleted={handleRoomDeletedOnMobile}
+              />
+            </div>
+          )}
+        </div>
+      ) : (
+        <div className="app-shell">
+          <div className="sidebar-wrap">
+            <div className="sidebar-wrap-rooms">
+              <RoomList
+                hiddenRoomIds={hiddenRoomIds}
+                onManageMembers={(roomId) => openMemberSettings(roomId)}
+                onOpenAccount={() => setAccountOpen(true)}
+                onOpenSearch={() => setSearchOpen(true)}
+              />
+            </div>
+            {/* 深色反转带：聊天侧唯一一处 #141413 面，把侧栏收口，
+                也把"工具"和"对话"在视觉上分成两个世界。
+                这里只放跟本人有关的东西 —— 用量；账号设置的入口移到了
+                侧栏顶部自己的头像/名字区（点它就开），服务器配置全部
+                收进「管理后台」那一个入口，非管理员根本看不到它。
+                「搜索」这一行已经搬到列表上方的快捷搜索框（RoomList.tsx），
+                入口只留一处，不再和这里重复。 */}
+            <nav className="sidebar-tools">
+              <button className="sidebar-tool-btn" onClick={() => setUsageOpen(true)}>
+                <IconGauge size={15} />
+                用量
+              </button>
+              <ThemeQuickToggle />
+              {state.isAdmin && (
+                <button className="sidebar-tool-btn sidebar-tool-btn-admin" onClick={handleAdminClick}>
+                  <IconAdmin size={15} />
+                  管理后台
+                </button>
+              )}
+            </nav>
+          </div>
+          <main className="app-main">
+            {showRoom ? (
+              <RoomView key={state.currentRoomId!} roomId={state.currentRoomId!} />
+            ) : (
+              <div className="app-empty">
+                {/*
+                  空态是这个界面停留时间最长的一屏（还没选群的时候），
+                  所以它值得一段会呼吸的画面：中央一团缓慢旋涌的紫色光核
+                  （深）/ 极淡的紫色光晕缓慢呼吸漂移（浅），9.25s 无缝循环，
+                  MOTION.workspaceAmbient（MANIFEST 第六轮）。框固定 16:9，
+                  用 object-fit: cover 裁 —— 氛围镜头怎么裁都成立，版面纹丝不动。
+                  poster / reduced-motion 替身复用原来那张 empty-room 插画
+                  （跟 join 页 login 条目复用 heroLogin 同一约定）。见
+                  AmbientMedia.tsx 的四条视频规则；motionUrl 缺文件时整段回落
+                  成原来的静态插画，不留半个视频容器。
+                */}
+                <figure className="app-empty-figure">
+                  <div className="app-empty-plate">
+                    {(() => {
+                      const workspaceVideoSrc = motionUrl('workspaceAmbient', theme)
+                      return workspaceVideoSrc ? (
+                        <AmbientVideo
+                          className="app-empty-media"
+                          src={workspaceVideoSrc}
+                          poster={artUrl(motionPosterKey('workspaceAmbient'), theme)}
+                        />
+                      ) : (
+                        <img {...artProps('emptyRoom', theme, 'app-empty-media')} alt="" draggable={false} />
+                      )
+                    })()}
+                  </div>
+                </figure>
+                {/* 装饰花纹：这一屏唯一的一处点缀，在图版与标题之间当分隔 */}
+                {currentRoomHidden ? (
+                  <>
+                    <h2 className="app-empty-title">你已退出该群聊</h2>
+                    <p className="app-empty-subtitle">在左侧选择其他群聊，或新建一个继续协作。</p>
+                  </>
+                ) : (
+                  <>
+                    <h2 className="app-empty-title">选择一个群聊</h2>
+                    <p className="app-empty-subtitle">
+                      每个项目一个群。在群里 <code>@{AGENT_SENDER_NAME}</code> 就能指挥服务器上的 agent 干活，
+                      产出的文件留在这个群的工作区里。
+                    </p>
+                  </>
+                )}
+              </div>
+            )}
+          </main>
+        </div>
+      )}
+
       <ErrorBanner />
       {searchOpen && <SearchPanel onClose={() => setSearchOpen(false)} />}
       {usageOpen && <UsageDashboard onClose={() => setUsageOpen(false)} />}
-      {accountOpen && <AccountPanel onClose={() => setAccountOpen(false)} />}
+      {accountOpen && (
+        <AccountPanel onClose={() => setAccountOpen(false)} onOpenUsage={() => setUsageOpen(true)} onOpenAdmin={handleAdminClick} />
+      )}
       {sudoGateOpen && (
         <AdminSudoGate
           onClose={() => setSudoGateOpen(false)}
@@ -271,11 +317,14 @@ export default function MainLayout(): React.ReactElement {
       {memberPanelRoomId && (
         <MemberPanel
           roomId={memberPanelRoomId}
-          onClose={() => setMemberPanelRoomId(null)}
+          initialTab={memberPanelTab}
+          onClose={() => {
+            setMemberPanelRoomId(null)
+            setMemberPanelTab(undefined)
+          }}
           onSelfLeave={handleSelfLeave}
         />
       )}
-      </div>
     </div>
   )
 }

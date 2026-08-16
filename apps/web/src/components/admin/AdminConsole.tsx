@@ -28,8 +28,10 @@ import AdminPrinciplesPage from './AdminPrinciplesPage'
 import AdminHabitsPage from './AdminHabitsPage'
 import AdminMembersPage from './AdminMembersPage'
 import AdminBackupPage from './AdminBackupPage'
+import AdminLiteShell from './AdminLiteShell'
 import { artProps } from '../../avatars'
 import { useResolvedTheme } from '../../theme'
+import { useIsMobile } from '../../utils/useIsMobile'
 import '../../styles/admin.css'
 import '../../styles/adminPages.css'
 
@@ -138,6 +140,7 @@ function NoPermission(): React.ReactElement {
 
 export default function AdminConsole(): React.ReactElement {
   const { state, actions } = useApp()
+  const isMobile = useIsMobile()
   const hash = useHash()
   const section = sectionFromHash(hash)
 
@@ -161,6 +164,17 @@ export default function AdminConsole(): React.ReactElement {
         <NoPermission />
       </div>
     )
+  }
+
+  /*
+   * 精简管理（手机端）：八分区侧栏 + 表格/表单在 390-430 宽的屏幕上要么
+   * 排不下、要么改错代价太高（供应商密钥、预算上限）。≤640px 整个换成
+   * AdminLiteShell——只列三件常用事，其余分区提示「请在电脑端操作」，
+   * 见该文件顶部注释。不复用桌面这份 hash 路由的 section 状态：手机端
+   * 是它自己的一份内部页面栈，不需要跟 URL 同步。
+   */
+  if (isMobile) {
+    return <AdminLiteShell adminName={state.user?.name ?? '管理员'} />
   }
 
   return (

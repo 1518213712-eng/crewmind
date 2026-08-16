@@ -10,13 +10,18 @@ import ColleagueRail from './ColleagueRail'
 import TaskProcessPanel, { OPEN_TASK_PROCESS_EVENT } from './TaskProcessPanel'
 import ForwardPicker from './ForwardPicker'
 import type { TimelineSelection } from './Timeline'
-import { IconClose, IconFolder, IconForward, IconMenu, IconUsers } from './Icons'
+import { IconClose, IconFolder, IconForward, IconUsers } from './Icons'
 import { avatarUrlForId, butlerAvatarUrl } from '../avatars'
 import { AGENT_SENDER_NAME } from '@shared/protocol'
 import { useResolvedTheme } from '../theme'
+import { useIsMobile } from '../utils/useIsMobile'
+import type { TabKey } from './MemberPanel'
+import RoomDetailPage from './mobile/RoomDetailPage'
+import { MobileBackIcon } from './mobile/MobileKit'
 import '../styles/room.css'
 import '../styles/modelPicker.css'
 import '../styles/messageSelect.css'
+import '../styles/mobileShell.css'
 
 /*
  * 同事栏折叠是纯粹的窗口偏好，不属于任何一个房间 —— 换群不该把它抖回去，
@@ -57,15 +62,18 @@ function readIsNarrowViewport(): boolean {
 
 interface RoomViewProps {
   roomId: string
-  /** 手机断点（≤640px）页眉左侧的汉堡钮唤出侧栏抽屉——宽屏下按钮本身被 CSS 隐藏，这个 prop 白拿着也无害。 */
-  onOpenSidebar?: () => void
-  /** 抽屉收起时，其他群聊未读汇总——挂在汉堡钮右上角的小红点。 */
-  sidebarBadge?: { show: boolean; mention: boolean }
+  /** 手机端页面栈专属：页眉返回箭头 + 整页右滑手势共用同一个回调，返回到列表页。宽屏下不传。 */
+  onBack?: () => void
+  /** 手机端专属：群详情页「默认模型/群知识/定时任务/成员管理」任一行 push 进 MemberPanel——面板本身由 MainLayout 挂载，这里只负责把 (roomId, tab) 递上去。 */
+  onOpenMemberSettings?: (roomId: string, tab: TabKey) => void
+  /** 手机端专属：群详情页「危险区」删除成功后，交给 MainLayout 把这个群从列表隐藏、把页面栈退回列表页。 */
+  onRoomDeleted?: (roomId: string) => void
 }
 
-export default function RoomView({ roomId, onOpenSidebar, sidebarBadge }: RoomViewProps): React.ReactElement {
+export default function RoomView({ roomId, onBack, onOpenMemberSettings, onRoomDeleted }: RoomViewProps): React.ReactElement {
   const { state } = useApp()
   const theme = useResolvedTheme()
+  const isMobile = useIsMobile()
   const roomData = useRoomData(roomId)
   const roomTasks = useRoomTasks(roomId)
   const knownRoom = state.rooms.find((r) => r.id === roomId)
@@ -99,6 +107,8 @@ export default function RoomView({ roomId, onOpenSidebar, sidebarBadge }: RoomVi
   const [railCollapsed, setRailCollapsed] = useState(readRailCollapsed)
   const [railNarrowExpanded, setRailNarrowExpanded] = useState(readRailNarrowExpanded)
   const [isNarrow, setIsNarrow] = useState(readIsNarrowViewport)
+  /** 手机端专属：页眉整体点一下 push 进的「群详情」聚合页。 */
+  const [detailOpen, setDetailOpen] = useState(false)
 
   useEffect(() => {
     if (typeof window === 'undefined' || !window.matchMedia) return
@@ -135,6 +145,24 @@ export default function RoomView({ roomId, onOpenSidebar, sidebarBadge }: RoomVi
       }
       return next
     })
+  }, [isNarrow])
+
+  /**
+   * 手机端「群详情」页的「同事」行要的是**明确展开**，不是 toggleRail 那种
+   * 二选一切换——从群详情 push 过来的人从来不是已经开着同事栏又想收起它。
+   */
+  const openColleagues = useCallback(() => {
+    setDetailOpen(false)
+    if (isNarrow) {
+      setRailNarrowExpanded(true)
+      try {
+        localStorage.setItem(RAIL_NARROW_EXPANDED_KEY, '1')
+      } catch {
+        // 同上，存不下就只在这次会话生效
+      }
+    } else {
+      setRailCollapsed(false)
+    }
   }, [isNarrow])
 
   /* ------------------------------------------------------------------
@@ -219,6 +247,7 @@ export default function RoomView({ roomId, onOpenSidebar, sidebarBadge }: RoomVi
     setSelectedIds(new Set())
     setPickerOpen(false)
     setForwardError(null)
+    setDetailOpen(false)
   }, [roomId])
 
   /*
@@ -279,69 +308,89 @@ export default function RoomView({ roomId, onOpenSidebar, sidebarBadge }: RoomVi
 
   return (
     <div className="room-view">
-      <header className="room-header">
-        {/*
-          手机断点专属：桌面 / 平板宽度下 CSS 直接把它 display:none。
-          有它在，侧栏在 ≤640px 才有第二个入口能被叫出来——第一个入口
-          （同事栏 60px 收起态的一列头像）在这个宽度下自己也已经全屏化，
-          抽屉不会跟它抢位置。
-        */}
-        <button
-          type="button"
-          className="room-header-menu-btn"
-          onClick={onOpenSidebar}
-          aria-label="打开群聊列表"
-          title="群聊列表"
-        >
-          <IconMenu size={17} />
-          {sidebarBadge?.show && (
-            <span className={`room-header-menu-dot${sidebarBadge.mention ? ' room-header-menu-dot-mention' : ''}`} aria-hidden />
-          )}
-        </button>
-        <div className="room-header-title">
-          <h2 className="room-header-name">{room?.name ?? '群聊'}</h2>
-          <span className="room-header-meta">
-            <span>{roomData.presence.length} 人在线</span>
-            {running.length > 0 && (
-              <>
-                <span className="room-header-dot" />
-                <span className="room-header-running">{running.length} 个运行中</span>
-              </>
-            )}
-            {queuedCount > 0 && (
-              <>
-                <span className="room-header-dot" />
-                <span>{queuedCount} 个排队</span>
-              </>
-            )}
-          </span>
-        </div>
-        <div className="room-header-actions">
-          {/*
-            手机断点专属入口：≤640px 同事栏整条从行内退场（改成汉堡钮/
-            这枚按钮唤出的全屏浮层，见 colleagueRail.css），原来挂在栏
-            头上的展开/收起按钮（.cr-toggle）连带那 60px 的收起态一起
-            消失了，所以这里补一个够得着的入口。宽屏下 CSS 直接隐藏它——
-            栏本身常驻可见，不需要这枚按钮。
-          */}
-          <button
-            type="button"
-            className={`room-header-btn room-header-colleagues-btn${!effectiveRailCollapsed ? ' room-header-btn-active' : ''}`}
-            onClick={toggleRail}
-            aria-expanded={!effectiveRailCollapsed}
-          >
-            <IconUsers size={15} />
-            同事
+      {isMobile ? (
+        /*
+         * 手机端页眉：返回 + 群名 + 在线数，整块可点 push 进「群详情」
+         * （RoomDetailPage.tsx 聚合了桌面这里原来挂着的「同事」「文件」
+         * 快捷键，以及群设置弹窗的四个页签）。不再有汉堡钮——上一版的
+         * 侧栏抽屉已经被 MainLayout.tsx 的页面栈取代，返回列表页眉的
+         * 左上角箭头 + 整页右滑手势就够了。
+         */
+        <header className="room-header room-header-mobile">
+          <button type="button" className="room-header-back" onClick={onBack} aria-label="返回群聊列表">
+            <MobileBackIcon size={20} />
           </button>
-          <button
-            className={`room-header-btn${filesOpen ? ' room-header-btn-active' : ''}`}
-            onClick={() => setFilesOpen((v) => !v)}
-          >
-            <IconFolder size={15} />
-            文件
+          <button type="button" className="room-header-title room-header-title-btn" onClick={() => setDetailOpen(true)}>
+            <h2 className="room-header-name">{room?.name ?? '群聊'}</h2>
+            <span className="room-header-meta">
+              <span>{roomData.presence.length} 人在线</span>
+              {running.length > 0 && (
+                <>
+                  <span className="room-header-dot" />
+                  <span className="room-header-running">{running.length} 个运行中</span>
+                </>
+              )}
+            </span>
           </button>
-        </div>
-      </header>
+        </header>
+      ) : (
+        <header className="room-header">
+          <div className="room-header-title">
+            <h2 className="room-header-name">{room?.name ?? '群聊'}</h2>
+            <span className="room-header-meta">
+              <span>{roomData.presence.length} 人在线</span>
+              {running.length > 0 && (
+                <>
+                  <span className="room-header-dot" />
+                  <span className="room-header-running">{running.length} 个运行中</span>
+                </>
+              )}
+              {queuedCount > 0 && (
+                <>
+                  <span className="room-header-dot" />
+                  <span>{queuedCount} 个排队</span>
+                </>
+              )}
+            </span>
+          </div>
+          <div className="room-header-actions">
+            <button
+              type="button"
+              className={`room-header-btn room-header-colleagues-btn${!effectiveRailCollapsed ? ' room-header-btn-active' : ''}`}
+              onClick={toggleRail}
+              aria-expanded={!effectiveRailCollapsed}
+            >
+              <IconUsers size={15} />
+              同事
+            </button>
+            <button
+              className={`room-header-btn${filesOpen ? ' room-header-btn-active' : ''}`}
+              onClick={() => setFilesOpen((v) => !v)}
+            >
+              <IconFolder size={15} />
+              文件
+            </button>
+          </div>
+        </header>
+      )}
+      {isMobile && detailOpen && (
+        <RoomDetailPage
+          room={room}
+          roomId={roomId}
+          presenceCount={roomData.presence.length}
+          onBack={() => setDetailOpen(false)}
+          onOpenColleagues={openColleagues}
+          onOpenFiles={() => {
+            setDetailOpen(false)
+            setFilesOpen(true)
+          }}
+          onOpenMemberTab={(tab) => {
+            setDetailOpen(false)
+            onOpenMemberSettings?.(roomId, tab)
+          }}
+          onDeleted={(deletedId) => onRoomDeleted?.(deletedId)}
+        />
+      )}
       {/*
         过程浮层的锚点：一条零高度的定位行，紧贴页眉下沿。
 
