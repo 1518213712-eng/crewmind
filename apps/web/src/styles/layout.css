@@ -159,6 +159,10 @@
  * --shadow-ambient-lg（tokens.css 里它们分别是 --rule-strong / 一个不产生
  * 效果的 0 0 0 0 transparent / --shadow-overlay 的直接别名），换算值完全
  * 一样，直接改用现名，视觉没有变化。
+ *
+ * 第六轮：这里现在常驻放的是 workspaceAmbient 氛围视频（一块画，不是背景），
+ * 阴影从 --shadow-overlay 降到 --shadow-card —— 弹层级的重阴影配一段常驻
+ * 的装饰画面太抢戏，卡片级的克制阴影更贴合「高级感的动态画」这个定位。
  */
 .app-empty-plate {
   display: block;
@@ -167,7 +171,7 @@
   overflow: hidden;
   border-radius: var(--radius-card);
   border: 1px solid var(--rule-strong);
-  box-shadow: var(--shadow-overlay);
+  box-shadow: var(--shadow-card);
   background: var(--surface-sunken);
 }
 

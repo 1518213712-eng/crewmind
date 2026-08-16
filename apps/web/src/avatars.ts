@@ -315,12 +315,16 @@ const MOTION_TABLE = {
    * 将来若把空态判定为装饰区，接上这一条即可（调用点见 MainLayout）。
    */
   empty: { base: 'empty-ambient', light: true, dark: false, poster: 'emptyRoom' },
-  /*
-   * 后台概览页横幅视频曾经计划过（admin-ambient-dark.mp4），跟 ART_TABLE
-   * 那组 adminOverview 等题图 key 同一批，同样没有任何调用点、同样是
-   * v5 取消题图设计后留下的死引用（素材本身也还是陶土橙，MANIFEST
-   * 第五轮说明），一并删掉。
+  /**
+   * 工作台氛围环境。MANIFEST 第六轮素材，双族齐全 —— 用户明确要求把视频
+   * 素材请回登录之外的界面（自动登录的用户天天看不到登录页）。接线在
+   * 主空态（MainLayout）与后台概览横幅（AdminSystemPage）各一处，
+   * 遵守「同屏最多一段」纪律：两处不同屏，各自合规。
+   * poster 复用既有的 `emptyRoom` 插画（跟 login 条目复用 `heroLogin`
+   * 同一约定）——旁边另存的 `workspace-ambient-*-poster.jpg` 是取自
+   * 视频首帧的独立素材，留档但不通过 ArtKey 系统接线，见 MANIFEST。
    */
+  workspaceAmbient: { base: 'workspace-ambient', light: true, dark: true, poster: 'emptyRoom' },
 } as const satisfies Record<string, MotionEntry>
 
 export type MotionKey = keyof typeof MOTION_TABLE

@@ -5,6 +5,33 @@
  */
 
 /* ==========================================================================
+ * 概览：窄横幅氛围视频位（第六轮，见 AdminSystemPage.tsx）
+ * ==========================================================================
+ * 高度定死在一个克制区间（120-160px），跟 app-empty-plate 那块 16:9 大图版
+ * 不是一回事——那是主空态的主视觉，这里只是页头下面一条点缀带，object-fit
+ * cover 让视频（本来是居中构图的星云/光晕）随便切都成立。
+ */
+
+.ac-overview-banner {
+  display: block;
+  width: 100%;
+  height: clamp(120px, 14vw, 160px);
+  overflow: hidden;
+  border-radius: var(--radius-card);
+  border: 1px solid var(--rule-hairline);
+  box-shadow: var(--shadow-card);
+  background: var(--surface-sunken);
+}
+
+.ac-overview-banner-media {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  animation: cm-media-in var(--dur-slow) var(--ease-out) both;
+}
+
+/* ==========================================================================
  * 模型供给：the baseUrl-per-wire explainer
  * ==========================================================================
  *

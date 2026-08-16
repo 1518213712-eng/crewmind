@@ -1,10 +1,12 @@
 # 素材清单
 
 > **2026-08-16 更新**：UI 全面翻新为 v5「黑+紫」双主题（参见 `design/DESIGN-v5-draft.md` 气质一节），
-> 陶土橙已退场。下方「**第五轮：黑紫 v5 素材族**」为最新素材族，头像全套 50 张 + 登录页氛围视频 2 段 +
-> 空状态 12 张均已同名覆盖上一版陶土橙内容。**第二/三/四轮的陶土橙美术标记为已退役**：文件仍保留在仓库
+> 陶土橙已退场。「**第五轮：黑紫 v5 素材族**」是头像 50 张 + 登录页氛围视频 2 段 + 空状态 12 张，
+> 均已同名覆盖上一版陶土橙内容。**第二/三/四轮的陶土橙美术标记为已退役**：文件仍保留在仓库
 > 中未删除（部分已被第五轮同名覆盖，部分尚未覆盖如管理后台题图/纹理，v5 已取消题图故未处理），
 > 不建议新代码引用陶土橙配色。**第一轮（19th-century naturalist 版画风）继续保持已退役状态**。
+> **下方「第六轮：工作台氛围视频」新增 2 段（`workspace-ambient-{light,dark}.mp4`），是登录页之外
+> 首次把氛围视频接进用户天天看到的界面**（自动登录的用户根本看不到登录页），不覆盖任何既有文件。
 
 ---
 
@@ -572,3 +574,107 @@ ffmpeg -i in.mp4 -filter_complex "
   `avatar-backup-v4/`（保 `avatars/` / `avatars-dark/` / `presets/` 目录结构 + 根目录两张
   butler，临时目录，会话清理后以 git 历史为准）。空状态与视频未做单独备份（原文件在 git 历史中
   可恢复）。
+
+---
+
+## 第六轮：工作台氛围视频（2026-08-16）
+
+用户自动登录，根本看不到登录页——第五轮的登录页氛围视频因此几乎没人见得到。用户明确要求
+把视频素材请回天天会看到的界面（"看起来更高端"）。本轮**新增** 2 段视频，不覆盖任何既有文件：
+`motion/workspace-ambient-light.mp4` / `motion/workspace-ambient-dark.mp4` + 对应 poster。
+
+风格与登录页氛围视频**刻意区分**：更安静、构图居中（登录页是横向漂移光带，这里是居中的
+单一光核/光晕，不会被认成同一段素材的两个主题）。
+
+### 风格提示词（video，逐字使用）
+
+- 深：`deep black-violet #131118 background, a single luminous purple #a78bfa nebula-like
+  light core centered in the frame, slow cinematic swirling motion, soft glowing edges,
+  abstract minimal geometry, cinematic composition, no text, no letters, no logos,
+  no photorealistic detail, calm quiet ambient motion, no camera movement, static wide shot,
+  seamless loopable motion`
+- 浅：`clean minimal aesthetic, near-white background with subtle lavender-gray tint #f3f1f6,
+  a very subtle soft violet #7c3aed glow centered in the frame, extremely faint light haze
+  breathing and drifting slowly, fine line geometry undertone, generous negative space,
+  no text, no letters, no logos, no realistic plants or animals, no literal illustration,
+  calm quiet ambient motion, no camera movement, static wide shot, seamless loopable motion`
+
+生成方式：Chrome 中用户已登录账号（`杜文韬`，`grok.com` 已授权会话）的 grok.com Imagine 视频
+生成，720p、16:9、10s 源生成（沿用第五轮"10s 源→缝合截短到 6-10s 区间"的结论）。两段一次生成
+即合格，无需重生成。深色版成品是居中的紫色星云漩涡光核，浅色版是近白底上一小团极淡的紫色光晕，
+族语言与登录页可辨但同属一个大家族（同一批 `#a78bfa` / `#7c3aed` 色值）。
+
+### 无缝循环缝合（沿用第五轮修正版 xfade 配方，未做进一步改动）
+
+`xfade(tail,head) + middle=[xf,D-xf)` 配方（过渡段放最前、安全中段接后面）逐字沿用 MANIFEST
+第五轮记录，`D=10.041667, XF=0.8`：
+
+```bash
+D=10.041667; XF=0.8; TAIL_START=$(python3 -c "print($D-$XF)")
+ffmpeg -i in.mp4 -filter_complex "
+  [0:v]trim=${TAIL_START}:${D},setpts=PTS-STARTPTS[tail];
+  [0:v]trim=0:${XF},setpts=PTS-STARTPTS[head];
+  [tail][head]xfade=transition=fade:duration=${XF}:offset=0[trans];
+  [0:v]trim=${XF}:${TAIL_START},setpts=PTS-STARTPTS[middle];
+  [trans][middle]concat=n=2:v=1:a=0[outv]" \
+  -map "[outv]" -an -c:v libx264 -crf 23 -pix_fmt yuv420p -movflags +faststart out.mp4
+```
+
+成品时长 9.25s（与第五轮一致）。
+
+**RMSE 验证**（沿用第五轮"160×90 降采样再算 RMSE"方法，全分辨率下相邻原始帧本身就有噪声基线，
+不可行）：
+
+- `workspace-ambient-light.mp4`：首尾帧 RMSE = **0.595**（优于第五轮登录页浅色版 0.831）
+- `workspace-ambient-dark.mp4`：首尾帧 RMSE = **1.085**（优于第五轮登录页深色版 1.630，均 <2.0 阈值）
+
+### 文件规格
+
+1280×720，H.264（libx264 crf 23），yuv420p，faststart，无音轨。
+`workspace-ambient-light.mp4` 496 KB，`workspace-ambient-dark.mp4` 738 KB（均 ≤1.5 MB）。
+
+**Poster 首帧**：`motion/workspace-ambient-light-poster.jpg`（23 KB，q82）/
+`motion/workspace-ambient-dark-poster.jpg`（52 KB，q88），取自成品视频第 0 帧，1280×720。
+**这两张 poster 文件落盘留档，但接线用的 `poster` 走的是既有 `emptyRoom` ArtKey**（跟第五轮
+`login` 条目复用 `heroLogin` 同一约定，见下方接线小节）——`avatars.ts` 的 `MotionEntry.poster`
+类型是 `ArtKey`，指向 `ART_TABLE` 里的一张已有插画，不是任意文件路径，这两张 poster jpg 目前
+是"生成即留档"，未来如果想让 poster 长得更像视频本身（而不是空画框插画），把它们正式收进
+`ART_TABLE` 再改 `MotionEntry.poster` 指向即可。
+
+### 接线
+
+- `avatars.ts`：`MOTION_TABLE` 新增 `workspaceAmbient: { base: 'workspace-ambient', light: true,
+  dark: true, poster: 'emptyRoom' }`。`login` 条目不动。
+- `MainLayout.tsx`：主空态（"选择一个群聊"）的图版从纯 `<img artProps('emptyRoom', …)>` 改成
+  `motionUrl('workspaceAmbient', theme)` 有值就渲染 `<AmbientVideo>`，没有就照旧回落成静态插画
+  ——不会出现"该显示视频却拿到 404"的半成品容器。视频容器沿用原有 `.app-empty-plate`
+  （16:9、`--radius-card` 14px），阴影从 `--shadow-overlay` 降到 `--shadow-card`（弹层级重阴影
+  配一段常驻装饰画太抢戏）。
+- `AdminSystemPage.tsx`（概览页）：页头下方新增 `.ac-overview-banner` 窄横幅（`clamp(120px,
+  14vw, 160px)` 高、`--radius-card`、`--shadow-card`、`object-fit: cover`），同一段
+  `workspaceAmbient`。`motionUrl` 拿不到 URL 时整段横幅不渲染（v5 已取消后台题图设计，没有
+  静态替代插画可回落，见 `panelKit.tsx` 里 `AdminPageHeader` 的说明）。
+- 「同屏最多一段视频」纪律：主空态与后台概览是两个不同的屏（一个是聊天主界面，一个是管理后台
+  路由），永远不会同屏，各自一段即为合规。
+- CSS：`layout.css`（`.app-empty-plate` 阴影改动）+ `adminPages.css`（新增
+  `.ac-overview-banner` / `.ac-overview-banner-media`）。零颜色字面量、零 `[data-theme]` 分支
+  ——全部走 `tokens.css` 既有变量。
+
+### 验证结论
+
+- `npm run typecheck`（根，server + web 两个 workspace）通过。
+- `localhost:5173`（Calvin 账号自动登录）双主题实测：主空态 —— 深色是居中旋涌的紫色星云光核，
+  浅色是近白底上一小团极淡紫色光晕，容器圆角/阴影正常，视频确认在播放（`readyState:4`，
+  `currentSrc` 命中 `workspace-ambient-{theme}.mp4`）。后台概览横幅 —— 窄条带，宽视口下
+  ~160px 高、窄视口下夹在 120px 下限，`object-fit: cover` 裁切正常，两个主题都不刺眼。
+- `prefers-reduced-motion` 用 monkeypatch `window.matchMedia` 模拟（Browser 预览面板不支持
+  CDP 级媒体特性覆盖）+ SPA 内路由切换触发组件重新挂载：两处都正确降级成 `<img>`（不是
+  `<video>`），`src` 命中 `empty-noroom-light.jpg`，没有视频请求发出。**已知瑕疵**：后台横幅是
+  很宽的矮条形（约 928×120），`emptyRoom` 这张插画本来是给 16:9/正方形构图设计的"空画框"，
+  裁进这么窄的横幅后 `object-fit: cover` 只剩画框左右两条竖线可见，观感一般——功能正确（确实
+  是静态图、确实没有视频），但不算好看。见上方"接线用的 poster"说明，若要修好只需把
+  `workspace-ambient-*-poster.jpg` 正式收进 `ART_TABLE` 换掉 `emptyRoom`。
+- 跨循环点观察：两段视频在浏览器里连续播放数个循环，肉眼看不到跳变，与 RMSE 数值吻合。
+- 红线自查：全程未发送任何 `@` 消息、未创建/归档/删除任何群聊、未改动任何真实成员，grok.com
+  只在新开的一个标签页里操作（生成 2 段视频 + 下载），完成后立刻关闭，未碰该 Chrome 会话里的
+  其他标签页。未执行 `git commit`（工作区改动待用户自己提交）。

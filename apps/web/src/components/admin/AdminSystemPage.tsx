@@ -14,6 +14,9 @@ import * as api from '../../api'
 import { ApiError } from '../../api'
 import type { ServerConfig } from '../../api'
 import { adminHref } from './adminRoute'
+import { artUrl, motionPosterKey, motionUrl } from '../../avatars'
+import { useResolvedTheme } from '../../theme'
+import AmbientVideo from '../AmbientMedia'
 import {
   AdminCard,
   AdminPageHeader,
@@ -57,6 +60,8 @@ function providerHealth(p: Provider): ProviderHealth {
 export default function AdminSystemPage(): React.ReactElement {
   const { state } = useApp()
   const token = state.token
+  const theme = useResolvedTheme()
+  const workspaceVideoSrc = motionUrl('workspaceAmbient', theme)
 
   const [config, setConfig] = useState<ServerConfig | null>(null)
   const [configLoading, setConfigLoading] = useState(true)
@@ -154,6 +159,23 @@ export default function AdminSystemPage(): React.ReactElement {
         title="概览"
         lede="服务器当前跑在什么参数上、模型供给通不通、累计用掉了多少。运行参数来自服务端环境变量，改动需要在 .env 里调整后重启。"
       />
+
+      {/*
+        窄横幅氛围位：v5 取消了八分区题图（DESIGN.md §0.6），但概览是
+        全站唯一常驻打开的后台页，值得一点高级感的动态点缀 —— 不是信息，
+        纯氛围，跟 MainLayout 空态共用同一段 workspaceAmbient 素材
+        （MOTION.workspaceAmbient，MANIFEST 第六轮），互不同屏所以
+        「同屏最多一段」纪律仍然成立。缺文件时整段横幅不渲染，不留空框。
+      */}
+      {workspaceVideoSrc && (
+        <div className="ac-overview-banner">
+          <AmbientVideo
+            className="ac-overview-banner-media"
+            src={workspaceVideoSrc}
+            poster={artUrl(motionPosterKey('workspaceAmbient'), theme)}
+          />
+        </div>
+      )}
 
       <AdminCard title="运行参数" hint="只读。这些值由服务端 .env 决定，重启后生效。">
         {configLoading && <SkeletonRows rows={3} />}

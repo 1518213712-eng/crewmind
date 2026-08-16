@@ -12,7 +12,8 @@ import SearchPanel from './SearchPanel'
 import { IconGauge, IconMoon, IconSun, IconThemeAuto } from './Icons'
 import { IconAdmin } from './admin/icons'
 import { goToAdmin } from './admin/adminRoute'
-import { artProps } from '../avatars'
+import { artProps, artUrl, motionPosterKey, motionUrl } from '../avatars'
+import AmbientVideo from './AmbientMedia'
 import { cycleThemePref, themeLabel, useThemePref } from '../theme'
 import { useResolvedTheme } from '../theme'
 import '../styles/layout.css'
@@ -123,14 +124,29 @@ export default function MainLayout(): React.ReactElement {
           <div className="app-empty">
             {/*
               空态是这个界面停留时间最长的一屏（还没选群的时候），
-              所以它值得一段会呼吸的画面：放大镜下细尘缓慢浮动，6 秒循环。
-              画幅 1:1，框是 16:9，用 object-fit: cover 裁 —— 氛围镜头怎么裁都成立。
-              poster / reduced-motion 替身是原来那张 empty-room（正好 16:9，
-              退化时版面纹丝不动）。见 AmbientMedia.tsx 的四条视频规则。
+              所以它值得一段会呼吸的画面：中央一团缓慢旋涌的紫色光核
+              （深）/ 极淡的紫色光晕缓慢呼吸漂移（浅），9.25s 无缝循环，
+              MOTION.workspaceAmbient（MANIFEST 第六轮）。框固定 16:9，
+              用 object-fit: cover 裁 —— 氛围镜头怎么裁都成立，版面纹丝不动。
+              poster / reduced-motion 替身复用原来那张 empty-room 插画
+              （跟 join 页 login 条目复用 heroLogin 同一约定）。见
+              AmbientMedia.tsx 的四条视频规则；motionUrl 缺文件时整段回落
+              成原来的静态插画，不留半个视频容器。
             */}
             <figure className="app-empty-figure">
               <div className="app-empty-plate">
-                <img {...artProps('emptyRoom', theme, 'app-empty-media')} alt="" draggable={false} />
+                {(() => {
+                  const workspaceVideoSrc = motionUrl('workspaceAmbient', theme)
+                  return workspaceVideoSrc ? (
+                    <AmbientVideo
+                      className="app-empty-media"
+                      src={workspaceVideoSrc}
+                      poster={artUrl(motionPosterKey('workspaceAmbient'), theme)}
+                    />
+                  ) : (
+                    <img {...artProps('emptyRoom', theme, 'app-empty-media')} alt="" draggable={false} />
+                  )
+                })()}
               </div>
             </figure>
             {/* 装饰花纹：这一屏唯一的一处点缀，在图版与标题之间当分隔 */}
