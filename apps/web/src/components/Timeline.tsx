@@ -435,10 +435,10 @@ interface TimelineProps {
   /** 多选转发（微信式）。不传 = 这条时间线不参与选择。 */
   selection?: TimelineSelection
   /**
-   * v5.1 移动 Liquid Glass 滚动边缘效果（DESIGN.md §15.2）：滚动容器
+   * v5.1 Liquid Glass 滚动边缘效果（DESIGN.md §15.2/§15.7）：滚动容器
    * scrollTop 越过一点点阈值就报一次，RoomView.tsx 拿它切
-   * `.room-header-glass`。只有手机断点会传这个 prop——桌面页眉没有
-   * 这套材质，不接就不产生任何额外开销。
+   * `.room-header-glass`。桌面玻璃化（变体 A）后两端页眉共用这条上报，
+   * RoomView 现在无条件传它。
    */
   onScrollEdgeChange?: (scrolled: boolean) => void
 }

@@ -325,6 +325,16 @@ const MOTION_TABLE = {
    * 视频首帧的独立素材，留档但不通过 ArtKey 系统接线，见 MANIFEST。
    */
   workspaceAmbient: { base: 'workspace-ambient', light: true, dark: true, poster: 'emptyRoom' },
+  /**
+   * 聊天动态壁纸（v5.1 桌面玻璃化同批，ChatBackdrop.tsx 专用）——铺在
+   * 聊天时间线最底下的氛围层，涂鸦底纹叠在它上面。**容缺**：素材 agent
+   * 并行生成中，文件可能还不在——ChatBackdrop 监听 <video> 的 onError，
+   * 拉不到就整层不渲染（纯色画布 + 底纹顶上），不报错、不重试刷屏。
+   * poster 字段只是满足表结构：ChatBackdrop 刻意**不挂 poster**（视频
+   * 解码前透出的本来就是画布+底纹，那就是它的"poster"；旁边另存的
+   * chat-wallpaper-*-poster.jpg 留档不接线，同 workspace-ambient 约定）。
+   */
+  chatWallpaper: { base: 'chat-wallpaper', light: true, dark: true, poster: 'emptyRoom' },
 } as const satisfies Record<string, MotionEntry>
 
 export type MotionKey = keyof typeof MOTION_TABLE

@@ -153,6 +153,17 @@
   z-index: 1;
 }
 
+/*
+ * 聊天背景板（ChatBackdrop：壁纸视频 + 涂鸦底纹，v5.1 桌面玻璃化）是
+ * 上面那条"直接子级统一抬到内容层"的唯一例外——它就是背景，得按回
+ * z-index:0、铺满主区。双类权重（0-2-0）压过上一条的通配（0-1-0）；
+ * 层内样式（视频/底纹）在 room.css 的 .chat-backdrop 段。
+ */
+.app-main > .chat-backdrop {
+  position: absolute;
+  z-index: 0;
+}
+
 /* ---- 空态：一张博物插画 + 衬线大标题 ---- */
 
 .app-empty {

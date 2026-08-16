@@ -225,8 +225,23 @@ export function PortalMenu({
     return <ActionSheet items={items} onClose={onClose} ariaLabel={ariaLabel} />
   }
 
+  /*
+   * v5.1 桌面玻璃化（DESIGN.md §15.7）：桌面菜单在实心材质外追加
+   * `.tl-menu-glass`——玻璃只在 >640px 的 CSS 块里生效
+   * （messageSelect.css 末尾），手机分支走上面的 ActionSheet，
+   * 根本不经过这里。只给 PortalMenu 开：PortalPanel 的另一类用途
+   * （内联小表单，如「新建文件夹」）是表单面板，不在"下拉/右键菜单"
+   * 白名单里，保持实心。
+   */
   return (
-    <PortalPanel anchor={anchor} onClose={onClose} width={width} ariaLabel={ariaLabel} onKeyDown={onKeyDown} className={className}>
+    <PortalPanel
+      anchor={anchor}
+      onClose={onClose}
+      width={width}
+      ariaLabel={ariaLabel}
+      onKeyDown={onKeyDown}
+      className={`${className ?? 'tl-row-menu'} tl-menu-glass`}
+    >
       <div ref={listRef}>
         {items.map((item, i) => (
           <button

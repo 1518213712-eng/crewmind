@@ -8,8 +8,57 @@
   display: flex;
   flex-direction: column;
   min-width: 0;
-  /* 透明：画布色与纸纹理由 body 提供（global.css） */
+  /* 透明：画布色由 body 提供（global.css），底纹/壁纸由背景板
+     （ChatBackdrop，挂在本组件外面）透上来 */
   background: transparent;
+  /* 内容层压在 .chat-backdrop（z-index: 0）之上。桌面上 layout.css 的
+     `.app-main > *` 本来就给了 relative + z-index:1，这里补一份是给手机
+     页面栈（.mstack-page-room 里没有那条规则）用的——两端同一层序。 */
+  position: relative;
+  z-index: 1;
+}
+
+/*
+ * ---- 聊天画布背景板（ChatBackdrop.tsx，v5.1 桌面玻璃化 · 变体 A）----
+ *
+ * 层序：壁纸视频（最底）→ 涂鸦底纹 → 聊天内容（.room-view）。
+ * 全断点生效。它是纯装饰背景板：pointer-events 关死、不进读屏器
+ * （组件上有 aria-hidden）、不滚动（Telegram 式"内容从壁纸上滑过"）。
+ * 挂载点与"切房不 remount"的道理见组件文件头注释。
+ */
+.chat-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.chat-backdrop-video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: var(--chat-wallpaper-opacity);
+}
+
+.chat-backdrop-doodle {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: var(--doodle-opacity);
+}
+
+/* 简笔的描边配方集中在这一条：形状活在组件 SVG 里，颜色只活在令牌里 */
+.chat-backdrop-doodle path,
+.chat-backdrop-doodle circle {
+  fill: none;
+  stroke: var(--doodle-ink);
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 .room-header {
@@ -21,9 +70,10 @@
   gap: var(--space-4);
   padding: var(--space-3) var(--space-6);
   border-bottom: 1px solid var(--rule-hairline);
-  /* 透明：画布色由 body 提供，页眉只靠这条发丝线跟正文分开——
-     桌面端零 backdrop-filter（DESIGN.md §12.1）。移动端（≤640px）例外，
-     见文件末尾 .room-header-mobile / .room-header-glass（DESIGN.md §15）。 */
+  /* 透明：画布色由 body 提供。v5.1 桌面玻璃化后两端页眉都是"滚动边缘
+     效果"表面（DESIGN.md §15.2/§15.7）：未滚动时透明无分割线，滚动后
+     渐显玻璃——移动块见文件末尾 .room-header-mobile，桌面块见其后的
+     ≥641px 段；这条发丝线是降级路径（退实心时）的底线。 */
   background: transparent;
 }
 
@@ -282,6 +332,65 @@
 }
 
 @media (max-width: 640px) {
+  @supports not (backdrop-filter: blur(1px)) {
+    .room-header-glass {
+      background: var(--mglass-fallback-bg);
+      border-bottom-color: var(--rule-hairline);
+      box-shadow: none;
+    }
+  }
+}
+
+/*
+ * ---- v5.1 桌面玻璃化（>640px，DESIGN.md §15.7，变体 A）----
+ *
+ * 桌面页眉拿到跟手机顶栏同一套滚动边缘效果：未滚动时全透明、连发丝线
+ * 都不画（内容顶到最上沿、跟画布融为一体），Timeline 滚过 4px 阈值
+ * RoomView 就切 .room-header-glass，玻璃 200ms 渐显。类切换链路与
+ * 移动端共用（Timeline.onScrollEdgeChange → RoomView.chatHeaderGlass），
+ * 不另起状态。桌面 blur 预算：页眉(1) + composer(1) + 打开的菜单(1) = 3，
+ * 卡在 §15.1 预算线上，别再往这一屏加第四处。
+ */
+@media (min-width: 641px) {
+  .room-header {
+    border-bottom-color: transparent;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    box-shadow: none;
+    transition: background var(--dur-glass-edge) linear, border-color var(--dur-glass-edge) linear,
+      box-shadow var(--dur-glass-edge) linear;
+  }
+
+  .room-header-glass {
+    background: var(--mglass-bg);
+    backdrop-filter: var(--mglass-blur);
+    -webkit-backdrop-filter: var(--mglass-blur);
+    box-shadow: var(--mglass-ring), var(--mglass-highlight-inset);
+  }
+
+  .room-header-glass .room-header-name {
+    color: var(--mglass-ink-primary);
+  }
+
+  .room-header-glass .room-header-meta {
+    color: var(--mglass-ink-secondary);
+  }
+}
+
+/* 桌面玻璃页眉的双降级（§15.4 同一套纪律，换个断点）：目标态都是
+   --mglass-fallback-bg 实心 + 发丝线回归，不许出现"半透明无 blur"的
+   破相中间态。 */
+@media (min-width: 641px) and (prefers-reduced-transparency: reduce) {
+  .room-header-glass {
+    background: var(--mglass-fallback-bg);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    border-bottom-color: var(--rule-hairline);
+    box-shadow: none;
+  }
+}
+
+@media (min-width: 641px) {
   @supports not (backdrop-filter: blur(1px)) {
     .room-header-glass {
       background: var(--mglass-fallback-bg);

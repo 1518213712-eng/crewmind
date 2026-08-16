@@ -37,12 +37,16 @@
  * --shadow-hairline → --shadow-btn → --shadow-card → --shadow-raised →
  * --shadow-overlay 这五级，没有玻璃、没有发光、没有 backdrop-filter。
  *
- * v5.1 新增一条**范围限定的例外**（§B.4 / §C.4）：移动端（≤640px）少数
- * 功能层表面（顶栏滚动态、composer 悬浮胶囊、底部动作板、chip 选中态）
- * 引入 Liquid Glass 材质，对标 iOS 26 / Telegram iOS 新版。这条例外**不
- * 推翻上面这条铁律**——桌面端与移动端内容层（列表行/消息气泡/卡片）
- * 一个字节没变，`backdrop-filter` 同屏预算 ≤3 层，降级路径必须齐全。
- * 完整规格见 DESIGN.md §15。
+ * v5.1 新增一条**范围限定的例外**（§B.4 / §C.4）：少数**功能层**表面
+ * 引入 Liquid Glass 材质，对标 iOS 26 / Telegram iOS 新版。先在移动端
+ * （≤640px：顶栏滚动态、composer 悬浮胶囊、底部动作板、chip 选中态）
+ * 落地，随后按同一套白名单纪律扩到桌面端（>640px：房间顶栏滚动态、
+ * 下拉/右键菜单、composer 悬浮胶囊——变体 A 定版，见
+ * design/preview-v5.1-glass.html）。这条例外**不推翻上面这条铁律**——
+ * 内容层（列表行/消息气泡/卡片/侧栏/同事栏）一个字节没变，
+ * `backdrop-filter` 同屏预算每端各 ≤3 层，降级路径必须齐全。
+ * 同期新增聊天画布的「涂鸦底纹 + 动态壁纸」背景层令牌（--doodle-* /
+ * --chat-wallpaper-*，全断点）。完整规格见 DESIGN.md §15。
  * ============================================================================
  */
 
@@ -108,10 +112,11 @@
      改动最大的一处细节。 */
   --radius-fill-btn: var(--radius-field);
 
-  /* v5.1 新增：移动 Liquid Glass 层专用圆角（仅 ≤640px 引用，见 DESIGN.md
-     §15）——两个主题共用同一张表，跟 A.3 其余条目同一条纪律。 */
-  --radius-sheet: 22px; /* 底部动作板顶部圆角 */
-  --radius-composer-mobile: 26px; /* 移动 composer 悬浮玻璃胶囊，比桌面 --radius-composer(14px) 更圆，营造"与屏幕同心"的胶囊感 */
+  /* v5.1 新增：Liquid Glass 层专用圆角（只许 §15 白名单表面引用，见
+     DESIGN.md §15）——两个主题共用同一张表，跟 A.3 其余条目同一条纪律。 */
+  --radius-sheet: 22px; /* 底部动作板顶部圆角（≤640px） */
+  --radius-composer-glass: 26px; /* composer 悬浮玻璃胶囊（移动/桌面同形），比实心桌面 --radius-composer(14px) 更圆，营造"与屏幕同心"的胶囊感 */
+  --radius-composer-mobile: var(--radius-composer-glass); /* 历史名（≤640px 块在引用），桌面扩展后统一指向同一形状 */
 
   /* ------------------------------------------------------------------
    * A.4 动效节奏 —— 两个主题共用同一套时长（v4 的"90ms snap / 110ms crisp"
@@ -139,10 +144,11 @@
   --dist-enter: 4px;
   --ease-enter: cubic-bezier(0.23, 1, 0.32, 1);
 
-  /* v5.1 新增：移动 Liquid Glass 层专用节奏（仅 ≤640px 引用，见 DESIGN.md
-     §15）—— 页面转场沿用现有 --dur-normal(280ms 由 mobileShell.css 自己写字面量，
-     跟桌面转场token脱钩的历史遗留不动）；这里只新增动作板滑入与玻璃控件按压
-     两个 iOS 味的节奏，不进 §A 其余通用表，避免被桌面组件误引用。 */
+  /* v5.1 新增：Liquid Glass 层专用节奏（只许 §15 白名单表面引用，见
+     DESIGN.md §15；--dur-glass-edge 移动/桌面顶栏共用）—— 页面转场沿用现有
+     --dur-normal(280ms 由 mobileShell.css 自己写字面量，跟桌面转场token脱钩的
+     历史遗留不动）；这里只新增动作板滑入与玻璃控件按压两个 iOS 味的节奏，
+     不进 §A 其余通用表，避免被白名单之外的组件误引用。 */
   --dur-sheet: 260ms; /* 底部动作板滑入 */
   --ease-sheet: cubic-bezier(0.32, 0.72, 0, 1); /* iOS 弹性曲线，只给动作板滑入用 */
   --dur-glass-press: 90ms; /* 玻璃控件按压回弹 */
@@ -408,16 +414,16 @@
   --art-variant: 'light'; /* 头像素材目录后缀机制不变 */
 
   /* ------------------------------------------------------------------
-   * B.4 [v5.1 新增] 移动 Liquid Glass 层 —— 仅 ≤640px 白名单表面引用
+   * B.4 [v5.1] Liquid Glass 层 —— 仅 §15 白名单表面引用（移动 + 桌面）
    * ------------------------------------------------------------------
    * §B.2 退役的 --glass-* 系是"全站玻璃退场"的历史记录，这里**不复用
-   * 那批名字**，另起 --mglass-* 前缀，避免跟"全站 backdrop-filter 必须
-   * 为零"的桌面铁律（DESIGN.md §1.4）混在一起、被人误改回全站生效。
-   * --mglass-* 只允许出现在 mobileShell.css / room.css / composer.css /
-   * actionSheet.css 的 `@media (max-width: 640px)` 块内（actionSheet.css
-   * 的类名本身只在 isMobile 分支下渲染，等效于同一条纪律），依据与配方见
-   * DESIGN.md §15（Apple HIG · Materials，2025-09 修订版 · Adopting
-   * Liquid Glass）。
+   * 那批名字**，另起 --mglass-* 前缀，避免跟"内容层 backdrop-filter 必须
+   * 为零"的铁律（DESIGN.md §1.4）混在一起、被人误改回全站生效。
+   * --mglass-* 只允许出现在这些文件里：mobileShell.css / actionSheet.css
+   * （≤640px 表面）；room.css / composer.css（≤640px 与 ≥641px 各自的
+   * 白名单块）；dropdown.css / messageSelect.css（≥641px 菜单玻璃块）。
+   * 依据与配方见 DESIGN.md §15（Apple HIG · Materials，2025-09 修订版 ·
+   * Adopting Liquid Glass；桌面扩展 = preview-v5.1-glass.html 变体 A）。
    * ------------------------------------------------------------------ */
   --mglass-bg: rgba(255, 255, 255, 0.72); /* regular 玻璃：surface-raised(#fff) 基调 + 0.72 透明度 */
   --mglass-blur: blur(20px) saturate(180%);
@@ -428,6 +434,18 @@
   --mglass-ink-secondary: var(--ink-secondary); /* vibrancy 次字 */
   --mglass-press: rgba(31, 28, 36, 0.06); /* 玻璃控件按压态：半透明墨色薄冲，不是不透明底色切换 */
   --mglass-fallback-bg: var(--surface-raised); /* 降级路径：reduced-transparency / 不支持 backdrop-filter 时退实心 */
+
+  /* ------------------------------------------------------------------
+   * B.5 [v5.1 桌面扩展] 聊天画布背景层 —— 涂鸦底纹 + 动态壁纸
+   * ------------------------------------------------------------------
+   * 只给 ChatBackdrop.tsx（铺在聊天时间线背后的背景板，全断点）引用。
+   * 底纹是四枚简笔（舵轮/气泡/齿轮/文件）的 SVG pattern，形状活在组件里，
+   * **颜色与透明度只活在这里** —— 跟 §1 铁律 6 同一条纪律。
+   * 密度依据 preview-v5.1-glass.html 变体 A：浅色 4-6% 墨紫取中值。
+   * ------------------------------------------------------------------ */
+  --doodle-ink: var(--action-primary); /* 简笔描边色：浅色 = 墨紫 */
+  --doodle-opacity: 0.05;
+  --chat-wallpaper-opacity: 1; /* 壁纸视频本身按"低对比氛围"生成，默认不再压暗；素材若换代可在这里收 */
 }
 
 /* ==========================================================================
@@ -585,7 +603,7 @@
   --art-variant: 'dark';
 
   /* ------------------------------------------------------------------
-   * C.4 [v5.1 新增] 移动 Liquid Glass 层，深色配方 —— 同名令牌见 §B.4 注释
+   * C.4 [v5.1] Liquid Glass 层，深色配方 —— 同名令牌见 §B.4 注释
    * ------------------------------------------------------------------
    * 黑紫半透明 + 白光膜边，不是浅色配方简单反相：深色玻璃需要一圈微弱的
    * 白边（ring）自己把轮廓从深色画布里"提"出来，浅色玻璃不需要这一步
@@ -600,6 +618,13 @@
   --mglass-ink-secondary: var(--ink-secondary);
   --mglass-press: rgba(255, 255, 255, 0.08);
   --mglass-fallback-bg: var(--surface-raised);
+
+  /* ------------------------------------------------------------------
+   * C.5 [v5.1 桌面扩展] 聊天画布背景层，深色取值 —— 说明见 §B.5
+   * ------------------------------------------------------------------ */
+  --doodle-ink: var(--action-primary); /* 深色的 action-primary 是浅紫（#a78bfa），即变体 A 说的"白紫"，不是浅色反相 */
+  --doodle-opacity: 0.065; /* 深色 5-8% 取中值 */
+  --chat-wallpaper-opacity: 1;
 }
 
 /* ==========================================================================

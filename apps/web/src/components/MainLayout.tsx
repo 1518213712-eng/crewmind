@@ -4,6 +4,7 @@ import { useApp } from '../store/AppContext'
 import ConflictDialog from './ConflictDialog'
 import RoomList from './RoomList'
 import RoomView from './RoomView'
+import ChatBackdrop from './ChatBackdrop'
 import ErrorBanner from './ErrorBanner'
 import AnnouncementBanner from './AnnouncementBanner'
 import UpdatePrompt from './UpdatePrompt'
@@ -204,6 +205,12 @@ export default function MainLayout(): React.ReactElement {
               onTouchMove={swipe.handlers.onTouchMove}
               onTouchEnd={swipe.handlers.onTouchEnd}
             >
+              {/*
+                聊天背景板（壁纸+底纹）挂在 RoomView **外面**：RoomView 按
+                roomId 重挂，背景板挂里面的话切房就 remount 壁纸视频。
+                页面栈把聊天页推出屏幕时（看列表页）暂停解码。
+              */}
+              <ChatBackdrop paused={mobileScreen !== 'room'} />
               <RoomView
                 key={state.currentRoomId!}
                 roomId={state.currentRoomId!}
@@ -248,7 +255,13 @@ export default function MainLayout(): React.ReactElement {
           </div>
           <main className="app-main">
             {showRoom ? (
-              <RoomView key={state.currentRoomId!} roomId={state.currentRoomId!} />
+              <>
+                {/* 背景板挂在 RoomView 外（同手机分支的道理）：切房只重建
+                    RoomView，壁纸视频不 remount。空态分支不挂它——空态有
+                    自己的 workspaceAmbient 视频，「每屏一段」预算互斥成立。 */}
+                <ChatBackdrop />
+                <RoomView key={state.currentRoomId!} roomId={state.currentRoomId!} />
+              </>
             ) : (
               <div className="app-empty">
                 {/*

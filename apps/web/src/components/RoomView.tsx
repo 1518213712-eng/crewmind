@@ -110,9 +110,10 @@ export default function RoomView({ roomId, onBack, onOpenMemberSettings, onRoomD
   /** 手机端专属：页眉整体点一下 push 进的「群详情」聚合页。 */
   const [detailOpen, setDetailOpen] = useState(false)
   /**
-   * 手机端专属：v5.1 Liquid Glass 滚动边缘效果（DESIGN.md §15.2）——
+   * v5.1 Liquid Glass 滚动边缘效果（DESIGN.md §15.2/§15.7）——
    * Timeline.tsx 滚动过一点点阈值就报一次，切 .room-header-glass。
-   * 桌面页眉不接这个类，desktop 分支的 <header> 也不读它。
+   * 移动首发时只有手机页眉接它；桌面玻璃化（变体 A）后两端页眉共用
+   * 这一个状态，各自的玻璃配方在 room.css 的 ≤640px / ≥641px 两块里。
    */
   const [chatHeaderGlass, setChatHeaderGlass] = useState(false)
 
@@ -340,7 +341,7 @@ export default function RoomView({ roomId, onBack, onOpenMemberSettings, onRoomD
           </button>
         </header>
       ) : (
-        <header className="room-header">
+        <header className={`room-header${chatHeaderGlass ? ' room-header-glass' : ''}`}>
           <div className="room-header-title">
             <h2 className="room-header-name">{room?.name ?? '群聊'}</h2>
             <span className="room-header-meta">
@@ -424,7 +425,7 @@ export default function RoomView({ roomId, onBack, onOpenMemberSettings, onRoomD
             identityFor={identityFor}
             roomId={roomId}
             selection={selection}
-            onScrollEdgeChange={isMobile ? setChatHeaderGlass : undefined}
+            onScrollEdgeChange={setChatHeaderGlass}
           />
           {/*
             多选时操作条**顶掉** composer：这两件事互斥 —— 正在挑要转发哪些

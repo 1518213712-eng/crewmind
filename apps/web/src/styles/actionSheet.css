@@ -153,6 +153,8 @@
 }
 
 @supports not (backdrop-filter: blur(1px)) {
+  /* 外层玻璃面板也要退实心——只退分组会剩一圈半透明的"脏边" */
+  .as-sheet,
   .as-group,
   .as-cancel {
     background: var(--mglass-fallback-bg);

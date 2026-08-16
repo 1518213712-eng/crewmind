@@ -179,3 +179,52 @@
   font-size: var(--ui-sm);
   color: var(--ink-tertiary);
 }
+
+/*
+ * ---- v5.1 桌面玻璃化：<Dropdown> 弹层（>640px，DESIGN.md §15.7）----
+ *
+ * 选择器弹层跟右键菜单是同一类"短暂、模态、可撤销"的功能层（变体 A
+ * 白名单第 2 项「下拉/右键菜单」），同屏至多一个展开——跟 .tl-row-menu
+ * 合计仍只占预算 1 层。收起态的触发器（.cm-dd-trigger）是内容层控件，
+ * 保持实心不动。≤640px 维持 v5 实心（移动白名单 §15.1 没有选择器）。
+ */
+@media (min-width: 641px) {
+  .cm-dd-menu {
+    background: var(--mglass-bg);
+    backdrop-filter: var(--mglass-blur);
+    -webkit-backdrop-filter: var(--mglass-blur);
+    box-shadow: var(--mglass-ring), var(--shadow-overlay);
+  }
+
+  /* 玻璃上的高亮：半透明薄冲，同 messageSelect.css 的玻璃菜单项 */
+  .cm-dd-option[data-active='true'] {
+    background: var(--mglass-press);
+  }
+}
+
+/* 双降级（§15.4 同一套纪律）：退回本文件顶部的实心配方。 */
+@media (min-width: 641px) and (prefers-reduced-transparency: reduce) {
+  .cm-dd-menu {
+    background: var(--mglass-fallback-bg);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    box-shadow: var(--shadow-overlay);
+  }
+
+  .cm-dd-option[data-active='true'] {
+    background: var(--state-hover);
+  }
+}
+
+@media (min-width: 641px) {
+  @supports not (backdrop-filter: blur(1px)) {
+    .cm-dd-menu {
+      background: var(--mglass-fallback-bg);
+      box-shadow: var(--shadow-overlay);
+    }
+
+    .cm-dd-option[data-active='true'] {
+      background: var(--state-hover);
+    }
+  }
+}

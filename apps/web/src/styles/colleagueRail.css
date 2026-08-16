@@ -30,8 +30,11 @@
   flex-direction: column;
   min-height: 0;
   border-left: 1px solid var(--rule-hairline);
-  /* 透明：画布色与纸纹理由 body 提供（global.css），同事栏只保留自己的边线 */
-  background: transparent;
+  /* 实心画布色（v5.1 桌面玻璃化改）：聊天区背后现在铺着涂鸦底纹/壁纸
+     （ChatBackdrop 铺满 .app-main），而同事栏是内容层、按 §15 白名单
+     必须保持实心——透明会让底纹从头像和名字后面透出来。取值就是画布色，
+     所以视觉上跟从前的"透明"一个样，只是不再透出背景板。 */
+  background: var(--surface-canvas);
   transition: flex-basis var(--transition-normal);
 }
 

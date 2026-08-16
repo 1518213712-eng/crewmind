@@ -245,3 +245,47 @@
     padding: var(--space-3) var(--space-4);
   }
 }
+
+/*
+ * ---- v5.1 桌面玻璃化：右键 / ⋯ 菜单（>640px，DESIGN.md §15.7）----
+ *
+ * `.tl-menu-glass` 由 PortalMenu.tsx 只在**桌面分支**追加（≤640px 走
+ * ActionSheet，不经过这里）。双类选择器是刻意的：glass.css 的浮层分组
+ * 给 `.tl-row-menu` 铺了实心底且在打包序里压后（main.tsx 最后一个
+ * import），同权重赢不了它——0-2-0 才能把玻璃盖上去。菜单是"短暂、
+ * 模态、可撤销"的功能层，同一时刻至多一个在屏上，占 §15.7 预算 1 层。
+ */
+@media (min-width: 641px) {
+  .tl-row-menu.tl-menu-glass {
+    background: var(--mglass-bg);
+    backdrop-filter: var(--mglass-blur);
+    -webkit-backdrop-filter: var(--mglass-blur);
+    box-shadow: var(--mglass-ring), var(--shadow-overlay);
+  }
+
+  /* 玻璃上的高亮改用半透明薄冲（--mglass-press），不透明的 --surface-sunken
+     糊在玻璃上会像贴了张膏药。危险项的红 tint 语义照旧，:not() 让位。 */
+  .tl-menu-glass .tl-row-menu-item-active:not(.tl-row-menu-item-danger),
+  .tl-menu-glass .tl-row-menu-item:focus-visible:not(.tl-row-menu-item-danger) {
+    background: var(--mglass-press);
+  }
+}
+
+/* 双降级（§15.4 同一套纪律）：退回 glass.css 浮层分组的实心配方。 */
+@media (min-width: 641px) and (prefers-reduced-transparency: reduce) {
+  .tl-row-menu.tl-menu-glass {
+    background: var(--mglass-fallback-bg);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    box-shadow: var(--shadow-overlay);
+  }
+}
+
+@media (min-width: 641px) {
+  @supports not (backdrop-filter: blur(1px)) {
+    .tl-row-menu.tl-menu-glass {
+      background: var(--mglass-fallback-bg);
+      box-shadow: var(--shadow-overlay);
+    }
+  }
+}

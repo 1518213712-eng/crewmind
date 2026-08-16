@@ -373,3 +373,62 @@
     }
   }
 }
+
+/*
+ * ---- v5.1 桌面玻璃化（>640px，DESIGN.md §15.7，变体 A）----
+ *
+ * 桌面 composer 从"下陷的灰底槽"换成跟移动端同族的**悬浮玻璃胶囊**：
+ * 常驻玻璃（白名单里唯一不走滚动边缘效果的表面），底下透出涂鸦底纹 /
+ * 壁纸（ChatBackdrop）。仍在正常文档流里（不是 overlay——跟 §15.2 顶栏
+ * 同一个取舍：不动布局结构，靠圆角+浮起投影+离底边的呼吸做"悬浮"观感，
+ * preview 桌面 mock 的绝对定位是示意图，不是布局指令）。
+ * 聚焦反馈与移动端同款：浮起 2px + 阴影加深，不再叠桌面的 tint 描边圈。
+ */
+@media (min-width: 641px) {
+  .composer-box {
+    background: var(--mglass-bg);
+    backdrop-filter: var(--mglass-blur);
+    -webkit-backdrop-filter: var(--mglass-blur);
+    border-radius: var(--radius-composer-glass);
+    box-shadow: var(--mglass-ring), var(--mglass-highlight-inset), var(--mglass-shadow);
+    transition: box-shadow var(--transition-normal), transform var(--transition-normal);
+  }
+
+  .composer-box-focused {
+    transform: translateY(-2px);
+    box-shadow: var(--mglass-ring), var(--mglass-highlight-inset), var(--shadow-overlay);
+  }
+}
+
+/* 桌面玻璃 composer 的双降级（§15.4 同一套纪律）：退回 v5 的下陷灰底槽
+   （文件头注释里那套 --surface-field + inset shadow），聚焦态跟着退回
+   tint 描边圈——浮起位移是跟玻璃观感绑定的，一并退掉。 */
+@media (min-width: 641px) and (prefers-reduced-transparency: reduce) {
+  .composer-box {
+    background: var(--surface-field);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    border-radius: var(--radius-composer);
+    box-shadow: var(--shadow-inset-field), var(--shadow-hairline);
+  }
+
+  .composer-box-focused {
+    transform: none;
+    box-shadow: var(--shadow-inset-field), var(--glass-focus-ring), 0 0 0 1px var(--rule-strong);
+  }
+}
+
+@media (min-width: 641px) {
+  @supports not (backdrop-filter: blur(1px)) {
+    .composer-box {
+      background: var(--surface-field);
+      border-radius: var(--radius-composer);
+      box-shadow: var(--shadow-inset-field), var(--shadow-hairline);
+    }
+
+    .composer-box-focused {
+      transform: none;
+      box-shadow: var(--shadow-inset-field), var(--glass-focus-ring), 0 0 0 1px var(--rule-strong);
+    }
+  }
+}
