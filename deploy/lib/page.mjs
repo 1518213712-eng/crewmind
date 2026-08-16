@@ -1,6 +1,14 @@
 // The entire console UI: one self-contained HTML document (inline CSS + JS,
 // no external requests) so the whole `deploy/` folder stays copy-paste
 // portable with zero build step and zero third-party dependencies.
+//
+// 2026-08: upgraded from a single-column deploy page into a tabbed 运营总控
+// (left sidebar). Tab 1 keeps the original deploy/run functionality verbatim;
+// the other tabs speak the Owner API (packages/shared/src/protocol.ts, "Owner
+// API" section) THROUGH the console's /api/owner/* proxy, which attaches the
+// X-Owner-Key header server-side. Owner endpoints that 404 (not implemented
+// yet) or can't be reached (server down) render a "服务端未就绪" state
+// instead of an error — the console is built against the contract.
 import { ENV_FIELDS } from './envfields.mjs'
 
 export function renderPage() {
@@ -10,7 +18,7 @@ export function renderPage() {
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Crewmind 控制台</title>
+<title>Crewmind 总控</title>
 <style>
   :root {
     --bg: #fbfafc;
@@ -51,6 +59,7 @@ export function renderPage() {
     }
   }
   * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
   body {
     margin: 0;
     background: var(--bg);
@@ -58,7 +67,34 @@ export function renderPage() {
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
     line-height: 1.55;
   }
+  .layout { display: flex; min-height: 100vh; }
+  nav.side {
+    width: 190px; flex-shrink: 0; padding: 24px 12px;
+    border-right: 1px solid var(--border);
+    position: sticky; top: 0; align-self: flex-start; height: 100vh; overflow-y: auto;
+  }
+  nav.side .brand { font-size: 16px; font-weight: 700; padding: 0 10px 14px; }
+  nav.side .brand small { display: block; font-weight: 400; font-size: 11px; color: var(--muted); }
+  .nav-item {
+    display: block; width: 100%; text-align: left; margin-bottom: 2px;
+    border: none; background: transparent; color: var(--muted);
+    padding: 8px 10px; border-radius: 8px; font: inherit; font-size: 13.5px; cursor: pointer;
+  }
+  .nav-item:hover { background: var(--panel-2); color: var(--text); }
+  .nav-item.active { background: var(--accent); color: var(--accent-contrast); font-weight: 600; }
+  main.main { flex: 1; min-width: 0; }
   .wrap { max-width: 920px; margin: 0 auto; padding: 28px 20px 80px; }
+  @media (max-width: 760px) {
+    .layout { display: block; }
+    nav.side {
+      width: auto; height: auto; position: static; border-right: none;
+      border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; gap: 4px; overflow-x: auto; padding: 10px 12px;
+    }
+    nav.side .brand { padding: 0 8px 0 0; white-space: nowrap; }
+    nav.side .brand small { display: none; }
+    .nav-item { width: auto; white-space: nowrap; margin-bottom: 0; }
+  }
   header.top { margin-bottom: 24px; }
   header.top h1 { font-size: 22px; margin: 0 0 4px; }
   header.top p { margin: 0; color: var(--muted); font-size: 13px; }
@@ -124,10 +160,11 @@ export function renderPage() {
   .field { margin-bottom: 12px; }
   .field label { display: block; font-size: 12.5px; font-weight: 600; margin-bottom: 4px; }
   .field .help { font-size: 11.5px; color: var(--muted); margin-top: 3px; }
-  .field input, .field select {
+  .field input, .field select, .field textarea {
     width: 100%; font: inherit; padding: 7px 9px; border-radius: 7px;
     border: 1px solid var(--border); background: var(--panel-2); color: var(--text);
   }
+  .field textarea { resize: vertical; min-height: 64px; }
   .field-required::after { content: " *"; color: var(--fail); }
   .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px; }
   @media (max-width: 640px) { .grid2 { grid-template-columns: 1fr; } }
@@ -144,15 +181,76 @@ export function renderPage() {
     position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%);
     background: var(--text); color: var(--bg); padding: 8px 16px; border-radius: 8px;
     font-size: 13px; opacity: 0; pointer-events: none; transition: opacity 0.2s;
-    box-shadow: var(--shadow);
+    box-shadow: var(--shadow); z-index: 60;
   }
   .toast.show { opacity: 1; }
+
+  /* ---- owner tabs ---- */
+  .tbl-scroll { overflow-x: auto; }
+  table.tbl { width: 100%; border-collapse: collapse; font-size: 13px; }
+  table.tbl th {
+    text-align: left; font-size: 12px; color: var(--muted); font-weight: 600;
+    padding: 6px 10px 6px 0; border-bottom: 1px solid var(--border); white-space: nowrap;
+  }
+  table.tbl td { padding: 8px 10px 8px 0; border-bottom: 1px solid var(--border); vertical-align: top; }
+  table.tbl tr:last-child td { border-bottom: none; }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px; }
+  .notready {
+    border: 1px dashed var(--border); border-radius: 10px; padding: 22px;
+    text-align: center; color: var(--muted); font-size: 13px;
+  }
+  .notready b { display: block; color: var(--text); font-size: 14px; margin-bottom: 4px; }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-bottom: 14px; }
+  .tile { background: var(--panel-2); border-radius: 10px; padding: 10px 12px; }
+  .tile .k { font-size: 11.5px; color: var(--muted); }
+  .tile .v { font-size: 17px; font-weight: 700; margin-top: 2px; word-break: break-word; }
+  .notice {
+    background: var(--warn-bg); color: var(--warn); border-radius: 10px;
+    padding: 10px 14px; font-size: 12.5px; margin-bottom: 16px;
+  }
+  .modal-overlay {
+    position: fixed; inset: 0; background: rgba(0,0,0,0.45); z-index: 50;
+    display: flex; align-items: center; justify-content: center; padding: 20px;
+  }
+  .modal {
+    background: var(--panel); border: 1px solid var(--border); border-radius: 12px;
+    box-shadow: var(--shadow); max-width: 460px; width: 100%; padding: 18px 20px;
+    max-height: 85vh; overflow-y: auto;
+  }
+  .modal h3 { margin: 0 0 8px; font-size: 15px; }
+  .modal .modal-body { font-size: 13px; color: var(--muted); }
+  .modal .modal-body p { margin: 0 0 10px; }
+  .modal .modal-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 16px; }
+  .secret-box {
+    display: flex; align-items: center; gap: 8px; background: var(--code-bg);
+    border-radius: 8px; padding: 10px 12px; margin: 10px 0;
+  }
+  .secret-box code { flex: 1; word-break: break-all; font-size: 13px; }
 </style>
 </head>
 <body>
-<div class="wrap">
+<div class="layout">
+  <nav class="side" id="sideNav">
+    <div class="brand">Crewmind 总控<small>127.0.0.1 only</small></div>
+    <button class="nav-item active" data-tab="ops">部署运维</button>
+    <button class="nav-item" data-tab="users">用户</button>
+    <button class="nav-item" data-tab="invites">邀请码</button>
+    <button class="nav-item" data-tab="versions">版本发布</button>
+    <button class="nav-item" data-tab="announcements">公告</button>
+    <button class="nav-item" data-tab="backups">备份</button>
+    <button class="nav-item" data-tab="health">健康</button>
+    <button class="nav-item" data-tab="usage">用量</button>
+  </nav>
+  <main class="main"><div class="wrap">
+
+  <div class="notice hidden" id="ownerKeyNotice">
+    本次启动新生成了 <code class="inline">CREWMIND_OWNER_KEY</code> 并写入 .env —— 需要重启服务端后，Owner API 才会认这把钥匙。
+  </div>
+
+  <!-- ======================= 页签 1：部署运维（原有功能） ======================= -->
+  <div class="tab" id="tab-ops">
   <header class="top">
-    <h1>Crewmind 控制台</h1>
+    <h1>部署运维</h1>
     <p>本地部署 / 启动工具 &middot; 只监听 127.0.0.1 &middot; 仓库路径见下方</p>
     <p id="repoRootLine" style="margin-top:4px"><code class="inline" id="repoRoot">…</code></p>
   </header>
@@ -223,8 +321,111 @@ export function renderPage() {
     </div>
     <pre class="log" id="tunnelLog" style="margin-top:12px" hidden></pre>
   </section>
+  </div>
+
+  <!-- ======================= 页签 2：用户 ======================= -->
+  <div class="tab hidden" id="tab-users">
+    <header class="top"><h1>用户</h1><p>服务器上的全部账号。重置密码 / 删除成员都走服务端的 Owner API，与产品内管理后台共用同一套写路径。</p></header>
+    <section class="card">
+      <div class="row" style="margin-bottom:12px">
+        <button id="btnUsersReload">刷新</button>
+        <span class="badge muted" id="usersCount" hidden></span>
+      </div>
+      <div id="usersBody"></div>
+    </section>
+  </div>
+
+  <!-- ======================= 页签 3：邀请码 ======================= -->
+  <div class="tab hidden" id="tab-invites">
+    <header class="top"><h1>邀请码</h1><p>新成员注册需要邀请码（一次性，自动过期）。在这里签发，把 code 发给要加入的人。</p></header>
+    <section class="card">
+      <div class="row" style="margin-bottom:12px">
+        <button class="primary" id="btnInviteCreate">签发邀请码</button>
+        <button id="btnInvitesReload">刷新</button>
+      </div>
+      <div id="inviteFresh"></div>
+      <div id="invitesBody"></div>
+    </section>
+  </div>
+
+  <!-- ======================= 页签 4：版本发布 ======================= -->
+  <div class="tab hidden" id="tab-versions">
+    <header class="top"><h1>版本发布</h1><p>三端版本门禁（min = 低于即强制更新，latest = 提示可更新）。</p></header>
+    <section class="card">
+      <p class="desc" style="margin-bottom:14px">
+        各端更新机制不同：<b>Web</b> 端刷新页面即完成更新（版本门禁只触发一个"请刷新"的提示/拦截）；
+        <b>iOS / macOS</b> 原生壳走 App Store / TestFlight 分发，总控不负责推送安装包 ——
+        这里只做门禁：低于 min 版本的客户端会被要求先去商店更新。
+      </p>
+      <div id="versionsBody"></div>
+    </section>
+  </div>
+
+  <!-- ======================= 页签 5：公告 ======================= -->
+  <div class="tab hidden" id="tab-announcements">
+    <header class="top"><h1>公告</h1><p>发布后所有登录用户会看到站点横幅，到期自动消失。只有总控能发公告，产品内管理员不能。</p></header>
+    <section class="card">
+      <h2>发布公告</h2>
+      <div class="field"><label for="annText">内容</label><textarea id="annText" placeholder="例如：今晚 23:00 服务器维护，预计 10 分钟。"></textarea></div>
+      <div class="grid2">
+        <div class="field">
+          <label for="annLevel">级别</label>
+          <select id="annLevel">
+            <option value="info">info — 普通通知</option>
+            <option value="warning">warning — 橙色警示</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="annExpires">过期时间（留空 = 一直显示直到删除）</label>
+          <input type="datetime-local" id="annExpires" />
+        </div>
+      </div>
+      <div class="row"><button class="primary" id="btnAnnCreate">发布</button></div>
+    </section>
+    <section class="card">
+      <h2>历史公告（含已过期）</h2>
+      <div class="row" style="margin-bottom:12px"><button id="btnAnnReload">刷新</button></div>
+      <div id="annBody"></div>
+    </section>
+  </div>
+
+  <!-- ======================= 页签 6：备份 ======================= -->
+  <div class="tab hidden" id="tab-backups">
+    <header class="top"><h1>备份</h1><p>数据库 + 工作区快照。恢复会覆盖当前数据，操作前请三思。</p></header>
+    <section class="card">
+      <div class="row" style="margin-bottom:12px">
+        <button class="primary" id="btnBackupCreate">新建备份</button>
+        <button id="btnBackupsReload">刷新</button>
+      </div>
+      <div id="backupsBody"></div>
+    </section>
+  </div>
+
+  <!-- ======================= 页签 7：健康 ======================= -->
+  <div class="tab hidden" id="tab-health">
+    <header class="top"><h1>健康</h1><p>服务端运行状态，每 30 秒自动刷新。</p></header>
+    <section class="card">
+      <div class="row" style="margin-bottom:12px">
+        <button id="btnHealthReload">立即刷新</button>
+        <span class="badge muted" id="healthStamp" hidden></span>
+      </div>
+      <div id="healthBody"></div>
+    </section>
+  </div>
+
+  <!-- ======================= 页签 8：用量 ======================= -->
+  <div class="tab hidden" id="tab-usage">
+    <header class="top"><h1>用量</h1><p>全服务器 token / 费用汇总（近 30 天）。按人/按群的细分图表在产品内管理后台看。</p></header>
+    <section class="card">
+      <div class="row" style="margin-bottom:12px"><button id="btnUsageReload">刷新</button></div>
+      <div id="usageBody"></div>
+    </section>
+  </div>
+
+  </div></main>
 </div>
 <div class="toast" id="toast"></div>
+<div class="modal-overlay hidden" id="modalOverlay"><div class="modal" id="modalBox"></div></div>
 
 <script>
 const ENV_FIELDS = ${fieldsJson};
@@ -258,7 +459,701 @@ function statusIcon(status) {
   return status === 'ok' ? '✓' : status === 'warn' ? '!' : status === 'fail' ? '×' : '…';
 }
 
-// ---------- state / status ----------
+// ---------- tabs ----------
+
+let healthTimer = null;
+
+const TAB_LOADERS = {
+  users: () => loadUsers(),
+  invites: () => loadInvites(),
+  versions: () => loadVersions(),
+  announcements: () => loadAnnouncements(),
+  backups: () => loadBackups(),
+  health: () => loadHealth(),
+  usage: () => loadUsage(),
+};
+
+function activateTab(name) {
+  for (const btn of document.querySelectorAll('#sideNav .nav-item')) {
+    btn.classList.toggle('active', btn.dataset.tab === name);
+  }
+  for (const tab of document.querySelectorAll('.tab')) {
+    tab.classList.toggle('hidden', tab.id !== 'tab-' + name);
+  }
+  if (healthTimer) { clearInterval(healthTimer); healthTimer = null; }
+  if (name === 'health') {
+    healthTimer = setInterval(() => loadHealth({ silent: true }), 30000);
+  }
+  if (TAB_LOADERS[name]) TAB_LOADERS[name]();
+  if (location.hash !== '#' + name) history.replaceState(null, '', '#' + name);
+}
+
+document.getElementById('sideNav').addEventListener('click', (ev) => {
+  const btn = ev.target.closest('.nav-item');
+  if (btn) activateTab(btn.dataset.tab);
+});
+
+// ---------- modal ----------
+
+function closeModal() {
+  document.getElementById('modalOverlay').classList.add('hidden');
+  document.getElementById('modalBox').innerHTML = '';
+}
+
+/**
+ * showModal({ title, body: Node|Node[], actions: [{label, className?, onClick, id?}] })
+ * onClick 返回 false 时不自动关闭（用于展示后续内容，如临时密码）。
+ */
+function showModal(cfg) {
+  const box = document.getElementById('modalBox');
+  box.innerHTML = '';
+  box.appendChild(el('h3', { text: cfg.title }));
+  const body = el('div', { class: 'modal-body' });
+  const nodes = Array.isArray(cfg.body) ? cfg.body : [cfg.body];
+  for (const n of nodes) if (n) body.appendChild(n);
+  box.appendChild(body);
+  const actions = el('div', { class: 'modal-actions' });
+  for (const a of cfg.actions) {
+    const btn = el('button', { text: a.label, class: a.className || '' });
+    if (a.id) btn.id = a.id;
+    if (a.disabled) btn.disabled = true;
+    btn.addEventListener('click', async () => {
+      if (a.onClick) {
+        btn.disabled = true;
+        let keepOpen = false;
+        try { keepOpen = (await a.onClick(btn)) === false; }
+        finally { if (!keepOpen) btn.disabled = false; }
+        if (!keepOpen) closeModal();
+      } else {
+        closeModal();
+      }
+    });
+    actions.appendChild(btn);
+  }
+  box.appendChild(actions);
+  document.getElementById('modalOverlay').classList.remove('hidden');
+  return { box, body, actions };
+}
+
+document.getElementById('modalOverlay').addEventListener('click', (ev) => {
+  if (ev.target.id === 'modalOverlay') closeModal();
+});
+
+function copyText(text) {
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).then(() => toast('已复制'), () => toast('复制失败，请手动选择复制'));
+  } else {
+    toast('复制失败，请手动选择复制');
+  }
+}
+
+function secretBox(text) {
+  const box = el('div', { class: 'secret-box' });
+  box.appendChild(el('code', { text }));
+  const btn = el('button', { class: 'small', text: '复制' });
+  btn.addEventListener('click', () => copyText(text));
+  box.appendChild(btn);
+  return box;
+}
+
+// ---------- owner api plumbing ----------
+
+// 所有 /api/owner/* 请求由控制台进程代理转发到 http://127.0.0.1:<PORT>，
+// X-Owner-Key 在控制台一侧附加，浏览器接触不到 key。
+class NotReadyError extends Error {
+  constructor(reason) { super('owner api not ready'); this.notReady = true; this.reason = reason; }
+}
+
+async function ownerApi(path, opts) {
+  let res;
+  try {
+    res = await fetch(path, opts);
+  } catch (e) {
+    throw new NotReadyError('offline');
+  }
+  if (res.status === 404) throw new NotReadyError('endpoint');
+  if (res.status === 503) {
+    let j = null;
+    try { j = await res.json(); } catch {}
+    if (j && j.notReady) throw new NotReadyError('offline');
+    throw new Error((j && (j.error || j.message)) || 'HTTP 503');
+  }
+  if (!res.ok) {
+    let msg = 'HTTP ' + res.status;
+    try { const j = await res.json(); if (j && (j.error || j.message)) msg = j.error || j.message; } catch {}
+    throw new Error(msg);
+  }
+  const ct = res.headers.get('content-type') || '';
+  return ct.includes('application/json') ? res.json() : res.text();
+}
+
+function notReadyNode(reason, retry) {
+  const wrap = el('div', { class: 'notready' });
+  wrap.appendChild(el('b', { text: '服务端未就绪' }));
+  wrap.appendChild(el('div', {
+    text: reason === 'offline'
+      ? 'Crewmind 服务端没有响应 —— 先在「部署运维」页签启动服务端。'
+      : '服务端还没实现这个 Owner API 端点（正在开发中）。等服务端更新并重启后再来。',
+  }));
+  const btn = el('button', { class: 'small', text: '重试', style: 'margin-top:12px' });
+  btn.addEventListener('click', retry);
+  wrap.appendChild(btn);
+  return wrap;
+}
+
+function errorNode(msg, retry) {
+  const wrap = el('div', { class: 'notready' });
+  wrap.appendChild(el('b', { text: '请求失败' }));
+  wrap.appendChild(el('div', { text: msg }));
+  const btn = el('button', { class: 'small', text: '重试', style: 'margin-top:12px' });
+  btn.addEventListener('click', retry);
+  wrap.appendChild(btn);
+  return wrap;
+}
+
+/** 包一层通用加载：容器里渲染 loading → 数据 / 未就绪 / 错误。 */
+async function ownerLoad(containerId, fetcher, renderer, retry) {
+  const wrap = document.getElementById(containerId);
+  wrap.innerHTML = '';
+  wrap.appendChild(el('div', { class: 'check-detail', text: '加载中…' }));
+  try {
+    const data = await fetcher();
+    wrap.innerHTML = '';
+    renderer(wrap, data);
+  } catch (e) {
+    wrap.innerHTML = '';
+    wrap.appendChild(e && e.notReady ? notReadyNode(e.reason, retry) : errorNode(e.message, retry));
+  }
+}
+
+// ---------- formatting helpers ----------
+
+function fmtTime(ms) {
+  if (!ms) return '—';
+  const d = new Date(ms);
+  const p = (n) => String(n).padStart(2, '0');
+  return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
+}
+
+function fmtBytes(n) {
+  if (n === null || n === undefined || isNaN(n)) return '—';
+  if (n < 1024) return n + ' B';
+  const units = ['KB', 'MB', 'GB', 'TB'];
+  let v = n / 1024, i = 0;
+  while (v >= 1024 && i < units.length - 1) { v /= 1024; i++; }
+  return (v >= 100 ? Math.round(v) : v.toFixed(1)) + ' ' + units[i];
+}
+
+function fmtTokens(n) {
+  if (n === null || n === undefined) return '—';
+  if (n >= 1e9) return (n / 1e9).toFixed(2) + 'B';
+  if (n >= 1e6) return (n / 1e6).toFixed(2) + 'M';
+  if (n >= 1e3) return (n / 1e3).toFixed(1) + 'K';
+  return String(n);
+}
+
+function fmtDuration(ms) {
+  if (ms === null || ms === undefined || isNaN(ms)) return '—';
+  const s = Math.floor(ms / 1000);
+  const d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60);
+  if (d > 0) return d + ' 天 ' + h + ' 小时';
+  if (h > 0) return h + ' 小时 ' + m + ' 分';
+  if (m > 0) return m + ' 分 ' + (s % 60) + ' 秒';
+  return s + ' 秒';
+}
+
+function makeTable(headers, rows) {
+  const scroll = el('div', { class: 'tbl-scroll' });
+  const table = el('table', { class: 'tbl' });
+  const thead = el('thead');
+  const trh = el('tr');
+  for (const h of headers) trh.appendChild(el('th', { text: h }));
+  thead.appendChild(trh);
+  table.appendChild(thead);
+  const tbody = el('tbody');
+  for (const row of rows) {
+    const tr = el('tr');
+    for (const cell of row) {
+      const td = el('td');
+      if (cell instanceof Node) td.appendChild(cell);
+      else td.textContent = cell === null || cell === undefined ? '—' : String(cell);
+      tr.appendChild(td);
+    }
+    tbody.appendChild(tr);
+  }
+  table.appendChild(tbody);
+  scroll.appendChild(table);
+  return scroll;
+}
+
+// ---------- tab: users ----------
+
+function loadUsers() {
+  return ownerLoad('usersBody', () => ownerApi('/api/owner/users'), (wrap, data) => {
+    const users = data.users || [];
+    const count = document.getElementById('usersCount');
+    count.hidden = false;
+    count.textContent = users.length + ' 个账号';
+    if (users.length === 0) {
+      wrap.appendChild(el('div', { class: 'check-detail', text: '还没有任何账号。' }));
+      return;
+    }
+    const rows = users.map((u) => {
+      const nameCell = el('span');
+      nameCell.appendChild(el('b', { text: u.name }));
+      if (u.isAdmin) {
+        nameCell.appendChild(document.createTextNode(' '));
+        nameCell.appendChild(el('span', { class: 'badge ok', text: '管理员' }));
+      }
+      const ops = el('span', { class: 'row' });
+      const btnReset = el('button', { class: 'small', text: '重置密码' });
+      btnReset.addEventListener('click', () => resetPasswordFlow(u));
+      const btnDel = el('button', { class: 'small danger', text: '删除成员' });
+      btnDel.addEventListener('click', () => deleteUserFlow(u));
+      ops.appendChild(btnReset);
+      ops.appendChild(btnDel);
+      return [nameCell, u.lastSeenAt ? fmtTime(u.lastSeenAt) : '—', u.roomCount, ops];
+    });
+    wrap.appendChild(makeTable(['名字', '最近活跃', '群数', '操作'], rows));
+  }, loadUsers);
+}
+
+function resetPasswordFlow(u) {
+  showModal({
+    title: '重置密码：' + u.name,
+    body: el('p', { text: '将为「' + u.name + '」生成一个新的临时密码，旧密码立即失效。确定继续？' }),
+    actions: [
+      { label: '取消' },
+      {
+        label: '确认重置', className: 'primary',
+        onClick: async () => {
+          try {
+            const r = await ownerApi('/api/owner/users/' + encodeURIComponent(u.id) + '/reset-password', {
+              method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}',
+            });
+            closeModal();
+            if (r.temporaryPassword) {
+              showModal({
+                title: '临时密码（只显示这一次）',
+                body: [
+                  el('p', { text: '「' + u.name + '」的新临时密码如下。关掉这个窗口后不会再显示，请立即复制并转告本人：' }),
+                  secretBox(r.temporaryPassword),
+                ],
+                actions: [{ label: '我已复制，关闭' }],
+              });
+            } else {
+              toast('密码已重置');
+            }
+            return false; // 已手动接管弹窗流转
+          } catch (e) {
+            toast(e && e.notReady ? '服务端未就绪，无法重置' : '重置失败：' + e.message);
+          }
+        },
+      },
+    ],
+  });
+}
+
+function deleteUserFlow(u) {
+  const info = el('div');
+  info.appendChild(el('p', { text: '删除「' + u.name + '」会移除该账号、其登录会话与所有群成员关系，名字将可被重新注册；在线连接会被断开。' }));
+  info.appendChild(el('p', { text: '消息、文件与用量记录会按原名保留（IM 语义：历史属于群，不属于成员）；其个人工作区会被归档而非删除。管理员不能删除自己。' }));
+  info.appendChild(el('p', { html: '输入名字 <b>' + escapeHtml(u.name) + '</b> 以确认：' }));
+  const input = el('input', { type: 'text', placeholder: u.name, style: 'width:100%; font:inherit; padding:7px 9px; border-radius:7px; border:1px solid var(--border); background:var(--panel-2); color:var(--text)', autocomplete: 'off' });
+  info.appendChild(input);
+  const m = showModal({
+    title: '删除成员：' + u.name,
+    body: info,
+    actions: [
+      { label: '取消' },
+      {
+        label: '删除', className: 'danger', id: 'btnConfirmDeleteUser', disabled: true,
+        onClick: async () => {
+          try {
+            await ownerApi('/api/owner/users/' + encodeURIComponent(u.id), { method: 'DELETE' });
+            toast('已删除「' + u.name + '」');
+            loadUsers();
+          } catch (e) {
+            toast(e && e.notReady ? '服务端未就绪，无法删除' : '删除失败：' + e.message);
+          }
+        },
+      },
+    ],
+  });
+  input.addEventListener('input', () => {
+    const btn = m.actions.querySelector('#btnConfirmDeleteUser');
+    if (btn) btn.disabled = input.value.trim() !== u.name;
+  });
+  input.focus();
+}
+
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+document.getElementById('btnUsersReload').addEventListener('click', () => loadUsers());
+
+// ---------- tab: invites ----------
+
+function inviteStatus(inv) {
+  const now = Date.now();
+  if (inv.usedBy) return el('span', { class: 'badge muted', text: '已使用' + (inv.usedAt ? ' · ' + fmtTime(inv.usedAt) : '') });
+  if (inv.expiresAt && inv.expiresAt < now) return el('span', { class: 'badge warn', text: '已过期' });
+  return el('span', { class: 'badge ok', text: '可用' });
+}
+
+function loadInvites() {
+  return ownerLoad('invitesBody', () => ownerApi('/api/owner/invites'), (wrap, data) => {
+    const invites = data.invites || [];
+    if (invites.length === 0) {
+      wrap.appendChild(el('div', { class: 'check-detail', text: '还没有签发过邀请码。' }));
+      return;
+    }
+    const rows = invites.map((inv) => {
+      const codeCell = el('span', { class: 'row' });
+      codeCell.appendChild(el('code', { class: 'inline mono', text: inv.code }));
+      const btnCopy = el('button', { class: 'small', text: '复制' });
+      btnCopy.addEventListener('click', () => copyText(inv.code));
+      codeCell.appendChild(btnCopy);
+      return [codeCell, fmtTime(inv.createdAt), inv.expiresAt ? fmtTime(inv.expiresAt) : '不过期', inviteStatus(inv)];
+    });
+    wrap.appendChild(makeTable(['邀请码', '签发时间', '过期时间', '状态'], rows));
+  }, loadInvites);
+}
+
+document.getElementById('btnInviteCreate').addEventListener('click', async () => {
+  const btn = document.getElementById('btnInviteCreate');
+  btn.disabled = true;
+  try {
+    const r = await ownerApi('/api/owner/invites', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+    const fresh = document.getElementById('inviteFresh');
+    fresh.innerHTML = '';
+    const card = el('div', { style: 'margin-bottom:12px' });
+    card.appendChild(el('div', { class: 'check-detail', text: '新邀请码已签发' + (r.expiresAt ? '（有效期至 ' + fmtTime(r.expiresAt) + '）' : '') + '：' }));
+    card.appendChild(secretBox(r.code));
+    fresh.appendChild(card);
+    loadInvites();
+  } catch (e) {
+    toast(e && e.notReady ? '服务端未就绪，无法签发' : '签发失败：' + e.message);
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+document.getElementById('btnInvitesReload').addEventListener('click', () => loadInvites());
+
+// ---------- tab: versions ----------
+
+const PLATFORMS = [
+  { id: 'web', label: 'Web（刷新即更）' },
+  { id: 'ios', label: 'iOS（App Store / TestFlight）' },
+  { id: 'macos', label: 'macOS（App Store / TestFlight）' },
+];
+
+function loadVersions() {
+  return ownerLoad('versionsBody', () => ownerApi('/api/owner/version-policy'), (wrap, data) => {
+    const policy = data.policy || { minVersions: {}, latestVersions: {}, notes: '' };
+    const grid = el('div');
+    for (const p of PLATFORMS) {
+      const rowWrap = el('div', { class: 'grid2' });
+      const f1 = el('div', { class: 'field' });
+      f1.appendChild(el('label', { text: p.label + ' — 最低版本 (min)' }));
+      f1.appendChild(el('input', { type: 'text', id: 'verMin_' + p.id, value: (policy.minVersions && policy.minVersions[p.id]) || '', placeholder: '如 1.0.0' }));
+      const f2 = el('div', { class: 'field' });
+      f2.appendChild(el('label', { text: p.label + ' — 最新版本 (latest)' }));
+      f2.appendChild(el('input', { type: 'text', id: 'verLatest_' + p.id, value: (policy.latestVersions && policy.latestVersions[p.id]) || '', placeholder: '如 1.2.0' }));
+      rowWrap.appendChild(f1);
+      rowWrap.appendChild(f2);
+      grid.appendChild(rowWrap);
+    }
+    const notes = el('div', { class: 'field' });
+    notes.appendChild(el('label', { text: '发布说明（更新提示里展示，纯文本）' }));
+    const ta = el('textarea', { id: 'verNotes' });
+    ta.value = policy.notes || '';
+    notes.appendChild(ta);
+    grid.appendChild(notes);
+    const row = el('div', { class: 'row' });
+    const btn = el('button', { class: 'primary', text: '保存并发布' });
+    btn.addEventListener('click', saveVersions);
+    row.appendChild(btn);
+    if (policy.updatedAt) row.appendChild(el('span', { class: 'check-detail', text: '上次更新：' + fmtTime(policy.updatedAt) }));
+    grid.appendChild(row);
+    wrap.appendChild(grid);
+  }, loadVersions);
+}
+
+async function saveVersions() {
+  const minVersions = {}, latestVersions = {};
+  for (const p of PLATFORMS) {
+    minVersions[p.id] = document.getElementById('verMin_' + p.id).value.trim();
+    latestVersions[p.id] = document.getElementById('verLatest_' + p.id).value.trim();
+  }
+  const notes = document.getElementById('verNotes').value;
+  try {
+    await ownerApi('/api/owner/version-policy', {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ minVersions, latestVersions, notes }),
+    });
+    toast('版本策略已保存');
+    loadVersions();
+  } catch (e) {
+    toast(e && e.notReady ? '服务端未就绪，无法保存' : '保存失败：' + e.message);
+  }
+}
+
+// ---------- tab: announcements ----------
+
+function loadAnnouncements() {
+  return ownerLoad('annBody', () => ownerApi('/api/owner/announcements'), (wrap, data) => {
+    const list = data.announcements || [];
+    if (list.length === 0) {
+      wrap.appendChild(el('div', { class: 'check-detail', text: '还没有发布过公告。' }));
+      return;
+    }
+    const now = Date.now();
+    const rows = list.map((a) => {
+      const levelBadge = a.level === 'warning'
+        ? el('span', { class: 'badge warn', text: 'warning' })
+        : el('span', { class: 'badge muted', text: 'info' });
+      const expiredCell = el('span');
+      if (a.expiresAt) {
+        expiredCell.appendChild(document.createTextNode(fmtTime(a.expiresAt) + ' '));
+        if (a.expiresAt < now) expiredCell.appendChild(el('span', { class: 'badge fail', text: '已过期' }));
+      } else {
+        expiredCell.textContent = '长期';
+      }
+      const btnDel = el('button', { class: 'small danger', text: '删除' });
+      btnDel.addEventListener('click', () => {
+        showModal({
+          title: '删除公告',
+          body: el('p', { text: '确认删除这条公告？「' + (a.text.length > 60 ? a.text.slice(0, 60) + '…' : a.text) + '」' }),
+          actions: [
+            { label: '取消' },
+            {
+              label: '删除', className: 'danger',
+              onClick: async () => {
+                try {
+                  await ownerApi('/api/owner/announcements/' + encodeURIComponent(a.id), { method: 'DELETE' });
+                  toast('已删除');
+                  loadAnnouncements();
+                } catch (e) {
+                  toast(e && e.notReady ? '服务端未就绪，无法删除' : '删除失败：' + e.message);
+                }
+              },
+            },
+          ],
+        });
+      });
+      return [levelBadge, a.text, fmtTime(a.createdAt), expiredCell, btnDel];
+    });
+    wrap.appendChild(makeTable(['级别', '内容', '发布时间', '过期', '操作'], rows));
+  }, loadAnnouncements);
+}
+
+document.getElementById('btnAnnCreate').addEventListener('click', async () => {
+  const text = document.getElementById('annText').value.trim();
+  if (!text) { toast('公告内容不能为空'); return; }
+  const level = document.getElementById('annLevel').value;
+  const expiresRaw = document.getElementById('annExpires').value;
+  const body = { text, level };
+  if (expiresRaw) body.expiresAt = new Date(expiresRaw).getTime();
+  const btn = document.getElementById('btnAnnCreate');
+  btn.disabled = true;
+  try {
+    await ownerApi('/api/owner/announcements', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+    });
+    toast('公告已发布');
+    document.getElementById('annText').value = '';
+    document.getElementById('annExpires').value = '';
+    loadAnnouncements();
+  } catch (e) {
+    toast(e && e.notReady ? '服务端未就绪，无法发布' : '发布失败：' + e.message);
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+document.getElementById('btnAnnReload').addEventListener('click', () => loadAnnouncements());
+
+// ---------- tab: backups ----------
+
+function loadBackups() {
+  return ownerLoad('backupsBody', () => ownerApi('/api/owner/backups'), (wrap, data) => {
+    const backups = data.backups || [];
+    if (backups.length === 0) {
+      wrap.appendChild(el('div', { class: 'check-detail', text: '还没有备份。点「新建备份」创建第一个。' }));
+      return;
+    }
+    const rows = backups.map((b) => {
+      const ops = el('span', { class: 'row' });
+      const btnDl = el('button', { class: 'small', text: '下载' });
+      btnDl.addEventListener('click', () => {
+        window.open('/api/owner/backups/' + encodeURIComponent(b.id) + '/download', '_blank');
+      });
+      const btnRestore = el('button', { class: 'small danger', text: '恢复' });
+      btnRestore.addEventListener('click', () => restoreBackupFlow(b));
+      ops.appendChild(btnDl);
+      ops.appendChild(btnRestore);
+      return [
+        el('code', { class: 'inline mono', text: b.id }),
+        fmtTime(b.createdAt),
+        fmtBytes(b.sizeBytes ?? b.size),
+        ops,
+      ];
+    });
+    wrap.appendChild(makeTable(['备份', '创建时间', '大小', '操作'], rows));
+  }, loadBackups);
+}
+
+function restoreBackupFlow(b) {
+  const info = el('div');
+  info.appendChild(el('p', { text: '恢复会用该备份（' + fmtTime(b.createdAt) + '）覆盖当前的数据库与工作区 —— 备份之后产生的所有数据都会丢失，此操作不可撤销。' }));
+  info.appendChild(el('p', { html: '输入 <b>RESTORE</b> 以确认：' }));
+  const input = el('input', { type: 'text', placeholder: 'RESTORE', style: 'width:100%; font:inherit; padding:7px 9px; border-radius:7px; border:1px solid var(--border); background:var(--panel-2); color:var(--text)', autocomplete: 'off' });
+  info.appendChild(input);
+  const m = showModal({
+    title: '恢复备份',
+    body: info,
+    actions: [
+      { label: '取消' },
+      {
+        label: '恢复', className: 'danger', id: 'btnConfirmRestore', disabled: true,
+        onClick: async () => {
+          try {
+            await ownerApi('/api/owner/backups/' + encodeURIComponent(b.id) + '/restore', { method: 'POST' });
+            toast('恢复完成 —— 建议重启服务端');
+            loadBackups();
+          } catch (e) {
+            toast(e && e.notReady ? '服务端未就绪，无法恢复' : '恢复失败：' + e.message);
+          }
+        },
+      },
+    ],
+  });
+  input.addEventListener('input', () => {
+    const btn = m.actions.querySelector('#btnConfirmRestore');
+    if (btn) btn.disabled = input.value.trim() !== 'RESTORE';
+  });
+  input.focus();
+}
+
+document.getElementById('btnBackupCreate').addEventListener('click', async () => {
+  const btn = document.getElementById('btnBackupCreate');
+  btn.disabled = true;
+  btn.textContent = '备份中…';
+  try {
+    await ownerApi('/api/owner/backups', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+    toast('备份完成');
+    loadBackups();
+  } catch (e) {
+    toast(e && e.notReady ? '服务端未就绪，无法备份' : '备份失败：' + e.message);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = '新建备份';
+  }
+});
+
+document.getElementById('btnBackupsReload').addEventListener('click', () => loadBackups());
+
+// ---------- tab: health ----------
+
+function loadHealth(opts) {
+  const silent = opts && opts.silent;
+  const run = () => ownerLoad('healthBody', () => ownerApi('/api/owner/health'), (wrap, h) => {
+    const stamp = document.getElementById('healthStamp');
+    stamp.hidden = false;
+    stamp.textContent = '更新于 ' + fmtTime(Date.now());
+    const tiles = el('div', { class: 'tiles' });
+    const tile = (k, v) => {
+      const t = el('div', { class: 'tile' });
+      t.appendChild(el('div', { class: 'k', text: k }));
+      t.appendChild(el('div', { class: 'v', text: v }));
+      return t;
+    };
+    const srv = h.server || {};
+    const uptimeMs = srv.uptimeMs ?? (srv.uptimeSec !== undefined ? srv.uptimeSec * 1000 : (srv.startedAt ? Date.now() - srv.startedAt : undefined));
+    tiles.appendChild(tile('运行时长 (uptime)', fmtDuration(uptimeMs)));
+    tiles.appendChild(tile('数据库大小', fmtBytes(h.dbSizeBytes)));
+    tiles.appendChild(tile('工作区大小', fmtBytes(h.workspacesSizeBytes)));
+    tiles.appendChild(tile('磁盘剩余', fmtBytes(h.diskFreeBytes)));
+    if (srv.version) tiles.appendChild(tile('服务端版本', srv.version));
+    wrap.appendChild(tiles);
+    if (Array.isArray(h.containers) && h.containers.length > 0) {
+      const rows = h.containers.map((c) => [
+        c.name,
+        c.running ? el('span', { class: 'badge ok', text: '运行中' }) : el('span', { class: 'badge fail', text: '未运行' }),
+      ]);
+      wrap.appendChild(makeTable(['容器', '状态'], rows));
+    } else {
+      wrap.appendChild(el('div', { class: 'check-detail', text: '没有容器信息（Docker 未启用或服务端未上报）。' }));
+    }
+  }, loadHealth);
+  if (silent) {
+    // 静默刷新：失败时不打扰（保持上次内容基础上由 ownerLoad 重绘为未就绪态即可）
+    return run();
+  }
+  return run();
+}
+
+document.getElementById('btnHealthReload').addEventListener('click', () => loadHealth());
+
+// ---------- tab: usage ----------
+
+function loadUsage() {
+  const since = Date.now() - 30 * 24 * 60 * 60 * 1000;
+  return ownerLoad('usageBody', () => ownerApi('/api/owner/usage?since=' + since), (wrap, data) => {
+    const s = data.summary;
+    if (!s || !s.total) {
+      wrap.appendChild(el('div', { class: 'check-detail', text: '暂无用量数据。' }));
+      return;
+    }
+    const tiles = el('div', { class: 'tiles' });
+    const tile = (k, v) => {
+      const t = el('div', { class: 'tile' });
+      t.appendChild(el('div', { class: 'k', text: k }));
+      t.appendChild(el('div', { class: 'v', text: v }));
+      return t;
+    };
+    const u = s.total.usage || {};
+    tiles.appendChild(tile('任务数', s.total.taskCount ?? '—'));
+    tiles.appendChild(tile('输入 tokens', fmtTokens(u.inputTokens)));
+    tiles.appendChild(tile('输出 tokens', fmtTokens(u.outputTokens)));
+    tiles.appendChild(tile('缓存命中 tokens', fmtTokens(u.cachedInputTokens)));
+    tiles.appendChild(tile('费用 (USD)', (s.total.costEstimated ? '≈ ' : '') + '$' + Number(s.total.costUsd || 0).toFixed(2)));
+    wrap.appendChild(tiles);
+    wrap.appendChild(el('div', { class: 'check-detail', text: '统计区间：' + fmtTime(s.since) + ' ～ ' + fmtTime(s.until) + '。费用带 ≈ 表示来自本地价目表估算。' }));
+    const providers = s.byProvider || [];
+    if (providers.length > 0) {
+      const rows = providers.map((b) => {
+        const bu = b.usage || {};
+        return [
+          b.label,
+          b.taskCount,
+          fmtTokens(bu.inputTokens),
+          fmtTokens(bu.outputTokens),
+          fmtTokens(bu.cachedInputTokens),
+          (b.costEstimated ? '≈ ' : '') + '$' + Number(b.costUsd || 0).toFixed(2),
+        ];
+      });
+      const section = el('div', { style: 'margin-top:14px' });
+      section.appendChild(el('h2', { text: '按 provider', style: 'font-size:14px; margin:0 0 8px' }));
+      section.appendChild(makeTable(['Provider', '任务数', '输入', '输出', '缓存命中', '费用'], rows));
+      wrap.appendChild(section);
+    }
+  }, loadUsage);
+}
+
+document.getElementById('btnUsageReload').addEventListener('click', () => loadUsage());
+
+// ---------- owner key notice ----------
+
+api('/api/owner-meta').then((m) => {
+  if (m.keyGenerated) document.getElementById('ownerKeyNotice').classList.remove('hidden');
+}).catch(() => {});
+
+// ---------- state / status（部署运维页签） ----------
 
 let lastState = null;
 
@@ -525,6 +1420,9 @@ loadState().then((state) => {
   }
 });
 setInterval(() => { loadState().catch(() => {}); }, 8000);
+
+const initialTab = (location.hash || '').slice(1);
+if (initialTab && document.getElementById('tab-' + initialTab)) activateTab(initialTab);
 </script>
 </body>
 </html>

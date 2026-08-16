@@ -6,12 +6,13 @@
 import http from 'node:http'
 import { URL } from 'node:url'
 import fs from 'node:fs'
+import crypto from 'node:crypto'
 
 import { REPO_ROOT, RUN_DIR, ENV_PATH } from './lib/paths.mjs'
 import { renderPage } from './lib/page.mjs'
 import { runAllChecks } from './lib/checks.mjs'
 import { ENV_FIELDS } from './lib/envfields.mjs'
-import { readEnvKeys } from './lib/envfile.mjs'
+import { readEnvKeys, upsertEnv } from './lib/envfile.mjs'
 import { openBrowser } from './lib/platform.mjs'
 import {
   ensureEnv,
@@ -43,6 +44,54 @@ fs.mkdirSync(RUN_DIR, { recursive: true })
 // .env should exist from the very first page load, even before anyone
 // clicks "deploy" — the env panel needs somewhere to read/write values.
 ensureEnv()
+
+// ---------------------------------------------------------------------------
+// Owner key — the machine credential for the Owner API (总控 → 服务端).
+// Read CREWMIND_OWNER_KEY from .env at startup; if missing, generate a random
+// 32-byte hex key and write it back. The key never reaches the browser: the
+// console proxies /api/owner/* to the Crewmind server and attaches the
+// X-Owner-Key header itself.
+// ---------------------------------------------------------------------------
+function ensureOwnerKey() {
+  const { CREWMIND_OWNER_KEY } = readEnvKeys(ENV_PATH, ['CREWMIND_OWNER_KEY'])
+  if (CREWMIND_OWNER_KEY) return { key: CREWMIND_OWNER_KEY, generated: false }
+  const key = crypto.randomBytes(32).toString('hex')
+  upsertEnv(ENV_PATH, { CREWMIND_OWNER_KEY: key })
+  console.log('[console] 已生成 CREWMIND_OWNER_KEY 并写入 .env（重启服务端后生效）')
+  return { key, generated: true }
+}
+const ownerKey = ensureOwnerKey()
+
+/**
+ * Streams a /api/owner/* request through to the Crewmind server on
+ * 127.0.0.1:<PORT>, adding the X-Owner-Key header. Passes the upstream status
+ * straight back (the page treats 404 as「服务端未就绪」). When the server
+ * itself is unreachable, answers 503 with { notReady: true } so the UI can
+ * show the same not-ready state instead of a hard error.
+ */
+function proxyOwner(req, res, url) {
+  const { apiPort } = getPorts()
+  const headers = { 'x-owner-key': ownerKey.key }
+  if (req.headers['content-type']) headers['content-type'] = req.headers['content-type']
+  if (req.headers['content-length']) headers['content-length'] = req.headers['content-length']
+  const upstream = http.request(
+    { host: '127.0.0.1', port: apiPort, method: req.method, path: url.pathname + url.search, headers, timeout: 30000 },
+    (up) => {
+      const outHeaders = { 'content-type': up.headers['content-type'] || 'application/octet-stream' }
+      // Backup downloads come back as bytes with a filename — keep both.
+      if (up.headers['content-disposition']) outHeaders['content-disposition'] = up.headers['content-disposition']
+      if (up.headers['content-length']) outHeaders['content-length'] = up.headers['content-length']
+      res.writeHead(up.statusCode || 502, outHeaders)
+      up.pipe(res)
+    },
+  )
+  upstream.on('timeout', () => upstream.destroy(new Error('upstream timeout')))
+  upstream.on('error', () => {
+    if (!res.headersSent) sendJson(res, 503, { ok: false, notReady: true, reason: 'server-unreachable' })
+    else res.end()
+  })
+  req.pipe(upstream)
+}
 
 function sendJson(res, status, body) {
   const data = JSON.stringify(body)
@@ -243,9 +292,18 @@ route('GET', '/api/tunnel/status', async (req, res) => {
   })
 })
 
+route('GET', '/api/owner-meta', async (req, res) => {
+  const { apiPort } = getPorts()
+  sendJson(res, 200, { keyGenerated: ownerKey.generated, apiPort })
+})
+
 const server = http.createServer(async (req, res) => {
   try {
     const url = new URL(req.url, 'http://127.0.0.1')
+    if (url.pathname.startsWith('/api/owner/')) {
+      proxyOwner(req, res, url)
+      return
+    }
     const match = routes.find((r) => r.method === req.method && r.pattern === url.pathname)
     if (!match) {
       sendJson(res, 404, { error: 'not found' })
