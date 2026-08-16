@@ -513,6 +513,89 @@
   color: var(--ink-tertiary);
 }
 
+/* 打字指示 + 停止钮的外壳：多任务展开的小列表挂在它下面，跟指示条对齐 */
+.timeline-typing-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+/* 一键停止（单任务）/ 展开逐条停止（多任务）—— 方块 stop 图标，
+ * 常态墨色，hover 才转 --state-error（DESIGN.md §1：语义色不占强调色名额）。 */
+.timeline-typing-stop {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--ink-tertiary);
+  transition: background var(--transition-fast), color var(--transition-fast), border-color var(--transition-fast);
+}
+
+.timeline-typing-stop:hover:not(:disabled) {
+  background: var(--state-error-surface);
+  color: var(--state-error);
+  border-color: var(--state-error);
+}
+
+.timeline-typing-stop:active:not(:disabled) {
+  transform: scale(var(--press-scale));
+}
+
+.timeline-typing-stop:disabled {
+  opacity: 0.5;
+}
+
+.timeline-typing-stop-active {
+  background: var(--state-hover);
+  color: var(--ink-primary);
+  border-color: var(--rule-strong);
+}
+
+/* 多任务展开的逐条列表：跟打字指示的正文列对齐，同一档缩进 */
+.timeline-typing-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0 0 0 calc(36px + var(--space-4));
+  list-style: none;
+  animation: cm-fade-in var(--dur-normal) var(--ease-out) both;
+}
+
+.timeline-typing-list-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.timeline-typing-list-name {
+  flex-shrink: 0;
+  max-width: 40%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-sans);
+  font-size: var(--ui-sm);
+  color: var(--ink-secondary);
+}
+
+.timeline-typing-list-prompt {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-sans);
+  font-size: var(--ui-sm);
+  color: var(--ink-tertiary);
+}
+
 /* ====================================================================
  * 系统小字（v3「IM 拟真」形态之四）
  * --------------------------------------------------------------------

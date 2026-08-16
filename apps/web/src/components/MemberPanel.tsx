@@ -7,6 +7,11 @@
  *
  * 「群记忆」「定时任务」两个页签只是挂载点：RoomMemoryPanel / SchedulePanel
  * 由别的施工在重做，这里只负责按需挂上去。
+ *
+ * 「默认模型」是 v5「composer 去模型化」腾出来的新页签：房间默认模型的
+ * 配置入口从 composer 里的 ModelPicker chip 搬过来——发消息不该顺手带一个
+ * 模型选择器，这类配置本来就该待在设置里。复用 ModelPicker 的 embedded
+ * 形态（搜索/分组能力原样保留），走的还是原来那个 PATCH /api/rooms/:id/model。
  */
 
 import React, { useEffect, useMemo, useState } from 'react'
@@ -15,6 +20,7 @@ import { useApp } from '../store/AppContext'
 import * as api from '../api'
 import RoomMemoryPanel from './RoomMemoryPanel'
 import SchedulePanel from './SchedulePanel'
+import ModelPicker, { type ModelPickerValue } from './ModelPicker'
 import UserAvatar from './UserAvatar'
 import { IconClose } from './Icons'
 import '../styles/memberPanel.css'
@@ -26,16 +32,17 @@ interface MemberPanelProps {
   onSelfLeave: (roomId: string) => void
 }
 
-type TabKey = 'members' | 'memory' | 'schedules'
+type TabKey = 'members' | 'model' | 'memory' | 'schedules'
 
 const TABS: { key: TabKey; label: string }[] = [
   { key: 'members', label: '成员' },
+  { key: 'model', label: '默认模型' },
   { key: 'memory', label: '群记忆' },
   { key: 'schedules', label: '定时任务' },
 ]
 
 export default function MemberPanel({ roomId, onClose, onSelfLeave }: MemberPanelProps): React.ReactElement {
-  const { state } = useApp()
+  const { state, actions } = useApp()
   const token = state.token
   const currentUserId = state.user?.id ?? null
 
@@ -55,6 +62,9 @@ export default function MemberPanel({ roomId, onClose, onSelfLeave }: MemberPane
   const [confirmRemoveId, setConfirmRemoveId] = useState<string | null>(null)
   const [addOpen, setAddOpen] = useState(false)
   const [search, setSearch] = useState('')
+
+  const [modelSaving, setModelSaving] = useState(false)
+  const [modelError, setModelError] = useState<string | null>(null)
 
   // Lock body scroll while the modal is open.
   useEffect(() => {
@@ -145,6 +155,20 @@ export default function MemberPanel({ roomId, onClose, onSelfLeave }: MemberPane
       setPanelError(err instanceof Error ? err.message : String(err))
     } finally {
       setPendingUserId(null)
+    }
+  }
+
+  async function handleModelChange(next: ModelPickerValue): Promise<void> {
+    if (!room) return
+    setModelSaving(true)
+    setModelError(null)
+    try {
+      const updated = await actions.updateRoomModel(room.id, next.providerId, next.model)
+      setRoom(updated)
+    } catch (err) {
+      setModelError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setModelSaving(false)
     }
   }
 
@@ -297,6 +321,24 @@ export default function MemberPanel({ roomId, onClose, onSelfLeave }: MemberPane
                 </>
               )}
             </>
+          )}
+
+          {room && tab === 'model' && (
+            <div className="mp-section">
+              <div className="cm-label mp-section-title">默认模型</div>
+              <p className="mp-model-desc">
+                新任务如果没被指定该找哪个 agent、用哪个模型，就落到这份默认里；
+                同事各自的模型（同事栏 → 档案 → 模型）单独覆盖时，这里改的这份不影响它们。
+              </p>
+              <ModelPicker
+                variant="embedded"
+                value={{ providerId: room.providerId ?? null, model: room.model ?? null }}
+                onChange={handleModelChange}
+                defaultOptionLabel="使用服务器默认"
+                busy={modelSaving}
+                error={modelError}
+              />
+            </div>
           )}
 
           {room && tab === 'memory' && <RoomMemoryPanel roomId={room.id} />}

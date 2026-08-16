@@ -1,11 +1,13 @@
 /*
  * 同事档案 —— 点同事栏里一位 agent 打开的右侧抽屉。
  *
- * 一位同事身上人真正会问的四件事，按这个顺序摆：
+ * 一位同事身上人真正会问的几件事，按这个顺序摆：
  *   1. 它现在在干嘛（顶部）
- *   2. 它是谁 —— 跑在哪个 provider 的哪个模型上、记性还剩多少（容量条）
- *   3. 它干过什么 —— 这个群里归它的任务列表
- *   4. 我能拿它怎么办 —— 改名 / 换模型 / 压缩记忆 / 退休交接
+ *   2. 它是谁 —— 记性还剩多少（容量条，「档案」节）
+ *   3. 它跑在哪个模型上，能不能换（独立的「模型」节，带厂商图标；
+ *      运行中换模型只影响下一个任务，不会临阵换车，见下面的 cp-model-hint）
+ *   4. 它干过什么 —— 这个群里归它的任务列表，排队/运行中的旁边就是终止钮
+ *   5. 我能拿它怎么办 —— 改名 / 压缩记忆 / 退休交接
  *
  * 退休一律走"交接"而不是静默删除：这些逻辑从一期的 AgentRoster 迁过来，
  * 语义一字未改，只是换了摆放的地方和皮肤。
@@ -16,9 +18,10 @@ import type { AgentMember, TaskSummary } from '@shared/protocol'
 import { useApp, useRoomData, useRoomTasks } from '../store/AppContext'
 import * as api from '../api'
 import * as agentApi from '../agentApi'
-import { groupModelChoices } from '../agentApi'
 import { avatarUrlForId } from '../avatars'
 import Dropdown from './Dropdown'
+import ModelPicker, { type ModelPickerValue } from './ModelPicker'
+import { providerIconFor } from './ProviderIcons'
 import { useResolvedTheme } from '../theme'
 import { formatClock, formatDuration, truncate } from '../utils/format'
 import { IconClose, IconTrash } from './Icons'
@@ -81,9 +84,16 @@ export default function ColleagueProfile({
 
   const [editing, setEditing] = useState(false)
   const [nameDraft, setNameDraft] = useState(agent.name)
-  const [modelDraft, setModelDraft] = useState('') // '' = 不修改
   const [saving, setSaving] = useState(false)
   const [editError, setEditError] = useState<string | null>(null)
+
+  // 「模型」是独立的一节，编辑态、保存态、报错都跟改名分开——保存走同一个
+  // PATCH 端点，但两件事的产品语义不一样（改名是标签，换模型有"何时生效"
+  // 这层需要单独说清楚，见下面的 cp-model-hint）。
+  const [modelEditing, setModelEditing] = useState(false)
+  const [modelSaving, setModelSaving] = useState(false)
+  const [modelError, setModelError] = useState<string | null>(null)
+  const [justSavedModel, setJustSavedModel] = useState(false)
 
   const [compacting, setCompacting] = useState(false)
   const [justCompacted, setJustCompacted] = useState(false)
@@ -133,7 +143,6 @@ export default function ColleagueProfile({
     [liveTasks, restTasks, agent.id],
   )
   const durations = useMemo(() => buildDurationMap(roomData.events), [roomData.events])
-  const modelGroups = useMemo(() => groupModelChoices(state.models), [state.models])
 
   const providerName = useMemo(() => {
     const match = state.models.find(
@@ -147,7 +156,6 @@ export default function ColleagueProfile({
 
   const openEdit = useCallback(() => {
     setNameDraft(agent.name)
-    setModelDraft('')
     setEditError(null)
     setEditing(true)
   }, [agent.name])
@@ -159,27 +167,49 @@ export default function ColleagueProfile({
       setEditError('名字不能为空')
       return
     }
-    const patch: agentApi.AgentPatchInput = {}
-    if (trimmed !== agent.name) patch.name = trimmed
-    if (modelDraft) {
-      const [providerId, model] = modelDraft.split('::')
-      patch.providerId = providerId
-      patch.model = model
-    }
-    if (Object.keys(patch).length === 0) {
+    if (trimmed === agent.name) {
       setEditing(false)
       return
     }
     setSaving(true)
     setEditError(null)
     try {
-      const { agent: updated } = await agentApi.updateAgent(token, roomId, agent.id, patch)
+      const { agent: updated } = await agentApi.updateAgent(token, roomId, agent.id, { name: trimmed })
       onUpdated(updated)
       setEditing(false)
     } catch (err) {
       setEditError(err instanceof Error ? err.message : String(err))
     } finally {
       setSaving(false)
+    }
+  }
+
+  const modelPickerValue: ModelPickerValue = useMemo(
+    () => ({ providerId: agent.providerId ?? null, model: agent.model }),
+    [agent.providerId, agent.model],
+  )
+
+  /*
+   * `providerId: null` 是「跟随群默认」那一档，协议注释说明这是重置回默认
+   * （见 protocol.ts PATCH /api/rooms/:id/agents/:agentId 的说明）——这时不
+   * 带 model 字段，省得拿一个已经不代表任何东西的旧模型名去覆盖它。
+   */
+  async function handleModelChange(next: ModelPickerValue): Promise<void> {
+    if (!token) return
+    setModelSaving(true)
+    setModelError(null)
+    try {
+      const patch: agentApi.AgentPatchInput = { providerId: next.providerId }
+      if (next.providerId && next.model) patch.model = next.model
+      const { agent: updated } = await agentApi.updateAgent(token, roomId, agent.id, patch)
+      onUpdated(updated)
+      setModelEditing(false)
+      setJustSavedModel(true)
+      setTimeout(() => setJustSavedModel(false), 4000)
+    } catch (err) {
+      setModelError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setModelSaving(false)
     }
   }
 
@@ -237,22 +267,6 @@ export default function ColleagueProfile({
                     autoFocus
                   />
                 </label>
-                <label className="cp-field">
-                  <span className="cp-field-label">模型</span>
-                  <Dropdown
-                    value={modelDraft}
-                    onChange={setModelDraft}
-                    placeholder={`不修改（当前 ${agent.model}）`}
-                    options={[{ value: '', label: `不修改（当前 ${agent.model}）` }]}
-                    groups={modelGroups.map((group) => ({
-                      label: `${group.providerName}${group.kind === 'subscription' ? '（订阅）' : ''}`,
-                      options: group.items.map((m) => ({
-                        value: `${m.providerId}::${m.model}`,
-                        label: m.model,
-                      })),
-                    }))}
-                  />
-                </label>
                 {editError && <div className="cp-error">{editError}</div>}
                 <div className="cp-edit-actions">
                   <button className="cp-btn cp-btn-outline" onClick={() => setEditing(false)} disabled={saving}>
@@ -266,14 +280,6 @@ export default function ColleagueProfile({
             ) : (
               <>
                 <dl className="cp-facts">
-                  <div className="cp-fact">
-                    <dt>模型</dt>
-                    <dd className="cp-fact-mono">{agent.model}</dd>
-                  </div>
-                  <div className="cp-fact">
-                    <dt>来源</dt>
-                    <dd>{providerName ?? '跟随群默认'}</dd>
-                  </div>
                   <div className="cp-fact">
                     <dt>入职</dt>
                     <dd>{formatClock(agent.createdAt)}</dd>
@@ -296,6 +302,54 @@ export default function ColleagueProfile({
                 </div>
               </>
             )}
+          </section>
+
+          <section className="cp-section">
+            <div className="cm-label cp-section-label">模型</div>
+            {!modelEditing ? (
+              <div className="cp-model-display">
+                <span className="cp-model-icon" aria-hidden>
+                  {providerIconFor({ id: agent.providerId, name: providerName ?? undefined }, { size: 15 })}
+                </span>
+                <span className="cp-model-name" title={agent.model}>
+                  {agent.model}
+                </span>
+                {!agent.providerId && <span className="cp-model-default-badge">跟随群默认</span>}
+                <button type="button" className="cp-btn cp-btn-outline cp-model-edit-btn" onClick={() => setModelEditing(true)}>
+                  换模型
+                </button>
+              </div>
+            ) : (
+              <div className="cp-model-edit">
+                <ModelPicker
+                  variant="embedded"
+                  value={modelPickerValue}
+                  onChange={handleModelChange}
+                  defaultOptionLabel="跟随群默认"
+                  busy={modelSaving}
+                  error={modelError}
+                />
+                {/* 服务端语义：agent.providerId/model 只在下一个任务开工时才被读取
+                    （见 apps/server/src/agent/manager.ts targetForAgent），正在跑的
+                    那一条已经把模型定死在 task_started 里了，改了也不会临阵换车。 */}
+                {activity.kind === 'running' && (
+                  <div className="cp-model-hint">当前任务仍按原模型跑完，保存后从下一个任务开始生效。</div>
+                )}
+                <div className="cp-edit-actions">
+                  <button
+                    className="cp-btn cp-btn-outline"
+                    onClick={() => {
+                      setModelEditing(false)
+                      setModelError(null)
+                    }}
+                    disabled={modelSaving}
+                  >
+                    取消
+                  </button>
+                </div>
+              </div>
+            )}
+            {justSavedModel && !modelEditing && <div className="cp-model-saved">已保存</div>}
           </section>
 
           <section className="cp-section">
@@ -353,7 +407,7 @@ export default function ColleagueProfile({
             <div className="cm-label cp-section-label">管理</div>
             <div className="cp-actions">
               <button className="cp-btn cp-btn-outline" onClick={openEdit} disabled={editing}>
-                改名 / 换模型
+                改名
               </button>
               <button className="cp-btn cp-btn-outline" onClick={handleCompact} disabled={compacting}>
                 <IconCompress size={14} />

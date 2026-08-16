@@ -192,6 +192,14 @@
   color: var(--ink-tertiary);
 }
 
+/* 「默认模型」页签的说明句——这里改的是兜底，不是每个同事的模型 */
+.mp-model-desc {
+  font-family: var(--font-sans);
+  font-size: var(--text-body-sm);
+  line-height: var(--line-height-normal);
+  color: var(--ink-secondary);
+}
+
 /* ---- 成员 / 候选人行 ---- */
 
 .mp-member-list,

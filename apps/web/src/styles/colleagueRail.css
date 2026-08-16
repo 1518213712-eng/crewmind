@@ -90,17 +90,59 @@
   gap: var(--space-1);
 }
 
+/*
+ * 一行 = 打开档案的按钮 + （运行中才有的）停止钮，两个真实 <button> 并排——
+ * 不能把停止钮嵌进 .cr-item 内部，HTML 不允许 button 套 button。
+ */
+.cr-item-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  width: 100%;
+  min-width: 0;
+}
+
 .cr-item {
   display: flex;
   align-items: center;
   gap: var(--space-3);
-  width: 100%;
+  flex: 1;
+  min-width: 0;
   padding: var(--space-2);
   border: 1px solid transparent;
   border-radius: var(--radius-outline-btn);
   background: transparent;
   text-align: left;
   transition: background var(--transition-fast), border-color var(--transition-fast);
+}
+
+/* 停止钮：方块 stop 图标，常态墨色，hover 才转 --state-error（语义色，不占强调色名额） */
+.cr-item-stop {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--ink-tertiary);
+  transition: background var(--transition-fast), color var(--transition-fast), border-color var(--transition-fast);
+}
+
+.cr-item-stop:hover:not(:disabled) {
+  background: var(--state-error-surface);
+  color: var(--state-error);
+  border-color: var(--state-error);
+}
+
+.cr-item-stop:active:not(:disabled) {
+  transform: scale(var(--press-scale));
+}
+
+.cr-item-stop:disabled {
+  opacity: 0.5;
 }
 
 .cr-item:hover {
@@ -361,7 +403,7 @@
 }
 
 :is(.cr-rail-collapsed, .room-body:has(.file-preview-pane) .cr-rail, .room-body:has(.office-editor-pane) .cr-rail)
-  :is(.cr-head-label, .cr-head-count, .cr-item-main, .cr-hire-text, .cr-empty-title, .cr-empty-body, .cr-note, .cr-skeleton-lines) {
+  :is(.cr-head-label, .cr-head-count, .cr-item-main, .cr-item-stop, .cr-hire-text, .cr-empty-title, .cr-empty-body, .cr-note, .cr-skeleton-lines) {
   display: none;
 }
 
@@ -377,8 +419,12 @@
 }
 
 :is(.cr-rail-collapsed, .room-body:has(.file-preview-pane) .cr-rail, .room-body:has(.office-editor-pane) .cr-rail)
-  :is(.cr-item, .cr-skeleton-row) {
+  :is(.cr-item-row, .cr-item, .cr-skeleton-row) {
   justify-content: center;
+}
+
+:is(.cr-rail-collapsed, .room-body:has(.file-preview-pane) .cr-rail, .room-body:has(.office-editor-pane) .cr-rail)
+  :is(.cr-item, .cr-skeleton-row) {
   padding: var(--space-2) 0;
 }
 

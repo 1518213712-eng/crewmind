@@ -55,8 +55,21 @@ interface ColleagueRailProps {
   onToggleCollapsed: () => void
 }
 
+/*
+ * 停止图标 —— 方块，内联画在这里（Icons.tsx 归另一条施工线，本轮不碰，
+ * Timeline.tsx 的 IconStopInline 同一份理由；两处各画一份，图小，
+ * 不值得为它专门开一条跨文件的图标依赖）。
+ */
+function IconStopInline({ size = 12 }: { size?: number }): React.ReactElement {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden focusable={false}>
+      <rect x="5" y="5" width="14" height="14" rx="2.5" fill="currentColor" />
+    </svg>
+  )
+}
+
 export default function ColleagueRail({ roomId, collapsed, onToggleCollapsed }: ColleagueRailProps): React.ReactElement {
-  const { state } = useApp()
+  const { state, actions } = useApp()
   const theme = useResolvedTheme()
   const token = state.token
   const tasks = useRoomTasks(roomId)
@@ -68,6 +81,17 @@ export default function ColleagueRail({ roomId, collapsed, onToggleCollapsed }: 
   const [error, setError] = useState<string | null>(null)
   const [hireOpen, setHireOpen] = useState(false)
   const [profileId, setProfileId] = useState<string | null>(null)
+  /*
+   * 停止钮原来要进档案才够得着（太深）——现在状态行上直接放一枚。本地
+   * "已点过"标记同 ColleagueProfile 的 cancelingIds：任务真状态来自
+   * room_tasks 帧，不再 running 时按钮自己消失，标记留着也无害。
+   */
+  const [cancelingTaskIds, setCancelingTaskIds] = useState<Set<string>>(() => new Set())
+
+  function handleCancelTask(taskId: string): void {
+    actions.cancelTask(taskId)
+    setCancelingTaskIds((prev) => new Set(prev).add(taskId))
+  }
 
   /*
    * 招聘 / 退休都是房间级事件，会经 WebSocket 落进 roomData.events。用它们的
@@ -190,29 +214,44 @@ export default function ColleagueRail({ roomId, collapsed, onToggleCollapsed }: 
         {sorted.map((agent) => {
           const activity = activityFor(agent.id, tasks)
           const label = activityLabel(activity)
+          const runningTaskId = activity.kind === 'running' ? activity.task.taskId : null
           return (
-            <button
-              type="button"
-              key={agent.id}
-              className={`cr-item${profileId === agent.id ? ' cr-item-open' : ''}`}
-              onClick={() => setProfileId(agent.id)}
-              title={collapsed ? `${agent.name} · ${label}` : undefined}
-            >
-              <span className="cr-avatar-wrap">
-                <img className="cr-avatar" src={avatarUrlForId(agent.id, theme)} alt="" draggable={false} />
-                {activity.kind === 'running' && <span className="cr-avatar-busy" aria-hidden />}
-              </span>
-              <span className="cr-item-main">
-                <span className="cr-item-name">{agent.name}</span>
-                <span className="cr-item-status-row">
-                  <span className={`cr-item-status cr-item-status-${activity.kind}`}>{label}</span>
-                  {/* 长任务的时间感：具体状态旁再报个时长（mm:ss，机器读数走 mono） */}
-                  {activity.kind === 'running' && (
-                    <ElapsedClock since={activity.task.createdAt} className="cr-item-clock" />
-                  )}
+            <div className="cr-item-row" key={agent.id}>
+              <button
+                type="button"
+                className={`cr-item${profileId === agent.id ? ' cr-item-open' : ''}`}
+                onClick={() => setProfileId(agent.id)}
+                title={collapsed ? `${agent.name} · ${label}` : undefined}
+              >
+                <span className="cr-avatar-wrap">
+                  <img className="cr-avatar" src={avatarUrlForId(agent.id, theme)} alt="" draggable={false} />
+                  {activity.kind === 'running' && <span className="cr-avatar-busy" aria-hidden />}
                 </span>
-              </span>
-            </button>
+                <span className="cr-item-main">
+                  <span className="cr-item-name">{agent.name}</span>
+                  <span className="cr-item-status-row">
+                    <span className={`cr-item-status cr-item-status-${activity.kind}`}>{label}</span>
+                    {/* 长任务的时间感：具体状态旁再报个时长（mm:ss，机器读数走 mono） */}
+                    {activity.kind === 'running' && (
+                      <ElapsedClock since={activity.task.createdAt} className="cr-item-clock" />
+                    )}
+                  </span>
+                </span>
+              </button>
+              {/* 运行中同事的一键停止——不必再点进档案。跟主流打字指示旁那枚同款。 */}
+              {runningTaskId && (
+                <button
+                  type="button"
+                  className="cr-item-stop"
+                  onClick={() => handleCancelTask(runningTaskId)}
+                  disabled={cancelingTaskIds.has(runningTaskId)}
+                  title="终止任务"
+                  aria-label={`终止 ${agent.name} 的任务`}
+                >
+                  <IconStopInline />
+                </button>
+              )}
+            </div>
           )
         })}
       </div>

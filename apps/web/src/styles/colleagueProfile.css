@@ -206,6 +206,74 @@
   color: var(--ink-secondary);
 }
 
+/* ---- 模型 ---- */
+
+.cp-model-display {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.cp-model-icon {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  color: var(--ink-tertiary);
+}
+
+/* 模型名是机器的东西——等宽，也可能很长（自定义中转的模型名常常一长串） */
+.cp-model-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-size: var(--ui-sm);
+  color: var(--ink-primary);
+}
+
+/* 「跟随群默认」短标签：nowrap + flex-shrink:0（DESIGN.md §14.2 第一条） */
+.cp-model-default-badge {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  white-space: nowrap;
+  font-size: 10px;
+  font-weight: var(--font-weight-semibold);
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-pill);
+  background: var(--surface-sunken);
+  color: var(--ink-secondary);
+}
+
+.cp-model-edit-btn {
+  flex-shrink: 0;
+  margin-left: auto;
+}
+
+.cp-model-edit {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+/* 运行中换模型的提示：不是错误，用中性色，说清楚"何时生效"就够 */
+.cp-model-hint {
+  font-family: var(--font-sans);
+  font-size: var(--ui-sm);
+  line-height: var(--line-height-normal);
+  color: var(--ink-secondary);
+}
+
+.cp-model-saved {
+  margin-top: var(--space-2);
+  font-family: var(--font-sans);
+  font-size: var(--ui-sm);
+  color: var(--state-done);
+  animation: cm-fade-in var(--dur-normal) var(--ease-out) both;
+}
+
 /* ---- 任务列表 ---- */
 
 .cp-task-list {

@@ -44,6 +44,20 @@ function IconRecallInline({ size = 14 }: { size?: number }): React.ReactElement 
 }
 
 /**
+ * 停止图标 —— 方块，同样内联画（Icons.tsx 归另一条施工线，本轮不碰，
+ * 同 IconRecallInline 的理由）。填色方块是 stop 的通行读法，跟其余细线
+ * 图标（描边、无填充）不是同一族没关系——它是唯一的状态类图形，
+ * 就像 IconLightCheck 的对勾一样允许偏离描边惯例。
+ */
+function IconStopInline({ size = 12 }: { size?: number }): React.ReactElement {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden focusable={false}>
+      <rect x="5" y="5" width="14" height="14" rx="2.5" fill="currentColor" />
+    </svg>
+  )
+}
+
+/**
  * 打字指示的像素网格 loader（design/beautifului-ref/LoadingState.tsx 的
  * "Drive" 变体取样，本地重实现，不引第三方）——3x3 格子从中列向两侧推开
  * 的雁形波前，取代原来的三点脉动。复用 global.css 已有的 cm-pulse-dot
@@ -672,15 +686,37 @@ export default function Timeline({
     [roomId, state.pendingMessages],
   )
 
+  /*
+   * 打字指示旁的一键终止：来源就是 useRoomTasks 本身在跑的任务，零新增状态。
+   * 单任务直接给一枚停止钮；多任务并行时先给一枚展开钮，点开逐条停 ——
+   * 「这条指示对应的」任务不该被一次点击笼统地全部终止掉。
+   */
+  const runningTasks = useMemo(() => tasks.filter((t) => t.status === 'running'), [tasks])
+
   /* 长任务时间感：打字指示旁的 mm:ss（起点 = 跑得最久的运行中任务）。 */
   const runningSince = useMemo(() => {
     let min: number | null = null
-    for (const t of tasks) {
-      if (t.status !== 'running') continue
+    for (const t of runningTasks) {
       if (min === null || t.createdAt < min) min = t.createdAt
     }
     return min
-  }, [tasks])
+  }, [runningTasks])
+
+  const [typingListOpen, setTypingListOpen] = useState(false)
+  useEffect(() => {
+    if (runningTasks.length <= 1) setTypingListOpen(false)
+  }, [runningTasks.length])
+
+  /* 只是本地"已点过"标记，同款用法见 ColleagueProfile：任务真状态来自
+   * room_tasks 帧，一旦不再 running，按钮自己就从这里消失。 */
+  const [cancelingTaskIds, setCancelingTaskIds] = useState<Set<string>>(() => new Set())
+  const handleCancelRunning = useCallback(
+    (taskId: string) => {
+      actions.cancelTask(taskId)
+      setCancelingTaskIds((prev) => new Set(prev).add(taskId))
+    },
+    [actions],
+  )
 
   /* ------------------------------------------------------------------
    * 滚动：进群且有未读 → 定位到「以下是新消息」；其余照旧滚到底。
@@ -927,13 +963,64 @@ export default function Timeline({
           头像位留空 + 一个气泡里三点脉动，和真人打字时一模一样。
         */}
         {typing && typing.names.length > 0 && (
-          <div className="timeline-typing" role="status">
-            <span className="timeline-typing-bubble" aria-hidden>
-              <TypingPixelGrid />
-            </span>
-            <span className="timeline-typing-label">{typingLabel(typing.names)}</span>
-            {/* 长任务的时间感：mm:ss 每秒只更新这一个小组件，不牵动整条时间线 */}
-            {runningSince !== null && <ElapsedClock since={runningSince} className="timeline-typing-clock" />}
+          <div className="timeline-typing-wrap">
+            <div className="timeline-typing" role="status">
+              <span className="timeline-typing-bubble" aria-hidden>
+                <TypingPixelGrid />
+              </span>
+              <span className="timeline-typing-label">{typingLabel(typing.names)}</span>
+              {/* 长任务的时间感：mm:ss 每秒只更新这一个小组件，不牵动整条时间线 */}
+              {runningSince !== null && <ElapsedClock since={runningSince} className="timeline-typing-clock" />}
+              {/* 单任务：直接停；多任务并行：先展开，逐条停——不许一键连坐 */}
+              {runningTasks.length === 1 && (
+                <button
+                  type="button"
+                  className="timeline-typing-stop"
+                  onClick={() => handleCancelRunning(runningTasks[0]!.taskId)}
+                  disabled={cancelingTaskIds.has(runningTasks[0]!.taskId)}
+                  title="终止任务"
+                  aria-label="终止任务"
+                >
+                  <IconStopInline />
+                </button>
+              )}
+              {runningTasks.length > 1 && (
+                <button
+                  type="button"
+                  className={`timeline-typing-stop${typingListOpen ? ' timeline-typing-stop-active' : ''}`}
+                  onClick={() => setTypingListOpen((v) => !v)}
+                  title="查看正在运行的任务并终止"
+                  aria-label="查看正在运行的任务并终止"
+                  aria-expanded={typingListOpen}
+                >
+                  <IconStopInline />
+                </button>
+              )}
+            </div>
+            {runningTasks.length > 1 && typingListOpen && (
+              <ul className="timeline-typing-list" aria-label="正在运行的任务">
+                {runningTasks.map((t) => (
+                  <li className="timeline-typing-list-row" key={t.taskId}>
+                    <span className="timeline-typing-list-name" title={t.agentName ?? undefined}>
+                      {t.agentName ?? AGENT_SENDER_NAME}
+                    </span>
+                    <span className="timeline-typing-list-prompt" title={t.prompt}>
+                      {t.prompt}
+                    </span>
+                    <button
+                      type="button"
+                      className="timeline-typing-stop"
+                      onClick={() => handleCancelRunning(t.taskId)}
+                      disabled={cancelingTaskIds.has(t.taskId)}
+                      title="终止任务"
+                      aria-label={`终止 ${t.agentName ?? AGENT_SENDER_NAME} 的任务`}
+                    >
+                      <IconStopInline />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
           </div>
         )}
 

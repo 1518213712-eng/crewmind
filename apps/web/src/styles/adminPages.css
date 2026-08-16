@@ -114,12 +114,35 @@
   color: var(--state-error);
 }
 
+/* 已配置供应商列表行首的厂商图标——定长，绝不能被供应商名挤成竖排 */
+.ac-provider-icon {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  color: var(--ink-tertiary);
+}
+
 /* ---- 预设卡片 ---- */
 
 .ac-preset-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr));
   gap: var(--space-2);
+}
+
+.ac-preset-title-line {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  width: 100%;
+}
+
+.ac-preset-icon {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  color: var(--ink-tertiary);
 }
 
 /*
@@ -150,7 +173,14 @@
   border-color: var(--ink-primary);
 }
 
+/* 供应商预设名长度不可控（真实案例："Codex (ChatGPT subscription)"，见
+   DESIGN.md §14.1）——现在跟图标同一个 flex 行，必须显式裁切，不然长名字
+   会把图标挤没，或者自己被拆成竖排（DESIGN.md §14.2 第一、二条）。 */
 .ac-preset-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-family: var(--font-sans);
   font-size: var(--ui-md);
   font-weight: var(--font-weight-medium);

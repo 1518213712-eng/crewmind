@@ -171,67 +171,11 @@
   animation: cm-send-confirm var(--dur-slow) var(--ease-out);
 }
 
-/* ====================================================================
- * 内嵌模型选择器（ModelPicker variant="inline"）—— chip 化，收进条内
- * ==================================================================== */
-
-.model-picker-inline {
-  position: relative;
-  min-width: 0;
-}
-
-.model-picker-inline .model-picker-trigger {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  max-width: 15rem;
-  background: transparent;
-  border-radius: var(--radius-chip);
-  padding: var(--chip-pad-y) var(--chip-pad-x);
-  font-family: var(--font-sans);
-  font-size: var(--ui-sm);
-  letter-spacing: var(--ui-tracking);
-  color: var(--ink-secondary);
-  transition:
-    background var(--transition-crisp),
-    color var(--transition-crisp);
-}
-
-.model-picker-inline .model-picker-trigger:hover:not(:disabled),
-.model-picker-inline .model-picker-trigger-active {
-  background: var(--state-hover);
-  color: var(--ink-primary);
-}
-
-.model-picker-inline .model-picker-label {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.model-picker-inline .model-picker-caret {
-  flex-shrink: 0;
-  font-size: 9px;
-  opacity: 0.7;
-}
-
-/* composer 贴着窗口底边，菜单必须向上开 */
-.model-picker-inline .model-picker-menu {
-  top: auto;
-  bottom: calc(100% + var(--space-2));
-  right: 0;
-  left: auto;
-  min-width: 17rem;
-  max-height: 320px;
-  overflow-y: auto;
-  background: var(--surface-raised);
-  box-shadow: var(--shadow-overlay);
-  border-radius: var(--radius-card);
-  padding: var(--space-2);
-  animation: cm-pop-in var(--dur-fast) var(--ease-out) both;
-  transform-origin: bottom right;
-  z-index: var(--z-dropdown);
-}
+/*
+ * v5「composer 去模型化」：composer 不再挂模型选择器（改群设置 →「默认
+ * 模型」一节），原来这里的 `.model-picker-inline` chip 化样式整段删除。
+ * ModelPicker 组件的 embedded 形态样式现在收在 modelPicker.css 里。
+ */
 
 /* ---- 消失式微提示 ---- */
 

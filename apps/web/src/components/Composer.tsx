@@ -3,7 +3,6 @@ import type { AgentMember } from '@shared/protocol'
 import { AGENT_SENDER_NAME } from '@shared/protocol'
 import { useApp } from '../store/AppContext'
 import * as agentApi from '../agentApi'
-import ModelPicker from './ModelPicker'
 import ImageAnnotator from './ImageAnnotator'
 import { IconArrowUp, IconAt, IconPaperclip } from './Icons'
 import { avatarUrlForId, butlerAvatarUrl } from '../avatars'
@@ -348,7 +347,6 @@ export default function Composer(): React.ReactElement {
             </div>
 
             <div className="composer-controls-right">
-              {roomId && <ModelPicker roomId={roomId} variant="inline" />}
               <button
                 key={sendPulse}
                 className="composer-send-btn composer-send-btn-confirm"

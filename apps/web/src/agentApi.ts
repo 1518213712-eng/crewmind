@@ -167,7 +167,8 @@ export function hireAgent(token: string, roomId: string, input: HireAgentInput):
 export interface AgentPatchInput {
   name?: string
   avatar?: string
-  providerId?: string
+  /** `null` resets the agent back to its role's default model (see protocol.ts). */
+  providerId?: string | null
   model?: string
 }
 

@@ -43,6 +43,14 @@
   box-shadow: var(--ring-clay);
 }
 
+/* 触发器上的厂商图标——现在的选择旁边挂一枚，跟菜单里分组标题那枚同款 */
+.model-picker-trigger-icon {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  color: inherit;
+}
+
 .model-picker-label {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -95,6 +103,14 @@
   text-transform: uppercase;
   letter-spacing: var(--ui-tracking-wide);
   padding: var(--space-1) var(--space-2);
+}
+
+/* 厂商图标：定长，绝不能被旁边可变长度的供应商名挤成竖排（DESIGN.md §14.2） */
+.model-picker-group-icon {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  color: var(--ink-tertiary);
 }
 
 .model-picker-group-label-text {
@@ -155,4 +171,42 @@
   font-size: var(--ui-xs);
   color: var(--state-error);
   padding: var(--space-2);
+}
+
+/* ====================================================================
+ * 内嵌形态（variant="embedded"）—— 面板里常驻展开，没有触发器/浮层。
+ * 群设置「默认模型」节、同事档案「模型」节共用。
+ * ==================================================================== */
+
+.model-picker-embedded {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 320px;
+  overflow-y: auto;
+  border: 1px solid var(--rule-hairline);
+  border-radius: var(--radius-field);
+  background: var(--surface-sunken);
+  padding: var(--space-2);
+}
+
+/* 别删的搜索能力：分组够多（供应商 > 4 个）才出现，短列表不需要多一个输入框 */
+.model-picker-search {
+  position: sticky;
+  top: calc(var(--space-2) * -1);
+  margin: calc(var(--space-2) * -1) calc(var(--space-2) * -1) var(--space-1);
+  padding: var(--space-2) var(--space-3);
+  border: none;
+  border-bottom: 1px solid var(--rule-hairline);
+  background: var(--surface-sunken);
+  color: var(--ink-primary);
+  font-family: var(--font-sans);
+  font-size: var(--ui-sm);
+  outline: none;
+  z-index: 1;
+}
+
+.model-picker-search::placeholder {
+  color: var(--ink-tertiary);
+  opacity: 1;
 }

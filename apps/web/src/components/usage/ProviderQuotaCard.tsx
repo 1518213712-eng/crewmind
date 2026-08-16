@@ -20,6 +20,7 @@ import type { ProviderQuota, QuotaWindow } from '@shared/protocol'
 import { useApp } from '../../store/AppContext'
 import * as adminApi from '../../adminApi'
 import { AdminCard, Badge, Note, SkeletonRows, formatTokens } from '../panelKit'
+import { providerIconFor } from '../ProviderIcons'
 
 /** What we can still show when the live probe gives us nothing. */
 export interface QuotaFallback {
@@ -102,6 +103,9 @@ function QuotaRow({ quota }: { quota: ProviderQuota }): React.ReactElement {
   return (
     <li className="ac-quota-row">
       <div className="ac-quota-head">
+        <span className="ac-quota-icon" aria-hidden>
+          {providerIconFor({ id: quota.providerId, name: quota.providerName })}
+        </span>
         <span className="ac-quota-name">{quota.providerName}</span>
         <Badge tone={quota.kind === 'api' ? 'neutral' : 'feature'}>{quota.kind === 'api' ? 'API' : '订阅'}</Badge>
         {stale && <Badge tone="muted">快照</Badge>}
@@ -210,6 +214,9 @@ export default function ProviderQuotaCard({
               {fallback.map((f) => (
                 <li className="ac-quota-row" key={f.providerId}>
                   <div className="ac-quota-head">
+                    <span className="ac-quota-icon" aria-hidden>
+                      {providerIconFor({ id: f.providerId, name: f.providerName })}
+                    </span>
                     <span className="ac-quota-name">{f.providerName}</span>
                     <Badge tone={f.kind === 'api' ? 'neutral' : 'feature'}>{f.kind === 'api' ? 'API' : '订阅'}</Badge>
                     <span className="ac-quota-used">近 30 天用了 {formatTokens(f.usedTokens)} tokens</span>

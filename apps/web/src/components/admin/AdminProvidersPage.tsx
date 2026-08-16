@@ -14,6 +14,7 @@ import React, { useEffect, useMemo, useState } from 'react'
 import type { Provider, ProviderKind, SubscriptionRuntime, WireProtocol } from '@shared/protocol'
 import { useApp } from '../../store/AppContext'
 import Dropdown from '../Dropdown'
+import { providerIconFor } from '../ProviderIcons'
 import type { NewProviderInput, ProviderPatchInput, ProviderPreset } from '../../api'
 import { formatDuration } from '../../utils/format'
 import {
@@ -331,6 +332,9 @@ export default function AdminProvidersPage(): React.ReactElement {
                 <li className="ac-list-row" key={p.id}>
                   <div className="ac-list-main">
                     <div className="ac-list-title-line">
+                      <span className="ac-provider-icon" aria-hidden>
+                        {providerIconFor({ id: p.id, name: p.name, baseUrl: p.baseUrl, runtime: p.runtime })}
+                      </span>
                       <span className="ac-list-title">{p.name}</span>
                       <Badge tone={p.kind === 'api' ? 'neutral' : 'feature'}>
                         {p.kind === 'api' ? 'API' : '订阅'}
@@ -427,7 +431,17 @@ export default function AdminProvidersPage(): React.ReactElement {
                       className={`ac-preset${form.presetKey === preset.key ? ' ac-preset-selected' : ''}`}
                       onClick={() => applyPreset(preset)}
                     >
-                      <span className="ac-preset-name">{preset.name}</span>
+                      <span className="ac-preset-title-line">
+                        <span className="ac-preset-icon" aria-hidden>
+                          {providerIconFor({
+                            id: preset.key,
+                            name: preset.name,
+                            baseUrl: preset.baseUrl,
+                            runtime: preset.runtime,
+                          })}
+                        </span>
+                        <span className="ac-preset-name">{preset.name}</span>
+                      </span>
                       <span className="ac-preset-kind">{preset.kind === 'api' ? 'API' : '订阅'}</span>
                     </button>
                   ))}
