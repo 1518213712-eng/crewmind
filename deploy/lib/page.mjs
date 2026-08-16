@@ -13,40 +13,40 @@ export function renderPage() {
 <title>Crewmind 控制台</title>
 <style>
   :root {
-    --bg: #faf7f2;
+    --bg: #fbfafc;
     --panel: #ffffff;
-    --panel-2: #fbf6ee;
-    --border: #e6dccb;
-    --text: #2c2620;
-    --muted: #857a68;
-    --accent: #e2711d;
-    --accent-contrast: #fffdfa;
+    --panel-2: #f2ecfe;
+    --border: #edeaf2;
+    --text: #1f1c24;
+    --muted: #645f6e;
+    --accent: #7c3aed;
+    --accent-contrast: #ffffff;
     --ok: #3f8f52;
     --ok-bg: #e9f5ea;
     --warn: #b8790f;
     --warn-bg: #fbf1de;
     --fail: #c1442f;
     --fail-bg: #fbe9e5;
-    --code-bg: #f4efe4;
-    --shadow: 0 1px 2px rgba(60, 50, 30, 0.06), 0 4px 14px rgba(60, 50, 30, 0.05);
+    --code-bg: #f2ecfe;
+    --shadow: 0 1px 2px rgba(31, 28, 36, 0.06), 0 4px 14px rgba(31, 28, 36, 0.05);
   }
   @media (prefers-color-scheme: dark) {
     :root {
-      --bg: #1b1815;
-      --panel: #242019;
-      --panel-2: #292420;
-      --border: #3c352a;
-      --text: #f1ebe0;
-      --muted: #a89b86;
-      --accent: #f0913f;
-      --accent-contrast: #201408;
+      --bg: #131118;
+      --panel: #1e1b24;
+      --panel-2: rgba(167, 139, 250, 0.16);
+      --border: #2e2a38;
+      --text: #f2f0f5;
+      --muted: #a5a0af;
+      --accent: #a78bfa;
+      --accent-contrast: #ffffff;
       --ok: #6ac386;
       --ok-bg: #1f2f22;
       --warn: #e3ac4c;
       --warn-bg: #322a17;
       --fail: #e78573;
       --fail-bg: #35211d;
-      --code-bg: #17140f;
+      --code-bg: #1e1b24;
       --shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 4px 14px rgba(0, 0, 0, 0.25);
     }
   }
