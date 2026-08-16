@@ -11,6 +11,7 @@ import type {
   Provider,
   ProviderKind,
   Room,
+  RoomFolder,
   RoomWithMeta,
   SubscriptionRuntime,
   TaskSummary,
@@ -250,6 +251,51 @@ export function listArchivedRooms(token: string): Promise<{ rooms: ArchivedRoom[
 /** Un-archives a room. 400 when the room was not archived to begin with. */
 export function restoreRoom(token: string, roomId: string): Promise<{ room: Room }> {
   return request(`/api/rooms/${encodeURIComponent(roomId)}/restore`, { method: 'POST' }, token)
+}
+
+/**
+ * Admin only, and irreversible. The room must already be ARCHIVED (400
+ * otherwise) — archive first, purge second, so the destructive path always
+ * has a deliberate two-step shape. Deletes messages, events, versions, the
+ * workspace directory, memory, schedules, agent members, read state and
+ * folder assignments. Usage records survive (billing history).
+ */
+export function purgeRoom(token: string, roomId: string): Promise<{ ok: true }> {
+  return request(`/api/rooms/${encodeURIComponent(roomId)}/purge`, { method: 'DELETE' }, token)
+}
+
+// --- Room folders (per-user sidebar organization, 决策 2026-08-16) ---
+//
+// Folders are personal: how one member groups the room list never affects
+// anyone else. Pure presentation — membership, unread state and previews are
+// untouched. REST only, no WS frames (see protocol.ts).
+
+/** Rooms the caller has since left are pruned from `assignments` server-side. */
+export function listFolders(token: string): Promise<{ folders: RoomFolder[]; assignments: Record<string, string> }> {
+  return request('/api/me/folders', {}, token)
+}
+
+/** `name` must be 1–24 chars, unique per user — a collision comes back as ApiError(409). */
+export function createFolder(token: string, name: string): Promise<{ folder: RoomFolder }> {
+  return request('/api/me/folders', { method: 'POST', body: JSON.stringify({ name }) }, token)
+}
+
+export function renameFolder(token: string, id: string, name: string): Promise<{ folder: RoomFolder }> {
+  return request(`/api/me/folders/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ name }) }, token)
+}
+
+/** The folder's rooms fall back to ungrouped — nothing about the rooms themselves changes. */
+export function deleteFolder(token: string, id: string): Promise<{ ok: true }> {
+  return request(`/api/me/folders/${encodeURIComponent(id)}`, { method: 'DELETE' }, token)
+}
+
+/** `folderId: null` moves the room back to ungrouped. */
+export function assignRoomFolder(token: string, roomId: string, folderId: string | null): Promise<{ ok: true }> {
+  return request(
+    '/api/me/folders/assign',
+    { method: 'PUT', body: JSON.stringify({ roomId, folderId }) },
+    token,
+  )
 }
 
 /**

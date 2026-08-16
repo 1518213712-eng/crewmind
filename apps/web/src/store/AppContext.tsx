@@ -6,6 +6,7 @@ import type {
   ModelChoice,
   Provider,
   Room,
+  RoomFolder,
   RoomListMeta,
   RoomWithMeta,
   TaskSummary,
@@ -111,6 +112,14 @@ interface AppState {
   providersLoaded: boolean
   models: ModelChoice[]
   modelsLoaded: boolean
+  /**
+   * 侧栏文件夹分组（决策 2026-08-16，见 protocol.ts「Room folders」）。
+   * REST only —— 没有 WS 帧，登录后拉一次，本地增删改乐观更新。
+   */
+  folders: RoomFolder[]
+  /** roomId -> folderId。缺键 = 未分组。 */
+  folderAssignments: Record<string, string>
+  foldersLoaded: boolean
 }
 
 type Action =
@@ -146,6 +155,10 @@ type Action =
   | { type: 'TASK_UPDATE'; task: TaskSummary }
   | { type: 'CONFLICT_PROMPT_REMOVE'; promptId: string }
   | { type: 'CLEAR_RESOLVED_CONFLICT_INFO'; promptId: string }
+  | { type: 'SET_FOLDERS'; folders: RoomFolder[]; assignments: Record<string, string> }
+  | { type: 'UPSERT_FOLDER'; folder: RoomFolder }
+  | { type: 'REMOVE_FOLDER'; id: string }
+  | { type: 'SET_ROOM_FOLDER'; roomId: string; folderId: string | null }
 
 function emptyRoomData(): RoomData {
   return { messages: [], events: [], presence: [], historyLoaded: false }
@@ -206,6 +219,9 @@ function reducer(state: AppState, action: Action): AppState {
         providersLoaded: false,
         models: [],
         modelsLoaded: false,
+        folders: [],
+        folderAssignments: {},
+        foldersLoaded: false,
       }
     case 'SET_WS_STATUS':
       return { ...state, wsStatus: action.status }
@@ -476,6 +492,31 @@ function reducer(state: AppState, action: Action): AppState {
       delete next[action.promptId]
       return { ...state, resolvedConflictInfo: next }
     }
+    case 'SET_FOLDERS':
+      return { ...state, folders: action.folders, folderAssignments: action.assignments, foldersLoaded: true }
+    case 'UPSERT_FOLDER': {
+      const exists = state.folders.some((f) => f.id === action.folder.id)
+      return {
+        ...state,
+        folders: exists
+          ? state.folders.map((f) => (f.id === action.folder.id ? action.folder : f))
+          : [...state.folders, action.folder],
+      }
+    }
+    case 'REMOVE_FOLDER': {
+      // 文件夹被删只散伙不删群：指向它的分配一并清掉，房间落回未分组。
+      const assignments = { ...state.folderAssignments }
+      for (const roomId of Object.keys(assignments)) {
+        if (assignments[roomId] === action.id) delete assignments[roomId]
+      }
+      return { ...state, folders: state.folders.filter((f) => f.id !== action.id), folderAssignments: assignments }
+    }
+    case 'SET_ROOM_FOLDER': {
+      const assignments = { ...state.folderAssignments }
+      if (action.folderId === null) delete assignments[action.roomId]
+      else assignments[action.roomId] = action.folderId
+      return { ...state, folderAssignments: assignments }
+    }
     default:
       return state
   }
@@ -542,6 +583,9 @@ function initialState(): AppState {
     providersLoaded: false,
     models: [],
     modelsLoaded: false,
+    folders: [],
+    folderAssignments: {},
+    foldersLoaded: false,
   }
 }
 
@@ -587,6 +631,12 @@ interface AppActions {
   deleteProvider: (id: string) => Promise<void>
   testProvider: (id: string) => Promise<ProviderTestResult>
   updateRoomModel: (roomId: string, providerId: string | null, model: string | null) => Promise<Room>
+  loadFolders: () => Promise<void>
+  createFolder: (name: string) => Promise<RoomFolder>
+  renameFolder: (id: string, name: string) => Promise<RoomFolder>
+  deleteFolder: (id: string) => Promise<void>
+  /** `folderId: null` moves the room back to ungrouped. */
+  assignRoomFolder: (roomId: string, folderId: string | null) => Promise<void>
 }
 
 interface AppContextValue {
@@ -839,6 +889,16 @@ export function AppProvider({ children }: { children: React.ReactNode }): React.
       .then(({ rooms }) => dispatch({ type: 'SET_ROOMS', rooms }))
       .catch(reportError)
   }, [state.authStatus, state.token, reportError])
+
+  // 侧栏文件夹分组：REST only，登录后拉一次。失败不打断主流程——没有分组
+  // 只是退化成"全部未分组"，不该让整个侧栏因此报错。
+  useEffect(() => {
+    if (state.authStatus !== 'authenticated' || !state.token) return
+    api
+      .listFolders(state.token)
+      .then(({ folders, assignments }) => dispatch({ type: 'SET_FOLDERS', folders, assignments }))
+      .catch(() => {})
+  }, [state.authStatus, state.token])
 
   // Seed the id→User directory once authenticated. This is what lets a message
   // row draw the sender's CURRENT avatar even for people who aren't online
@@ -1193,6 +1253,50 @@ export function AppProvider({ children }: { children: React.ReactNode }): React.
     [],
   )
 
+  const loadFolders = useCallback(async () => {
+    const token = stateRef.current.token
+    if (!token) return
+    const { folders, assignments } = await api.listFolders(token)
+    dispatch({ type: 'SET_FOLDERS', folders, assignments })
+  }, [])
+
+  const createFolderAction = useCallback(async (name: string) => {
+    const token = stateRef.current.token
+    if (!token) throw new Error('未登录')
+    const { folder } = await api.createFolder(token, name)
+    dispatch({ type: 'UPSERT_FOLDER', folder })
+    return folder
+  }, [])
+
+  const renameFolderAction = useCallback(async (id: string, name: string) => {
+    const token = stateRef.current.token
+    if (!token) throw new Error('未登录')
+    const { folder } = await api.renameFolder(token, id, name)
+    dispatch({ type: 'UPSERT_FOLDER', folder })
+    return folder
+  }, [])
+
+  const deleteFolderAction = useCallback(async (id: string) => {
+    const token = stateRef.current.token
+    if (!token) throw new Error('未登录')
+    await api.deleteFolder(token, id)
+    dispatch({ type: 'REMOVE_FOLDER', id })
+  }, [])
+
+  const assignRoomFolderAction = useCallback(async (roomId: string, folderId: string | null) => {
+    const token = stateRef.current.token
+    if (!token) throw new Error('未登录')
+    // 乐观更新：分组是纯本地展示状态，等服务端确认再回滚体验更差。
+    dispatch({ type: 'SET_ROOM_FOLDER', roomId, folderId })
+    try {
+      await api.assignRoomFolder(token, roomId, folderId)
+    } catch (err) {
+      // 失败就把这一条分配拉回来 —— 重新拉一次全量最简单也最不会漂。
+      void loadFolders()
+      throw err
+    }
+  }, [loadFolders])
+
   const actions = useMemo<AppActions>(
     () => ({
       login,
@@ -1221,6 +1325,11 @@ export function AppProvider({ children }: { children: React.ReactNode }): React.
       deleteProvider: deleteProviderAction,
       testProvider: testProviderAction,
       updateRoomModel: updateRoomModelAction,
+      loadFolders,
+      createFolder: createFolderAction,
+      renameFolder: renameFolderAction,
+      deleteFolder: deleteFolderAction,
+      assignRoomFolder: assignRoomFolderAction,
     }),
     [
       login,
@@ -1249,6 +1358,11 @@ export function AppProvider({ children }: { children: React.ReactNode }): React.
       deleteProviderAction,
       testProviderAction,
       updateRoomModelAction,
+      loadFolders,
+      createFolderAction,
+      renameFolderAction,
+      deleteFolderAction,
+      assignRoomFolderAction,
     ],
   )
   actionsRef.current = actions

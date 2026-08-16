@@ -1,5 +1,4 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
 import type { AgentEvent, ChatMessage } from '@shared/protocol'
 import { AGENT_SENDER_NAME, RECALL_WINDOW_MS } from '@shared/protocol'
 import type { TimelineItem } from '../utils/timeline'
@@ -10,6 +9,7 @@ import FileMessage, { type FileMessageSender } from './FileMessage'
 import { type RoomFileEvent } from './FileEventCard'
 import { openTaskProcess } from './TaskProcessPanel'
 import { IconCheckSquare, IconCopy, IconForward, IconTask, WorkingDots } from './Icons'
+import { PortalMenu, PortalToast, type MenuAnchor, type MenuItem } from './PortalMenu'
 import { artProps, butlerAvatarUrl } from '../avatars'
 import { useResolvedTheme } from '../theme'
 import { roomFileDownloadUrl } from '../api'
@@ -439,126 +439,6 @@ function typingLabel(names: string[]): string {
  * Enter/Space 执行，Esc 关闭并把焦点还回触发处，点外部关闭。
  */
 
-interface MenuItem {
-  key: string
-  label: string
-  icon: React.ReactElement
-  onSelect: () => void
-}
-
-/** 菜单在视口里的落点 —— 就是右键时指针所在的位置。 */
-interface MenuAnchor {
-  x: number
-  y: number
-}
-
-const MENU_WIDTH = 148
-const MENU_MARGIN = 8
-
-function MessageMenu({
-  anchor,
-  items,
-  onClose,
-}: {
-  anchor: MenuAnchor
-  items: MenuItem[]
-  onClose: () => void
-}): React.ReactElement {
-  const menuRef = useRef<HTMLDivElement>(null)
-  const [active, setActive] = useState(0)
-
-  useEffect(() => {
-    const first = menuRef.current?.querySelector<HTMLButtonElement>('[role="menuitem"]')
-    first?.focus()
-  }, [])
-
-  useEffect(() => {
-    function onDown(e: MouseEvent): void {
-      if (menuRef.current?.contains(e.target as Node)) return
-      onClose()
-    }
-    // 滚动时关掉：菜单是钉在视口坐标上的，跟不动内容。
-    function onScroll(): void {
-      onClose()
-    }
-    document.addEventListener('mousedown', onDown)
-    window.addEventListener('scroll', onScroll, true)
-    return () => {
-      document.removeEventListener('mousedown', onDown)
-      window.removeEventListener('scroll', onScroll, true)
-    }
-  }, [onClose])
-
-  function focusItem(index: number): void {
-    const nodes = menuRef.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')
-    if (!nodes || nodes.length === 0) return
-    const next = (index + nodes.length) % nodes.length
-    setActive(next)
-    nodes[next]?.focus()
-  }
-
-  function onKeyDown(e: React.KeyboardEvent): void {
-    if (e.key === 'ArrowDown') {
-      e.preventDefault()
-      focusItem(active + 1)
-    } else if (e.key === 'ArrowUp') {
-      e.preventDefault()
-      focusItem(active - 1)
-    } else if (e.key === 'Escape') {
-      e.preventDefault()
-      onClose()
-    } else if (e.key === 'Home') {
-      e.preventDefault()
-      focusItem(0)
-    } else if (e.key === 'End') {
-      e.preventDefault()
-      focusItem(items.length - 1)
-    }
-  }
-
-  // 贴边时翻到另一侧，不许伸到视口外面（伸出去的那一半是点不到的）。
-  const height = items.length * 32 + 10
-  const left = Math.min(anchor.x, window.innerWidth - MENU_WIDTH - MENU_MARGIN)
-  const top =
-    anchor.y + height > window.innerHeight - MENU_MARGIN
-      ? Math.max(MENU_MARGIN, anchor.y - height)
-      : anchor.y
-
-  return createPortal(
-    <div
-      ref={menuRef}
-      className="tl-row-menu"
-      role="menu"
-      aria-label="消息操作"
-      style={{ left, top, width: MENU_WIDTH }}
-      onKeyDown={onKeyDown}
-    >
-      {items.map((item, i) => (
-        <button
-          key={item.key}
-          type="button"
-          role="menuitem"
-          className={`tl-row-menu-item${i === active ? ' tl-row-menu-item-active' : ''}`}
-          onMouseEnter={() => setActive(i)}
-          onClick={() => {
-            onClose()
-            item.onSelect()
-          }}
-        >
-          {item.icon}
-          {item.label}
-        </button>
-      ))}
-    </div>,
-    document.body,
-  )
-}
-
-/** 复制成功的一次性轻提示。它是回执，不是状态，所以 1.6 秒后自己走。 */
-function CopyToast({ text }: { text: string }): React.ReactElement {
-  return createPortal(<div className="tl-toast cm-enter">{text}</div>, document.body)
-}
-
 /**
  * 一行的选择外壳：右键开菜单，多选态下行首出现复选框。
  *
@@ -671,8 +551,8 @@ function SelectableRow({
         />
       )}
       <div className="tl-row-body">{children}</div>
-      {anchor && <MessageMenu anchor={anchor} items={items} onClose={closeMenu} />}
-      {copied && <CopyToast text={copied} />}
+      {anchor && <PortalMenu anchor={anchor} items={items} onClose={closeMenu} ariaLabel="消息操作" />}
+      {copied && <PortalToast text={copied} />}
     </div>
   )
 }

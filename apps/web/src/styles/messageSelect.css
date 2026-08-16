@@ -54,6 +54,17 @@
   outline: none;
 }
 
+/* 危险项（删除这类）：染色但不占用 Clay —— DESIGN.md 的错误语义色本就有这个用途 */
+.tl-row-menu-item-danger {
+  color: var(--state-error);
+}
+
+.tl-row-menu-item-danger.tl-row-menu-item-active,
+.tl-row-menu-item-danger:focus-visible {
+  background: var(--state-error-surface);
+  color: var(--state-error);
+}
+
 .tl-toast {
   position: fixed;
   left: 50%;

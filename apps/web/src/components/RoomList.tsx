@@ -1,11 +1,13 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
-import type { Room } from '@shared/protocol'
+import type { Room, RoomFolder } from '@shared/protocol'
 import { useApp } from '../store/AppContext'
 import * as api from '../api'
+import { ApiError } from '../api'
 import type { ArchivedRoom } from '../api'
 import * as agentApi from '../agentApi'
-import { IconChevronRight, IconMore, IconPlus, IconTrash, IconUsers } from './Icons'
-import { IconArchiveBox, IconRestore } from './CollabIcons'
+import { IconChevronRight, IconFolder, IconMore, IconPlus, IconTrash, IconUsers } from './Icons'
+import { IconArchiveBox, IconPencil, IconRestore } from './CollabIcons'
+import { PortalMenu, PortalPanel, PortalToast, anchorFromClick, anchorFromRect, type MenuAnchor, type MenuItem } from './PortalMenu'
 import { artProps } from '../avatars'
 import UserAvatar from './UserAvatar'
 import { useResolvedTheme } from '../theme'
@@ -13,6 +15,7 @@ import { formatClock } from '../utils/format'
 import { formatListTime, roomDigestLabel } from '../utils/preview'
 import '../styles/sidebar.css'
 import '../styles/roomArchive.css'
+import '../styles/messageSelect.css'
 
 interface RoomListProps {
   /** Rooms the current user just left — hidden until the next full reload. */
@@ -20,6 +23,43 @@ interface RoomListProps {
   onManageMembers: (roomId: string) => void
   /** Opens the account settings overlay — triggered by clicking the sidebar's own avatar/name area. */
   onOpenAccount: () => void
+}
+
+const COLLAPSED_FOLDERS_KEY = 'crewmind:collapsedFolders'
+
+function loadCollapsedFolders(): Set<string> {
+  try {
+    const raw = localStorage.getItem(COLLAPSED_FOLDERS_KEY)
+    if (!raw) return new Set()
+    const parsed: unknown = JSON.parse(raw)
+    return Array.isArray(parsed) ? new Set(parsed.filter((x): x is string => typeof x === 'string')) : new Set()
+  } catch {
+    // 隐私模式 / 存储被禁用：不是错误，这次会话就全部展开。
+    return new Set()
+  }
+}
+
+function saveCollapsedFolders(ids: Set<string>): void {
+  try {
+    localStorage.setItem(COLLAPSED_FOLDERS_KEY, JSON.stringify([...ids]))
+  } catch {
+    // 存不下就只在本次会话生效
+  }
+}
+
+/** 404 读作"服务端还没实现这个接口"，其余错误照原样显示。 */
+function friendlyError(err: unknown): string {
+  if (err instanceof ApiError && err.status === 404) return '服务端还没实现这个接口，请稍后再试'
+  return err instanceof Error ? err.message : String(err)
+}
+
+/** 「返回」用的箭头：借 IconChevronRight 转 180°，不用再画一个新图标。 */
+function BackIcon({ size = 15 }: { size?: number }): React.ReactElement {
+  return (
+    <span style={{ display: 'inline-flex', transform: 'rotate(180deg)' }}>
+      <IconChevronRight size={size} />
+    </span>
+  )
 }
 
 export default function RoomList({ hiddenRoomIds, onManageMembers, onOpenAccount }: RoomListProps): React.ReactElement {
@@ -35,11 +75,101 @@ export default function RoomList({ hiddenRoomIds, onManageMembers, onOpenAccount
   // pattern MainLayout uses for "left this room" — a local hidden set is
   // enough to make the room disappear from the list right away.
   const [locallyDeletedIds, setLocallyDeletedIds] = useState<Set<string>>(new Set())
-  const [menuRoomId, setMenuRoomId] = useState<string | null>(null)
   const [deleteTarget, setDeleteTarget] = useState<Room | null>(null)
   const [deleteBusy, setDeleteBusy] = useState(false)
   const [deleteError, setDeleteError] = useState<string | null>(null)
-  const menuRef = useRef<HTMLDivElement | null>(null)
+
+  // ---- 群行右键 / ⋯ 菜单：主菜单 / 「移动到…」二级面板共用同一个锚点 ----
+  const [roomMenu, setRoomMenu] = useState<{ roomId: string; anchor: MenuAnchor; mode: 'main' | 'move' } | null>(null)
+
+  // ---- 文件夹分组（每人自己的，纯本地展示态） ----
+  const [collapsedFolders, setCollapsedFolders] = useState<Set<string>>(() => loadCollapsedFolders())
+  const [folderMenu, setFolderMenu] = useState<{ folderId: string; anchor: MenuAnchor } | null>(null)
+  const [renamingFolderId, setRenamingFolderId] = useState<string | null>(null)
+  const [renameValue, setRenameValue] = useState('')
+  const [renameBusy, setRenameBusy] = useState(false)
+  // 新建文件夹的浮层：头部「+」与「移动到… → 新建文件夹…」共用同一套状态。
+  // forRoomId 非空时，创建成功后顺手把这个房间分进新文件夹——不用再开一次菜单。
+  const [newFolderPanel, setNewFolderPanel] = useState<{ anchor: MenuAnchor; forRoomId: string | null } | null>(null)
+  const [newFolderName, setNewFolderName] = useState('')
+  const [newFolderBusy, setNewFolderBusy] = useState(false)
+  const [newFolderError, setNewFolderError] = useState<string | null>(null)
+
+  const [toast, setToast] = useState<string | null>(null)
+
+  function showToast(text: string): void {
+    setToast(text)
+  }
+
+  useEffect(() => {
+    if (!toast) return
+    const t = window.setTimeout(() => setToast(null), 2200)
+    return () => window.clearTimeout(t)
+  }, [toast])
+
+  function toggleFolderCollapsed(id: string): void {
+    setCollapsedFolders((prev) => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      saveCollapsedFolders(next)
+      return next
+    })
+  }
+
+  async function handleAssignFolder(roomId: string, folderId: string | null): Promise<void> {
+    try {
+      await actions.assignRoomFolder(roomId, folderId)
+    } catch (err) {
+      showToast(friendlyError(err))
+    }
+  }
+
+  async function handleCreateFolder(e: React.FormEvent): Promise<void> {
+    e.preventDefault()
+    const name = newFolderName.trim()
+    if (!name || newFolderBusy || !newFolderPanel) return
+    setNewFolderBusy(true)
+    setNewFolderError(null)
+    try {
+      const folder = await actions.createFolder(name)
+      if (newFolderPanel.forRoomId) {
+        await handleAssignFolder(newFolderPanel.forRoomId, folder.id)
+      }
+      setNewFolderPanel(null)
+      setNewFolderName('')
+    } catch (err) {
+      setNewFolderError(friendlyError(err))
+    } finally {
+      setNewFolderBusy(false)
+    }
+  }
+
+  async function commitRenameFolder(folder: RoomFolder): Promise<void> {
+    const name = renameValue.trim()
+    if (!name || name === folder.name) {
+      setRenamingFolderId(null)
+      return
+    }
+    setRenameBusy(true)
+    try {
+      await actions.renameFolder(folder.id, name)
+      setRenamingFolderId(null)
+    } catch (err) {
+      showToast(friendlyError(err))
+    } finally {
+      setRenameBusy(false)
+    }
+  }
+
+  async function handleDeleteFolder(folder: RoomFolder): Promise<void> {
+    try {
+      await actions.deleteFolder(folder.id)
+      showToast(`已删除「${folder.name}」，群聊已移至未分组`)
+    } catch (err) {
+      showToast(friendlyError(err))
+    }
+  }
 
   /*
    * 已归档区。"删除群聊"在服务端只是把 archived_at 打上 —— 工作区、历史、
@@ -53,6 +183,13 @@ export default function RoomList({ hiddenRoomIds, onManageMembers, onOpenAccount
   const [restoringId, setRestoringId] = useState<string | null>(null)
   /** 本次会话里恢复出来的群 —— 全局房间列表登录后不再刷新，只能就地补上。 */
   const [restoredRooms, setRestoredRooms] = useState<Room[]>([])
+  const [archiveMenu, setArchiveMenu] = useState<{ roomId: string; anchor: MenuAnchor } | null>(null)
+
+  // 彻底删除（仅管理员）：GitHub 删仓库式，必须打对群名才能点确认。
+  const [purgeTarget, setPurgeTarget] = useState<ArchivedRoom | null>(null)
+  const [purgeNameInput, setPurgeNameInput] = useState('')
+  const [purgeBusy, setPurgeBusy] = useState(false)
+  const [purgeError, setPurgeError] = useState<string | null>(null)
 
   const loadArchived = useCallback(async (): Promise<void> => {
     if (!state.token) return
@@ -94,22 +231,6 @@ export default function RoomList({ hiddenRoomIds, onManageMembers, onOpenAccount
     }
   }
 
-  useEffect(() => {
-    if (!menuRoomId) return
-    function handleClick(e: MouseEvent): void {
-      if (menuRef.current && !menuRef.current.contains(e.target as Node)) setMenuRoomId(null)
-    }
-    function handleKeyDown(e: KeyboardEvent): void {
-      if (e.key === 'Escape') setMenuRoomId(null)
-    }
-    document.addEventListener('mousedown', handleClick)
-    document.addEventListener('keydown', handleKeyDown)
-    return () => {
-      document.removeEventListener('mousedown', handleClick)
-      document.removeEventListener('keydown', handleKeyDown)
-    }
-  }, [menuRoomId])
-
   // 删除确认框：ESC 关闭（删除进行中不打断）
   useEffect(() => {
     if (!deleteTarget) return
@@ -119,6 +240,16 @@ export default function RoomList({ hiddenRoomIds, onManageMembers, onOpenAccount
     document.addEventListener('keydown', onKeyDown)
     return () => document.removeEventListener('keydown', onKeyDown)
   }, [deleteTarget, deleteBusy])
+
+  // 彻底删除确认框：同理，ESC 关闭（进行中不打断）
+  useEffect(() => {
+    if (!purgeTarget) return
+    function onKeyDown(e: KeyboardEvent): void {
+      if (e.key === 'Escape' && !purgeBusy) setPurgeTarget(null)
+    }
+    document.addEventListener('keydown', onKeyDown)
+    return () => document.removeEventListener('keydown', onKeyDown)
+  }, [purgeTarget, purgeBusy])
 
   async function handleConfirmDelete(): Promise<void> {
     if (!deleteTarget || !state.token) return
@@ -153,6 +284,22 @@ export default function RoomList({ hiddenRoomIds, onManageMembers, onOpenAccount
     }
   }
 
+  async function handleConfirmPurge(): Promise<void> {
+    if (!purgeTarget || !state.token) return
+    setPurgeBusy(true)
+    setPurgeError(null)
+    try {
+      await api.purgeRoom(state.token, purgeTarget.id)
+      setArchivedRooms((prev) => prev.filter((r) => r.id !== purgeTarget.id))
+      setPurgeTarget(null)
+      setPurgeNameInput('')
+    } catch (err) {
+      setPurgeError(friendlyError(err))
+    } finally {
+      setPurgeBusy(false)
+    }
+  }
+
   async function handleCreate(e: React.FormEvent): Promise<void> {
     e.preventDefault()
     if (!newName.trim() || busy) return
@@ -182,6 +329,243 @@ export default function RoomList({ hiddenRoomIds, onManageMembers, onOpenAccount
     (room) => !hiddenRoomIds.has(room.id) && !locallyDeletedIds.has(room.id),
   )
 
+  // ---- 按文件夹分组：纯展示层，不影响 visibleRooms 本身的顺序 ----
+  const sortedFolders = [...state.folders].sort((a, b) => a.order - b.order)
+  const folderIds = new Set(sortedFolders.map((f) => f.id))
+  const roomsByFolder = new Map<string, Room[]>()
+  const ungroupedRooms: Room[] = []
+  for (const room of visibleRooms) {
+    const fid = state.folderAssignments[room.id]
+    if (fid && folderIds.has(fid)) {
+      const list = roomsByFolder.get(fid)
+      if (list) list.push(room)
+      else roomsByFolder.set(fid, [room])
+    } else {
+      ungroupedRooms.push(room)
+    }
+  }
+
+  function folderAggregate(rooms: Room[]): { count: number; mention: boolean } {
+    let count = 0
+    let mention = false
+    for (const room of rooms) {
+      if (room.id === state.currentRoomId) continue
+      const meta = state.roomMeta[room.id]
+      if (!meta) continue
+      count += meta.unreadCount ?? 0
+      if (meta.unreadMention) mention = true
+    }
+    return { count, mention }
+  }
+
+  function openRoomMenu(roomId: string, anchor: MenuAnchor): void {
+    setRoomMenu({ roomId, anchor, mode: 'main' })
+  }
+
+  function roomMenuItems(room: Room): MenuItem[] {
+    return [
+      { key: 'settings', label: '群设置', icon: <IconUsers size={15} />, onSelect: () => onManageMembers(room.id) },
+      {
+        key: 'move',
+        label: '移动到…',
+        icon: <IconFolder size={15} />,
+        keepOpen: true,
+        onSelect: () => setRoomMenu((m) => (m ? { ...m, mode: 'move' } : m)),
+      },
+      {
+        key: 'delete',
+        label: '删除群聊',
+        icon: <IconTrash size={15} />,
+        danger: true,
+        onSelect: () => {
+          setDeleteError(null)
+          setDeleteTarget(room)
+        },
+      },
+    ]
+  }
+
+  function moveMenuItems(room: Room): MenuItem[] {
+    const items: MenuItem[] = [
+      {
+        key: 'back',
+        label: '返回',
+        icon: <BackIcon />,
+        keepOpen: true,
+        onSelect: () => setRoomMenu((m) => (m ? { ...m, mode: 'main' } : m)),
+      },
+    ]
+    for (const folder of sortedFolders) {
+      items.push({
+        key: folder.id,
+        label: folder.name,
+        icon: <IconFolder size={15} />,
+        onSelect: () => {
+          setRoomMenu(null)
+          void handleAssignFolder(room.id, folder.id)
+        },
+      })
+    }
+    items.push({
+      key: '__ungrouped__',
+      label: '未分组',
+      icon: <IconFolder size={15} />,
+      onSelect: () => {
+        setRoomMenu(null)
+        void handleAssignFolder(room.id, null)
+      },
+    })
+    items.push({
+      key: '__new__',
+      label: '新建文件夹…',
+      icon: <IconPlus size={15} />,
+      keepOpen: true,
+      onSelect: () => {
+        const anchor = roomMenu?.anchor
+        setRoomMenu(null)
+        if (anchor) setNewFolderPanel({ anchor, forRoomId: room.id })
+      },
+    })
+    return items
+  }
+
+  function folderMenuItems(folder: RoomFolder): MenuItem[] {
+    return [
+      {
+        key: 'rename',
+        label: '重命名',
+        icon: <IconPencil size={15} />,
+        onSelect: () => {
+          setRenamingFolderId(folder.id)
+          setRenameValue(folder.name)
+        },
+      },
+      {
+        key: 'delete',
+        label: '删除文件夹',
+        icon: <IconTrash size={15} />,
+        danger: true,
+        onSelect: () => void handleDeleteFolder(folder),
+      },
+    ]
+  }
+
+  function archivedMenuItems(room: ArchivedRoom): MenuItem[] {
+    const items: MenuItem[] = [
+      {
+        key: 'restore',
+        label: restoringId === room.id ? '恢复中…' : '恢复',
+        icon: <IconRestore size={15} />,
+        onSelect: () => void handleRestore(room),
+      },
+    ]
+    if (state.isAdmin) {
+      items.push({
+        key: 'purge',
+        label: '彻底删除',
+        icon: <IconTrash size={15} />,
+        danger: true,
+        onSelect: () => {
+          setPurgeError(null)
+          setPurgeNameInput('')
+          setPurgeTarget(room)
+        },
+      })
+    }
+    return items
+  }
+
+  function renderRoomRow(room: Room): React.ReactElement {
+    const isActive = room.id === state.currentRoomId
+    const meta = state.roomMeta[room.id]
+    const unread = meta?.unreadCount ?? 0
+    const mentioned = meta?.unreadMention ?? false
+    // The room you're already looking at never shows a badge — you can see it's read.
+    const showBadge = !isActive && unread > 0
+    /*
+     * 微信式两行：群名 + 时间（右上）/ 一行摘要 + 未读徽章（下）。
+     * 摘要来自 rooms REST 的 meta 与 room_preview 帧（store 里的 roomMeta）；
+     * 撤回 / 文件 / 转发的摘要文案由服务端备好，这里只拼发送者前缀。
+     */
+    const digest = meta?.lastMessage ? roomDigestLabel(meta.lastMessage, state.user?.id ?? null) : null
+    const timeLabel = meta?.lastMessage ? formatListTime(meta.lastMessage.createdAt) : null
+    const menuOpen = roomMenu?.roomId === room.id
+
+    return (
+      <div
+        key={room.id}
+        className={`sidebar-room-row${isActive ? ' sidebar-room-row-active' : ''}`}
+        onContextMenu={(e) => {
+          // 个人工作台不支持这些操作 —— 全局的 contextmenu 拦截已经吞掉了原生菜单，
+          // 这里不用再做什么，安静地什么都不弹就是正确行为。
+          if (room.isPersonal) return
+          e.preventDefault()
+          openRoomMenu(room.id, anchorFromClick(e))
+        }}
+      >
+        <button
+          className={`sidebar-room-item${isActive ? ' sidebar-room-item-active' : ''}`}
+          onClick={() => actions.selectRoom(room.id)}
+        >
+          <span className="sidebar-room-line1">
+            <span className="sidebar-room-name">{room.name}</span>
+            {timeLabel && <span className="sidebar-room-time">{timeLabel}</span>}
+          </span>
+          {(digest || showBadge) && (
+            <span className="sidebar-room-line2">
+              <span className="sidebar-room-digest" title={digest ?? undefined}>
+                {digest ?? ''}
+              </span>
+              {showBadge && (
+                <span
+                  className={`sidebar-room-badge${mentioned ? ' sidebar-room-badge-mention' : ''}`}
+                  title={mentioned ? '有人 @ 你' : `${unread} 条未读消息`}
+                >
+                  {/* 服务端封顶在 99：数到顶=可能溢出，所以 99 本身就显示 99+ */}
+                  {mentioned ? '@' : unread >= 99 ? '99+' : unread}
+                </span>
+              )}
+            </span>
+          )}
+        </button>
+        {!room.isPersonal && (
+          <button
+            className="sidebar-room-members-btn"
+            onClick={(e) => {
+              e.stopPropagation()
+              onManageMembers(room.id)
+            }}
+            title="群设置"
+            aria-label={`${room.name} 的群设置`}
+          >
+            <IconUsers size={15} />
+          </button>
+        )}
+        {/* 个人工作台不支持删除 —— 只有它自己是这个用户的空间，没有"退出可回来"的余地 */}
+        {!room.isPersonal && (
+          <button
+            className={`sidebar-room-menu-btn${menuOpen ? ' sidebar-room-menu-btn-active' : ''}`}
+            onClick={(e) => {
+              e.stopPropagation()
+              if (menuOpen) {
+                setRoomMenu(null)
+                return
+              }
+              openRoomMenu(room.id, anchorFromRect(e.currentTarget.getBoundingClientRect()))
+            }}
+            title="更多操作"
+            aria-label={`${room.name} 更多操作`}
+          >
+            <IconMore size={15} />
+          </button>
+        )}
+      </div>
+    )
+  }
+
+  const menuRoom = roomMenu ? visibleRooms.find((r) => r.id === roomMenu.roomId) : null
+  const menuArchivedRoom = archiveMenu ? archivedRooms.find((r) => r.id === archiveMenu.roomId) : null
+
   return (
     <aside className="sidebar">
       <div className="sidebar-header">
@@ -210,6 +594,21 @@ export default function RoomList({ hiddenRoomIds, onManageMembers, onOpenAccount
 
       <div className="sidebar-rooms-header">
         <span>群聊</span>
+        <button
+          type="button"
+          className="sidebar-folder-add-btn"
+          onClick={(e) => {
+            e.stopPropagation()
+            setNewFolderName('')
+            setNewFolderError(null)
+            setNewFolderPanel({ anchor: anchorFromRect(e.currentTarget.getBoundingClientRect()), forRoomId: null })
+          }}
+          title="新建文件夹"
+          aria-label="新建文件夹"
+        >
+          <IconFolder size={13} />
+          <IconPlus size={10} />
+        </button>
       </div>
 
       {/* 醒目的新建入口：整行宽度、常驻在列表上方，不再是小小的一个 +。
@@ -245,111 +644,83 @@ export default function RoomList({ hiddenRoomIds, onManageMembers, onOpenAccount
         {state.roomsLoaded && visibleRooms.length === 0 && (
           <div className="sidebar-empty">还没有群聊，点上方「新建群聊」创建一个</div>
         )}
-        {visibleRooms.map((room) => {
-          const isActive = room.id === state.currentRoomId
-          const meta = state.roomMeta[room.id]
-          const unread = meta?.unreadCount ?? 0
-          const mentioned = meta?.unreadMention ?? false
-          // The room you're already looking at never shows a badge — you can see it's read.
-          const showBadge = !isActive && unread > 0
-          /*
-           * 微信式两行：群名 + 时间（右上）/ 一行摘要 + 未读徽章（下）。
-           * 摘要来自 rooms REST 的 meta 与 room_preview 帧（store 里的 roomMeta）；
-           * 撤回 / 文件 / 转发的摘要文案由服务端备好，这里只拼发送者前缀。
-           */
-          const digest = meta?.lastMessage ? roomDigestLabel(meta.lastMessage, state.user?.id ?? null) : null
-          const timeLabel = meta?.lastMessage ? formatListTime(meta.lastMessage.createdAt) : null
+
+        {sortedFolders.map((folder) => {
+          const folderRooms = roomsByFolder.get(folder.id) ?? []
+          const collapsed = collapsedFolders.has(folder.id)
+          const { count: unreadCount, mention } = folderAggregate(folderRooms)
+          const showAggBadge = collapsed && unreadCount > 0
+          const renaming = renamingFolderId === folder.id
           return (
-            <div key={room.id} className={`sidebar-room-row${isActive ? ' sidebar-room-row-active' : ''}`}>
-              <button
-                className={`sidebar-room-item${isActive ? ' sidebar-room-item-active' : ''}`}
-                onClick={() => actions.selectRoom(room.id)}
+            <div className="sidebar-folder" key={folder.id}>
+              <div
+                className="sidebar-folder-header"
+                onContextMenu={(e) => {
+                  e.preventDefault()
+                  setFolderMenu({ folderId: folder.id, anchor: anchorFromClick(e) })
+                }}
               >
-                <span className="sidebar-room-line1">
-                  <span className="sidebar-room-name">{room.name}</span>
-                  {timeLabel && <span className="sidebar-room-time">{timeLabel}</span>}
-                </span>
-                {(digest || showBadge) && (
-                  <span className="sidebar-room-line2">
-                    <span className="sidebar-room-digest" title={digest ?? undefined}>
-                      {digest ?? ''}
+                <button
+                  type="button"
+                  className="sidebar-folder-toggle"
+                  onClick={() => toggleFolderCollapsed(folder.id)}
+                  aria-expanded={!collapsed}
+                >
+                  <span className={`sidebar-folder-caret${collapsed ? '' : ' sidebar-folder-caret-open'}`}>
+                    <IconChevronRight size={12} />
+                  </span>
+                  <IconFolder size={13} />
+                  {renaming ? (
+                    <input
+                      className="sidebar-folder-rename-input"
+                      value={renameValue}
+                      autoFocus
+                      disabled={renameBusy}
+                      onClick={(e) => e.stopPropagation()}
+                      onChange={(e) => setRenameValue(e.target.value)}
+                      onBlur={() => void commitRenameFolder(folder)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault()
+                          void commitRenameFolder(folder)
+                        } else if (e.key === 'Escape') {
+                          e.preventDefault()
+                          setRenamingFolderId(null)
+                        }
+                      }}
+                      maxLength={24}
+                    />
+                  ) : (
+                    <span className="sidebar-folder-name" title={folder.name}>
+                      {folder.name}
                     </span>
-                    {showBadge && (
-                      <span
-                        className={`sidebar-room-badge${mentioned ? ' sidebar-room-badge-mention' : ''}`}
-                        title={mentioned ? '有人 @ 你' : `${unread} 条未读消息`}
-                      >
-                        {/* 服务端封顶在 99：数到顶=可能溢出，所以 99 本身就显示 99+ */}
-                        {mentioned ? '@' : unread >= 99 ? '99+' : unread}
-                      </span>
-                    )}
+                  )}
+                  <span className="sidebar-folder-count">{folderRooms.length}</span>
+                </button>
+                {showAggBadge && (
+                  <span className={`sidebar-room-badge sidebar-folder-badge${mention ? ' sidebar-room-badge-mention' : ''}`}>
+                    {mention ? '@' : unreadCount >= 99 ? '99+' : unreadCount}
                   </span>
                 )}
-              </button>
-              {!room.isPersonal && (
                 <button
-                  className="sidebar-room-members-btn"
+                  type="button"
+                  className="sidebar-room-menu-btn sidebar-folder-menu-btn"
                   onClick={(e) => {
                     e.stopPropagation()
-                    onManageMembers(room.id)
+                    setFolderMenu({ folderId: folder.id, anchor: anchorFromRect(e.currentTarget.getBoundingClientRect()) })
                   }}
-                  title="群设置"
-                  aria-label={`${room.name} 的群设置`}
+                  title="文件夹操作"
+                  aria-label={`${folder.name} 文件夹操作`}
                 >
-                  <IconUsers size={15} />
+                  <IconMore size={14} />
                 </button>
-              )}
-              {/* 个人工作台不支持删除 —— 只有它自己是这个用户的空间，没有"退出可回来"的余地 */}
-              {!room.isPersonal && (
-                <div
-                  className={`sidebar-room-menu-wrap${menuRoomId === room.id ? ' sidebar-room-menu-open' : ''}`}
-                  ref={menuRoomId === room.id ? menuRef : undefined}
-                >
-                  <button
-                    className="sidebar-room-menu-btn"
-                    onClick={(e) => {
-                      e.stopPropagation()
-                      setMenuRoomId((id) => (id === room.id ? null : room.id))
-                    }}
-                    title="更多操作"
-                    aria-label={`${room.name} 更多操作`}
-                  >
-                    <IconMore size={15} />
-                  </button>
-                  {menuRoomId === room.id && (
-                    <div className="sidebar-room-menu" role="menu">
-                      <button
-                        className="sidebar-room-menu-item"
-                        role="menuitem"
-                        onClick={(e) => {
-                          e.stopPropagation()
-                          setMenuRoomId(null)
-                          onManageMembers(room.id)
-                        }}
-                      >
-                        <IconUsers size={15} />
-                        群设置
-                      </button>
-                      <button
-                        className="sidebar-room-menu-item sidebar-room-menu-item-danger"
-                        role="menuitem"
-                        onClick={(e) => {
-                          e.stopPropagation()
-                          setMenuRoomId(null)
-                          setDeleteError(null)
-                          setDeleteTarget(room)
-                        }}
-                      >
-                        <IconTrash size={15} />
-                        删除群聊
-                      </button>
-                    </div>
-                  )}
-                </div>
-              )}
+              </div>
+              {!collapsed && <div className="sidebar-folder-rooms">{folderRooms.map(renderRoomRow)}</div>}
             </div>
           )
         })}
+
+        {ungroupedRooms.map(renderRoomRow)}
       </div>
 
       {/* ---- 已归档：删除是可撤销的，所以撤销的入口必须常驻 ---- */}
@@ -385,7 +756,14 @@ export default function RoomList({ hiddenRoomIds, onManageMembers, onOpenAccount
               </div>
             )}
             {archivedRooms.map((room) => (
-              <div className="ra-row" key={room.id}>
+              <div
+                className="ra-row"
+                key={room.id}
+                onContextMenu={(e) => {
+                  e.preventDefault()
+                  setArchiveMenu({ roomId: room.id, anchor: anchorFromClick(e) })
+                }}
+              >
                 <div className="ra-row-main">
                   <span className="ra-row-name" title={room.name}>
                     {room.name}
@@ -401,11 +779,103 @@ export default function RoomList({ hiddenRoomIds, onManageMembers, onOpenAccount
                   <IconRestore size={13} />
                   {restoringId === room.id ? '恢复中…' : '恢复'}
                 </button>
+                {state.isAdmin && (
+                  <button
+                    className="ra-restore ra-purge-btn"
+                    onClick={() => {
+                      setPurgeError(null)
+                      setPurgeNameInput('')
+                      setPurgeTarget(room)
+                    }}
+                    title={`彻底删除「${room.name}」`}
+                  >
+                    <IconTrash size={13} />
+                    彻底删除
+                  </button>
+                )}
               </div>
             ))}
           </div>
         )}
       </div>
+
+      {/* ---- 群行菜单：主菜单 / 「移动到…」二级面板 ---- */}
+      {roomMenu && menuRoom && (
+        <PortalMenu
+          key={roomMenu.mode}
+          anchor={roomMenu.anchor}
+          items={roomMenu.mode === 'main' ? roomMenuItems(menuRoom) : moveMenuItems(menuRoom)}
+          onClose={() => setRoomMenu(null)}
+          width={roomMenu.mode === 'main' ? 148 : 184}
+          ariaLabel={roomMenu.mode === 'main' ? '群聊操作' : '移动到文件夹'}
+        />
+      )}
+
+      {/* ---- 文件夹行菜单 ---- */}
+      {folderMenu &&
+        (() => {
+          const folder = state.folders.find((f) => f.id === folderMenu.folderId)
+          if (!folder) return null
+          return (
+            <PortalMenu
+              anchor={folderMenu.anchor}
+              items={folderMenuItems(folder)}
+              onClose={() => setFolderMenu(null)}
+              width={148}
+              ariaLabel="文件夹操作"
+            />
+          )
+        })()}
+
+      {/* ---- 已归档行菜单：恢复 / 彻底删除 ---- */}
+      {archiveMenu && menuArchivedRoom && (
+        <PortalMenu
+          anchor={archiveMenu.anchor}
+          items={archivedMenuItems(menuArchivedRoom)}
+          onClose={() => setArchiveMenu(null)}
+          width={148}
+          ariaLabel="已归档群聊操作"
+        />
+      )}
+
+      {/* ---- 新建文件夹浮层：头部「+」与「移动到… → 新建文件夹…」共用 ---- */}
+      {newFolderPanel && (
+        <PortalPanel
+          anchor={newFolderPanel.anchor}
+          onClose={() => {
+            if (newFolderBusy) return
+            setNewFolderPanel(null)
+            setNewFolderName('')
+            setNewFolderError(null)
+          }}
+          width={220}
+          role="dialog"
+          ariaLabel="新建文件夹"
+          className="tl-row-menu sidebar-folder-new-panel"
+        >
+          <form className="sidebar-folder-new-form" onSubmit={handleCreateFolder}>
+            <input
+              className="sidebar-folder-new-input"
+              placeholder="文件夹名称"
+              value={newFolderName}
+              onChange={(e) => setNewFolderName(e.target.value)}
+              autoFocus
+              maxLength={24}
+              disabled={newFolderBusy}
+            />
+            <button
+              className="sidebar-folder-new-submit"
+              type="submit"
+              disabled={!newFolderName.trim() || newFolderBusy}
+            >
+              {newFolderBusy ? '创建中…' : '创建'}
+            </button>
+            {newFolderError && <div className="sidebar-folder-new-error">{newFolderError}</div>}
+          </form>
+        </PortalPanel>
+      )}
+
+      {toast && <PortalToast text={toast} />}
 
       {deleteTarget && (
         <div
@@ -435,6 +905,56 @@ export default function RoomList({ hiddenRoomIds, onManageMembers, onOpenAccount
               </button>
               <button className="ra-btn ra-btn-solid" onClick={handleConfirmDelete} disabled={deleteBusy}>
                 {deleteBusy ? '删除中…' : '删除并归档'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ---- 彻底删除确认：GitHub 删仓库式，必须打对群名才能点确认 ---- */}
+      {purgeTarget && (
+        <div
+          className="ra-modal-overlay"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !purgeBusy) setPurgeTarget(null)
+          }}
+        >
+          <div className="ra-modal" role="dialog" aria-modal="true" aria-label="彻底删除确认">
+            <h3 className="ra-modal-title">彻底删除「{purgeTarget.name}」？</h3>
+            <p className="ra-modal-body">
+              <strong className="ra-modal-strong">这个操作不可恢复。</strong>
+              聊天记录、工作区文件和版本历史会被永久删除，「已归档」里也不会再留着它。
+              使用记录会保留（那是账单历史，不属于这个群本身）。
+            </p>
+            <p className="ra-modal-body">
+              请输入群名 <strong className="ra-modal-strong">{purgeTarget.name}</strong> 以确认：
+            </p>
+            <input
+              className="sidebar-new-room-input ra-purge-input"
+              value={purgeNameInput}
+              onChange={(e) => setPurgeNameInput(e.target.value)}
+              placeholder="输入完整群名"
+              disabled={purgeBusy}
+              autoFocus
+            />
+            {purgeError && <div className="ra-error">{purgeError}</div>}
+            <div className="ra-modal-actions">
+              <button
+                className="ra-btn ra-btn-outline"
+                onClick={() => {
+                  setPurgeTarget(null)
+                  setPurgeError(null)
+                }}
+                disabled={purgeBusy}
+              >
+                取消
+              </button>
+              <button
+                className="ra-btn ra-btn-solid"
+                onClick={handleConfirmPurge}
+                disabled={purgeBusy || purgeNameInput !== purgeTarget.name}
+              >
+                {purgeBusy ? '删除中…' : '彻底删除'}
               </button>
             </div>
           </div>

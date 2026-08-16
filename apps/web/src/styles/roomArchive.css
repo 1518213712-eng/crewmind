@@ -275,3 +275,15 @@
   background: var(--action-solid-hover);
   border-color: var(--action-solid-hover);
 }
+
+/* 窄侧栏：一行放不下"群名 + 恢复 + 彻底删除"三样东西时，让操作按钮
+   整体换到下一行——不在内部逐字拆开（DESIGN.md §14.2 第三条）。 */
+@media (max-width: 900px) {
+  .ra-row {
+    flex-wrap: wrap;
+  }
+
+  .ra-row-main {
+    flex-basis: 100%;
+  }
+}

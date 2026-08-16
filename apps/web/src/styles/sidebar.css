@@ -140,6 +140,27 @@
   color: var(--ink-tertiary);
 }
 
+/* 新建文件夹：克制的小图标钮，别抢下面「新建群聊」大按钮的视觉。
+   常驻可见（不像行内操作按钮那样等 hover）——它不在任何一行里，
+   本来就不会跟内容抢注意力。 */
+.sidebar-folder-add-btn {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+  padding: 3px var(--space-2);
+  border-radius: var(--radius-sm);
+  color: var(--ink-tertiary);
+  text-transform: none;
+  letter-spacing: 0;
+  transition: background var(--transition-fast), color var(--transition-fast);
+}
+
+.sidebar-folder-add-btn:hover {
+  background: var(--surface-sunken);
+  color: var(--ink-primary);
+}
+
 /*
  * 醒目的新建入口：整行宽度，常驻在群列表上方（v4）。
  * 取代了原来挤在「群聊」小标题右边的一个 22px 的「+」——那个太小,
@@ -399,59 +420,22 @@
 .sidebar-room-row:hover .sidebar-room-menu-btn,
 .sidebar-room-row-active .sidebar-room-members-btn,
 .sidebar-room-row-active .sidebar-room-menu-btn,
-.sidebar-room-menu-open .sidebar-room-menu-btn {
+.sidebar-room-menu-btn-active {
   opacity: 1;
 }
 
 .sidebar-room-members-btn:hover,
-.sidebar-room-menu-btn:hover {
+.sidebar-room-menu-btn:hover,
+.sidebar-room-menu-btn-active {
   background: var(--surface-raised);
   color: var(--ink-primary);
 }
 
-.sidebar-room-menu-wrap {
-  position: relative;
-}
-
-.sidebar-room-menu {
-  position: absolute;
-  right: 0;
-  top: calc(100% + var(--space-1));
-  min-width: 10rem;
-  background: var(--surface-raised);
-  border: 1px solid var(--rule-hairline);
-  border-radius: var(--radius-outline-btn);
-  padding: var(--space-1);
-  z-index: var(--z-dropdown);
-  animation: cm-pop-in var(--dur-fast) var(--ease-out) both;
-  transform-origin: top right;
-}
-
-.sidebar-room-menu-item {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  width: 100%;
-  padding: var(--space-2) var(--space-3);
-  border-radius: var(--radius-sm);
-  text-align: left;
-  font-family: var(--font-sans);
-  font-size: var(--ui-md);
-  color: var(--ink-primary);
-  transition: background var(--transition-fast);
-}
-
-.sidebar-room-menu-item:hover {
-  background: var(--surface-sunken);
-}
-
-.sidebar-room-menu-item-danger {
-  color: var(--state-error);
-}
-
-.sidebar-room-menu-item-danger:hover {
-  background: var(--state-error-surface);
-}
+/*
+ * 群行 / 已归档行 / 文件夹行的操作菜单本身（右键或 ⋯ 都会开它）现在是
+ * PortalMenu（见 components/PortalMenu.tsx），钉在视口坐标、贴边翻转，
+ * 材质复用 messageSelect.css 的 .tl-row-menu —— 不在这里另起一套。
+ */
 
 /* ---- 删除确认弹层 ---- */
 
@@ -553,4 +537,192 @@ img.sidebar-avatar {
   display: flex;
   align-items: center;
   justify-content: center;
+}
+
+/* ---------------------------------------------------------------------
+ * 侧栏文件夹分组（2026-08-16）——每人自己的，纯展示层。
+ * 折叠状态存 localStorage，右键 / ⋯ 打开的操作菜单是 PortalMenu
+ * （见 components/PortalMenu.tsx），这里只管这一节自己的版式。
+ * --------------------------------------------------------------------- */
+
+.sidebar-folder {
+  margin-bottom: 2px;
+}
+
+.sidebar-folder-header {
+  position: relative;
+  display: flex;
+  align-items: center;
+  border-radius: var(--radius-outline-btn);
+  transition: background var(--transition-fast);
+}
+
+.sidebar-folder-header:hover {
+  background: var(--color-bg-hover);
+}
+
+.sidebar-folder-toggle {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3);
+  text-align: left;
+  color: var(--ink-tertiary);
+  transition: color var(--transition-fast);
+}
+
+.sidebar-folder-toggle:hover {
+  color: var(--ink-secondary);
+}
+
+.sidebar-folder-caret {
+  flex-shrink: 0;
+  display: flex;
+  transition: transform var(--transition-normal);
+}
+
+.sidebar-folder-caret-open {
+  transform: rotate(90deg);
+}
+
+.sidebar-folder-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-sans);
+  font-size: var(--ui-sm);
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: var(--ui-tracking-wide);
+  text-transform: uppercase;
+}
+
+.sidebar-folder-count {
+  flex-shrink: 0;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: var(--ui-xs);
+  color: var(--ink-tertiary);
+}
+
+/* 折叠时的聚合未读徽章：跟单行的 .sidebar-room-badge 同一套材质，
+   只是挂在文件夹标题行上——两者视觉语言必须一致，读的人不该分辨"这是
+   一个群还是一堆群"。 */
+.sidebar-folder-badge {
+  flex-shrink: 0;
+  margin-right: 2px;
+}
+
+.sidebar-folder-menu-btn {
+  margin-right: var(--space-2);
+}
+
+/* 复用 .sidebar-room-menu-btn 的底子（默认 opacity: 0，hover 才现身），
+   但它挂在 .sidebar-folder-header 里而不是 .sidebar-room-row 里，
+   触发条件要单独补一条。 */
+.sidebar-folder-header:hover .sidebar-folder-menu-btn {
+  opacity: 1;
+}
+
+.sidebar-folder-rename-input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  border-bottom: 1px solid var(--rule-strong);
+  background: transparent;
+  padding: 0 0 1px;
+  font-family: var(--font-sans);
+  font-size: var(--ui-sm);
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: var(--ui-tracking-wide);
+  text-transform: uppercase;
+  color: var(--ink-primary);
+  outline: none;
+}
+
+.sidebar-folder-rooms {
+  display: flex;
+  flex-direction: column;
+  animation: cm-enter-up var(--dur-normal) var(--ease-out) both;
+}
+
+/* ---- 新建文件夹浮层：一个输入框 + 一个按钮，装在 PortalPanel 里 ---- */
+
+/* 复合选择器保证优先级压过 messageSelect.css 的 .tl-row-menu 基础内距，
+   不用管两个文件谁的 <link>/import 顺序在后面。 */
+.tl-row-menu.sidebar-folder-new-panel {
+  padding: var(--space-3);
+}
+
+.sidebar-folder-new-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.sidebar-folder-new-input {
+  min-width: 0;
+  border: 1px solid var(--rule-hairline);
+  border-radius: var(--radius-field);
+  background: var(--surface-raised);
+  padding: var(--space-2) var(--space-3);
+  font-family: var(--font-sans);
+  font-size: var(--ui-md);
+  color: var(--ink-primary);
+  outline: none;
+  transition: border-color var(--transition-normal);
+}
+
+.sidebar-folder-new-input:focus {
+  border-color: var(--rule-strong);
+}
+
+.sidebar-folder-new-submit {
+  flex-shrink: 0;
+  border-radius: var(--radius-fill-btn);
+  padding: var(--space-2) var(--space-3);
+  background: var(--action-solid);
+  color: var(--ink-inverted);
+  font-family: var(--font-sans);
+  font-size: var(--ui-sm);
+  transition: opacity var(--transition-fast), transform var(--transition-fast);
+}
+
+.sidebar-folder-new-submit:hover:not(:disabled) {
+  opacity: 0.86;
+}
+
+.sidebar-folder-new-submit:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.sidebar-folder-new-submit:disabled {
+  background: var(--ink-tertiary);
+  opacity: 0.6;
+}
+
+.sidebar-folder-new-error {
+  font-family: var(--font-sans);
+  font-size: var(--ui-sm);
+  color: var(--state-error);
+}
+
+/* ---- 已归档行的「彻底删除」（仅管理员）—— 危险但不是 Clay ---- */
+
+.ra-purge-btn {
+  color: var(--state-error);
+  border-color: var(--state-error);
+}
+
+.ra-purge-btn:hover:not(:disabled) {
+  background: var(--state-error-surface);
+  color: var(--state-error);
+  border-color: var(--state-error);
+}
+
+.ra-purge-input {
+  width: 100%;
 }
