@@ -98,3 +98,29 @@
     padding-right: var(--space-4);
   }
 }
+
+/*
+ * ---- 手机断点（≤640px）：过程浮层全屏化 ----
+ * 贴着页眉下沿的下拉在手机上还是要跟聊天区抢空间，改成盖满视口——
+ * 「过程」本来就是审计向的完整视图，全屏反而更好读。
+ */
+@media (max-width: 640px) {
+  .tp-panel {
+    position: fixed;
+    inset: 0;
+    left: 0;
+    right: 0;
+    top: 0;
+    width: 100%;
+    max-height: 100%;
+    border-radius: 0;
+    z-index: var(--z-modal);
+    padding-top: env(safe-area-inset-top);
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+
+  .tp-close {
+    width: 44px;
+    height: 44px;
+  }
+}

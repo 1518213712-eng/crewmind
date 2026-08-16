@@ -10,7 +10,7 @@ import ColleagueRail from './ColleagueRail'
 import TaskProcessPanel, { OPEN_TASK_PROCESS_EVENT } from './TaskProcessPanel'
 import ForwardPicker from './ForwardPicker'
 import type { TimelineSelection } from './Timeline'
-import { IconClose, IconFolder, IconForward } from './Icons'
+import { IconClose, IconFolder, IconForward, IconMenu, IconUsers } from './Icons'
 import { avatarUrlForId, butlerAvatarUrl } from '../avatars'
 import { AGENT_SENDER_NAME } from '@shared/protocol'
 import { useResolvedTheme } from '../theme'
@@ -55,7 +55,15 @@ function readIsNarrowViewport(): boolean {
   return window.matchMedia(RAIL_NARROW_QUERY).matches
 }
 
-export default function RoomView({ roomId }: { roomId: string }): React.ReactElement {
+interface RoomViewProps {
+  roomId: string
+  /** 手机断点（≤640px）页眉左侧的汉堡钮唤出侧栏抽屉——宽屏下按钮本身被 CSS 隐藏，这个 prop 白拿着也无害。 */
+  onOpenSidebar?: () => void
+  /** 抽屉收起时，其他群聊未读汇总——挂在汉堡钮右上角的小红点。 */
+  sidebarBadge?: { show: boolean; mention: boolean }
+}
+
+export default function RoomView({ roomId, onOpenSidebar, sidebarBadge }: RoomViewProps): React.ReactElement {
   const { state } = useApp()
   const theme = useResolvedTheme()
   const roomData = useRoomData(roomId)
@@ -272,6 +280,24 @@ export default function RoomView({ roomId }: { roomId: string }): React.ReactEle
   return (
     <div className="room-view">
       <header className="room-header">
+        {/*
+          手机断点专属：桌面 / 平板宽度下 CSS 直接把它 display:none。
+          有它在，侧栏在 ≤640px 才有第二个入口能被叫出来——第一个入口
+          （同事栏 60px 收起态的一列头像）在这个宽度下自己也已经全屏化，
+          抽屉不会跟它抢位置。
+        */}
+        <button
+          type="button"
+          className="room-header-menu-btn"
+          onClick={onOpenSidebar}
+          aria-label="打开群聊列表"
+          title="群聊列表"
+        >
+          <IconMenu size={17} />
+          {sidebarBadge?.show && (
+            <span className={`room-header-menu-dot${sidebarBadge.mention ? ' room-header-menu-dot-mention' : ''}`} aria-hidden />
+          )}
+        </button>
         <div className="room-header-title">
           <h2 className="room-header-name">{room?.name ?? '群聊'}</h2>
           <span className="room-header-meta">
@@ -291,6 +317,22 @@ export default function RoomView({ roomId }: { roomId: string }): React.ReactEle
           </span>
         </div>
         <div className="room-header-actions">
+          {/*
+            手机断点专属入口：≤640px 同事栏整条从行内退场（改成汉堡钮/
+            这枚按钮唤出的全屏浮层，见 colleagueRail.css），原来挂在栏
+            头上的展开/收起按钮（.cr-toggle）连带那 60px 的收起态一起
+            消失了，所以这里补一个够得着的入口。宽屏下 CSS 直接隐藏它——
+            栏本身常驻可见，不需要这枚按钮。
+          */}
+          <button
+            type="button"
+            className={`room-header-btn room-header-colleagues-btn${!effectiveRailCollapsed ? ' room-header-btn-active' : ''}`}
+            onClick={toggleRail}
+            aria-expanded={!effectiveRailCollapsed}
+          >
+            <IconUsers size={15} />
+            同事
+          </button>
           <button
             className={`room-header-btn${filesOpen ? ' room-header-btn-active' : ''}`}
             onClick={() => setFilesOpen((v) => !v)}

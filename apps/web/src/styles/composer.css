@@ -280,3 +280,39 @@
     padding: var(--space-3) var(--space-3) var(--space-2);
   }
 }
+
+/*
+ * ---- 手机断点（≤640px）----
+ *
+ * .composer-column 的限宽必须跟 .timeline-column 对齐（DESIGN.md §6.1），
+ * 时间线在 message.css 里满宽了，这里跟着放宽，否则输入槽比消息列窄一圈、
+ * 版式对不齐。
+ */
+@media (max-width: 640px) {
+  .composer {
+    padding: var(--space-2) var(--space-3) var(--space-3);
+    /* iOS 主屏 / 全面屏手势条：加法叠底部安全区，不是"二选一"的 max()，
+       没有安全区的设备上 env() 取 0，等于什么都没变。 */
+    padding-bottom: calc(var(--space-3) + env(safe-area-inset-bottom));
+  }
+
+  .composer-column {
+    max-width: none;
+  }
+
+  .composer-box {
+    padding: var(--space-3) var(--space-2) var(--space-2);
+  }
+
+  /* 触控目标：视觉圆形不变，盒子本身直接放大到 44px——静止态透明、
+     hover 才现底色，尺寸变大不会显得"这里多了一块视觉噪音"。 */
+  .composer-icon-btn {
+    width: 44px;
+    height: 44px;
+  }
+
+  .composer-send-btn {
+    width: 44px;
+    height: 44px;
+  }
+}

@@ -310,7 +310,19 @@ export default function Composer(): React.ReactElement {
             onSelect={handleSelect}
             onKeyDown={handleKeyDown}
             onPaste={handlePaste}
-            onFocus={() => setFocused(true)}
+            onFocus={() => {
+              setFocused(true)
+              /*
+               * 手机键盘兜底：MainLayout.tsx 的 visualViewport 监听已经在
+               * ≤640px 断点内把 #root 的高度收窄到键盘弹出后的可视高度，
+               * 但键盘弹出的动画有个过程，这里再补一次 scroll-into-view——
+               * 两条互不依赖，任何一条生效都够用，都不生效也不会更糟
+               * （scrollIntoView 在没有滚动容器变化时是个空操作）。
+               */
+              window.setTimeout(() => {
+                textareaRef.current?.scrollIntoView({ block: 'end', behavior: 'smooth' })
+              }, 300)
+            }}
             onBlur={() => {
               setFocused(false)
               closeMention()

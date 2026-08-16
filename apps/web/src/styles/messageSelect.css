@@ -206,3 +206,42 @@
     padding: var(--space-2) var(--space-3) var(--space-4);
   }
 }
+
+/* ---- 手机断点（≤640px）---- */
+
+@media (max-width: 640px) {
+  /*
+   * 长按唤出这套右键菜单时（Timeline.tsx 的 SelectableRow，长按实现见
+   * 该文件），iOS Safari 默认还会弹自己的文字选择/分享 callout，两层菜单
+   * 叠一起很难看。关掉系统 callout，交给我们自己的 PortalMenu 接管——
+   * 「复制」这一项本来就补上了被关掉的原生复制功能，用户不吃亏。
+   */
+  .tl-row {
+    -webkit-touch-callout: none;
+  }
+
+  /*
+   * 复选框热区：视觉上仍是 16px 的小方块（跟消息正文的呼吸感对齐），
+   * 但用一个透明的 ::after 把可点区域垫大到 ≥44px——DESIGN.md 移动适配
+   * 纪律「视觉尺寸可以小，热区用 padding 或 ::after 扩大」的字面用法。
+   */
+  .tl-check::after {
+    content: '';
+    position: absolute;
+    inset: -14px;
+  }
+
+  /*
+   * 右键/长按菜单项：桌面的 2px 竖向内距是给鼠标准的，手指点不准。
+   * `.tl-row-menu-item` 是 PortalMenu 的共享类，这条顺带把侧栏的房间/
+   * 文件夹菜单、消息菜单一起垫高，不需要分别改各处调用点。
+   */
+  .tl-row-menu-item {
+    padding: var(--space-3);
+    min-height: 44px;
+  }
+
+  .sel-bar-btn {
+    padding: var(--space-3) var(--space-4);
+  }
+}

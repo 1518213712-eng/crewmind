@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useMemo, useState } from 'react'
 import { AGENT_SENDER_NAME } from '@shared/protocol'
 import { useApp } from '../store/AppContext'
 import ConflictDialog from './ConflictDialog'
@@ -66,6 +66,43 @@ export default function MainLayout(): React.ReactElement {
     return () => document.removeEventListener('keydown', onKeyDown)
   }, [])
 
+  /*
+   * 手机断点（≤640px）侧栏抽屉化：宽屏下这个状态完全不影响视觉
+   * （.sidebar-wrap 只在窄断点内才会响应 -open 这个 class），所以不需要
+   * 额外判断"是不是手机"——CSS 媒体查询自己会决定要不要生效。
+   *
+   * 默认态跟着"有没有选中的群"走：没有群可看（空态）就没道理把唯一能
+   * 交互的东西（群列表）藏起来；选中一个群之后随之收起，这样从别处
+   * 刷新进来、或者点了归档区的「恢复」直接跳进一个群，抽屉不会挡着聊天。
+   * 汉堡钮点开之后，选中新群聊时这条 effect 会再收一次——就是"点群即关"。
+   */
+  const [sidebarOpen, setSidebarOpen] = useState(!state.currentRoomId)
+  useEffect(() => {
+    setSidebarOpen(!state.currentRoomId)
+  }, [state.currentRoomId])
+
+  /*
+   * 手机键盘遮挡兜底：iOS/部分 Android 浏览器打开系统键盘时只收窄
+   * visualViewport，不收窄布局视口——`html/body/#root` 的 `height: 100%`
+   * 因此纹丝不动，composer 有可能被键盘整个盖住。这里把 visualViewport
+   * 的实测高度写进一个 CSS 变量，global.css 只在 ≤640px 断点内拿它当
+   * `#root` 的高度来源（宽屏用不着，也不改宽屏的行为）。
+   */
+  useEffect(() => {
+    const vv = window.visualViewport
+    if (!vv) return
+    function update(): void {
+      document.documentElement.style.setProperty('--app-vh', `${vv!.height}px`)
+    }
+    update()
+    vv.addEventListener('resize', update)
+    vv.addEventListener('scroll', update)
+    return () => {
+      vv.removeEventListener('resize', update)
+      vv.removeEventListener('scroll', update)
+    }
+  }, [])
+
   // Rooms the current user just left. AppContext has no dispatch action for
   // membership changes, so this component tracks locally which rooms should
   // no longer be shown — that's enough to hide them from the sidebar and to
@@ -83,6 +120,24 @@ export default function MainLayout(): React.ReactElement {
   const currentRoomHidden = !!state.currentRoomId && hiddenRoomIds.has(state.currentRoomId)
   const showRoom = !!state.currentRoomId && !currentRoomHidden
 
+  /*
+   * 手机汉堡钮上的未读小红点：跟 RoomList.tsx 的 folderAggregate 同一套算法
+   * （排除当前正开着的群——那个你已经在看），只是把范围从"一个文件夹"
+   * 扩到"整份列表"，因为抽屉收起来的时候整份列表都看不见。
+   */
+  const sidebarBadge = useMemo(() => {
+    let count = 0
+    let mention = false
+    for (const room of state.rooms) {
+      if (room.id === state.currentRoomId || hiddenRoomIds.has(room.id)) continue
+      const meta = state.roomMeta[room.id]
+      if (!meta) continue
+      count += meta.unreadCount ?? 0
+      if (meta.unreadMention) mention = true
+    }
+    return { show: count > 0, mention }
+  }, [state.rooms, state.roomMeta, state.currentRoomId, hiddenRoomIds])
+
   return (
     <div className="app-frame">
       {/* 版本门禁在最上：硬门禁是全屏 fixed 层（位置无所谓），弱提示和
@@ -96,7 +151,13 @@ export default function MainLayout(): React.ReactElement {
           switching to another — RoomView remounts per room, which would reset
           the dialog's paused countdown and let the prompt time out unseen. */}
       <ConflictDialog />
-      <div className="sidebar-wrap">
+      {/*
+        手机断点（≤640px）的抽屉遮罩：宽屏下这个 class 靠媒体查询直接
+        display:none，不占版面、不吃点击。点它 = 点空白处关抽屉，
+        跟"点群即关"是同一件事的两个入口。
+      */}
+      {sidebarOpen && <div className="sidebar-scrim" onClick={() => setSidebarOpen(false)} />}
+      <div className={`sidebar-wrap${sidebarOpen ? ' sidebar-wrap-open' : ''}`}>
         <div className="sidebar-wrap-rooms">
           <RoomList
             hiddenRoomIds={hiddenRoomIds}
@@ -128,7 +189,12 @@ export default function MainLayout(): React.ReactElement {
       </div>
       <main className="app-main">
         {showRoom ? (
-          <RoomView key={state.currentRoomId!} roomId={state.currentRoomId!} />
+          <RoomView
+            key={state.currentRoomId!}
+            roomId={state.currentRoomId!}
+            onOpenSidebar={() => setSidebarOpen(true)}
+            sidebarBadge={sidebarBadge}
+          />
         ) : (
           <div className="app-empty">
             {/*

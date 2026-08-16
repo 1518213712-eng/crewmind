@@ -571,3 +571,24 @@
     width: min(10rem, 80%);
   }
 }
+
+/*
+ * ---- 手机断点（≤640px）：文件面板全屏化 ----
+ * 240px 侧贴面板在 390-430 宽的屏幕上只剩零头能看聊天区，跟同事栏
+ * 一样的处理：改成盖满视口的浮层，页眉「文件」按钮开关不用变。
+ */
+@media (max-width: 640px) {
+  .files-panel {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    z-index: var(--z-modal);
+    border-left: none;
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+
+  .files-panel-close {
+    width: 44px;
+    height: 44px;
+  }
+}

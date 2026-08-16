@@ -41,6 +41,19 @@ body,
   height: 100%;
 }
 
+/*
+ * 手机断点键盘兜底（MainLayout.tsx 的 visualViewport 监听写的这个变量）：
+ * iOS Safari 打开系统键盘时只收窄 visualViewport，不收窄布局视口，
+ * `height: 100%` 因此纹丝不动，composer 有可能被键盘整个盖住。这里只在
+ * ≤640px 断点内改用实测的可视高度——宽屏不需要这条，也不改宽屏的行为
+ * （--app-vh 未设置时 var() 直接落回 100%，跟没这条规则一样）。
+ */
+@media (max-width: 640px) {
+  #root {
+    height: var(--app-vh, 100%);
+  }
+}
+
 body {
   margin: 0;
   font-family: var(--font-sans);

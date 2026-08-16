@@ -477,3 +477,44 @@
     display: none;
   }
 }
+
+/*
+ * ---- 手机断点（≤640px）：同事栏全屏化 ----
+ *
+ * 232px 的展开栏和 60px 的收起态头像条在 390-430 宽的屏幕上都挤不下——
+ * 60px 已经是聊天区宽度的六分之一。这里改成两态之一：收起（默认）整条
+ * 不占版面，展开态变成盖满视口的浮层，用页眉的「同事」按钮
+ * （RoomView.tsx 的 .room-header-colleagues-btn）唤出，栏自己头部那枚
+ * .cr-toggle 就是关闭按钮，不需要另画一个——复用上一轮已经修好的
+ * 宽窄双偏好（RAIL_NARROW_EXPANDED_KEY），这里只管展开态长什么样。
+ *
+ * 文件预览 / 在线编辑器打开时的强制隐藏（上面 1100px 那条 :has() 规则）
+ * 优先级更高、且这条规则完全没碰 `display` 属性，两者不会打架。
+ */
+@media (max-width: 640px) {
+  .cr-rail-collapsed {
+    display: none;
+  }
+
+  .cr-rail:not(.cr-rail-collapsed) {
+    position: fixed;
+    inset: 0;
+    z-index: var(--z-modal);
+    flex-basis: auto;
+    width: 100%;
+    border-left: none;
+    background: var(--surface-canvas);
+    padding-bottom: env(safe-area-inset-bottom);
+    animation: cm-pop-in var(--dur-normal) var(--ease-out) both;
+  }
+
+  .cr-toggle {
+    width: 44px;
+    height: 44px;
+  }
+
+  .cr-item-stop {
+    width: 32px;
+    height: 32px;
+  }
+}

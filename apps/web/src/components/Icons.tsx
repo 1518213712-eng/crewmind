@@ -83,6 +83,18 @@ export function IconSearch({ size = 16, className }: IconProps): React.ReactElem
   )
 }
 
+/**
+ * 汉堡钮 —— 手机断点下唤出侧栏抽屉（DESIGN.md §9 移动适配）。
+ * 三道等长横线，全站图标纪律照旧：细笔画、currentColor、24 视窗。
+ */
+export function IconMenu({ size = 16, className }: IconProps): React.ReactElement {
+  return (
+    <svg {...svgProps(size, className)}>
+      <path d="M4 7h16M4 12h16M4 17h16" />
+    </svg>
+  )
+}
+
 export function IconGauge({ size = 16, className }: IconProps): React.ReactElement {
   return (
     <svg {...svgProps(size, className)}>

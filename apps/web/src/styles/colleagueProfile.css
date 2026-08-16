@@ -680,3 +680,28 @@
     padding-right: var(--space-4);
   }
 }
+
+/*
+ * ---- 手机断点（≤640px）：同事档案抽屉全屏化 ----
+ * 退休/招募确认框（.cp-modal）体量小，保持居中卡片就够——只有从右边划出
+ * 来的档案抽屉（.cp-drawer）需要全屏，它是同事栏这条交互线在手机上最
+ * 常打开的下一层。
+ */
+@media (max-width: 640px) {
+  .cp-overlay {
+    padding: 0;
+    padding-top: env(safe-area-inset-top);
+  }
+
+  .cp-drawer {
+    width: 100%;
+    max-height: 100%;
+    border-radius: 0;
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+
+  .cp-close {
+    width: 44px;
+    height: 44px;
+  }
+}

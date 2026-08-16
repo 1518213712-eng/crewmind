@@ -782,3 +782,31 @@ img.sidebar-avatar {
 .ra-purge-input {
   width: 100%;
 }
+
+/* ---- 手机断点（≤640px）---- */
+
+@media (max-width: 640px) {
+  /*
+   * 群行 / 文件夹行的「群设置」「更多」按钮默认靠 :hover 才现身——
+   * 触屏没有 hover，这两枚按钮在没被选中的行上会变得点不到、也看不到。
+   * 抽屉本来就是手机上专属的交互面，这里直接常驻显示，不再等悬停。
+   */
+  .sidebar-room-members-btn,
+  .sidebar-room-menu-btn,
+  .sidebar-folder-menu-btn {
+    opacity: 1;
+  }
+
+  /* 视觉尺寸不变（24px），::after 把可点区域垫大到 ≥44px */
+  .sidebar-room-members-btn,
+  .sidebar-room-menu-btn {
+    position: relative;
+  }
+
+  .sidebar-room-members-btn::after,
+  .sidebar-room-menu-btn::after {
+    content: '';
+    position: absolute;
+    inset: -10px;
+  }
+}

@@ -272,6 +272,28 @@
   }
 }
 
+/* ---- 手机断点（≤640px）：账号设置全屏化 ---- */
+
+@media (max-width: 640px) {
+  .ap-overlay {
+    padding: 0;
+    padding-top: env(safe-area-inset-top);
+  }
+
+  .ap-panel {
+    width: 100%;
+    max-height: 100%;
+    height: 100%;
+    border-radius: 0;
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+
+  .ap-close {
+    width: 44px;
+    height: 44px;
+  }
+}
+
 /* ==========================================================================
  * 个人资料（v4.1）—— 名字与头像
  * ==========================================================================

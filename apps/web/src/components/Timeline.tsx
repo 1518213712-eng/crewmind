@@ -509,6 +509,27 @@ function SelectableRow({
   // 让「撤回」在窗口过期的那一秒从打开着的菜单里消失
   const [, setRecallTick] = useState(0)
 
+  /*
+   * 长按唤出（触屏）—— DESIGN.md 移动适配纪律：hover-only 的右键菜单在
+   * 触屏上没有对应手势，得用长按补一份。500ms 是模仿系统菜单/iOS 的
+   * 手感；移动超过 10px 就取消，防止"手指在滑时间线，恰好停留半秒"
+   * 误触发菜单——那才是触屏上最常见的假阳性场景，不是真的长按。
+   * 只认 pointerType === 'touch'：鼠标/触控板已经有原生右键，不需要
+   * 再叠一层计时器逻辑。
+   */
+  const longPressTimer = useRef<number | null>(null)
+  const longPressStart = useRef<{ x: number; y: number } | null>(null)
+  const longPressMoved = useRef(false)
+
+  const clearLongPress = useCallback(() => {
+    if (longPressTimer.current !== null) {
+      window.clearTimeout(longPressTimer.current)
+      longPressTimer.current = null
+    }
+  }, [])
+
+  useEffect(() => clearLongPress, [clearLongPress])
+
   useEffect(() => {
     if (!copied) return
     const timer = window.setTimeout(() => setCopied(null), 1600)
@@ -575,6 +596,30 @@ function SelectableRow({
         e.preventDefault()
         setAnchor({ x: e.clientX, y: e.clientY })
       }}
+      onPointerDown={(e) => {
+        if (e.pointerType !== 'touch' || selection.active) return
+        longPressStart.current = { x: e.clientX, y: e.clientY }
+        longPressMoved.current = false
+        clearLongPress()
+        longPressTimer.current = window.setTimeout(() => {
+          if (!longPressMoved.current && longPressStart.current) {
+            setAnchor({ x: longPressStart.current.x, y: longPressStart.current.y })
+          }
+        }, 500)
+      }}
+      onPointerMove={(e) => {
+        if (!longPressStart.current) return
+        const dx = e.clientX - longPressStart.current.x
+        const dy = e.clientY - longPressStart.current.y
+        // 移动阈值跟 touchAction 的滚动手势区分开——手指在划时间线的过程中
+        // 途经某一行不该被当成长按，10px 是常见触屏点击抖动的量级。
+        if (Math.hypot(dx, dy) > 10) {
+          longPressMoved.current = true
+          clearLongPress()
+        }
+      }}
+      onPointerUp={clearLongPress}
+      onPointerCancel={clearLongPress}
     >
       {selection.active && (
         <button

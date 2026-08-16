@@ -649,3 +649,74 @@
     padding-left: calc(30px + var(--space-3));
   }
 }
+
+/*
+ * ---- 手机断点（≤640px）----
+ *
+ * 中心列限宽（--layout-reading-column，47rem）是给宽屏留呼吸位的——
+ * 390-430 宽的屏幕本身就没有多余空间可呼吸，两侧留白反而在挤占本来
+ * 就紧张的正文宽度。这里把限宽退掉，时间线满宽（composer.css 的
+ * .composer-column 同理跟着放宽，两者必须对齐，见 §6.1）。
+ */
+@media (max-width: 640px) {
+  .timeline {
+    padding: var(--space-3) var(--space-3) var(--space-2);
+  }
+
+  .timeline-column {
+    max-width: none;
+    gap: var(--space-4);
+  }
+
+  .msg-agent-gutter {
+    flex-basis: 32px;
+    width: 32px;
+  }
+
+  .msg-avatar {
+    width: 32px;
+    height: 32px;
+  }
+
+  /* 合并组的贴紧间距跟着头像列缩水一起收窄，维持视觉比例 */
+  .msg-agent-cont,
+  .msg-human-cont {
+    margin-top: calc(var(--space-4) * -1 + var(--space-2));
+  }
+
+  .msg-human-main {
+    max-width: 86%;
+  }
+
+  .msg-card {
+    padding: var(--space-3) var(--space-4);
+  }
+
+  .timeline-typing {
+    padding-left: calc(32px + var(--space-3));
+  }
+
+  .timeline-typing-list {
+    padding-left: calc(32px + var(--space-3));
+  }
+
+  /* 一键停止：视觉尺寸不变，热区用 ::after 垫大到 ≥44px（同 .tl-check 的手法） */
+  .timeline-typing-stop {
+    position: relative;
+  }
+
+  .timeline-typing-stop::after {
+    content: '';
+    position: absolute;
+    inset: -11px;
+  }
+
+  /*
+   * 「过程」章 / 撤回等短标签本来就该 ≥44px 触达，但它们视觉上是行内
+   * 小 chip——用 padding 撑热区而不是放大字号（DESIGN.md 触控纪律：
+   * 视觉尺寸可以小，热区靠 padding/::after 扩大）。
+   */
+  .msg-task-stamp {
+    padding: var(--space-2) var(--space-3);
+  }
+}
