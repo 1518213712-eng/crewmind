@@ -678,3 +678,121 @@ ffmpeg -i in.mp4 -filter_complex "
 - 红线自查：全程未发送任何 `@` 消息、未创建/归档/删除任何群聊、未改动任何真实成员，grok.com
   只在新开的一个标签页里操作（生成 2 段视频 + 下载），完成后立刻关闭，未碰该 Chrome 会话里的
   其他标签页。未执行 `git commit`（工作区改动待用户自己提交）。
+
+---
+
+## 第七轮：聊天区动态壁纸（2026-08-16）
+
+新增 `motion/chat-wallpaper-light.mp4` / `motion/chat-wallpaper-dark.mp4`（不覆盖任何既有文件），
+目的与前两轮氛围视频不同：铺在**聊天时间线背后**做纵深层次感，因此风格要求比前两轮更严格——
+"Telegram 式极淡渐变流动"，运动幅度必须压到"余光不会被吸走"的程度，构图也从前两轮的
+"单一居中光核"进一步收成"近乎无结构的弥散光雾"。
+
+### 断点续接（本轮开局即处理）
+
+任务书交接时明确：上一实例因会话限额中断前已在 grok.com 提交了两段生成任务（深色 22%、
+浅色 4%）。本轮开局先读取上一实例的 subagent transcript（会话 scratchpad 下
+`agent-a92b092168233d94f.jsonl`）确认了提交时用的两条 prompt 原文，再回到 grok.com Imagine
+历史记录按 prompt 文本比对——**两段均已生成完成**，直接在历史里点开、用页面自带的下载按钮
+（`assets.grok.com` 直链需要 Chrome 会话鉴权，本机 `curl` 直接拉取会 403，必须走 UI 下载按钮
+落到 `~/Downloads` 再转存）取到成品，未重新提交这两条生成——浅色版直接采用，深色版验收不合格
+后重新生成（见下）。
+
+### 风格提示词（video，逐字使用）
+
+**浅（沿用任务书原文，一次通过）**：
+```
+near-white lavender #f6f4f9 base, extremely subtle soft violet #7c3aed gradient drift, barely
+perceptible motion, cinematic minimal, no shapes no text, no camera movement, static wide shot,
+seamless loopable motion, very slow drift
+```
+
+**深 · 首版（任务书原文，未通过）**：
+```
+deep black-violet #131118 base, extremely subtle slow-drifting purple #a78bfa aurora gradient
+waves, barely perceptible motion, cinematic minimal, no shapes no text, no camera movement,
+static wide shot, seamless loopable motion, very slow drift
+```
+成品是一条清晰可辨的紫色"极光波带"在黑底上蜿蜒起伏，波形逐帧明显改变位置/形状——用
+160×90 降采样后逐 2 秒采样帧算 RMSE：`t0→t2`=6.28、`t2→t4`=6.28、`t4→t6`=6.98、`t6→t8`=8.02、
+`t8→t10`=8.80（同期浅色版同口径仅 0.96～1.21），且随时间递增，判定为"运动明显到会抢注意力"，
+**判定不合格，重新生成**（这是本轮任务书明确要求的验收方式："aurora wave"这个词本身就在暗示
+明显的波浪结构，与"极淡渐变流动"的要求矛盾，重生成时改写措辞去掉"wave/aurora"）。
+
+**深 · 重生成版（通过）**：
+```
+deep black-violet #131118 background, an extremely faint diffuse soft violet #a78bfa glow, no
+visible wave bands, no distinct shapes or patterns, just a subtle uniform haze breathing almost
+imperceptibly, ultra minimal flat gradient, cinematic minimal, no shapes no text, no camera
+movement, static wide shot, seamless loopable motion, extremely slow and calm, nearly still
+```
+关键改动：删掉"aurora"/"wave"这类暗示明显波浪结构的词，改成"diffuse haze / flat gradient /
+nearly still"直接描述弥散光雾。成品是一团中心略亮的弥散紫光，无可辨波带，同口径 RMSE 降到
+`0.99～1.46`（与浅色版同一量级），判定合格，未再重生成。**grok 生成共 2 次提交**（浅色 1 次
+一次通过；深色 2 次，首版任务书原文提交于上一实例、本轮重生成 1 次）。
+
+### 无缝循环缝合（沿用第五/六轮修正版 xfade 配方，未做改动）
+
+`xfade(tail,head) + middle=[xf,D-xf)` 配方逐字沿用，`D=10.041667, XF=0.8`：
+
+```bash
+D=10.041667; XF=0.8; TAIL_START=$(python3 -c "print($D-$XF)")
+ffmpeg -i in.mp4 -filter_complex "
+  [0:v]trim=${TAIL_START}:${D},setpts=PTS-STARTPTS[tail];
+  [0:v]trim=0:${XF},setpts=PTS-STARTPTS[head];
+  [tail][head]xfade=transition=fade:duration=${XF}:offset=0[trans];
+  [0:v]trim=${XF}:${TAIL_START},setpts=PTS-STARTPTS[middle];
+  [trans][middle]concat=n=2:v=1:a=0[outv]" \
+  -map "[outv]" -an -c:v libx264 -crf 23 -pix_fmt yuv420p -movflags +faststart out.mp4
+```
+
+成品时长 9.25s，与前两轮一致。
+
+**RMSE 验证**（160×90 降采样后首尾帧对比，方法沿用第五/六轮）：
+- `chat-wallpaper-light.mp4`：首尾帧 RMSE = **0.713**（优于第五、六轮两支浅色版）
+- `chat-wallpaper-dark.mp4`：首尾帧 RMSE = **0.736**（大幅优于第五轮 1.630、第六轮 1.085——
+  弥散光雾比波带/漩涡更容易缝出低 RMSE 的循环点，两者互相印证）
+
+### 文件规格
+
+1280×720，H.264（libx264 crf 23），yuv420p，faststart，无音轨。
+`chat-wallpaper-light.mp4` 568 KB，`chat-wallpaper-dark.mp4` 508 KB（均 ≤1.2 MB 目标，实际比
+前两轮同类素材更小——弥散渐变内容本身熵更低，压缩效率更高）。
+
+**Poster 首帧**：`motion/chat-wallpaper-light-poster.jpg`（32 KB，q82）/
+`motion/chat-wallpaper-dark-poster.jpg`（24 KB，q88），取自成品视频第 0 帧，1280×720。
+（与第六轮相同，落盘留档，尚未接入 `ART_TABLE`/`MotionEntry.poster`，接线留给实施 agent。）
+
+### 手机端评估
+
+用 `ffmpeg -vf "scale=-2:844,crop=390:844"` 对两支成品横版视频做 390×844 cover 裁切取样帧
+（源 1280×720 縦横比 16:9 far wider than 目标 9:19.4，cover 裁切会先按高度=844 放大再从中心
+裁出 390 宽的竖条，等价于 CSS `object-fit: cover` 在手机屏上的实际效果），Read 逐张看图：
+
+- 浅色：裁切后仍是一片平滑的淡紫灰渐变，左上到右下有极轻的明暗过渡，无硬边裁切痕迹。
+- 深色：裁切后是一条纵向的弥散紫光柱，光雾集中在画面中段，上下两端自然过渡到近黑，无断层。
+
+**结论：构图成立，手机端直接复用横版**——因为深色重生成版已经把内容收成"无方向性结构的弥散
+光雾"（而非有明确空间走向的波带/光核），790px 宽的横版裁到 390px 竖条不会切掉任何"关键特征"，
+渐变走向在窄条里依然自然。**未生成竖版 `chat-wallpaper-mobile-{light,dark}.mp4`**——本轮弥散
+光雾构图对裁切的容忍度显著高于第五/六轮的"波带"/"居中光核"构图，这也从侧面印证了深色版重生成
+方向（去结构化）是正确的。
+
+### 接线提醒（给实施 agent，本轮未接线）
+
+- 用途：铺在聊天时间线背后做纵深层次感的动态壁纸层，**必须极低视觉权重**——建议叠加时再加一层
+  低透明度（例如 `opacity: 0.4~0.6`）或轻度模糊，不要以本轮验收时的原始亮度直接铺满整个背景，
+  验收标准是"这段视频本身的运动幅度不抢注意力"，不代表接线时可以忽略透明度/对比度的进一步收敛。
+  必须避免与既有 `workspace-ambient-{light,dark}.mp4`（主空态/后台概览用，构图是"单一居中光核，
+  可以大方展示"）同屏出现或被认成同一层——聊天壁纸是背景纹理层，工作台氛围视频是主视觉，
+  两者用途不同，不要混用同一套接线逻辑。
+- 文件已就位：`motion/chat-wallpaper-{light,dark}.mp4` + 同名 `-poster.jpg`。手机端结论已在
+  上方给出（复用横版，无需额外竖版文件）。
+- 本轮完全未改动 `src/**`、未执行 `git commit`，`MOTION_TABLE`/CSS 接线待后续实施 agent 完成。
+
+### 红线自查
+
+全程未发送任何 `@` 消息、未创建/归档/删除任何群聊、未改动任何真实成员。grok.com 操作仅限
+已授权的既有标签页（复用上一实例中断前打开的标签页，未新开会话）；深色版重新生成 1 次后立即
+下载验收，未额外重试。压缩/裁切/RMSE 计算均在本机 ffmpeg + Python 完成，未上传任何素材到
+第三方服务。未执行 `git commit`（工作区改动待用户自己提交）。
