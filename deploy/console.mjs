@@ -11,6 +11,7 @@ import crypto from 'node:crypto'
 import { REPO_ROOT, RUN_DIR, ENV_PATH } from './lib/paths.mjs'
 import { renderPage } from './lib/page.mjs'
 import { runAllChecks } from './lib/checks.mjs'
+import { detectMigrationBundle } from './lib/migration.mjs'
 import { ENV_FIELDS } from './lib/envfields.mjs'
 import { readEnvKeys, upsertEnv } from './lib/envfile.mjs'
 import { openBrowser } from './lib/platform.mjs'
@@ -295,6 +296,13 @@ route('GET', '/api/tunnel/status', async (req, res) => {
 route('GET', '/api/owner-meta', async (req, res) => {
   const { apiPort } = getPorts()
   sendJson(res, 200, { keyGenerated: ownerKey.generated, apiPort })
+})
+
+// Local-only detection (no server/owner-key needed) so the restore banner can
+// show up even before the server has ever been deployed on this machine —
+// see lib/migration.mjs for the exact convention it checks.
+route('GET', '/api/migration-status', async (req, res) => {
+  sendJson(res, 200, detectMigrationBundle())
 })
 
 const server = http.createServer(async (req, res) => {

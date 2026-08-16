@@ -208,6 +208,25 @@ export function renderPage() {
     background: var(--warn-bg); color: var(--warn); border-radius: 10px;
     padding: 10px 14px; font-size: 12.5px; margin-bottom: 16px;
   }
+  .notice.accent {
+    background: var(--accent); color: var(--accent-contrast);
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 12px; flex-wrap: wrap; font-size: 13.5px; font-weight: 600;
+    padding: 12px 16px;
+  }
+  .notice.accent button {
+    background: var(--accent-contrast); color: var(--accent); border-color: transparent;
+    font-weight: 700; flex-shrink: 0;
+  }
+  .steps-guide { display: flex; flex-wrap: wrap; gap: 10px; margin: 10px 0 4px; }
+  .steps-guide .step-item {
+    flex: 1 1 160px; background: var(--panel-2); border-radius: 10px; padding: 10px 12px; font-size: 12.5px;
+  }
+  .steps-guide .step-item b { display: block; font-size: 12px; color: var(--accent); margin-bottom: 3px; }
+  .origin-badge { font-size: 11px; padding: 2px 8px; border-radius: 999px; font-weight: 600; }
+  .origin-badge.builtin { background: var(--panel-2); color: var(--muted); }
+  .origin-badge.official { background: var(--ok-bg); color: var(--ok); }
+  .origin-badge.team { background: var(--warn-bg); color: var(--warn); }
   .modal-overlay {
     position: fixed; inset: 0; background: rgba(0,0,0,0.45); z-index: 50;
     display: flex; align-items: center; justify-content: center; padding: 20px;
@@ -235,6 +254,7 @@ export function renderPage() {
     <button class="nav-item active" data-tab="ops">部署运维</button>
     <button class="nav-item" data-tab="users">用户</button>
     <button class="nav-item" data-tab="invites">邀请码</button>
+    <button class="nav-item" data-tab="library">能力库</button>
     <button class="nav-item" data-tab="versions">版本发布</button>
     <button class="nav-item" data-tab="announcements">公告</button>
     <button class="nav-item" data-tab="backups">备份</button>
@@ -254,6 +274,11 @@ export function renderPage() {
     <p>本地部署 / 启动工具 &middot; 只监听 127.0.0.1 &middot; 仓库路径见下方</p>
     <p id="repoRootLine" style="margin-top:4px"><code class="inline" id="repoRoot">…</code></p>
   </header>
+
+  <div class="notice accent hidden" id="migrationBanner">
+    <span id="migrationBannerText">检测到迁移包数据 —— 部署完成后可一键恢复。</span>
+    <button class="small" id="btnMigrationRestore">立即恢复</button>
+  </div>
 
   <section class="card">
     <h2>① 环境检查</h2>
@@ -348,6 +373,40 @@ export function renderPage() {
     </section>
   </div>
 
+  <!-- ======================= 页签：能力库 ======================= -->
+  <div class="tab hidden" id="tab-library">
+    <header class="top">
+      <h1>能力库</h1>
+      <p>全站 Skill / MCP 登记簿。官方包会出现在所有团队的能力列表里，标「推荐」——
+        是否启用永远由各群自己决定，总控只负责分发，绝不强制启用。</p>
+    </header>
+
+    <section class="card">
+      <h2>上传官方 Skill</h2>
+      <p class="desc">zip 包，根目录（或唯一顶层目录）里要有 SKILL.md。上传后 origin 记为「官方」，出现在所有团队的能力列表。</p>
+      <div class="row">
+        <input type="file" id="librarySkillFile" accept=".zip" />
+        <button class="primary" id="btnLibrarySkillUpload">上传</button>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>导入官方 MCP</h2>
+      <p class="desc">粘贴 manifest JSON（name / description / transport / command / args / url / envKeys）。不接受 env 的值 —— 那些和普通 MCP 一样由各群管理员事后填。</p>
+      <div class="field">
+        <textarea id="libraryMcpManifest" placeholder='{"name":"...","description":"...","transport":"stdio","command":"...","args":[],"envKeys":[]}' style="min-height:110px"></textarea>
+      </div>
+      <div class="row"><button class="primary" id="btnLibraryMcpImport">导入</button></div>
+    </section>
+
+    <section class="card">
+      <div class="row" style="margin-bottom:12px">
+        <button id="btnLibraryReload">刷新</button>
+      </div>
+      <div id="libraryBody"></div>
+    </section>
+  </div>
+
   <!-- ======================= 页签 4：版本发布 ======================= -->
   <div class="tab hidden" id="tab-versions">
     <header class="top"><h1>版本发布</h1><p>三端版本门禁（min = 低于即强制更新，latest = 提示可更新）。</p></header>
@@ -392,6 +451,20 @@ export function renderPage() {
   <!-- ======================= 页签 6：备份 ======================= -->
   <div class="tab hidden" id="tab-backups">
     <header class="top"><h1>备份</h1><p>数据库 + 工作区快照。恢复会覆盖当前数据，操作前请三思。</p></header>
+
+    <section class="card">
+      <h2>打包迁移</h2>
+      <p class="desc">把源码 + 全量备份（数据库/工作区/文件版本）+ 这个控制台 + 恢复说明打成一个包，直接搬到新机器。文件较大，打包和下载都需要一点时间。</p>
+      <div class="row">
+        <button class="primary" id="btnMigrationBundleCreate">打包并下载</button>
+      </div>
+      <div class="steps-guide">
+        <div class="step-item"><b>① 拷到新机</b>把下载的包整个拷到新机器上任意目录。</div>
+        <div class="step-item"><b>② 解包</b>解压（tar.gz 用 <code class="inline">tar -xzf</code>，或图形工具双击）。</div>
+        <div class="step-item"><b>③ 双击控制台</b>进解包出来的 <code class="inline">deploy/</code> 目录，双击控制台入口，跟着「部署运维」页签走一遍部署；部署完这里会出现恢复引导条。</div>
+      </div>
+    </section>
+
     <section class="card">
       <div class="row" style="margin-bottom:12px">
         <button class="primary" id="btnBackupCreate">新建备份</button>
@@ -466,6 +539,7 @@ let healthTimer = null;
 const TAB_LOADERS = {
   users: () => loadUsers(),
   invites: () => loadInvites(),
+  library: () => loadLibrary(),
   versions: () => loadVersions(),
   announcements: () => loadAnnouncements(),
   backups: () => loadBackups(),
@@ -706,10 +780,13 @@ function loadUsers() {
         nameCell.appendChild(el('span', { class: 'badge ok', text: '管理员' }));
       }
       const ops = el('span', { class: 'row' });
+      const btnRole = el('button', { class: 'small', text: u.isAdmin ? '降为成员' : '设为管理员' });
+      btnRole.addEventListener('click', () => toggleAdminFlow(u));
       const btnReset = el('button', { class: 'small', text: '重置密码' });
       btnReset.addEventListener('click', () => resetPasswordFlow(u));
       const btnDel = el('button', { class: 'small danger', text: '删除成员' });
       btnDel.addEventListener('click', () => deleteUserFlow(u));
+      ops.appendChild(btnRole);
       ops.appendChild(btnReset);
       ops.appendChild(btnDel);
       return [nameCell, u.lastSeenAt ? fmtTime(u.lastSeenAt) : '—', u.roomCount, ops];
@@ -747,6 +824,37 @@ function resetPasswordFlow(u) {
             return false; // 已手动接管弹窗流转
           } catch (e) {
             toast(e && e.notReady ? '服务端未就绪，无法重置' : '重置失败：' + e.message);
+          }
+        },
+      },
+    ],
+  });
+}
+
+function toggleAdminFlow(u) {
+  const makeAdmin = !u.isAdmin;
+  showModal({
+    title: (makeAdmin ? '设为管理员' : '降为成员') + '：' + u.name,
+    body: el('p', {
+      text: makeAdmin
+        ? '「' + u.name + '」将获得产品内管理后台权限（管理成员、发邀请码等）。确定继续？'
+        : '「' + u.name + '」将失去管理员权限。如果这是服务器上最后一个管理员，服务端会拒绝这次操作（没有管理员就没法再签发邀请码或管理成员）。确定继续？',
+    }),
+    actions: [
+      { label: '取消' },
+      {
+        label: '确认', className: makeAdmin ? 'primary' : 'danger',
+        onClick: async () => {
+          try {
+            await ownerApi('/api/owner/users/' + encodeURIComponent(u.id), {
+              method: 'PATCH',
+              headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({ isAdmin: makeAdmin }),
+            });
+            toast(makeAdmin ? '已设为管理员' : '已降为成员');
+            loadUsers();
+          } catch (e) {
+            toast(e && e.notReady ? '服务端未就绪，无法修改' : e.message);
           }
         },
       },
@@ -815,10 +923,38 @@ function loadInvites() {
       const btnCopy = el('button', { class: 'small', text: '复制' });
       btnCopy.addEventListener('click', () => copyText(inv.code));
       codeCell.appendChild(btnCopy);
-      return [codeCell, fmtTime(inv.createdAt), inv.expiresAt ? fmtTime(inv.expiresAt) : '不过期', inviteStatus(inv)];
+      const ops = el('span');
+      if (!inv.usedBy) {
+        const btnDel = el('button', { class: 'small danger', text: '删除' });
+        btnDel.addEventListener('click', () => deleteInviteFlow(inv));
+        ops.appendChild(btnDel);
+      }
+      return [codeCell, fmtTime(inv.createdAt), inv.expiresAt ? fmtTime(inv.expiresAt) : '不过期', inviteStatus(inv), ops];
     });
-    wrap.appendChild(makeTable(['邀请码', '签发时间', '过期时间', '状态'], rows));
+    wrap.appendChild(makeTable(['邀请码', '签发时间', '过期时间', '状态', '操作'], rows));
   }, loadInvites);
+}
+
+function deleteInviteFlow(inv) {
+  showModal({
+    title: '删除邀请码',
+    body: el('p', { html: '确认删除邀请码 <code class="inline mono">' + escapeHtml(inv.code) + '</code>？删除后这个码不能再用来注册。' }),
+    actions: [
+      { label: '取消' },
+      {
+        label: '删除', className: 'danger',
+        onClick: async () => {
+          try {
+            await ownerApi('/api/owner/invites/' + encodeURIComponent(inv.code), { method: 'DELETE' });
+            toast('已删除');
+            loadInvites();
+          } catch (e) {
+            toast(e && e.notReady ? '服务端未就绪，无法删除' : '删除失败：' + e.message);
+          }
+        },
+      },
+    ],
+  });
 }
 
 document.getElementById('btnInviteCreate').addEventListener('click', async () => {
@@ -841,6 +977,124 @@ document.getElementById('btnInviteCreate').addEventListener('click', async () =>
 });
 
 document.getElementById('btnInvitesReload').addEventListener('click', () => loadInvites());
+
+// ---------- tab: library ----------
+
+function originBadge(pack) {
+  const origin = pack.origin || (pack.isBuiltin ? 'builtin' : 'team');
+  const label = origin === 'builtin' ? '内置' : origin === 'official' ? '官方' : '团队';
+  return el('span', { class: 'origin-badge ' + origin, text: label });
+}
+
+function libraryDeleteBtn(kind, pack) {
+  const btn = el('button', { class: 'small danger', text: '删除' });
+  btn.addEventListener('click', () => {
+    showModal({
+      title: '删除' + (kind === 'skills' ? ' Skill' : ' MCP') + '：' + pack.name,
+      body: el('p', { text: '确认从能力库删除「' + pack.name + '」？已经在各群启用的这个包不会被追溯移除，但新群将不再能看到它。' }),
+      actions: [
+        { label: '取消' },
+        {
+          label: '删除', className: 'danger',
+          onClick: async () => {
+            try {
+              await ownerApi('/api/owner/library/' + kind + '/' + encodeURIComponent(pack.id), { method: 'DELETE' });
+              toast('已删除');
+              loadLibrary();
+            } catch (e) {
+              toast(e && e.notReady ? '服务端未就绪，无法删除' : '删除失败：' + e.message);
+            }
+          },
+        },
+      ],
+    });
+  });
+  return btn;
+}
+
+function loadLibrary() {
+  return ownerLoad('libraryBody', () => ownerApi('/api/owner/library'), (wrap, data) => {
+    const skills = data.skills || [];
+    const mcpServers = data.mcpServers || [];
+
+    wrap.appendChild(el('h2', { text: 'Skills', style: 'font-size:14px; margin:0 0 8px' }));
+    if (skills.length === 0) {
+      wrap.appendChild(el('div', { class: 'check-detail', text: '还没有任何 Skill。', style: 'margin-bottom:20px' }));
+    } else {
+      const rows = skills.map((s) => [
+        s.name,
+        originBadge(s),
+        s.uploadedBy || '—',
+        fmtTime(s.createdAt),
+        s.origin === 'builtin' ? '' : libraryDeleteBtn('skills', s),
+      ]);
+      const section = el('div', { style: 'margin-bottom:20px' });
+      section.appendChild(makeTable(['名字', '来源', '上传者', '创建时间', '操作'], rows));
+      wrap.appendChild(section);
+    }
+
+    wrap.appendChild(el('h2', { text: 'MCP', style: 'font-size:14px; margin:0 0 8px' }));
+    if (mcpServers.length === 0) {
+      wrap.appendChild(el('div', { class: 'check-detail', text: '还没有任何 MCP。' }));
+    } else {
+      const rows = mcpServers.map((m) => [
+        m.name,
+        originBadge(m),
+        m.uploadedBy || '—',
+        fmtTime(m.createdAt),
+        m.origin === 'builtin' ? '' : libraryDeleteBtn('mcp', m),
+      ]);
+      wrap.appendChild(makeTable(['名字', '来源', '上传者', '创建时间', '操作'], rows));
+    }
+  }, loadLibrary);
+}
+
+document.getElementById('btnLibraryReload').addEventListener('click', () => loadLibrary());
+
+document.getElementById('btnLibrarySkillUpload').addEventListener('click', async () => {
+  const input = document.getElementById('librarySkillFile');
+  const btn = document.getElementById('btnLibrarySkillUpload');
+  const file = input.files && input.files[0];
+  if (!file) { toast('先选一个 zip 文件'); return; }
+  const fd = new FormData();
+  fd.append('file', file);
+  btn.disabled = true;
+  try {
+    await ownerApi('/api/owner/library/skills', { method: 'POST', body: fd });
+    toast('已上传：' + file.name);
+    input.value = '';
+    loadLibrary();
+  } catch (e) {
+    toast(e && e.notReady ? '服务端未就绪，无法上传' : '上传失败：' + e.message);
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+document.getElementById('btnLibraryMcpImport').addEventListener('click', async () => {
+  const ta = document.getElementById('libraryMcpManifest');
+  const btn = document.getElementById('btnLibraryMcpImport');
+  let manifest;
+  try {
+    manifest = JSON.parse(ta.value);
+  } catch {
+    toast('manifest 不是合法 JSON');
+    return;
+  }
+  btn.disabled = true;
+  try {
+    await ownerApi('/api/owner/library/mcp', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ manifest }),
+    });
+    toast('已导入');
+    ta.value = '';
+    loadLibrary();
+  } catch (e) {
+    toast(e && e.notReady ? '服务端未就绪，无法导入' : '导入失败：' + e.message);
+  } finally {
+    btn.disabled = false;
+  }
+});
 
 // ---------- tab: versions ----------
 
@@ -1057,6 +1311,61 @@ document.getElementById('btnBackupCreate').addEventListener('click', async () =>
 
 document.getElementById('btnBackupsReload').addEventListener('click', () => loadBackups());
 
+// ---------- migration bundle (打包迁移) ----------
+
+/**
+ * Downloads bytes through the owner proxy, mapping the same 404/503 states
+ * ownerApi() does, but returning the raw blob + filename instead of parsed
+ * JSON — the bundle is a tar.gz, not a JSON response.
+ */
+async function ownerApiBlob(path, opts) {
+  let res;
+  try {
+    res = await fetch(path, opts);
+  } catch (e) {
+    throw new NotReadyError('offline');
+  }
+  if (res.status === 404) throw new NotReadyError('endpoint');
+  if (res.status === 503) {
+    let j = null;
+    try { j = await res.json(); } catch {}
+    if (j && j.notReady) throw new NotReadyError('offline');
+    throw new Error((j && (j.error || j.message)) || 'HTTP 503');
+  }
+  if (!res.ok) {
+    let msg = 'HTTP ' + res.status;
+    try { const j = await res.json(); if (j && (j.error || j.message)) msg = j.error || j.message; } catch {}
+    throw new Error(msg);
+  }
+  const cd = res.headers.get('content-disposition') || '';
+  const m = /filename="?([^"]+)"?/.exec(cd);
+  const blob = await res.blob();
+  return { blob, filename: m ? m[1] : 'crewmind-migration-bundle.tar.gz' };
+}
+
+document.getElementById('btnMigrationBundleCreate').addEventListener('click', async () => {
+  const btn = document.getElementById('btnMigrationBundleCreate');
+  btn.disabled = true;
+  const orig = btn.textContent;
+  btn.textContent = '打包中…';
+  toast('正在打包，可能需要一两分钟…');
+  try {
+    const { blob, filename } = await ownerApiBlob('/api/owner/migration-bundle', { method: 'POST' });
+    const url = URL.createObjectURL(blob);
+    const a = el('a', { href: url, download: filename });
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+    toast('打包完成，已开始下载');
+  } catch (e) {
+    toast(e && e.notReady ? '服务端未就绪，暂不支持打包迁移' : '打包失败：' + e.message);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = orig;
+  }
+});
+
 // ---------- tab: health ----------
 
 function loadHealth(opts) {
@@ -1152,6 +1461,41 @@ document.getElementById('btnUsageReload').addEventListener('click', () => loadUs
 api('/api/owner-meta').then((m) => {
   if (m.keyGenerated) document.getElementById('ownerKeyNotice').classList.remove('hidden');
 }).catch(() => {});
+
+// ---------- migration bundle restore banner ----------
+// Detected by the console itself (repo root MIGRATE.md + a backup under
+// backups/ + empty/missing db — see deploy/lib/migration.mjs) rather than
+// through the owner proxy, since this has to work even before the server has
+// ever been started on the new machine.
+
+function loadMigrationStatus() {
+  api('/api/migration-status').then((s) => {
+    const banner = document.getElementById('migrationBanner');
+    if (!s || !s.detected) { banner.classList.add('hidden'); return; }
+    banner.classList.remove('hidden');
+    document.getElementById('migrationBannerText').textContent =
+      '检测到迁移包数据' + (s.migrateSummary ? '（' + s.migrateSummary + '）' : '') + ' —— 部署完成后可一键恢复。';
+    document.getElementById('btnMigrationRestore').onclick = () => migrationRestoreFlow(s);
+  }).catch(() => {});
+}
+
+async function migrationRestoreFlow(status) {
+  activateTab('backups');
+  try {
+    const data = await ownerApi('/api/owner/backups');
+    const backups = data.backups || [];
+    const b = backups.find((x) => x.id === status.backupId) || backups[0];
+    if (!b) {
+      toast('还没在服务端上找到迁移包里的备份 —— 先在「部署运维」完成部署并启动服务端，再回来点一次。');
+      return;
+    }
+    restoreBackupFlow(b);
+  } catch (e) {
+    toast(e && e.notReady ? '服务端未就绪 —— 先在「部署运维」完成部署并启动服务端' : '获取备份列表失败：' + e.message);
+  }
+}
+
+loadMigrationStatus();
 
 // ---------- state / status（部署运维页签） ----------
 
