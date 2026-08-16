@@ -27,8 +27,12 @@
 // so "what counts as a valid zip / manifest" can never diverge between the two
 // entry points.
 
+import fs from 'node:fs'
+import path from 'node:path'
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import { authUserFromAuthHeader, userFromAuthHeader } from '../auth'
+import { config } from '../config'
+import { skillsDir } from '../skills/paths'
 import type { Db } from '../db'
 import {
   buildMcpImportInput,
@@ -245,7 +249,21 @@ export function registerSkillRoutes(app: FastifyInstance, deps: SkillRoutesDeps)
       reply.code(400)
       return { error: '内置技能不能删除；如果不想用它，把 enabled 改成 false。' }
     }
-    return { ok: store.deleteSkill(id) }
+    const ok = store.deleteSkill(id)
+    // 上传解包出来的目录一并清掉，否则磁盘上会攒孤儿技能目录。只清位于
+    // skillsDir 之内的路径——手工登记的外部路径（管理员自己放的目录）不动。
+    if (ok && skill.path) {
+      try {
+        const root = path.resolve(skillsDir(config.workspacesDir))
+        const target = path.resolve(skill.path)
+        if (target.startsWith(root + path.sep) && fs.existsSync(target)) {
+          fs.rmSync(target, { recursive: true, force: true })
+        }
+      } catch (err) {
+        console.error(`[skills] failed to remove skill dir for ${id}:`, err)
+      }
+    }
+    return { ok }
   })
 
   // --- POST /api/skills/upload ---------------------------------------------
