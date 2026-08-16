@@ -111,7 +111,6 @@ export default function AdminBackupPage(): React.ReactElement {
   return (
     <>
       <AdminPageHeader
-        art='adminBackup'
         title="备份与恢复"
         lede="备份含数据库、全部群工作区（uploads / outputs / archive）与版本历史；不含预览缓存 —— 那个能从原文件重新生成，没必要占空间。"
         actions={

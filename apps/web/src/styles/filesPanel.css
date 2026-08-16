@@ -8,9 +8,9 @@
   flex-shrink: 0;
   height: 100%;
   border-left: 1px solid var(--rule-hairline);
-  /* 侧贴的面板：2 档玻璃，纸纹从半透明底下透上来。
-     它自己是滚动容器的父级，所以不开 blur（性能纪律）。 */
-  background: var(--glass-2-bg);
+  /* 侧贴的实心面板，和其余弹层同一种表面材质（DESIGN.md §2.5：v5 全站
+     零 backdrop-filter，没有"透过去"这回事）。 */
+  background: var(--surface-raised);
   display: flex;
   flex-direction: column;
   animation: cm-pop-in var(--dur-normal) var(--ease-out) both;
@@ -284,8 +284,8 @@
 }
 
 .files-panel-item:hover {
-  background: var(--glass-1-bg);
-  box-shadow: var(--ring-hairline), var(--shadow-ambient-sm);
+  background: var(--state-hover);
+  box-shadow: var(--shadow-btn);
   transform: translateY(-1px);
 }
 
@@ -307,7 +307,7 @@
 }
 
 .files-panel-item:hover .files-panel-item-badge {
-  box-shadow: var(--ring), var(--shadow-ambient-sm);
+  box-shadow: var(--shadow-btn);
   transform: scale(1.03);
 }
 

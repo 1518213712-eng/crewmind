@@ -185,7 +185,6 @@ export default function AdminHabitsPage(): React.ReactElement {
   return (
     <>
       <AdminPageHeader
-        art='adminHabits'
         title="工作习惯"
         lede="管家派单前先查这里，命中就直接沿用，不再重新判断。你改过的条目会被锁定，管家不会自动覆盖 —— 这是这套快捷方式不至于变成黑箱的原因。"
         actions={

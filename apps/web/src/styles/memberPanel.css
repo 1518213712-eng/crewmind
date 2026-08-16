@@ -1,10 +1,9 @@
 /*
  * 群设置弹窗（前缀 mp-）—— 页签式：成员 / 群记忆 / 定时任务。
  *
- * 二期重做：旧版本用的是兼容别名（--color-bg-elevated / --color-accent…）加
- * box-shadow 的一路滚到底长表单，这里全部换成 §2.2 的语义令牌，
- * 层次靠表面色阶 + 发丝线，没有阴影。Clay 一个都不用 ——
- * 这个弹窗里没有"唯一必须行动"，添加/确认都是墨色实心的次级动作。
+ * 层次靠表面色阶 + 发丝线 + 五级阴影里的 --shadow-overlay（DESIGN.md
+ * §6.3：弹层材质统一）。--action-primary 一个都不用 —— 这个弹窗里没有
+ * "唯一必须行动"，添加/确认都是墨色实心（--action-solid）的次级动作。
  */
 
 .mp-overlay {
@@ -27,6 +26,7 @@
   background: var(--surface-raised);
   border: 1px solid var(--rule-hairline);
   border-radius: var(--radius-card);
+  box-shadow: var(--shadow-overlay);
   overflow: hidden;
   animation: cm-pop-in var(--dur-normal) var(--ease-out) both;
 }

@@ -30,6 +30,7 @@
   background: var(--surface-raised);
   border: 1px solid var(--rule-hairline);
   border-radius: var(--radius-card);
+  box-shadow: var(--shadow-overlay);
   overflow: hidden;
   animation: cm-pop-in var(--dur-normal) var(--ease-out) both;
 }
@@ -228,12 +229,14 @@
  * 3. Heat map
  * ==========================================================================
  *
- * The ramp is a warm data gradient: parchment -> oat -> clay. Clay is legal
- * here because these squares ARE the data — the rule it lives under bans clay
- * as decoration, and a heat scale is the opposite of decoration. Level 2 is the
- * one bespoke value in the whole stylesheet: the midpoint between oat (#e3dacc)
- * and clay (#d97757), which has no palette primitive of its own. It is declared
- * once, here, so no rule below carries a bare literal.
+ * v5: the ramp is the accent's own purple gradient, not a warm parchment ->
+ * oat -> clay scale — --action-primary is legal here because these squares
+ * ARE the data (the rule that reserves it for the single primary action bans
+ * it as decoration, and a heat scale is the opposite of decoration). All four
+ * steps come from tokens.css: level 1 is --surface-sunken (near-zero usage),
+ * level 2 is --heat-mid (the accent's light tint, a v5 token with no bespoke
+ * literal here), levels 3/4 are --action-primary / --action-primary-hover.
+ * Nothing below carries a bare hex.
  */
 
 .ac-heatmap {

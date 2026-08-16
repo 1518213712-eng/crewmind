@@ -19,7 +19,6 @@ export default function AdminUsagePage(): React.ReactElement {
   return (
     <>
       <AdminPageHeader
-        art='adminBudget'
         title="用量与预算"
         lede="谁在花服务器的算力、什么时候花的、还剩多少额度。订阅供应商按套餐结算不进成本栏，所以这一页以 token 数为主。预算上限只有管理员能改。"
       />

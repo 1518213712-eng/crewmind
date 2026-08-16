@@ -94,7 +94,32 @@
   padding: var(--space-3) var(--space-2);
   display: flex;
   flex-direction: column;
+  gap: var(--space-3);
+}
+
+/*
+ * 分节标签：对齐 SidebarNav 的分组密度——全大写、极小字、只在组之间留
+ * 呼吸位，不是又一层标题。八个分区分四组之后，导航本身就能替掉退役的
+ * 分区题图，一眼看出"这个分区属于哪一类工作"。
+ */
+.ac-nav-section {
+  display: flex;
+  flex-direction: column;
   gap: 2px;
+}
+
+.ac-nav-section-label {
+  padding: 0 var(--space-3) var(--space-1);
+  color: var(--ink-tertiary);
+}
+
+.ac-nav-section-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
 }
 
 /*
@@ -329,6 +354,21 @@
     overflow-y: hidden;
     padding: var(--space-2);
     gap: var(--space-1);
+  }
+
+  /* 横排标签条里没有"分组"的版面位置，展平成一条，标签本身隐去 */
+  .ac-nav-section {
+    flex-direction: row;
+    gap: var(--space-1);
+  }
+
+  .ac-nav-section-list {
+    flex-direction: row;
+    gap: var(--space-1);
+  }
+
+  .ac-nav-section-label {
+    display: none;
   }
 
   .ac-nav-item {

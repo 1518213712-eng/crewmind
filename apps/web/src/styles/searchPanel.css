@@ -1,6 +1,7 @@
 /*
- * 统一搜索（⌘K）浮层。
- * 形态遵循全站弹层规范：24px 圆角、发丝线边框、淡入 + 2% 缩放进场、无阴影。
+ * 统一搜索（⌘K）浮层，对齐 SearchList 的命中行/空态/筛选 chip。
+ * 形态遵循全站弹层规范（DESIGN.md §6.3）：14px 圆角、发丝线边框、
+ * --shadow-overlay、淡入 + 2% 缩放进场。
  */
 
 .sp-overlay {
@@ -23,6 +24,7 @@
   background: var(--surface-raised);
   border: 1px solid var(--rule-hairline);
   border-radius: var(--radius-card);
+  box-shadow: var(--shadow-overlay);
   overflow: hidden;
   animation: cm-pop-in var(--dur-normal) var(--ease-out) both;
 }
@@ -89,15 +91,15 @@
 }
 
 /*
- * 筛选器走**胶囊 chip** 语言（v2.1「交互质感」）：
- * 筛选是"开/关"，胶囊形和方角的动作 chip 一眼分得开。
+ * 筛选器走**胶囊 chip** 语言（DESIGN.md §4.5.2），对齐 FilterTable 的
+ * 筛选 chip 行：胶囊形和方角的动作 chip 一眼分得开。
  * 描边用 1px ring 不用 border；过渡 100ms，点下去要有"啪"的一声。
  */
 .sp-filter-btn {
   border: none;
   border-radius: var(--radius-pill);
   padding: var(--chip-pad-y) var(--space-3);
-  background: var(--glass-1-bg);
+  background: var(--surface-raised);
   box-shadow: var(--ring-hairline);
   font-family: var(--font-sans);
   font-size: var(--ui-sm);
@@ -111,7 +113,7 @@
 }
 
 .sp-filter-btn:hover {
-  background: var(--glass-2-bg);
+  background: var(--state-hover);
   box-shadow: var(--ring);
   color: var(--ink-primary);
 }
@@ -122,7 +124,7 @@
 
 .sp-filter-btn-active {
   background: var(--action-solid);
-  box-shadow: var(--ring-ink), var(--glass-highlight-soft);
+  box-shadow: var(--ring-ink);
   color: var(--ink-inverted);
 }
 
@@ -152,10 +154,9 @@
   transition: background var(--transition-fast), border-color var(--transition-fast);
 }
 
-/* 结果行也吃"微浮起"，但**不开 blur** —— 它是长列表（性能纪律） */
+/* 对齐 SearchList 的命中行：hover 只换底色，不加投影 —— 长列表用最轻一档 */
 .sp-result:hover {
-  background: var(--glass-1-bg);
-  box-shadow: var(--ring-hairline), var(--shadow-ambient-sm);
+  background: var(--state-hover);
 }
 
 .sp-result-active {
@@ -233,11 +234,11 @@
   color: var(--ink-tertiary);
 }
 
-/* 成员命中标题后的小标记：直角徽标，无衬线 */
+/* 成员命中标题后的小标记：圆角 chip，无衬线 */
 .sp-result-tag {
   margin-left: var(--space-2);
-  padding: 1px var(--space-2);
-  border-radius: var(--radius-badge);
+  padding: var(--chip-pad-y-sm) var(--chip-pad-x-sm);
+  border-radius: var(--radius-chip-sm);
   background: var(--surface-sunken);
   color: var(--ink-secondary);
   font-family: var(--font-sans);
@@ -245,6 +246,7 @@
   font-weight: var(--font-weight-semibold);
   letter-spacing: var(--ui-tracking-wide);
   white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .sp-result-body {

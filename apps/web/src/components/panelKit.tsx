@@ -10,9 +10,8 @@
  */
 
 import React from 'react'
-import { artProps, motionPosterKey, motionUrl, type ArtKey, type MotionKey } from '../avatars'
+import { artProps, type ArtKey } from '../avatars'
 import { useResolvedTheme } from '../theme'
-import AmbientVideo from './AmbientMedia'
 import '../styles/panelKit.css'
 
 // ===========================================================================
@@ -22,55 +21,21 @@ import '../styles/panelKit.css'
 /**
  * 后台每个分区的页头。
  *
- * `art` 是这个分区的题图（横幅，约 3:1），v4 起**按主题切换**：
- * 浅色是精密仪器族（仪表环 / 节点网络 / 流量光柱…），深色是暗夜引擎族的
- * 发光版本。深色只做了 4 个高频分区，其余分区回落浅色图 + `.cm-art-dim`
- * 压暗 —— 这条回落规则活在 avatars.ts 的 `artProps` 里，这里不用知道。
- *
- * 它是**低调的横幅**，不是主视觉：高度 104px、透明度 .82，标题压在
- * 一层同画布色的渐隐里。目的是让八个分区一眼可辨，而不是让人先看图再找标题。
- *
- * > v3 曾把八张题图整个撤掉，理由是第一轮那批博物版画"太文学化"。
- * > v4 换了素材而不是换了主意：新题图是同一套双主题几何语言的一部分，
- * > 它现在和界面说同一种话，所以重新接回来。
- *
- * `video` 只给一个分区（DESIGN.md §7.2：同屏最多一段）；
- * 它和 `art` 同画幅，某个主题没有那一族视频时只铺静态图，
- * reduced-motion 下 <AmbientVideo> 根本不渲染 <video>。
+ * v5 起分区题图整段退役（DESIGN.md §0.6）——「一台干净的 AI 工作台」
+ * 不需要八张横幅来分辨分区，导航本身已经够用。页头收成纯排版：
+ * 标题 + 一句 lede + 右侧动作，仅此而已。所有调用方已摘掉 `art`/`video`。
  */
 export function AdminPageHeader({
   title,
   lede,
   actions,
-  art,
-  video,
 }: {
   title: string
   lede?: React.ReactNode
   actions?: React.ReactNode
-  art?: ArtKey
-  video?: MotionKey
 }): React.ReactElement {
-  const theme = useResolvedTheme()
-  const videoSrc = video ? motionUrl(video, theme) : null
-  const posterKey = video ? motionPosterKey(video) : art
-
   return (
     <header className="ac-page-header">
-      {posterKey && (
-        <figure className="ac-page-banner" aria-hidden>
-          {videoSrc ? (
-            <AmbientVideo
-              className="ac-page-banner-media"
-              src={videoSrc}
-              poster={artProps(posterKey, theme).src}
-            />
-          ) : (
-            <img {...artProps(posterKey, theme, 'ac-page-banner-media')} alt="" draggable={false} />
-          )}
-          <span className="ac-page-banner-scrim" />
-        </figure>
-      )}
       <div className="ac-page-header-row">
         <div className="ac-page-heading">
           <h1 className="ac-page-title">{title}</h1>

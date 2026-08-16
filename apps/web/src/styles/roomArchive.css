@@ -1,9 +1,9 @@
 /*
  * 侧栏底部的「已归档」折叠区 + 删除群聊确认框（前缀 ra-）。
  *
- * 为什么这两块不写进 sidebar.css：那个文件一期已经定稿，不归这次施工动。
- * 这里只加新的类，形态照旧遵循全站规范 —— 发丝线分隔、无阴影、
- * 描边按钮 12px 圆角、实心按钮只有下方两角圆。
+ * 为什么这两块不写进 sidebar.css：那个文件不归这次施工动（2B 的所有权）。
+ * 这里只加新的类，形态照旧遵循全站规范（DESIGN.md §4）—— 发丝线分隔、
+ * 描边按钮走 --radius-outline-btn，实心按钮四角同圆走 --radius-fill-btn。
  *
  * 删除确认框的实心按钮是**墨色**不是 Clay：删除不是这个界面"必须做"的事，
  * 它只是你已经选了要做的事（Clay 只给唯一主行动，见 DESIGN.md §1）。
@@ -151,7 +151,7 @@
 .ra-empty-plate {
   width: min(7.5rem, 60%);
   border-radius: var(--radius-chip);
-  box-shadow: var(--ring-hairline), var(--shadow-ambient-sm);
+  box-shadow: var(--shadow-hairline);
   opacity: 0.9;
 }
 
@@ -202,6 +202,7 @@
   background: var(--surface-raised);
   border: 1px solid var(--rule-hairline);
   border-radius: var(--radius-card);
+  box-shadow: var(--shadow-overlay);
   animation: cm-pop-in var(--dur-normal) var(--ease-out) both;
 }
 
@@ -263,7 +264,7 @@
   border-color: var(--ink-primary);
 }
 
-/* 次级实心：墨色 + 签名圆角 */
+/* 次级实心：墨色 + 四角同圆的填充键（DESIGN.md §4） */
 .ra-btn-solid {
   border: 1px solid var(--action-solid);
   border-radius: var(--radius-fill-btn);

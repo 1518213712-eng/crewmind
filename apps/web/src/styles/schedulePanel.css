@@ -302,6 +302,7 @@
   background: var(--surface-raised);
   border: 1px solid var(--rule-hairline);
   border-radius: var(--radius-card);
+  box-shadow: var(--shadow-overlay);
   overflow: hidden;
   animation: cm-pop-in var(--dur-normal) var(--ease-out) both;
 }
@@ -452,6 +453,7 @@
   background: var(--surface-raised);
   border: 1px solid var(--rule-hairline);
   border-radius: var(--radius-card);
+  box-shadow: var(--shadow-overlay);
   padding: var(--space-5);
   animation: cm-pop-in var(--dur-normal) var(--ease-out) both;
 }

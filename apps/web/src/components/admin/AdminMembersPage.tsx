@@ -337,7 +337,6 @@ export default function AdminMembersPage(): React.ReactElement {
   return (
     <>
       <AdminPageHeader
-        art='adminMembers'
         title="成员与邀请"
         lede="谁能进这台服务器，由邀请码决定；谁进不去了，由你在这里救。两样东西都得你自己送到人手里 —— 自建部署不会替你发邮件。"
       />

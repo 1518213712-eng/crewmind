@@ -664,7 +664,6 @@ export default function AdminCapabilitiesPage(): React.ReactElement {
   return (
     <>
       <AdminPageHeader
-        art='adminSkills'
         title="技能与 MCP"
         lede="管家在派单时会从这两份清单里挑东西挂给 agent —— 按任务挑，不是全都挂上。停用的条目管家不会考虑。"
       />

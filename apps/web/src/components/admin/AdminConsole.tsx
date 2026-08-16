@@ -41,15 +41,44 @@ interface NavEntry {
   icon: (props: { size?: number }) => React.ReactElement
 }
 
-const NAV: NavEntry[] = [
-  { section: 'overview', label: '概览', blurb: '运行参数与系统状态', icon: IconPulse },
-  { section: 'providers', label: '模型供给', blurb: '供应商、密钥与连通性', icon: IconSliders },
-  { section: 'usage', label: '用量与预算', blurb: 'token 消耗与花费上限', icon: IconGauge },
-  { section: 'capabilities', label: '技能与 MCP', blurb: '管家可调用的能力', icon: IconPlug },
-  { section: 'principles', label: '工作准则', blurb: '注入每次任务的全局约定', icon: IconBook },
-  { section: 'habits', label: '工作习惯', blurb: '各群积累的派单记忆', icon: IconRepeat },
-  { section: 'members', label: '成员与邀请', blurb: '邀请码、账号与密码重置', icon: IconUsers },
-  { section: 'backups', label: '备份与恢复', blurb: '整机快照与回滚', icon: IconArchive },
+interface NavGroup {
+  label: string
+  entries: NavEntry[]
+}
+
+/*
+ * 分四组，对齐 SidebarNav 的分组密度：从"服务器在跑什么"到"agent 该怎么
+ * 干活"再到"谁在用、留了什么底"，是操作员心里排查问题时的自然顺序，
+ * 而不是产品功能表。分区题图退役之后（DESIGN.md §0.6），这条分组是
+ * 后台八个分区唯一剩下的"一眼分辨"手段。
+ */
+const NAV_GROUPS: NavGroup[] = [
+  {
+    label: '运行状态',
+    entries: [{ section: 'overview', label: '概览', blurb: '运行参数与系统状态', icon: IconPulse }],
+  },
+  {
+    label: '模型与用量',
+    entries: [
+      { section: 'providers', label: '模型供给', blurb: '供应商、密钥与连通性', icon: IconSliders },
+      { section: 'usage', label: '用量与预算', blurb: 'token 消耗与花费上限', icon: IconGauge },
+    ],
+  },
+  {
+    label: '管家行为',
+    entries: [
+      { section: 'capabilities', label: '技能与 MCP', blurb: '管家可调用的能力', icon: IconPlug },
+      { section: 'principles', label: '工作准则', blurb: '注入每次任务的全局约定', icon: IconBook },
+      { section: 'habits', label: '工作习惯', blurb: '各群积累的派单记忆', icon: IconRepeat },
+    ],
+  },
+  {
+    label: '账号与数据',
+    entries: [
+      { section: 'members', label: '成员与邀请', blurb: '邀请码、账号与密码重置', icon: IconUsers },
+      { section: 'backups', label: '备份与恢复', blurb: '整机快照与回滚', icon: IconArchive },
+    ],
+  },
 ]
 
 const SECTION_TITLES: Record<AdminSection, string> = {
@@ -147,29 +176,36 @@ export default function AdminConsole(): React.ReactElement {
           </span>
         </div>
 
-        <ul className="ac-nav-list">
-          {NAV.map((entry) => {
-            const Icon = entry.icon
-            const active = entry.section === section
-            return (
-              <li key={entry.section}>
-                <a
-                  className={`ac-nav-item${active ? ' ac-nav-item-active' : ''}`}
-                  href={adminHref(entry.section)}
-                  aria-current={active ? 'page' : undefined}
-                >
-                  <span className="ac-nav-icon">
-                    <Icon size={16} />
-                  </span>
-                  <span className="ac-nav-text">
-                    <span className="ac-nav-label">{entry.label}</span>
-                    <span className="ac-nav-blurb">{entry.blurb}</span>
-                  </span>
-                </a>
-              </li>
-            )
-          })}
-        </ul>
+        <div className="ac-nav-list">
+          {NAV_GROUPS.map((group) => (
+            <div className="ac-nav-section" key={group.label}>
+              <span className="cm-label ac-nav-section-label">{group.label}</span>
+              <ul className="ac-nav-section-list">
+                {group.entries.map((entry) => {
+                  const Icon = entry.icon
+                  const active = entry.section === section
+                  return (
+                    <li key={entry.section}>
+                      <a
+                        className={`ac-nav-item${active ? ' ac-nav-item-active' : ''}`}
+                        href={adminHref(entry.section)}
+                        aria-current={active ? 'page' : undefined}
+                      >
+                        <span className="ac-nav-icon">
+                          <Icon size={16} />
+                        </span>
+                        <span className="ac-nav-text">
+                          <span className="ac-nav-label">{entry.label}</span>
+                          <span className="ac-nav-blurb">{entry.blurb}</span>
+                        </span>
+                      </a>
+                    </li>
+                  )
+                })}
+              </ul>
+            </div>
+          ))}
+        </div>
 
         {/* 深色收尾带：与聊天侧栏底部同一形态，一条，收口用 */}
         <div className="ac-nav-foot">

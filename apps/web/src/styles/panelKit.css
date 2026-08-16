@@ -22,9 +22,9 @@
  * ========================================================================== */
 
 /*
- * 分区页头。原来是「标题 + lede + 动作」一行；v2 在它上面加了一条**低调的
- * 分区题图横幅**（八张，一分区一张），让后台的八个分区一眼可辨。
- * 外层由 flex 行改成纵向堆叠，标题那一行原样搬进 .ac-page-header-row。
+ * 分区页头 —— v5 起收成纯排版（DESIGN.md §0.6：分区题图整段退役）。
+ * 「标题 + lede + 动作」一行，没有横幅、没有素材加载，八个分区靠导航本身
+ * 分辨，不再靠一张图。
  */
 .ac-page-header {
   display: flex;
@@ -40,45 +40,6 @@
   align-items: flex-start;
   justify-content: space-between;
   gap: var(--space-5);
-}
-
-/* ---- 分区题图横幅 ----
- * 纪律：**它是横幅，不是主视觉**。
- *   · 高度锁在 104px（窄屏 76px），永远不因图片比例变高；
- *   · 透明度 .82 + 一层暖色渐隐，让它退到标题后面去；
- *   · 概览页那一张是 6 秒循环视频，同画幅，reduced-motion 下换回静态图。
- */
-.ac-page-banner {
-  position: relative;
-  height: 104px;
-  overflow: hidden;
-  border-radius: var(--radius-chip);
-  box-shadow: var(--ring-hairline), var(--glass-highlight-soft);
-  background: var(--surface-sunken);
-}
-
-.ac-page-banner-media {
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  /* 题图多为居中构图，偏上取景能留住器物本身而不是底部留白 */
-  object-position: center 42%;
-  opacity: var(--banner-media-opacity);
-  animation: cm-media-in var(--dur-slow) var(--ease-out) both;
-}
-
-/* 左侧渐隐：给标题让出一块能站住的地方（题图本身也偏右构图） */
-.ac-page-banner-scrim {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  background: linear-gradient(
-    100deg,
-    var(--surface-canvas) 0%,
-    rgba(var(--scrim-canvas-rgb), 0.38) 30%,
-    rgba(var(--scrim-canvas-rgb), 0) 62%
-  );
 }
 
 .ac-page-heading {
@@ -348,8 +309,14 @@
   display: flex;
   align-items: center;
   gap: var(--space-3);
-  padding: var(--space-3) 0;
+  margin-inline: calc(var(--space-6) * -1);
+  padding: var(--space-3) var(--space-6);
   border-bottom: 1px solid var(--rule-hairline);
+  transition: background var(--transition-fast);
+}
+
+.ac-status-row:hover {
+  background: var(--state-hover);
 }
 
 .ac-status-row:last-child {
@@ -424,8 +391,16 @@
   align-items: flex-start;
   justify-content: space-between;
   gap: var(--space-4);
-  padding: var(--space-4) 0;
+  /* 行本身留在纸面上；hover 的暖底"出血"到卡片边缘 —— 和 RecordsTable
+     的整行 hover 同一个观感，靠负 margin 抵消卡身内边距做到。 */
+  margin-inline: calc(var(--space-6) * -1);
+  padding: var(--space-4) var(--space-6);
   border-bottom: 1px solid var(--rule-hairline);
+  transition: background var(--transition-fast);
+}
+
+.ac-list-row:hover {
+  background: var(--state-hover);
 }
 
 .ac-list-row:last-child {
@@ -439,6 +414,10 @@
 
 .ac-list-row-editing {
   display: block;
+}
+
+.ac-list-row-editing:hover {
+  background: transparent;
 }
 
 .ac-list-main {
@@ -511,31 +490,40 @@
  * 7. Badges, chips, initials
  * ========================================================================== */
 
+/*
+ * Badge —— 对齐全站 chip 语言（DESIGN.md §4.5.2）：圆角走 --radius-chip-sm、
+ * 描边一律 ring 不用 border、内距走 chip 的小一档。之前这里单独用
+ * --radius-badge（0px 直角）+ 真 border，是全站唯一一处"徽标不是 chip"的
+ * 例外，没有理由——RecordsTable/FilterTable 里的状态/分类标签全部是圆角 chip。
+ */
 .ac-badge {
   display: inline-flex;
   align-items: center;
   flex-shrink: 0;
-  border-radius: var(--radius-badge);
-  padding: 1px var(--space-2);
+  border-radius: var(--radius-chip-sm);
+  padding: var(--chip-pad-y-sm) var(--chip-pad-x-sm);
   font-family: var(--font-sans);
   font-size: var(--ui-xs);
   font-weight: var(--font-weight-semibold);
   letter-spacing: var(--ui-tracking-wide);
+  white-space: nowrap;
 }
 
 .ac-badge-neutral {
   background: var(--surface-sunken);
+  box-shadow: var(--ring-hairline);
   color: var(--ink-secondary);
 }
 
 .ac-badge-feature {
   background: var(--surface-feature);
+  box-shadow: var(--ring-hairline);
   color: var(--ink-primary);
 }
 
 .ac-badge-muted {
   background: transparent;
-  border: 1px solid var(--rule-hairline);
+  box-shadow: var(--ring-hairline);
   color: var(--ink-tertiary);
 }
 
@@ -549,12 +537,13 @@
 .ac-chip {
   display: inline-flex;
   align-items: center;
-  border: 1px solid var(--rule-hairline);
-  border-radius: var(--radius-sm);
-  padding: 1px var(--space-2);
+  border-radius: var(--radius-chip-sm);
+  box-shadow: var(--ring-hairline);
+  padding: var(--chip-pad-y-sm) var(--chip-pad-x-sm);
   font-family: var(--font-sans);
   font-size: var(--ui-sm);
   color: var(--ink-secondary);
+  white-space: nowrap;
 }
 
 .ac-chip-model {
@@ -563,7 +552,7 @@
 }
 
 .ac-chip-quiet {
-  border-color: transparent;
+  box-shadow: none;
   color: var(--ink-tertiary);
 }
 
@@ -1062,10 +1051,6 @@
     gap: var(--space-4);
   }
 
-  .ac-page-banner {
-    height: 76px;
-  }
-
   .ac-page-actions,
   .ac-card-actions {
     padding-top: 0;
@@ -1087,6 +1072,10 @@
     flex-direction: column;
     align-items: stretch;
     gap: var(--space-3);
+    /* 卡身内边距在这个断点收窄到 --space-4（见上面 .ac-card-body），
+       hover 出血的负 margin 得跟着收窄，否则会多出血 8px 顶穿卡边。 */
+    margin-inline: calc(var(--space-4) * -1);
+    padding-inline: var(--space-4);
   }
 
   .ac-list-actions {

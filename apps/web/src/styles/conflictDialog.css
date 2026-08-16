@@ -1,7 +1,9 @@
 /*
  * 冲突仲裁弹窗：同一个任务收到第二条指令时，问发送者「排队 / 合并 / 取消重来」。
  * 15 秒倒计时。它是全站少数几个"必须现在做决定"的界面，
- * 但三个选项没有主次之分，所以**都不用 Clay** —— Clay 只属于唯一主行动。
+ * 但三个选项没有主次之分，所以**都不用 --action-primary** —— 那只属于
+ * 唯一主行动。形态参照 ApprovalCard 的「题句 + 选项行」：两条对照
+ * （正在执行 / 你的新指令）是题句，三个选项是纵向行列表而不是并排胶囊。
  */
 
 .conflict-dialog-overlay {
@@ -23,6 +25,7 @@
   background: var(--surface-raised);
   border: 1px solid var(--rule-hairline);
   border-radius: var(--radius-card);
+  box-shadow: var(--shadow-overlay);
   padding: var(--space-6);
   display: flex;
   flex-direction: column;
@@ -133,55 +136,65 @@
   color: var(--ink-secondary);
 }
 
-/* ---- 三个选项 ---- */
+/*
+ * ---- 三个选项 ----
+ * 对齐 ApprovalCard 的"题句 + 选项行"形态：题句是上面两条对照
+ * （正在执行 / 你的新指令），这里是纵向的选项行列表，行间发丝线分区，
+ * hover 只换底色，不再是三个并排的描边胶囊。
+ */
 
 .conflict-dialog-actions {
   display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
+  flex-direction: column;
   margin-top: var(--space-1);
 }
 
-.conflict-dialog-choice,
+.conflict-dialog-choice {
+  border-bottom: 1px solid var(--rule-hairline);
+}
+
+.conflict-dialog-choice:last-child {
+  border-bottom: none;
+}
+
 .conflict-dialog-btn {
-  flex: 1 1 auto;
-  min-width: 8rem;
-  border: 1px solid var(--rule-strong);
+  display: block;
+  width: 100%;
+  border: none;
   border-radius: var(--radius-outline-btn);
-  padding: var(--space-3) var(--space-4);
+  padding: var(--space-3) var(--space-2);
   font-family: var(--font-sans);
   font-size: var(--ui-md);
   letter-spacing: var(--ui-tracking);
   color: var(--ink-primary);
-  text-align: center;
-  transition: background var(--transition-fast), border-color var(--transition-fast), transform var(--transition-fast);
+  text-align: left;
+  transition: background var(--transition-crisp), color var(--transition-crisp);
 }
 
-.conflict-dialog-choice:hover:not(:disabled),
 .conflict-dialog-btn:hover:not(:disabled) {
-  background: var(--surface-sunken);
-  border-color: var(--ink-primary);
+  background: var(--state-hover);
 }
 
-.conflict-dialog-choice:active:not(:disabled),
 .conflict-dialog-btn:active:not(:disabled) {
   transform: translateY(1px);
 }
 
-.conflict-dialog-choice:disabled,
 .conflict-dialog-btn:disabled {
   opacity: 0.5;
 }
 
-/* "取消当前改做我的"是破坏性的，用墨色描边 + 陶土文字提醒，但不填色 */
+/* "取消当前改做我的"是破坏性的，墨色行底上只把文字换成错误色提醒，不填色 */
 .conflict-dialog-btn-danger {
   color: var(--state-error);
-  border-color: var(--rule-hairline);
 }
 
 .conflict-dialog-btn-danger:hover:not(:disabled) {
   background: var(--state-error-surface);
-  border-color: var(--state-error);
+}
+
+.conflict-dialog-hint {
+  display: block;
+  padding: 0 var(--space-2) var(--space-3);
 }
 
 /* ---- 离场提示 toast ---- */

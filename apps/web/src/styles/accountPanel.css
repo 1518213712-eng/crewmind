@@ -26,6 +26,7 @@
   background: var(--surface-raised);
   border: 1px solid var(--rule-hairline);
   border-radius: var(--radius-card);
+  box-shadow: var(--shadow-overlay);
   animation: cm-pop-in var(--dur-normal) var(--ease-out) both;
 }
 
@@ -106,7 +107,7 @@
 }
 
 /*
- * 分段控件：三档并排、等宽。用 1px ring 描边 + 一层 1 档玻璃，
+ * 分段控件：三档并排、等宽。下陷槽 + 1px ring 描边，
  * 和全站页签 / 分段的语言一致（DESIGN.md §4.5）。
  */
 .ap-theme-segment {
@@ -116,7 +117,7 @@
   padding: 3px;
   border-radius: var(--radius-outline-btn);
   background: var(--surface-sunken);
-  box-shadow: var(--shadow-inset-slot);
+  box-shadow: var(--shadow-inset-field);
 }
 
 .ap-theme-option {
@@ -147,7 +148,7 @@
 .ap-theme-option-on,
 .ap-theme-option-on:hover {
   background: var(--surface-raised);
-  box-shadow: var(--ring-ink), var(--glass-highlight-soft);
+  box-shadow: var(--ring-ink);
   color: var(--ink-primary);
 }
 
@@ -232,7 +233,7 @@
   justify-content: flex-end;
 }
 
-/* 面板里唯一的主行动 —— 签名的下圆角 + Clay */
+/* 面板里唯一的主行动 —— 四角同圆的填充键 + Clay（DESIGN.md §4） */
 .ap-submit {
   border-radius: var(--radius-fill-btn);
   background: var(--action-primary);
