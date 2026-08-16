@@ -54,6 +54,41 @@ document.addEventListener(
   { capture: true, passive: true },
 )
 
+/*
+ * PWA：Service Worker 注册（2026-08-16）。
+ *
+ * 只在生产 build 注册 —— dev 下 SW 会把模块响应缓存住，和 Vite 的热更打架，
+ * 排查起来极其折磨（改了代码页面却在跑旧的）。缓存策略全部在 public/sw.js：
+ * app shell 预缓存、静态资源 stale-while-revalidate、/api 与 /ws 一律不拦截。
+ * 注册失败静默：SW 是渐进增强，不该拦住应用本体。
+ */
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('/sw.js').catch(() => {})
+  })
+}
+
+/*
+ * PWA：安装到主屏后的标题栏 / 状态栏颜色跟随主题。
+ *
+ * index.html 里那两条 media theme-color meta 只认系统的 prefers-color-scheme；
+ * 用户在应用内手动选了相反主题（data-theme 由 theme.ts 改写）时，这里把
+ * 两条 meta 一起改写成解析后主题的画布色，让 PWA 窗口 chrome 不跟界面打架。
+ * 取值与 tokens.css 的 --surface-canvas 对齐（v5 黑紫）。
+ */
+function syncThemeColorMeta(): void {
+  const dark = document.documentElement.dataset.theme === 'dark'
+  const color = dark ? '#131118' : '#fbfafc'
+  document
+    .querySelectorAll('meta[name="theme-color"]')
+    .forEach((meta) => meta.setAttribute('content', color))
+}
+new MutationObserver(syncThemeColorMeta).observe(document.documentElement, {
+  attributes: true,
+  attributeFilter: ['data-theme'],
+})
+syncThemeColorMeta()
+
 const container = document.getElementById('root')
 if (!container) throw new Error('#root not found')
 

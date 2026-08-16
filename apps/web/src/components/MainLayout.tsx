@@ -5,6 +5,8 @@ import ConflictDialog from './ConflictDialog'
 import RoomList from './RoomList'
 import RoomView from './RoomView'
 import ErrorBanner from './ErrorBanner'
+import AnnouncementBanner from './AnnouncementBanner'
+import UpdatePrompt from './UpdatePrompt'
 import UsageDashboard from './UsageDashboard'
 import MemberPanel from './MemberPanel'
 import AccountPanel from './AccountPanel'
@@ -82,7 +84,14 @@ export default function MainLayout(): React.ReactElement {
   const showRoom = !!state.currentRoomId && !currentRoomHidden
 
   return (
-    <div className="app-shell">
+    <div className="app-frame">
+      {/* 版本门禁在最上：硬门禁是全屏 fixed 层（位置无所谓），弱提示和
+          公告一样是通栏横幅行。公告横幅紧随其后 —— 两条同时在场时
+          「先更新、再看公告」的次序符合轻重。挂点纪律见 layout.css 的
+          .app-frame 注释：横幅把外壳往下顶，不遮内容。 */}
+      <UpdatePrompt />
+      <AnnouncementBanner />
+      <div className="app-shell">
       {/* Mounted above the room so a conflict raised in one room survives
           switching to another — RoomView remounts per room, which would reset
           the dialog's paused countdown and let the prompt time out unseen. */}
@@ -178,6 +187,7 @@ export default function MainLayout(): React.ReactElement {
           onSelfLeave={handleSelfLeave}
         />
       )}
+      </div>
     </div>
   )
 }

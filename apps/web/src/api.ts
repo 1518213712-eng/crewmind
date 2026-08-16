@@ -3,7 +3,9 @@
 
 import type {
   AgentEvent,
+  Announcement,
   Budget,
+  ClientVersionPolicy,
   ChatMessage,
   FilePreview,
   FileVersion,
@@ -517,6 +519,20 @@ export interface PutBudgetInput {
 
 export function putBudget(token: string, input: PutBudgetInput): Promise<{ budget: Budget }> {
   return request('/api/budgets', { method: 'PUT', body: JSON.stringify(input) }, token)
+}
+
+// --- Announcements & client version policy (总控面板 → 用户端) ---
+// 服务端并行施工中：这两个端点没上线时返回 404，调用方（AnnouncementBanner /
+// UpdatePrompt）按「没有公告 / 没有门禁」静默降级，绝不弹错误横幅。
+
+/** Active announcements only (any authed user). Newest is what the banner shows. */
+export function listAnnouncements(token: string): Promise<{ announcements: Announcement[] }> {
+  return request('/api/announcements', {}, token)
+}
+
+/** Per-platform version gates; the web client self-compares against `minVersions.web` / `latestVersions.web`. */
+export function getVersionPolicy(token: string): Promise<{ policy: ClientVersionPolicy }> {
+  return request('/api/version-policy', {}, token)
 }
 
 // --- Developer console: server-side runtime config ---

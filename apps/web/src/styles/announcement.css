@@ -1,0 +1,165 @@
+/*
+ * 站点公告横幅 + 版本门禁提示（2026-08-16）。
+ *
+ * 形态纪律（DESIGN.md v5）：实心表面 + 语义令牌，没有字面量颜色、没有
+ * 自拼阴影。info = 中性面（--surface-sunken，和工具托盘同一种「不抢戏」
+ * 的语言）；warning = 橙 tint 底 + 橙点（--color-orange 语义色管「警示」，
+ * 不占强调色名额）。横幅是一条通栏，挂在 .app-frame 的最上方
+ * （见 layout.css），把 .app-shell 往下顶，不遮内容。
+ */
+
+.announcement-banner {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-4);
+  background: var(--surface-sunken);
+  border-bottom: 1px solid var(--rule-hairline);
+  font-family: var(--font-sans);
+  font-size: var(--ui-md);
+  letter-spacing: var(--ui-tracking);
+  color: var(--ink-primary);
+  animation: cm-enter-up var(--dur-normal) var(--ease-out) both;
+}
+
+.announcement-banner-warning {
+  background: var(--color-orange-tint);
+}
+
+/* 级别指示点：info 用三级墨色（纯信息），warning 用橙语义色 */
+.announcement-banner-dot {
+  flex-shrink: 0;
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-pill);
+  background: var(--ink-tertiary);
+}
+
+.announcement-banner-warning .announcement-banner-dot {
+  background: var(--color-orange);
+}
+
+/* 公告正文：单行裁切 + title 兜底（§14.2 规矩 2——服务端文本长度不可控） */
+.announcement-banner-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.announcement-banner-close {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  padding: var(--space-1);
+  border-radius: var(--radius-sm);
+  color: var(--ink-tertiary);
+  transition: color var(--transition-crisp), background var(--transition-crisp);
+}
+
+.announcement-banner-close:hover {
+  color: var(--ink-primary);
+  background: var(--state-hover);
+}
+
+/* ---- 版本弱提示（横幅级，复用公告横幅的骨架） ---- */
+
+.update-banner-refresh {
+  flex-shrink: 0;
+  white-space: nowrap; /* §14.2 规矩 1：短标签不许内部折行 */
+  padding: 2px var(--space-3);
+  border-radius: var(--radius-outline-btn);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-btn);
+  font-family: var(--font-sans);
+  font-size: var(--ui-sm);
+  letter-spacing: var(--ui-tracking);
+  color: var(--ink-secondary);
+  transition: background var(--transition-crisp), box-shadow var(--transition-crisp);
+}
+
+.update-banner-refresh:hover {
+  background: var(--state-hover);
+  box-shadow: var(--shadow-raised);
+  color: var(--ink-primary);
+}
+
+.update-banner-refresh:active {
+  box-shadow: var(--shadow-hairline);
+  transform: translateY(1px);
+}
+
+/* ---- 版本硬门禁：全屏轻提示（不是报错页，是「请刷新」的一句话） ---- */
+
+.update-gate {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-toast);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-6);
+  background: var(--surface-canvas);
+  animation: cm-fade-in var(--dur-normal) var(--ease-out) both;
+}
+
+.update-gate-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-4);
+  max-width: 26rem;
+  padding: var(--space-8) var(--space-6);
+  text-align: center;
+  background: var(--surface-raised);
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-overlay);
+  animation: cm-pop-in var(--dur-normal) var(--ease-out) both;
+}
+
+.update-gate-title {
+  font-family: var(--font-sans);
+  font-size: var(--text-subtitle);
+  color: var(--ink-primary);
+}
+
+.update-gate-text {
+  font-family: var(--font-sans);
+  font-size: var(--text-body-sm);
+  line-height: var(--line-height-normal);
+  color: var(--ink-secondary);
+}
+
+.update-gate-notes {
+  font-family: var(--font-sans);
+  font-size: var(--ui-sm);
+  line-height: var(--line-height-normal);
+  color: var(--ink-tertiary);
+  overflow-wrap: anywhere; /* 发版说明是自由文本，允许多行（§14.3） */
+}
+
+/* 这一屏唯一主行动 —— 强调色纪律内的合法用法（「必须行动」的唯一主按钮） */
+.update-gate-btn {
+  padding: var(--space-2) var(--space-6);
+  border-radius: var(--radius-fill-btn);
+  background: var(--action-primary);
+  color: var(--ink-on-clay);
+  box-shadow: var(--shadow-btn);
+  font-family: var(--font-sans);
+  font-size: var(--ui-lg);
+  letter-spacing: var(--ui-tracking);
+  transition: background var(--transition-crisp), box-shadow var(--transition-crisp);
+}
+
+.update-gate-btn:hover {
+  background: var(--action-primary-hover);
+  box-shadow: var(--shadow-raised);
+}
+
+.update-gate-btn:active {
+  box-shadow: var(--shadow-hairline);
+  transform: translateY(1px);
+}

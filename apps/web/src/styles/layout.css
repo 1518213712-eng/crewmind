@@ -14,6 +14,25 @@
   background: transparent;
 }
 
+/*
+ * 公告横幅占位（2026-08-16）：MainLayout 外面套一层纵向 frame，
+ * 横幅（AnnouncementBanner / UpdatePrompt 的弱提示）作为通栏行压在
+ * 外壳上方，把 .app-shell 往下顶而不是浮在内容上 —— 聊天区一像素都
+ * 不被遮。横幅本体的形态在 announcement.css。
+ */
+.app-frame {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.app-frame > .app-shell {
+  height: auto;
+  flex: 1;
+  min-height: 0;
+}
+
 .sidebar-wrap {
   flex-shrink: 0;
   width: var(--layout-sidebar-width);

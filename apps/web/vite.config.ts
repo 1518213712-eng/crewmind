@@ -1,8 +1,42 @@
-import { defineConfig } from 'vite'
+import { defineConfig, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import path from 'node:path'
 
 import fs from 'node:fs'
+
+// 版本门禁（protocol.ts「Announcements & client version policy」）：web 客户端
+// 的版本在构建时注入，运行时与 GET /api/version-policy 自比。版本号唯一的
+// 权威是根 package.json 的 version —— 发版就改那一个数字。
+function appVersionFromRootPkg(): string {
+  try {
+    const raw = fs.readFileSync(path.resolve(__dirname, '../../package.json'), 'utf8')
+    const version = (JSON.parse(raw) as { version?: string }).version
+    return typeof version === 'string' && version.length > 0 ? version : '0.0.0'
+  } catch {
+    return '0.0.0'
+  }
+}
+
+const appVersion = appVersionFromRootPkg()
+
+// public/ 是原样拷贝，define 注入不到 public/sw.js 里 —— 构建收尾时把
+// dist/sw.js 的 '__APP_VERSION__' 占位符替换掉。SW 的字节因此每次发版必变，
+// 浏览器才会触发「新 SW waiting → 提示刷新」的更新流程。
+function stampServiceWorker(): Plugin {
+  return {
+    name: 'crewmind-stamp-sw',
+    apply: 'build',
+    closeBundle() {
+      const swPath = path.resolve(__dirname, 'dist/sw.js')
+      try {
+        const src = fs.readFileSync(swPath, 'utf8')
+        fs.writeFileSync(swPath, src.replaceAll('__APP_VERSION__', appVersion))
+      } catch {
+        // dist/sw.js 不在（比如某天 sw 被移除了）就安静跳过，不拦 build。
+      }
+    },
+  }
+}
 
 // Hostnames the dev server will answer to besides localhost. Needed when the
 // app is reached through a tunnel: Vite rejects unknown Host headers by
@@ -45,7 +79,8 @@ function apiPortFromEnvFile(): number {
 const apiTarget = `http://localhost:${apiPortFromEnvFile()}`
 
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), stampServiceWorker()],
+  define: { __APP_VERSION__: JSON.stringify(appVersion) },
   resolve: { alias: { '@shared': path.resolve(__dirname, '../../packages/shared/src') } },
   server: {
     // Listen on all interfaces so a tunnel (or a phone on the same LAN) can

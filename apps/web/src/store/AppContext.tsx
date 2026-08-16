@@ -1,6 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef } from 'react'
 import type {
   AgentEvent,
+  Announcement,
   ChatMessage,
   ConflictChoice,
   ModelChoice,
@@ -120,6 +121,12 @@ interface AppState {
   /** roomId -> folderId。缺键 = 未分组。 */
   folderAssignments: Record<string, string>
   foldersLoaded: boolean
+  /**
+   * ws `announcement` 帧推来的站点公告（总控面板发布）。存量列表由
+   * AnnouncementBanner 自己 GET /api/announcements 拉（端点 404 = 静默），
+   * store 只负责实时帧 —— 横幅把两路合并、按 id 去重后取最新一条展示。
+   */
+  announcements: Announcement[]
 }
 
 type Action =
@@ -159,6 +166,7 @@ type Action =
   | { type: 'UPSERT_FOLDER'; folder: RoomFolder }
   | { type: 'REMOVE_FOLDER'; id: string }
   | { type: 'SET_ROOM_FOLDER'; roomId: string; folderId: string | null }
+  | { type: 'ANNOUNCEMENT_ADD'; announcement: Announcement }
 
 function emptyRoomData(): RoomData {
   return { messages: [], events: [], presence: [], historyLoaded: false }
@@ -222,6 +230,7 @@ function reducer(state: AppState, action: Action): AppState {
         folders: [],
         folderAssignments: {},
         foldersLoaded: false,
+        announcements: [],
       }
     case 'SET_WS_STATUS':
       return { ...state, wsStatus: action.status }
@@ -517,6 +526,16 @@ function reducer(state: AppState, action: Action): AppState {
       else assignments[action.roomId] = action.folderId
       return { ...state, folderAssignments: assignments }
     }
+    case 'ANNOUNCEMENT_ADD': {
+      // 重连会重放帧 —— 同 id 以最新一帧为准，别追加成两条。
+      const exists = state.announcements.some((a) => a.id === action.announcement.id)
+      return {
+        ...state,
+        announcements: exists
+          ? state.announcements.map((a) => (a.id === action.announcement.id ? action.announcement : a))
+          : [...state.announcements, action.announcement],
+      }
+    }
     default:
       return state
   }
@@ -586,6 +605,7 @@ function initialState(): AppState {
     folders: [],
     folderAssignments: {},
     foldersLoaded: false,
+    announcements: [],
   }
 }
 
@@ -825,6 +845,11 @@ export function AppProvider({ children }: { children: React.ReactNode }): React.
           break
         case 'room_upsert':
           dispatch({ type: 'ROOM_UPSERT', room: frame.room })
+          break
+        case 'announcement':
+          // 站点公告实时到达。展示、按 id 关闭、只显示最新一条全在
+          // AnnouncementBanner 里 —— store 只管存进列表。
+          dispatch({ type: 'ANNOUNCEMENT_ADD', announcement: frame.announcement })
           break
         case 'error':
           if (!authConfirmedRef.current && stateRef.current.authStatus === 'restoring') {

@@ -2,8 +2,25 @@
 <html lang="zh-CN">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>Crewmind</title>
+    <!--
+      PWA（2026-08-16）：manifest + 双主题 theme-color + iOS 安装到主屏所需的
+      apple-* 元数据。webmanifest 只吃一个 theme_color，深浅两档靠下面两条
+      media meta（Safari/Chrome 都认）；用户在应用内手动切主题时由 main.tsx
+      的 data-theme 观察器把两条一起改写成解析后的主题色（v5 画布色，
+      见 tokens.css --surface-canvas）。
+      iOS 没有 manifest 图标那条路，认的是 apple-touch-icon；
+      apple-mobile-web-app-capable 让「添加到主屏幕」后全屏运行。
+    -->
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#fbfafc" />
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#131118" />
+    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="Crewmind" />
     <!--
       favicon：首帧先给一枚中性灰的 C 字标（深浅两种浏览器 chrome 上都读得出），
       应用启动后由 src/utils/favicon.ts 接管这个 link —— 按浏览器的
