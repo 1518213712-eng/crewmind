@@ -18,19 +18,31 @@
   animation: cm-fade-in var(--dur-normal) var(--ease-out) both;
 }
 
+/*
+ * 预算纪律（DESIGN.md §15.1，同屏 backdrop-filter ≤3 层）：动作板下面
+ * 摞着 .as-group + .as-cancel 两张卡，如果各自开一份 backdrop-filter，
+ * 光这一个组件就吃掉 2 层预算，跟顶栏 + composer 同屏就会破 3。所以
+ * blur 只开在 .as-sheet 这一个外层容器上（采样它身后的内容一次），
+ * .as-group / .as-cancel 只叠自己的半透明底 + ring，不再单独开
+ * backdrop-filter —— 视觉上仍然是"两张玻璃卡"，计数上只占 1 层。
+ */
 .as-sheet {
   width: 100%;
   max-width: 480px;
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
+  gap: var(--space-3);
   transform: translateY(0);
-  animation: as-slide-up var(--dur-normal) var(--ease-out) both;
+  backdrop-filter: var(--mglass-blur);
+  -webkit-backdrop-filter: var(--mglass-blur);
+  /* iOS 弹性曲线，260ms——跟页面转场的 280ms/ease-out 是两种不同的动效
+     语汇，动作板滑入专属，见 tokens.css --dur-sheet / --ease-sheet。 */
+  animation: as-slide-up var(--dur-sheet) var(--ease-sheet) both;
 }
 
 @keyframes as-slide-up {
   from {
-    transform: translateY(16px);
+    transform: translateY(24px);
     opacity: 0;
   }
   to {
@@ -39,11 +51,18 @@
   }
 }
 
+/*
+ * regular 玻璃面板，顶部圆角 --radius-sheet(22px)（DESIGN.md §15.1）。
+ * 这两个类名只在 isMobile 分支下渲染（PortalMenu.tsx 的 ActionSheet），
+ * 等效于套了一层 `@media (max-width: 640px)`，所以这里不用再手动包一层。
+ * 只带底色 + ring，不带自己的 backdrop-filter——blur 由父级 .as-sheet
+ * 统一供给，见上面的预算注释。
+ */
 .as-group {
-  background: var(--surface-raised);
-  border-radius: var(--radius-card);
+  background: var(--mglass-bg);
+  border-radius: var(--radius-sheet);
   overflow: hidden;
-  box-shadow: var(--shadow-overlay);
+  box-shadow: var(--mglass-ring), var(--mglass-highlight-inset), var(--mglass-shadow);
 }
 
 .as-item {
@@ -56,9 +75,9 @@
   border-bottom: 1px solid var(--rule-hairline);
   font-family: var(--font-sans);
   font-size: var(--ui-lg);
-  color: var(--ink-primary);
+  color: var(--mglass-ink-primary);
   text-align: left;
-  transition: background var(--transition-fast);
+  transition: background var(--transition-fast), transform var(--dur-glass-press) var(--ease-out);
 }
 
 .as-group .as-item:last-child {
@@ -66,7 +85,8 @@
 }
 
 .as-item:active {
-  background: var(--surface-sunken);
+  background: var(--mglass-press);
+  transform: scale(var(--scale-glass-press));
 }
 
 .as-item-danger {
@@ -82,28 +102,65 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  color: var(--ink-tertiary);
+  color: var(--mglass-ink-secondary);
 }
 
 .as-cancel {
   width: 100%;
   min-height: 52px;
-  background: var(--surface-raised);
-  border-radius: var(--radius-card);
-  box-shadow: var(--shadow-overlay);
+  background: var(--mglass-bg);
+  border-radius: var(--radius-sheet);
+  box-shadow: var(--mglass-ring), var(--mglass-highlight-inset), var(--mglass-shadow);
   font-family: var(--font-sans);
   font-size: var(--ui-lg);
   font-weight: var(--font-weight-semibold);
-  color: var(--ink-primary);
-  transition: background var(--transition-fast);
+  color: var(--mglass-ink-primary);
+  transition: background var(--transition-fast), transform var(--dur-glass-press) var(--ease-out);
 }
 
 .as-cancel:active {
-  background: var(--surface-sunken);
+  background: var(--mglass-press);
+  transform: scale(var(--scale-glass-press));
 }
 
 @media (prefers-reduced-motion: reduce) {
   .as-sheet {
     animation: cm-fade-in var(--dur-normal) linear both;
+  }
+}
+
+/*
+ * 降级路径：reduced-transparency / 不支持 backdrop-filter → 退回 v5 实心
+ * 卡片材质（--surface-raised + --shadow-overlay），圆角与按压反馈不受影响
+ * （那两样不依赖 blur）。
+ */
+@media (prefers-reduced-transparency: reduce) {
+  .as-sheet {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+
+  .as-group,
+  .as-cancel {
+    background: var(--mglass-fallback-bg);
+    box-shadow: var(--shadow-overlay);
+  }
+
+  .as-item:active,
+  .as-cancel:active {
+    background: var(--surface-sunken);
+  }
+}
+
+@supports not (backdrop-filter: blur(1px)) {
+  .as-group,
+  .as-cancel {
+    background: var(--mglass-fallback-bg);
+    box-shadow: var(--shadow-overlay);
+  }
+
+  .as-item:active,
+  .as-cancel:active {
+    background: var(--surface-sunken);
   }
 }

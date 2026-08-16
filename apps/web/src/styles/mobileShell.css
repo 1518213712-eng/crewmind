@@ -371,6 +371,49 @@
   .mk-list-header {
     flex-shrink: 0;
     padding: calc(env(safe-area-inset-top) + var(--space-2)) var(--space-4) var(--space-2);
+    /*
+     * v5.1 Liquid Glass 滚动边缘效果：未滚动时页眉全透明，跟画布融为
+     * 一体（没有玻璃、没有分割线）——RoomList.tsx 的 onScroll 在
+     * scrollTop > 24 时挂上 .mk-list-header-collapsed，同一次滚动手势
+     * 顺手触发大标题收缩 *和* 玻璃渐显，跟 iOS 大标题折叠是同一个手势。
+     * background/backdrop-filter 一起过渡，200ms，见 DESIGN.md §15.2。
+     */
+    background: transparent;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    box-shadow: none;
+    transition: background var(--dur-glass-edge) linear, box-shadow var(--dur-glass-edge) linear;
+  }
+
+  .mk-list-header-collapsed {
+    background: var(--mglass-bg);
+    backdrop-filter: var(--mglass-blur);
+    -webkit-backdrop-filter: var(--mglass-blur);
+    box-shadow: var(--mglass-ring), var(--mglass-highlight-inset);
+  }
+
+  .mk-list-header-collapsed .mk-list-title {
+    color: var(--mglass-ink-primary);
+  }
+}
+
+/* 降级路径：系统关闭透明效果 / 浏览器不支持 backdrop-filter → 玻璃退实心，
+   不许出现"半透明但没有 blur"的破相中间态。 */
+@media (max-width: 640px) and (prefers-reduced-transparency: reduce) {
+  .mk-list-header-collapsed {
+    background: var(--mglass-fallback-bg);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    box-shadow: var(--shadow-hairline);
+  }
+}
+
+@media (max-width: 640px) {
+  @supports not (backdrop-filter: blur(1px)) {
+    .mk-list-header-collapsed {
+      background: var(--mglass-fallback-bg);
+      box-shadow: var(--shadow-hairline);
+    }
   }
 
   .mk-list-title-row {
@@ -468,12 +511,26 @@
     font-family: var(--font-sans);
     font-size: var(--ui-md);
     white-space: nowrap;
+    transition: transform var(--dur-glass-press) var(--ease-out);
   }
 
+  .mk-chip:active {
+    transform: scale(var(--scale-glass-press));
+  }
+
+  /*
+   * 选中态：小玻璃胶囊（HIG 白名单允许，见 DESIGN.md §15.1）——不复用
+   * v4/v5.0 那套"实心反色胶囊"，换成 regular 玻璃 + accent 环，选中感
+   * 靠环与字重区分，不靠"整块反色"这种更重的手法。
+   */
   .mk-chip-active {
     border-color: transparent;
-    background: var(--surface-inverted);
-    color: var(--ink-inverted);
+    background: var(--mglass-bg);
+    backdrop-filter: var(--mglass-blur);
+    -webkit-backdrop-filter: var(--mglass-blur);
+    box-shadow: var(--mglass-ring), var(--mglass-highlight-inset), var(--ring-clay);
+    color: var(--mglass-ink-primary);
+    font-weight: var(--font-weight-medium);
   }
 
   .mk-chip-count {
@@ -482,8 +539,8 @@
   }
 
   .mk-chip-active .mk-chip-count {
-    color: var(--ink-inverted);
-    opacity: 0.7;
+    color: var(--mglass-ink-secondary);
+    opacity: 0.85;
   }
 
   /* ---- 下拉刷新 ---- */
@@ -528,6 +585,29 @@
 @keyframes mk-spin {
   to {
     transform: rotate(360deg);
+  }
+}
+
+/*
+ * v5.1 Liquid Glass 降级路径：文件夹 chip 选中态。§B.4/§C.4 的令牌本身
+ * 在这两条 media 下不改值——降级靠组件直接换掉 background/backdrop-filter，
+ * 令牌语义（"选中态的底"）不变，改的只是这个语义在降级路径下的实现方式。
+ */
+@media (max-width: 640px) and (prefers-reduced-transparency: reduce) {
+  .mk-chip-active {
+    background: var(--mglass-fallback-bg);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    box-shadow: var(--ring-clay);
+  }
+}
+
+@media (max-width: 640px) {
+  @supports not (backdrop-filter: blur(1px)) {
+    .mk-chip-active {
+      background: var(--mglass-fallback-bg);
+      box-shadow: var(--ring-clay);
+    }
   }
 }
 

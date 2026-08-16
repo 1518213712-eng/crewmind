@@ -22,7 +22,8 @@
   padding: var(--space-3) var(--space-6);
   border-bottom: 1px solid var(--rule-hairline);
   /* 透明：画布色由 body 提供，页眉只靠这条发丝线跟正文分开——
-     v5 没有玻璃可开，全站 backdrop-filter 必须为零（DESIGN.md §12.1）。 */
+     桌面端零 backdrop-filter（DESIGN.md §12.1）。移动端（≤640px）例外，
+     见文件末尾 .room-header-mobile / .room-header-glass（DESIGN.md §15）。 */
   background: transparent;
 }
 
@@ -204,6 +205,35 @@
   .room-header-mobile {
     padding: var(--space-2) var(--space-2);
     gap: var(--space-1);
+    /*
+     * v5.1 Liquid Glass 滚动边缘效果：跟 .mk-list-header 是同一个手势，
+     * 换了个数据源——这里没有大标题可收缩，纯粹靠 Timeline.tsx 的滚动
+     * 状态（scrollTop > 4）经 RoomView.tsx 转成 .room-header-glass 类。
+     * 未滚动时透明、连底部发丝线都不画，滚动后才现玻璃 + 发丝光边，
+     * 是"消息滑进玻璃"的关键，见 DESIGN.md §15.2。
+     */
+    background: transparent;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    border-bottom-color: transparent;
+    box-shadow: none;
+    transition: background var(--dur-glass-edge) linear, border-color var(--dur-glass-edge) linear,
+      box-shadow var(--dur-glass-edge) linear;
+  }
+
+  .room-header-glass {
+    background: var(--mglass-bg);
+    backdrop-filter: var(--mglass-blur);
+    -webkit-backdrop-filter: var(--mglass-blur);
+    box-shadow: var(--mglass-ring), var(--mglass-highlight-inset);
+  }
+
+  .room-header-glass .room-header-name {
+    color: var(--mglass-ink-primary);
+  }
+
+  .room-header-glass .room-header-meta {
+    color: var(--mglass-ink-secondary);
   }
 
   .room-header-back {
@@ -236,5 +266,27 @@
 
   .room-header-title-btn:active {
     background: var(--surface-sunken);
+  }
+}
+
+/* v5.1 Liquid Glass 降级路径：聊天页顶栏。同一套道理见 mobileShell.css
+   末尾对 .mk-list-header-collapsed / .mk-chip-active 的降级注释。 */
+@media (max-width: 640px) and (prefers-reduced-transparency: reduce) {
+  .room-header-glass {
+    background: var(--mglass-fallback-bg);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    border-bottom-color: var(--rule-hairline);
+    box-shadow: none;
+  }
+}
+
+@media (max-width: 640px) {
+  @supports not (backdrop-filter: blur(1px)) {
+    .room-header-glass {
+      background: var(--mglass-fallback-bg);
+      border-bottom-color: var(--rule-hairline);
+      box-shadow: none;
+    }
   }
 }

@@ -129,8 +129,11 @@
    语义色的"彩"是在说状态，不是在抢注意力，图标/hover/边框/装饰这类地方
    仍然不许用 `--action-primary`。
 4. **表面材质只有一种：实心 `--surface-*` + 五级阴影**，不许在组件里手搓
-   半透明背景或 `backdrop-filter`。全站 `backdrop-filter` 必须为零——
-   这是硬性验收项，见 §12.4 的自查脚本。
+   半透明背景或 `backdrop-filter`。**桌面端** `backdrop-filter` 必须为零——
+   这是硬性验收项，见 §12.4 的自查脚本。**移动端（≤640px）有一处范围
+   限定的例外**：v5.1 新增的 Liquid Glass 层，白名单、预算与验收方法见
+   §15，不要把 §15 的例外误读成这条铁律松动了——内容层（列表行/消息
+   气泡/卡片）在任何宽度下都不许碰玻璃。
 5. **性能纪律是硬要求**，不是建议。见 §12。
 6. **组件里不许出现颜色字面量，也不许出现 `[data-theme]` 分支。**
    前者等于把浅色写死进组件；后者说明你缺一个令牌，去 tokens.css 补。
@@ -875,6 +878,17 @@ green/orange/red 语义色 + tooltip 反色对）
 
 **v5 未改、留给下一梯队**：见 §8。
 
+**v5.1 新增**（移动 Liquid Glass 层，见 §15，只动 ≤640px 块）：
+`tokens.css`（新增 §B.4/§C.4 `--mglass-*` 令牌 + §A 的
+`--radius-sheet`/`--radius-composer-mobile`/`--dur-sheet`/`--ease-sheet`/
+`--dur-glass-press`/`--scale-glass-press`/`--dur-glass-edge`）
+`mobileShell.css`（`.mk-list-header` 滚动边缘效果、`.mk-chip-active`
+玻璃胶囊）`room.css`（`.room-header-mobile`/`.room-header-glass` 滚动
+边缘效果）`composer.css`（`.composer-box` 移动端换成悬浮玻璃胶囊）
+`actionSheet.css`（`.as-sheet`/`.as-group`/`.as-cancel` 玻璃化 + 圆角/
+动效节奏调整）`Timeline.tsx`（新增 `onScrollEdgeChange` prop + 滚动
+阈值上报）`RoomView.tsx`（接住滚动态，切 `.room-header-glass`）。
+
 > **加新东西时的落点（v5 版）**：
 > 数值只准来自 `tokens.css`（且必须两个主题都给值）；
 > 材质进 `glass.css` 的对应分组；形态用 `global.css` 的 `.cm-*` 工具类；
@@ -951,10 +965,10 @@ Home/End 跳首尾、直接输字符首字母跳转、点击外部关闭。
 
 ---
 
-## 12. 性能纪律（v5：简化版，无 blur 后）
+## 12. 性能纪律（v5：简化版，无 blur 后；v5.1 移动端例外见 §15）
 
 v4 的三条硬规矩建立在"玻璃有代价"的前提上（`backdrop-filter` 逐层取样/
-模糊/合成）。v5 全站不再有 `backdrop-filter`，这条前提不成立了，
+模糊/合成）。v5 桌面端不再有 `backdrop-filter`，这条前提不成立了，
 规矩简化成：
 
 ### 12.1 两条硬规矩
@@ -964,30 +978,35 @@ v4 的三条硬规矩建立在"玻璃有代价"的前提上（`backdrop-filter` 
    用最低一级"的常识：消息气泡、任务卡、文件行这类几百个实例的场景，
    默认 `--shadow-hairline` 就够，`--shadow-card` 留给真正需要
    "浮起来"的单个卡片。
-2. **`backdrop-filter` 全站必须为零。** 这是硬性验收项，见 §12.4 的
-   自查脚本。任何残留的 `backdrop-filter: var(--glass-N-blur)`
-   已经因为 `--glass-N-blur` 退役成 `none` 而自动满足这条，但新代码
-   不许再手写 `backdrop-filter` 属性——哪怕值是 `none` 也不写，
-   省得以后有人手滑改成真的模糊值。
+2. **`backdrop-filter` 桌面端必须为零，移动端（≤640px）预算 ≤3 层且仅限
+   白名单表面。** 桌面端是硬性验收项，见 §12.4 的自查脚本。移动端的
+   验收方法、白名单、预算细节全部在 §15，不在这里重复。任何残留的
+   `backdrop-filter: var(--glass-N-blur)` 已经因为 `--glass-N-blur`
+   退役成 `none` 而自动满足桌面这条，但新代码不许在**桌面**组件块里
+   手写 `backdrop-filter` 属性——哪怕值是 `none` 也不写，省得以后有人
+   手滑改成真的模糊值。移动端白名单表面里的 `backdrop-filter` 必须
+   引用 `--mglass-blur`，不许写字面量 `blur()` 值。
 
-### 12.2 降级路径（v5 大幅简化）
+### 12.2 降级路径（v5 大幅简化；v5.1 移动端白名单表面另有一套，见 §15.4）
 
 - `@media (prefers-reduced-motion: reduce)`：动画/过渡压到 0.001ms
   （global.css 全局兜底）；登录过场额外 `display:none`（只有动起来才
   成立，静止的半透明层没有意义）。
 - `@supports (backdrop-filter)` 的降级分支、`prefers-reduced-transparency`
-  的"玻璃退实心"分支——**这两条在 v5 里整段删除**，因为没有玻璃可退了。
+  的"玻璃退实心"分支——**这两条在桌面端整段删除**，因为桌面没有玻璃
+  可退了。移动端白名单表面反过来**必须有**这两条降级分支，见 §15.4。
 
 ### 12.3 横向溢出的硬要求不变
 
 **任何宽度下都不许破版**，验证方法沿用 §9 的脚本。
 
-### 12.4 自查
+### 12.4 自查（桌面端）
 
-改完材质相关的东西，跑一遍：
+改完材质相关的东西，跑一遍（**在 ≥641px 视口下跑**——这条断言只对
+桌面端成立，移动端预期非零，用 §15.5 的专用脚本）：
 
 ```js
-// 同屏 backdrop-filter 层数 —— v5 起这个数字必须是 0
+// 同屏 backdrop-filter 层数 —— 桌面端这个数字必须是 0
 [...document.querySelectorAll('*')]
   .filter(el => { const v = getComputedStyle(el);
     return (v.backdropFilter || v.webkitBackdropFilter || 'none') !== 'none' })
@@ -1099,3 +1118,203 @@ document.documentElement.scrollWidth === document.documentElement.clientWidth
 
 结果不为空，且命中的是徽章 / chip / 短标签而不是本来就允许多行的正文，
 就是本节要防的 bug——按 §14.2 的两条规矩修。
+
+---
+
+## 15. 移动 Liquid Glass 层（v5.1）
+
+> **这是 §1 铁律 4"桌面端 `backdrop-filter` 必须为零"的唯一例外**，
+> 范围严格限定在 ≤640px 断点、且只限本节白名单里的几处**功能层**表面。
+> 依据：Apple Human Interface Guidelines · *Materials*（2025-09 修订版）
+> 与 *Adopting Liquid Glass*——iOS 26 起系统级的材质语言，Telegram iOS
+> 新版顶栏"消息滑进玻璃"的观感即取样自此。桌面端 v5 的"没有 blur、
+> 没有背景动画、没有发光"这条气质判据（§0）在 >640px 下**一个字节没变**。
+
+### 15.0 为什么只有移动端
+
+v5 的"实心表面 + 五级阴影"是为**每天开八小时的桌面工具窗**设计的
+（§0 的判据："它像不像一个浏览器标签页？"）。手机是另一个使用姿势——
+单手持握、竖直堆叠的页面栈、拇指去够底部——这个姿势下"顶栏在滚动内容
+之上浮着"是操作系统本身的通行语言（iOS 导航栏、Telegram/微信顶栏、
+系统 Sheet 都是这个手感），刻意做成实心反而显得不像原生 App。
+这不是"移动端也想要炫技"，是不同姿势对材质的不同预期——跟桌面判据
+"它有没有在用光讲故事"不冲突：玻璃在这里不是装饰，是**功能层**
+（告诉你"这块东西悬浮在内容之上，内容会从它身后滑过"）。
+
+### 15.1 白名单 + 预算
+
+**只有以下几处**允许玻璃，别的地方（尤其内容层）一个字节都不许碰：
+
+| 表面 | 材质 | 触发 | 落点 |
+|---|---|---|---|
+| 会话列表大标题栏（滚动收缩后） | regular 玻璃 | `scrollTop > 24`（跟大标题收缩共用同一个阈值/同一次手势） | `mobileShell.css` `.mk-list-header-collapsed`，类切换见 `RoomList.tsx` |
+| 聊天页顶栏（滚动后） | regular 玻璃 | `scrollTop > 4`（Timeline 滚动容器） | `room.css` `.room-header-glass`，类切换见 `Timeline.tsx` + `RoomView.tsx` |
+| composer 悬浮胶囊 | regular 玻璃，**常驻**（不是滚动边缘效果） | 挂载即生效；聚焦时额外浮起 | `composer.css` `.composer-box`（≤640px 块） |
+| 底部动作板（长按菜单） | regular 玻璃 | 打开即生效 | `actionSheet.css` `.as-sheet/.as-group/.as-cancel`，只在 `PortalMenu.tsx` 的 `isMobile` 分支渲染 |
+| 文件夹横滑 chip 选中态 | 小玻璃胶囊 | 选中即生效（同一时刻只有一枚 chip 能是选中态） | `mobileShell.css` `.mk-chip-active` |
+
+**内容层禁令**：列表行（`.sidebar-room-row` 系）、消息气泡
+（`.msg-*`/`.file-msg-*`）、任务卡、文件行——**保持 v5 实心不动**，
+不许因为这次施工被顺手"升级"成玻璃。玻璃只属于*漂浮在内容之上、
+本身不是内容的功能层*；内容本身（你发的话、别人发的话、一份文件）
+永远是不透明的纸。这条禁令不因为白名单存在而松动。
+
+**预算：同屏（视觉上真正同时可见的） `backdrop-filter` 层数 ≤3。**
+逐个场景数一遍：
+
+- 会话列表页：顶栏(1) + 选中 chip(1) + 动作板如果打开(1) = **3**
+- 聊天页：顶栏(1) + composer(1) + 动作板如果打开(1) = **3**
+
+两种场景都卡在预算线上，不留余量——这是刻意的：不要在这两个页面上
+再加第三处**滚动态**玻璃（比如给消息内某个悬浮小组件也开玻璃），
+预算已经用满。
+
+`.as-sheet`（底部动作板）内部注意：它下面摞着 `.as-group` 和
+`.as-cancel` 两张视觉上独立的卡，如果各自开一份 `backdrop-filter`
+预算会被这一个组件吃掉 2 层。做法是 blur 只开在 `.as-sheet` 这个外层
+容器上（采样一次它身后的内容），两张子卡只叠自己的半透明底 + ring，
+不带各自的 `backdrop-filter`——视觉上仍然是"两张玻璃卡"，预算计数上
+只占 1 层。新增动作板类的玻璃表面时复用这个手法，不要每加一张卡就
+多开一份 blur。
+
+### 15.2 滚动边缘效果（Telegram"消息滑进玻璃"的关键）
+
+**内容未滚动时顶栏全透明、无玻璃、无分割线**——跟画布融为一体，
+看起来像内容直接顶到了屏幕最上沿；**内容一滚动，玻璃立刻渐显**
+（`background` / `backdrop-filter` / `box-shadow` 一起过渡，
+`--dur-glass-edge`=200ms，`linear`）。这不是装饰性的渐变——它在告诉
+用户"我现在浮在你的消息上方"，是玻璃这个材质**唯一**在这两处顶栏上
+需要自证的东西。
+
+**实现口味：简单 scrollTop 阈值切 class，不是 IntersectionObserver。**
+两处顶栏都不是内容滚动容器的祖先（`.mk-list-header`
+跟`.mk-list-scroll`是分开滚动区的兄弟节点，`.room-header-mobile`
+跟`.timeline`同理），所以这不是真正的"内容滑到顶栏身后"的 UIKit 式
+覆盖——顶栏仍在正常文档流里占自己的高度，滚动容器不会真的延伸到它
+下面。玻璃在这里解决的是同一个视觉问题的简化版本："滚动过一点点就
+让顶栏显出材质、退出去就变回透明"，跟真正的导航栏覆盖比，代价是玻璃
+背后看不到真的模糊消息内容（背后是画布/空白，不是消息）。这是这次
+施工在"不碰现有页面栈布局结构"这条约束下的刻意取舍，**不是** HIG 里
+"顶栏悬浮、内容在其下方滚动可见"的完整实现——如果之后要做后者，
+需要把顶栏改成 `position: absolute` 覆盖在滚动容器之上、滚动容器顶部
+让出对应 padding，这是一次单独的布局重构，本轮没有做。
+
+两处的具体写法：
+
+- `RoomList.tsx` 的 `handleMobileListScroll` 在 `scrollTop > 24` 时切
+  `.mk-list-header-collapsed`——沿用它已有的大标题收缩阈值，玻璃渐显
+  和大标题收缩是**同一次手势的两个效果**，不新增状态。
+- `Timeline.tsx` 新增 `onScrollEdgeChange` prop，`scrollTop > 4` 时报
+  一次（阈值比列表页低很多，因为聊天页没有大标题需要先收缩，纯粹是
+  给顶栏材质用的），`RoomView.tsx` 接住存进 `chatHeaderGlass` state，
+  切 `.room-header-glass`。只有 `isMobile` 时才把这个 setter 传给
+  `Timeline`，桌面渲染路径不产生这个状态更新的开销。
+
+### 15.3 双主题配方
+
+只在 `tokens.css` §B.4（浅色）/ §C.4（深色）定义，组件只准引用
+`--mglass-*` 语义令牌，不许在组件 CSS 里出现玻璃相关的颜色字面量——
+跟 §1 铁律 6 的"组件不许有颜色字面量"是同一条纪律，`--mglass-*` 只是
+再加一层专属白名单前缀，避免跟已退役的 `--glass-*`（§B.2/§C.2）混淆。
+
+| 令牌 | 浅色 | 深色 | 说明 |
+|---|---|---|---|
+| `--mglass-bg` | `rgba(255,255,255,0.72)` | `rgba(19,17,24,0.62)` | regular 玻璃底色；深色是黑紫半透明，不是浅色反相 |
+| `--mglass-blur` | `blur(20px) saturate(180%)` | 同左 | 两个主题共用同一个滤镜表达式 |
+| `--mglass-ring` | `0 0 0 1px rgba(255,255,255,0.6)` | `0 0 0 1px rgba(255,255,255,0.08)` | 发丝光边；深色是"白光膜边"，把轮廓从深画布里提出来 |
+| `--mglass-highlight-inset` | `inset 0 1px 0 rgba(255,255,255,0.85)` | `inset 0 1px 0 rgba(255,255,255,0.12)` | composer / 动作板的内侧顶部高光 |
+| `--mglass-shadow` | `var(--shadow-raised)` | 同左 | 复用五级阴影表，不新造一套 |
+| `--mglass-ink-primary` / `-secondary` | `= --ink-primary` / `= --ink-secondary` | 同左 | vibrancy 主/次两级文字，玻璃不透明度已经保证 AA，直接借现成的 ink 令牌 |
+| `--mglass-press` | `rgba(31,28,36,0.06)` | `rgba(255,255,255,0.08)` | 玻璃控件按压态：半透明墨色薄冲，不是不透明底色切换 |
+| `--mglass-fallback-bg` | `= --surface-raised` | 同左 | 降级路径的实心退路，见 §15.4 |
+
+配套两个动效令牌（§A，两主题共用）：`--dur-sheet: 260ms` +
+`--ease-sheet: cubic-bezier(0.32, 0.72, 0, 1)`（iOS 弹性曲线，只给
+动作板滑入用）；`--dur-glass-press: 90ms` + `--scale-glass-press: 0.97`
+（玻璃控件按压回弹，比全站通用的 `--press-scale`(0.98) 更明显一档，
+只给 chip / 动作板项这类"貌似漂浮"的控件用）；`--dur-glass-edge: 200ms`
+（顶栏滚动边缘效果的过渡时长）。圆角令牌：`--radius-sheet: 22px`
+（动作板）、`--radius-composer-mobile: 26px`（composer 悬浮胶囊，
+比桌面 `--radius-composer`(14px) 更圆，营造"跟屏幕同心"的胶囊感）。
+
+### 15.4 降级路径（必须，两条都要）
+
+移动端白名单表面**必须**同时接住这两条（跟桌面"整段删除"正相反，
+见 §12.2）：
+
+```css
+/* 1. 用户系统关闭了透明效果 */
+@media (max-width: 640px) and (prefers-reduced-transparency: reduce) {
+  .xxx {
+    background: var(--mglass-fallback-bg);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    /* 阴影退回该表面在 v5 实心语言下本来该用的那一级 */
+  }
+}
+
+/* 2. 浏览器不支持 backdrop-filter */
+@media (max-width: 640px) {
+  @supports not (backdrop-filter: blur(1px)) {
+    .xxx {
+      background: var(--mglass-fallback-bg);
+    }
+  }
+}
+```
+
+两条退回同一个目标状态：`--mglass-fallback-bg`（= `--surface-raised`，
+完全不透明）+ 该表面在实心语言下对应的阴影级别，**不允许出现"背景
+半透明但没有 blur"的破相中间态**——那比"干脆不透明"更难看，是这两条
+分支存在的唯一理由。`actionSheet.css` 因为类名只在 `isMobile` 分支下
+渲染（等效已经是移动端专属），降级分支不用再手动套
+`@media (max-width: 640px)`，直接写 `prefers-reduced-transparency` /
+`@supports` 即可。`prefers-reduced-motion` 不在这条纪律里——那条是
+§7 动效清单管的，转场退淡入，跟玻璃退实心是两件独立的事，见 §12.2。
+
+### 15.5 自查（移动端专用，不是 §12.4 那份）
+
+§12.4 的脚本是**桌面端**专用（断言必须是 0），移动端预期非零，得用
+下面这份——它的关键区别是**只数视口内可见的**，因为 `mstack` 的页面
+栈约定"列表页/聊天页两页都保持挂载"（`mobileShell.css` 文件头注释），
+被 `translateX(100%)` 推离屏幕的那一页仍在 DOM 里、可能仍处于"已滚动
+过"的玻璃态，但它的祖先 `.mstack` 开着 `overflow: hidden`，浏览器会
+裁剪掉它的绘制——不裁剪它，直接数 `document.querySelectorAll('*')`
+只会把"曾经滚动过但现在推到屏幕外"的另一页顶栏也算进来，得出假高的
+数字：
+
+```js
+// 移动端 Liquid Glass 同屏 backdrop-filter 层数 —— 只数当前视口内
+// 有实际像素重叠的元素，预算见 §15.1，必须 ≤3。在 375×812 / 430×932
+// 两档、且分别在列表页/聊天页/动作板打开时各跑一遍。
+[...document.querySelectorAll('*')]
+  .filter((el) => {
+    const v = getComputedStyle(el)
+    if ((v.backdropFilter || v.webkitBackdropFilter || 'none') === 'none') return false
+    const r = el.getBoundingClientRect()
+    return r.width > 0 && r.height > 0 && r.right > 0 && r.bottom > 0 &&
+      r.left < window.innerWidth && r.top < window.innerHeight
+  })
+  .length
+```
+
+另外两条手动验证（脚本测不出来，肉眼过）：
+
+1. **滚动边缘效果**：列表页/聊天页从顶部开始慢慢滚，玻璃必须是渐显
+   （200ms 过渡），不能是瞬间跳变；滚回顶部玻璃要跟着退回透明。
+2. **降级模拟**：DevTools 里模拟 `prefers-reduced-transparency: reduce`
+   （Chrome：渲染面板的 Rendering 标签页有这个选项），五处白名单表面
+   都要退实心，不能有任何一处还留着半透明+无 blur 的中间态。
+
+### 15.6 范围边界（跟这次施工的红线对齐）
+
+- **只在 `@media (max-width: 640px)` 内生效**（`actionSheet.css` 的
+  两个类名只在 `isMobile` 分支渲染，等效同一条纪律），>640px 桌面端
+  零变化——不新增选择器、不覆盖任何桌面规则、`backdrop-filter` 计数
+  在桌面视口下仍然是 0。
+- 这次**没有**把顶栏改造成真正的 UIKit 式覆盖层（§15.2 已说明为什么），
+  下一梯队如果要做，是一次独立的布局重构，不要顺手塞进"加玻璃"的
+  施工里——两件事的风险量级不一样。
+- 不改房间生命周期、不改真实成员数据、不发送任何消息——这次改动
+  完全是表现层（CSS + 两个组件里几个 `useState`/`useCallback`），
+  没有触碰 `store/AppContext.tsx` 或任何网络请求路径。

@@ -300,8 +300,28 @@
     max-width: none;
   }
 
+  /*
+   * v5.1 Liquid Glass composer：白名单里唯一"常驻"的玻璃（DESIGN.md §15.1）——
+   * 不是滚动边缘效果，输入槽本身就该是一枚离底边有呼吸、跟屏幕同心的悬浮
+   * 玻璃胶囊，桌面的下陷灰底输入槽（--surface-field + inset shadow，
+   * composer.css 文件头注释里 v5.1 那次换血）在移动端整段不用。
+   */
   .composer-box {
     padding: var(--space-3) var(--space-2) var(--space-2);
+    background: var(--mglass-bg);
+    backdrop-filter: var(--mglass-blur);
+    -webkit-backdrop-filter: var(--mglass-blur);
+    border-radius: var(--radius-composer-mobile);
+    box-shadow: var(--mglass-ring), var(--mglass-highlight-inset), var(--mglass-shadow);
+    transition: box-shadow var(--transition-normal), transform var(--transition-normal);
+  }
+
+  /* 聚焦时轻微浮起：translateY(-2px) + 阴影加深，桌面聚焦态
+     （.composer-box-focused 的 --glass-focus-ring 描边）在移动端换成
+     这套更贴合"悬浮玻璃胶囊"手感的浮起反馈，不叠加桌面那圈描边。 */
+  .composer-box-focused {
+    transform: translateY(-2px);
+    box-shadow: var(--mglass-ring), var(--mglass-highlight-inset), var(--shadow-overlay);
   }
 
   /* 触控目标：视觉圆形不变，盒子本身直接放大到 44px——静止态透明、
@@ -314,5 +334,42 @@
   .composer-send-btn {
     width: 44px;
     height: 44px;
+  }
+
+  .composer-textarea {
+    color: var(--mglass-ink-primary);
+  }
+
+  .composer-textarea::placeholder {
+    color: var(--mglass-ink-secondary);
+  }
+}
+
+/* v5.1 Liquid Glass 降级路径：composer 悬浮胶囊。它是白名单里唯一常驻的
+   玻璃，没有"未滚动=透明"这一步，退实心时直接落回桌面同款下陷灰底槽，
+   聚焦浮起效果仍保留（那是位移+阴影，不依赖 blur）。 */
+@media (max-width: 640px) and (prefers-reduced-transparency: reduce) {
+  .composer-box {
+    background: var(--surface-field);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    box-shadow: var(--shadow-inset-field), var(--shadow-hairline);
+  }
+
+  .composer-box-focused {
+    box-shadow: var(--shadow-inset-field), var(--glass-focus-ring), 0 0 0 1px var(--rule-strong);
+  }
+}
+
+@media (max-width: 640px) {
+  @supports not (backdrop-filter: blur(1px)) {
+    .composer-box {
+      background: var(--surface-field);
+      box-shadow: var(--shadow-inset-field), var(--shadow-hairline);
+    }
+
+    .composer-box-focused {
+      box-shadow: var(--shadow-inset-field), var(--glass-focus-ring), 0 0 0 1px var(--rule-strong);
+    }
   }
 }

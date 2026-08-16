@@ -36,6 +36,13 @@
  * v5 的一条铁律：**不许有第二种"浮起来"的效果**。全站只有
  * --shadow-hairline → --shadow-btn → --shadow-card → --shadow-raised →
  * --shadow-overlay 这五级，没有玻璃、没有发光、没有 backdrop-filter。
+ *
+ * v5.1 新增一条**范围限定的例外**（§B.4 / §C.4）：移动端（≤640px）少数
+ * 功能层表面（顶栏滚动态、composer 悬浮胶囊、底部动作板、chip 选中态）
+ * 引入 Liquid Glass 材质，对标 iOS 26 / Telegram iOS 新版。这条例外**不
+ * 推翻上面这条铁律**——桌面端与移动端内容层（列表行/消息气泡/卡片）
+ * 一个字节没变，`backdrop-filter` 同屏预算 ≤3 层，降级路径必须齐全。
+ * 完整规格见 DESIGN.md §15。
  * ============================================================================
  */
 
@@ -101,6 +108,11 @@
      改动最大的一处细节。 */
   --radius-fill-btn: var(--radius-field);
 
+  /* v5.1 新增：移动 Liquid Glass 层专用圆角（仅 ≤640px 引用，见 DESIGN.md
+     §15）——两个主题共用同一张表，跟 A.3 其余条目同一条纪律。 */
+  --radius-sheet: 22px; /* 底部动作板顶部圆角 */
+  --radius-composer-mobile: 26px; /* 移动 composer 悬浮玻璃胶囊，比桌面 --radius-composer(14px) 更圆，营造"与屏幕同心"的胶囊感 */
+
   /* ------------------------------------------------------------------
    * A.4 动效节奏 —— 两个主题共用同一套时长（v4 的"90ms snap / 110ms crisp"
    * 双档制在 v5 里废除：两个主题除了颜色不再有任何结构性差异，见 DESIGN.md §0.5）
@@ -126,6 +138,16 @@
   --dur-enter: 220ms;
   --dist-enter: 4px;
   --ease-enter: cubic-bezier(0.23, 1, 0.32, 1);
+
+  /* v5.1 新增：移动 Liquid Glass 层专用节奏（仅 ≤640px 引用，见 DESIGN.md
+     §15）—— 页面转场沿用现有 --dur-normal(280ms 由 mobileShell.css 自己写字面量，
+     跟桌面转场token脱钩的历史遗留不动）；这里只新增动作板滑入与玻璃控件按压
+     两个 iOS 味的节奏，不进 §A 其余通用表，避免被桌面组件误引用。 */
+  --dur-sheet: 260ms; /* 底部动作板滑入 */
+  --ease-sheet: cubic-bezier(0.32, 0.72, 0, 1); /* iOS 弹性曲线，只给动作板滑入用 */
+  --dur-glass-press: 90ms; /* 玻璃控件按压回弹 */
+  --scale-glass-press: 0.97; /* 玻璃控件按压缩放，比 --press-scale(0.98) 更明显一档 */
+  --dur-glass-edge: 200ms; /* 顶栏滚动边缘效果：玻璃渐显/渐隐过渡时长 */
 
   /* ------------------------------------------------------------------
    * A.5 间距刻度（不变）
@@ -384,6 +406,28 @@
   --heat-mid: #a78bfa; /* 热力图中点，v5 用 accent 的浅档 */
 
   --art-variant: 'light'; /* 头像素材目录后缀机制不变 */
+
+  /* ------------------------------------------------------------------
+   * B.4 [v5.1 新增] 移动 Liquid Glass 层 —— 仅 ≤640px 白名单表面引用
+   * ------------------------------------------------------------------
+   * §B.2 退役的 --glass-* 系是"全站玻璃退场"的历史记录，这里**不复用
+   * 那批名字**，另起 --mglass-* 前缀，避免跟"全站 backdrop-filter 必须
+   * 为零"的桌面铁律（DESIGN.md §1.4）混在一起、被人误改回全站生效。
+   * --mglass-* 只允许出现在 mobileShell.css / room.css / composer.css /
+   * actionSheet.css 的 `@media (max-width: 640px)` 块内（actionSheet.css
+   * 的类名本身只在 isMobile 分支下渲染，等效于同一条纪律），依据与配方见
+   * DESIGN.md §15（Apple HIG · Materials，2025-09 修订版 · Adopting
+   * Liquid Glass）。
+   * ------------------------------------------------------------------ */
+  --mglass-bg: rgba(255, 255, 255, 0.72); /* regular 玻璃：surface-raised(#fff) 基调 + 0.72 透明度 */
+  --mglass-blur: blur(20px) saturate(180%);
+  --mglass-ring: 0 0 0 1px rgba(255, 255, 255, 0.6); /* 发丝光边——浅色下是近白的高光描边，取代普通 hairline */
+  --mglass-highlight-inset: inset 0 1px 0 rgba(255, 255, 255, 0.85); /* composer / 动作板的内侧顶部高光 */
+  --mglass-shadow: var(--shadow-raised); /* 玻璃层的浮起投影，复用五级阴影表，不新造一套 */
+  --mglass-ink-primary: var(--ink-primary); /* vibrancy 主字：玻璃底不透明度已经保证 AA，直接借 ink-primary 值 */
+  --mglass-ink-secondary: var(--ink-secondary); /* vibrancy 次字 */
+  --mglass-press: rgba(31, 28, 36, 0.06); /* 玻璃控件按压态：半透明墨色薄冲，不是不透明底色切换 */
+  --mglass-fallback-bg: var(--surface-raised); /* 降级路径：reduced-transparency / 不支持 backdrop-filter 时退实心 */
 }
 
 /* ==========================================================================
@@ -539,6 +583,23 @@
   --heat-mid: #7c3aed;
 
   --art-variant: 'dark';
+
+  /* ------------------------------------------------------------------
+   * C.4 [v5.1 新增] 移动 Liquid Glass 层，深色配方 —— 同名令牌见 §B.4 注释
+   * ------------------------------------------------------------------
+   * 黑紫半透明 + 白光膜边，不是浅色配方简单反相：深色玻璃需要一圈微弱的
+   * 白边（ring）自己把轮廓从深色画布里"提"出来，浅色玻璃不需要这一步
+   * （浅色画布本身够亮，白色玻璃底自然浮现）。
+   * ------------------------------------------------------------------ */
+  --mglass-bg: rgba(19, 17, 24, 0.62); /* 黑紫半透明，比 surface-raised(#1e1b24) 更暗更透 */
+  --mglass-blur: blur(20px) saturate(180%);
+  --mglass-ring: 0 0 0 1px rgba(255, 255, 255, 0.08); /* 白光膜边 */
+  --mglass-highlight-inset: inset 0 1px 0 rgba(255, 255, 255, 0.12); /* 内侧高光，比浅色配方弱一档 */
+  --mglass-shadow: var(--shadow-raised);
+  --mglass-ink-primary: var(--ink-primary);
+  --mglass-ink-secondary: var(--ink-secondary);
+  --mglass-press: rgba(255, 255, 255, 0.08);
+  --mglass-fallback-bg: var(--surface-raised);
 }
 
 /* ==========================================================================

@@ -434,6 +434,13 @@ interface TimelineProps {
   roomId?: string | null
   /** 多选转发（微信式）。不传 = 这条时间线不参与选择。 */
   selection?: TimelineSelection
+  /**
+   * v5.1 移动 Liquid Glass 滚动边缘效果（DESIGN.md §15.2）：滚动容器
+   * scrollTop 越过一点点阈值就报一次，RoomView.tsx 拿它切
+   * `.room-header-glass`。只有手机断点会传这个 prop——桌面页眉没有
+   * 这套材质，不接就不产生任何额外开销。
+   */
+  onScrollEdgeChange?: (scrolled: boolean) => void
 }
 
 /**
@@ -670,6 +677,7 @@ export default function Timeline({
   identityFor,
   roomId = null,
   selection,
+  onScrollEdgeChange,
 }: TimelineProps): React.ReactElement {
   const scrollRef = useRef<HTMLDivElement>(null)
   const bottomSentinelRef = useRef<HTMLDivElement>(null)
@@ -764,6 +772,31 @@ export default function Timeline({
   )
 
   /* ------------------------------------------------------------------
+   * v5.1 移动 Liquid Glass 滚动边缘效果（DESIGN.md §15.2）：顶栏未滚动时
+   * 透明，滚动一点点就现玻璃——跟 RoomList.tsx 收缩大标题用的是同一种
+   * 简单 scrollTop 阈值写法（不是 IntersectionObserver），全站两处滚动
+   * 边缘效果保持同一个实现口味。阈值给 4px 而不是 0，躲开触控惯性回弹
+   * 在 scrollTop=0 附近的抖动。
+   * ------------------------------------------------------------------ */
+  const edgeScrolledRef = useRef(false)
+  const reportScrollEdge = useCallback(() => {
+    const el = scrollRef.current
+    if (!el || !onScrollEdgeChange) return
+    const scrolled = el.scrollTop > 4
+    if (scrolled !== edgeScrolledRef.current) {
+      edgeScrolledRef.current = scrolled
+      onScrollEdgeChange(scrolled)
+    }
+  }, [onScrollEdgeChange])
+
+  useEffect(() => {
+    // 换房间时旧房间的滚动态不该带过来——新房间先当"未滚动"，
+    // 下面滚到底的 effect 紧接着会用真实 scrollTop 校正一次。
+    edgeScrolledRef.current = false
+    onScrollEdgeChange?.(false)
+  }, [roomId, onScrollEdgeChange])
+
+  /* ------------------------------------------------------------------
    * 滚动：进群且有未读 → 定位到「以下是新消息」；其余照旧滚到底。
    * ------------------------------------------------------------------ */
   useEffect(() => {
@@ -781,7 +814,8 @@ export default function Timeline({
       }
     }
     el.scrollTop = el.scrollHeight
-  }, [rows.length, typing?.names.length, pendings.length, unreadAnchorId, roomId])
+    reportScrollEdge()
+  }, [rows.length, typing?.names.length, pendings.length, unreadAnchorId, roomId, reportScrollEdge])
 
   /* ------------------------------------------------------------------
    * 已读上报：active 房间 + 页面可见 + 最新消息进入视口 → 节流 mark_read。
@@ -886,7 +920,7 @@ export default function Timeline({
   }, [newestId, maybeReportRead])
 
   return (
-    <div className="timeline" ref={scrollRef}>
+    <div className="timeline" ref={scrollRef} onScroll={reportScrollEdge}>
       <div className="timeline-column">
         {rows.length === 0 && (
           <div className="timeline-empty">
