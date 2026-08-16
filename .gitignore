@@ -20,3 +20,4 @@ coverage/
 # 部署控制台：进程 pid / 日志
 /deploy/run/
 backups/
+dist-app/
