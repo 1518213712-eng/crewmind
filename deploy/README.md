@@ -83,6 +83,8 @@ HTML/CSS/JS 的文件，不引任何外部资源）。整个 `deploy/` 目录可
   每 30 秒自动刷新。
 - **用量** — 近 30 天全服务器 token / 费用汇总 + 按 provider 简表。按人/
   按群的完整图表在产品内管理后台。
+- **更新与发布** — 从"我想改点东西"到"用户端收到更新提示"的完整流水线，
+  见下方专门一节。
 
 **Owner key 流程**：控制台启动时从仓库根目录 `.env` 读
 `CREWMIND_OWNER_KEY`；没有就生成随机 32 字节 hex 写入 `.env`（页面会提示
@@ -91,6 +93,148 @@ HTML/CSS/JS 的文件，不引任何外部资源）。整个 `deploy/` 目录可
 `http://127.0.0.1:<PORT>`（服务端端口，`.env` 里的 `PORT`），并在代理侧附加
 `X-Owner-Key` 头。服务端还没实现某个 owner 端点（404）或干脆没在运行时，
 对应页签显示「服务端未就绪」而不是报错，点「重试」即可重新探测。
+
+## 更新与发布
+
+这一页是给**不打算自己写代码**的服务器拥有者用的：写一句需求 → 本机的 AI
+agent 去改 → 自己先试构建出来的测试版本 → 满意了亲手点发布。
+
+### 铁律：发布 = 唯一的推送开关
+
+派活、构建测试版本、开测试实例，**没有任何一步会让用户端知道有新东西**。
+用户端判断"要不要提示更新"只看服务端的 version-policy 里的
+`latestVersions`，而**只有第三区的「确认发布」会去改它**。所以：
+
+- 想改多少次、构建多少次测试版本都无所谓，用户毫无感知；
+- 一旦点了「确认发布」，所有客户端下次拉取就会看到更新提示 —— 面板里把这
+  句话写在最上面，并且要勾一个"我确认要推送给所有用户端"才能点。
+
+同样刻意的是 **`minVersions`（硬门禁）永远不由这条流水线改动**。硬门禁的
+语义是"低于这个版本直接锁死，不许用"，`PUT /api/owner/version-policy` 是
+patch 语义，发布时 body 里根本不带 `minVersions`，服务端就原样保留。要动
+硬门禁请去「版本发布」页签手动改 —— 那应该是一次有意识的决定，不是发版
+的副作用。
+
+### ① 交给 AI 改
+
+- **探测本机 agent CLI**：`claude` / `codex` / `grok`，用 `command -v` 探。
+  探测用的 PATH 是**加宽过的**（`~/.local/bin`、`~/.grok/bin`、
+  `/opt/homebrew/bin` 等）：控制台通常是双击 `.command` 启动的，GUI 进程继
+  承的 PATH 很窄，不加宽会在明明装了 claude 的机器上报"什么都没装"。都没装
+  不报错，给安装指引。选过的 CLI 记在 `deploy/releases/prefs.json`。
+- **开场白** = `docs/AGENT_BRIEF.md` 全文 + 分隔线 + 你填的需求 + 一句固定
+  收尾（要求 agent 按 brief 的纪律施工，并且**不要自己 bump 版本或发布**）。
+  这是整条流水线存在的深层理由：将来换一个完全没有本项目记忆的 agent，靠这
+  份 brief 也能几分钟上手，不用烧一大把 token 重新理解仓库。
+- **转义**：开场白**不进命令行**，而是写到
+  `deploy/run/agent-brief-<ts>.txt`（原子写：临时文件 + rename），命令是
+  `cd '<repo>' && '<cli>' "$(cat '<file>')"`。brief 里有反引号、单双引号、
+  中文和几十行换行，任何一层转义出错都会把提示词**静默截断**——agent 会拿
+  着半页 brief 开干。走文件后只有我们自己生成的纯 ASCII 路径需要转义。
+- **唤起 agent 开工**：mac 用 `osascript` 让 Terminal 开一个新窗口跑那条命
+  令；Linux 依次尝试 `x-terminal-emulator` / `gnome-terminal` / `konsole` /
+  `xfce4-terminal` / `xterm`，都没有就退化成「自己复制开场白去跑」。
+  勾上「只生成命令，不开终端（预演）」则只落盘 + 回显命令，不真开终端 ——
+  自动化验证走的就是这条路（真开一个终端 = 真的唤起 agent 烧额度）。
+  `CREWMIND_CONSOLE_DRY_RUN=1` 可以全局强制预演。
+- **复制开场白**：同一段文本进剪贴板，给不想被自动开终端的人用。
+
+### ② 构建测试版本
+
+`npm run typecheck` → `npm run build` →（勾选则）`npm run build:desktop`，
+SSE 全程滚日志。**成功才登记候选版本**；失败什么都不登记，日志留在页面上，
+可以原样丢回给 agent 让它修。
+
+候选版本记在 `deploy/releases/candidates.json`（原子写）：
+
+```jsonc
+{ "id": "cand-20260821-101530",
+  "createdAt": 1756..., "gitCommit": "e1ae032", "gitSubject": "feat: …",
+  "dirty": true,            // 构建时工作树是否有未提交改动
+  "builtDesktop": false, "baseVersion": "0.0.1",
+  "published": false /*, publishedAt, publishedVersion, notes, announced */ }
+```
+
+`dirty` 值得单独看一眼：工作树脏意味着这个候选**不能**靠它的 commit 复现，
+四区的回滚指引对它是不完整的。
+
+**打开测试版**：在**独立端口**（默认 4180，占用则顺延，且永远跳过生产用的
+API/Web 端口）另起一个 `vite preview`，pid 是
+`deploy/run/preview-web.pid`、日志是 `preview-web.log` —— 与生产实例
+（`web.pid` / `web.log`）完全分开，两个可以同时活着，停测试版绝不会把生产
+停掉。`apps/web/vite.config.ts` 的 `preview.proxy` 本来就把 `/api`、`/ws`
+指向生产 API 端口，所以测试版跑的是**真实数据**。
+
+一个诚实的限制：`apps/web/dist` 只有一份，后一次构建会盖掉前一次，所以
+只有**最新**的候选能被"打开"，更早的行上按钮是禁用的（提示走回滚指引
+checkout 回去重建）。
+
+页面顶部会标注**当前运行模式**：如果 8787 / 5173 上跑的是 dev 模式
+（`tsx watch` / `vite dev`，靠 pid 文件对不上 + `lsof`/`ps` 判定），提示
+"发布流程作用于生产实例"，并且发布时**不会去重启这些 dev 进程**（它们自
+己会热更新）。
+
+### ③ 发布
+
+点候选行上的「发布这个版本」弹确认面板，依次确认：
+
+1. **版本号** — 读根 `package.json` 当前版本，`patch` / `minor` / `major`
+   三个按钮预填下一个号，也可以手填。
+2. **更新说明** — 会成为 version-policy 的 `notes`（用户在更新提示里看到
+   的就是这段）与公告正文的素材。
+3. **是否同时发站内公告**（默认勾选）；另有一个默认不勾的「顺带重启生产服
+   务端」——这次改动碰了 `apps/server` 才需要（生产服务端是 `tsx` 单次运行，
+   不重启就还在跑旧代码）。
+
+面板里实时显示**将要发出的每一个请求**（走 `POST
+/api/release/publish/plan`，只算不发）。「确认发布」在勾上那句红色确认前一
+直是禁用的。
+
+点确认后按顺序执行（SSE 全程日志）：
+
+1. 改根 `package.json` 的 `version` —— **只改这一个字段**：对
+   `"version": "<旧值>"` 做定点字符串替换而不是 `JSON.parse` → `stringify`，
+   后者会把整个文件重新格式化，产生一份没人要的 diff；改完先 `JSON.parse`
+   验一遍才落盘（原子写）。
+2. `npm run build` —— 版本号由 vite 在构建时注入（见
+   `apps/web/vite.config.ts`），不重建就是"说了新版本，发的还是旧字节"。
+3. 重启**生产** web 实例（`managed` 才重启；`dev` 只提示不动；没在跑就跳过）。
+4. `PUT /api/owner/version-policy`：`latestVersions.web/ios/macos` = 新版本，
+   `notes` = 更新说明，**不带 `minVersions`**。
+5. 勾了公告就 `POST /api/owner/announcements`（正文 = 更新说明首行 + 版本
+   号，level=info）。
+6. 把该候选标记 `published`，记下发布时间与版本号。
+
+通知放在最后一步是有意的：**用户端被告知有新版本时，新版本已经真的在服务
+器上跑着了**。中途任何一步失败都会停下并说清"现在处于什么状态"——比如构
+建挂了，`package.json` 已经是新版本号但一条通知都没发出去。
+
+发布是两步武装的：页面先 `POST /api/release/publish/arm` 拿一个一次性
+token（5 分钟过期、存在内存里、控制台一重启就作废），再用它开 SSE 流。
+这样一个裸 GET URL 不可能触发发布。
+
+### ④ 历史与回滚
+
+列出已发布版本（版本号 / 时间 / commit / 说明摘要）。
+
+- **回滚指引** — 只显示三条命令（`git checkout <hash>` → `npm run build` →
+  重启），**不代跑**。自动 `git reset` 会把别人还没提交的改动一起删掉。
+  指引里同时提醒：**只回代码，不回数据库** —— 那期间如果发生过 schema 迁
+  移，旧代码可能读不了新库，那种情况要走「备份」页签恢复对应时间点的备份。
+- **把更新提示改回上一版** — 这才是能立刻止血的动作：`latestVersions` 改回
+  上一个已发布版本，客户端不再被催升级（代码还是新的，只是不催了）。同样
+  不动 `minVersions`。
+
+### 这一页新增的文件
+
+| 路径 | 是什么 | 进 git 吗 |
+|---|---|---|
+| `deploy/lib/agents.mjs` | 探测 agent CLI、拼开场白、开终端（执行器可注入，便于预演） | 是 |
+| `deploy/lib/release.mjs` | 候选版本登记簿、构建、测试实例、发布、回滚 | 是 |
+| `deploy/releases/candidates.json` | 候选与发布记录 | 否（`.gitignore`） |
+| `deploy/releases/prefs.json` | 上次选的 CLI、测试实例端口等 | 否 |
+| `deploy/run/agent-brief-<ts>.txt` | 交给 agent 的开场白 | 否 |
+| `deploy/run/preview-web.pid/.log` | 测试实例的进程与日志 | 否 |
 
 ## 打包迁移 / 一键搬家
 

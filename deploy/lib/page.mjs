@@ -245,6 +245,34 @@ export function renderPage() {
     border-radius: 8px; padding: 10px 12px; margin: 10px 0;
   }
   .secret-box code { flex: 1; word-break: break-all; font-size: 13px; }
+
+  /* ---- 更新与发布 ---- */
+  .checkline { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--muted); cursor: pointer; }
+  .checkline input { margin: 0; }
+  .card h3 { font-size: 13.5px; margin: 20px 0 8px; }
+  .agent-pick { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+  .agent-pick label {
+    display: inline-flex; align-items: center; gap: 7px; font-size: 13px;
+    border: 1px solid var(--border); background: var(--panel-2);
+    border-radius: 9px; padding: 7px 12px; cursor: pointer;
+  }
+  .agent-pick label.off { opacity: 0.5; cursor: not-allowed; }
+  .agent-pick label.on { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+  .agent-pick .where { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 11px; color: var(--muted); }
+  /* 发布确认面板比其它弹窗要装得下更多东西（版本号、说明、将发出的请求）。 */
+  .modal.wide { max-width: 560px; }
+  .modal .field label { color: var(--text); }
+  .verpick { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+  .verpick button.on { background: var(--accent); border-color: var(--accent); color: var(--accent-contrast); font-weight: 600; }
+  .danger-note {
+    background: var(--fail-bg); color: var(--fail); border-radius: 10px;
+    padding: 10px 14px; font-size: 12.5px; margin: 12px 0;
+  }
+  .plan-box {
+    background: var(--code-bg); border-radius: 8px; padding: 10px 12px; margin-top: 10px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 11.5px; white-space: pre-wrap; word-break: break-word; max-height: 190px; overflow: auto;
+  }
 </style>
 </head>
 <body>
@@ -260,6 +288,7 @@ export function renderPage() {
     <button class="nav-item" data-tab="backups">备份</button>
     <button class="nav-item" data-tab="health">健康</button>
     <button class="nav-item" data-tab="usage">用量</button>
+    <button class="nav-item" data-tab="release">更新与发布</button>
   </nav>
   <main class="main"><div class="wrap">
 
@@ -506,6 +535,80 @@ export function renderPage() {
     </section>
   </div>
 
+  <!-- ======================= 页签 9：更新与发布 ======================= -->
+  <div class="tab hidden" id="tab-release">
+    <header class="top">
+      <h1>更新与发布</h1>
+      <p>填一句需求 → 交给本机的 AI agent 去改 → 构建测试版本自己先试 → 满意了，由你亲手点发布。</p>
+      <p style="margin-top:4px"><b>没点发布之前，任何用户端都收不到更新提示。</b>这是刻意的：发布是唯一的推送开关。</p>
+    </header>
+
+    <div class="notice hidden" id="releaseModeNotice"></div>
+
+    <section class="card">
+      <h2>① 交给 AI 改</h2>
+      <p class="desc">
+        开场白 = <code class="inline">docs/AGENT_BRIEF.md</code> 全文 + 你写的需求 + 一句固定收尾。
+        哪怕换一个完全没有本项目记忆的 agent，靠这份 brief 也能几分钟上手 —— 所以别让它烂掉，
+        agent 发现了新坑应该补回那份文件。
+      </p>
+      <div id="agentClis"></div>
+      <div class="field">
+        <label for="agentRequirement">这次要改什么（写清楚"要什么效果"，不用写"怎么实现"）</label>
+        <textarea id="agentRequirement" placeholder="例如：群聊里的文件卡片，加一个「在 Finder 里显示」的按钮。" style="min-height:96px"></textarea>
+      </div>
+      <div class="row">
+        <button class="primary" id="btnAgentDispatch">唤起 agent 开工</button>
+        <button id="btnAgentCopy">复制开场白</button>
+        <label class="checkline"><input type="checkbox" id="agentDryRun" />只生成命令，不开终端（预演）</label>
+      </div>
+      <div class="notice" style="margin:14px 0 0">
+        agent 干完活只负责提交代码。<b>版本与发布永远由你在这一页点</b> ——
+        开场白里已经写死了「不要自己 bump 版本或发布」。
+      </div>
+      <pre class="log hidden" id="agentDispatchOut" style="margin-top:12px"></pre>
+    </section>
+
+    <section class="card">
+      <h2>② 构建测试版本</h2>
+      <p class="desc">
+        typecheck → build（可选再打一个 macOS .app）。构建成功会登记一条候选版本。
+        这一步完全在本机，<b>不改版本号、不通知任何客户端</b>。
+      </p>
+      <div class="steps" id="buildSteps">
+        <span class="step-pill" data-step="typecheck">typecheck</span>
+        <span class="step-pill" data-step="build">build</span>
+        <span class="step-pill" data-step="desktop">build:desktop</span>
+      </div>
+      <div class="row">
+        <button class="primary" id="btnBuildCandidate">构建测试版本</button>
+        <label class="checkline"><input type="checkbox" id="buildDesktop" />同时构建 macOS 用户端 .app</label>
+      </div>
+      <pre class="log hidden" id="buildLog" style="margin-top:12px"></pre>
+      <h3>候选版本（最近 5 条）</h3>
+      <div id="candidatesBody"></div>
+    </section>
+
+    <section class="card">
+      <h2>③ 发布</h2>
+      <p class="desc">
+        在上面的候选版本里点「发布这个版本」。发布会改版本号、重建、重启生产实例，
+        最后才更新版本策略并（可选）发一条站内公告 —— 用户端就是在最后这一步才知道有新版本。
+      </p>
+      <div id="publishState"></div>
+      <pre class="log hidden" id="publishLog" style="margin-top:12px"></pre>
+    </section>
+
+    <section class="card">
+      <h2>④ 历史与回滚</h2>
+      <p class="desc">
+        已经发布出去的版本。回滚不自动跑 <code class="inline">git reset</code>（会连别人没提交的改动一起删）——
+        这里给命令，你自己跑。真正能立刻止血的是「把更新提示改回上一版」。
+      </p>
+      <div id="publishedBody"></div>
+    </section>
+  </div>
+
   </div></main>
 </div>
 <div class="toast" id="toast"></div>
@@ -556,6 +659,7 @@ const TAB_LOADERS = {
   backups: () => loadBackups(),
   health: () => loadHealth(),
   usage: () => loadUsage(),
+  release: () => loadRelease(),
 };
 
 function activateTab(name) {
@@ -592,6 +696,7 @@ function closeModal() {
 function showModal(cfg) {
   const box = document.getElementById('modalBox');
   box.innerHTML = '';
+  box.className = 'modal' + (cfg.wide ? ' wide' : '');
   box.appendChild(el('h3', { text: cfg.title }));
   const body = el('div', { class: 'modal-body' });
   const nodes = Array.isArray(cfg.body) ? cfg.body : [cfg.body];
@@ -1466,6 +1571,573 @@ function loadUsage() {
 }
 
 document.getElementById('btnUsageReload').addEventListener('click', () => loadUsage());
+
+// ---------- tab: 更新与发布 ----------
+//
+// 这一页的全部意义在一句话上：**发布是唯一的推送开关**。
+// 一区（交给 AI 改）和二区（构建测试版本）都只在本机发生，用户端毫不知情；
+// 只有三区的「确认发布」会去改 version-policy 的 latestVersions —— 那一刻起
+// 客户端才会看到更新提示。所以三区的按钮全部是武装式的，一区二区的不是。
+
+let releaseState = null;
+let agentClis = [];
+
+function loadRelease() {
+  return Promise.all([loadReleaseState(), loadAgentClis()]);
+}
+
+// --- 一区：agent CLI 探测与派活 ---------------------------------------------
+
+function renderAgentClis(data) {
+  agentClis = data.agents || [];
+  const wrap = document.getElementById('agentClis');
+  wrap.innerHTML = '';
+  const available = agentClis.filter((a) => a.available);
+
+  if (available.length === 0) {
+    const box = el('div', { class: 'notready' });
+    box.appendChild(el('b', { text: '本机没有检测到 agent CLI' }));
+    box.appendChild(el('div', { text: '装一个就能用这一页派活。装完点「重新检测」。' }));
+    for (const a of agentClis) {
+      box.appendChild(el('div', { class: 'check-fix', text: a.label + '：' + a.install, style: 'text-align:left; margin-top:8px' }));
+    }
+    const btn = el('button', { class: 'small', text: '重新检测', style: 'margin-top:12px' });
+    btn.addEventListener('click', () => loadAgentClis());
+    box.appendChild(btn);
+    wrap.appendChild(box);
+    document.getElementById('btnAgentDispatch').disabled = true;
+    return;
+  }
+
+  document.getElementById('btnAgentDispatch').disabled = false;
+  const pick = el('div', { class: 'agent-pick' });
+  // 上次选过的优先；否则第一个可用的。
+  const preferred = available.some((a) => a.id === data.lastChoice) ? data.lastChoice : available[0].id;
+  for (const a of agentClis) {
+    const label = el('label', { class: a.available ? (a.id === preferred ? 'on' : '') : 'off' });
+    const radio = el('input', { type: 'radio', name: 'agentCli', value: a.id });
+    if (!a.available) radio.disabled = true;
+    if (a.id === preferred) radio.checked = true;
+    radio.addEventListener('change', () => {
+      for (const l of pick.querySelectorAll('label')) l.classList.remove('on');
+      if (radio.checked) label.classList.add('on');
+      api('/api/release/prefs', {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ agentCli: a.id }),
+      }).catch(() => {});
+    });
+    label.appendChild(radio);
+    label.appendChild(document.createTextNode(a.label));
+    if (a.available && a.path) label.appendChild(el('span', { class: 'where', text: a.path }));
+    if (!a.available) label.appendChild(el('span', { class: 'where', text: '未安装' }));
+    pick.appendChild(label);
+  }
+  wrap.appendChild(pick);
+  const reload = el('button', { class: 'small', text: '重新检测' });
+  reload.addEventListener('click', () => loadAgentClis());
+  wrap.appendChild(reload);
+}
+
+function loadAgentClis() {
+  return api('/api/release/agents').then(renderAgentClis).catch((e) => {
+    const wrap = document.getElementById('agentClis');
+    wrap.innerHTML = '';
+    wrap.appendChild(errorNode(e.message, () => loadAgentClis()));
+  });
+}
+
+function selectedAgentCli() {
+  const node = document.querySelector('input[name="agentCli"]:checked');
+  return node ? node.value : null;
+}
+
+document.getElementById('btnAgentDispatch').addEventListener('click', async () => {
+  const btn = document.getElementById('btnAgentDispatch');
+  const requirement = document.getElementById('agentRequirement').value.trim();
+  if (!requirement) { toast('先写一句需求'); return; }
+  const cli = selectedAgentCli();
+  if (!cli) { toast('先选一个 agent CLI'); return; }
+  const dryRun = document.getElementById('agentDryRun').checked;
+  const out = document.getElementById('agentDispatchOut');
+  btn.disabled = true;
+  try {
+    const r = await api('/api/release/agent-dispatch', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ cli, requirement, dryRun }),
+    });
+    out.classList.remove('hidden');
+    const lines = [];
+    if (!r.ok) {
+      lines.push('派活失败：' + (r.error || '未知错误'));
+    } else {
+      lines.push('开场白已写入：' + r.briefFile + '（' + r.promptBytes + ' 字节）');
+      lines.push('终端里执行的命令：');
+      lines.push('  ' + r.shellCommand);
+      if (r.dryRun) lines.push('【预演】没有真的打开终端。要真开，取消勾选「只生成命令」再点一次。');
+      else if (r.degraded) lines.push(r.hint);
+      else if (r.launched) lines.push('已打开终端窗口 —— 去那边看 agent 干活。');
+      else lines.push(r.hint || '没能打开终端 —— 用「复制开场白」自己跑。');
+      if (r.command) lines.push('（实际调用：' + r.command + '）');
+    }
+    out.textContent = lines.join('\\n');
+    out.scrollTop = 0;
+    toast(r.ok ? (dryRun ? '已生成命令（预演）' : '已派活') : '派活失败');
+  } catch (e) {
+    toast('派活失败：' + e.message);
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+document.getElementById('btnAgentCopy').addEventListener('click', async () => {
+  const requirement = document.getElementById('agentRequirement').value.trim();
+  if (!requirement) { toast('先写一句需求'); return; }
+  try {
+    const r = await api('/api/release/agent-prompt', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ requirement }),
+    });
+    if (!r.ok) { toast(r.error || '拼开场白失败'); return; }
+    copyText(r.prompt);
+  } catch (e) {
+    toast('复制失败：' + e.message);
+  }
+});
+
+// --- 顶部：当前运行模式 -------------------------------------------------------
+
+function renderRunMode(state) {
+  const notice = document.getElementById('releaseModeNotice');
+  const m = state.runMode || {};
+  if (m.devMode) {
+    notice.classList.remove('hidden');
+    notice.innerHTML = '';
+    notice.appendChild(el('b', { text: '当前是开发模式。' }));
+    notice.appendChild(document.createTextNode(
+      ' 端口 ' + [m.api && m.api.kind === 'dev' ? state.ports.apiPort : null, m.web && m.web.kind === 'dev' ? state.ports.webPort : null]
+        .filter(Boolean).join(' / ') +
+      ' 上跑的是 tsx watch / vite dev。发布流程作用于「生产实例」——' +
+      '不会去重启你的 dev 进程（它们自己会热更新）。',
+    ));
+  } else {
+    notice.classList.add('hidden');
+  }
+}
+
+// --- 二区：构建测试版本 + 候选列表 --------------------------------------------
+
+function setBuildStep(id, status) {
+  const pill = document.querySelector('#buildSteps [data-step="' + id + '"]');
+  if (pill) pill.className = 'step-pill' + (status ? ' ' + status : '');
+}
+
+document.getElementById('btnBuildCandidate').addEventListener('click', () => {
+  const btn = document.getElementById('btnBuildCandidate');
+  const desktop = document.getElementById('buildDesktop').checked;
+  const log = document.getElementById('buildLog');
+  log.classList.remove('hidden');
+  log.textContent = '';
+  for (const p of document.querySelectorAll('#buildSteps .step-pill')) p.className = 'step-pill';
+  if (!desktop) setBuildStep('desktop', 'skipped');
+  btn.disabled = true;
+  btn.textContent = '构建中…';
+  api('/api/release/prefs', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ buildDesktop: desktop }),
+  }).catch(() => {});
+  const es = new EventSource('/api/release/build/stream' + (desktop ? '?desktop=1' : ''));
+  es.addEventListener('step', (ev) => { const d = JSON.parse(ev.data); setBuildStep(d.id, d.status); });
+  es.addEventListener('log', (ev) => appendLog(log, JSON.parse(ev.data).line));
+  es.addEventListener('done', (ev) => {
+    const d = JSON.parse(ev.data);
+    es.close();
+    btn.disabled = false;
+    btn.textContent = '构建测试版本';
+    toast(d.ok ? '测试版本已构建，可以「打开测试版」了' : '构建在 "' + d.failedAt + '" 失败，看日志');
+    loadReleaseState();
+  });
+  es.onerror = () => { es.close(); btn.disabled = false; btn.textContent = '构建测试版本'; };
+});
+
+function candidateLabel(c) {
+  const span = el('span');
+  span.appendChild(el('b', { text: c.id.replace('cand-', '') }));
+  if (c.published) span.appendChild(el('span', { class: 'badge ok', text: '已发布 v' + c.publishedVersion, style: 'margin-left:6px' }));
+  if (c.dirty) span.appendChild(el('span', { class: 'badge warn', text: '工作树有未提交改动', style: 'margin-left:6px' }));
+  if (c.builtDesktop) span.appendChild(el('span', { class: 'badge muted', text: '.app', style: 'margin-left:6px' }));
+  return span;
+}
+
+function renderCandidates(state) {
+  const wrap = document.getElementById('candidatesBody');
+  wrap.innerHTML = '';
+  const list = state.candidates || [];
+  if (list.length === 0) {
+    wrap.appendChild(el('div', { class: 'check-detail', text: '还没有候选版本。改完代码点上面的「构建测试版本」。' }));
+    return;
+  }
+  const preview = state.preview || {};
+  const newestId = list[0].id;
+  const rows = list.map((c) => {
+    const ops = el('span', { class: 'row' });
+
+    const isPreviewing = preview.alive && preview.candidateId === c.id;
+    const btnPreview = el('button', { class: 'small' + (isPreviewing ? ' danger' : '') , text: isPreviewing ? '停止测试版' : '打开测试版' });
+    // apps/web/dist 只有一份：后一次构建会盖掉前一次。所以只有最新的候选
+    // 版本能被"打开" —— 老的要看，得按四区的回滚指引 checkout 回去重建。
+    if (!isPreviewing && c.id !== newestId) {
+      btnPreview.disabled = true;
+      btnPreview.title = 'apps/web/dist 已被更新的构建覆盖 —— 要看这个版本，按「历史与回滚」里的指引 checkout 回去重新构建。';
+    }
+    btnPreview.addEventListener('click', () => (isPreviewing ? stopPreviewInstance(btnPreview) : startPreviewInstance(c, btnPreview)));
+    ops.appendChild(btnPreview);
+
+    const btnPublish = el('button', { class: 'small primary', text: '发布这个版本' });
+    btnPublish.addEventListener('click', () => publishFlow(c));
+    ops.appendChild(btnPublish);
+
+    return [candidateLabel(c), fmtTime(c.createdAt), el('code', { class: 'inline mono', text: c.gitCommit || '—' }), c.gitSubject || '—', ops];
+  });
+  wrap.appendChild(makeTable(['候选版本', '构建时间', 'commit', '提交说明', '操作'], rows));
+
+  if (preview.alive && preview.port) {
+    const line = el('div', { class: 'status-line', style: 'margin-top:10px' });
+    line.appendChild(el('span', { class: 'dot ok' }));
+    line.appendChild(document.createTextNode('测试版运行中（pid ' + preview.pid + '）：'));
+    const url = 'http://127.0.0.1:' + preview.port + '/';
+    line.appendChild(el('a', { class: 'link', href: url, target: '_blank', text: url }));
+    wrap.appendChild(line);
+    wrap.appendChild(el('div', {
+      class: 'check-detail',
+      text: '独立端口、独立 pid（deploy/run/preview-web.pid）、独立日志（preview-web.log），与生产实例互不影响；' +
+        'API 走的是同一个生产服务端，所以你看到的是真实数据。',
+    }));
+  }
+}
+
+async function startPreviewInstance(c, btn) {
+  btn.disabled = true;
+  try {
+    const r = await api('/api/release/preview/start', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ candidateId: c.id }),
+    });
+    if (!r.ok) { toast(r.error || '启动测试版失败'); return; }
+    toast(r.reachable === false ? '测试版已启动，但还没响应 —— 看 deploy/run/preview-web.log' : '测试版已启动：127.0.0.1:' + r.port);
+    if (r.reachable !== false) window.open('http://127.0.0.1:' + r.port + '/', '_blank');
+  } catch (e) {
+    toast('启动测试版失败：' + e.message);
+  } finally {
+    btn.disabled = false;
+    loadReleaseState();
+  }
+}
+
+async function stopPreviewInstance(btn) {
+  btn.disabled = true;
+  try {
+    await api('/api/release/preview/stop', { method: 'POST' });
+    toast('测试版已停止');
+  } catch (e) {
+    toast('停止失败：' + e.message);
+  } finally {
+    btn.disabled = false;
+    loadReleaseState();
+  }
+}
+
+// --- 三区：发布确认面板 -------------------------------------------------------
+
+function renderPublishState(state) {
+  const wrap = document.getElementById('publishState');
+  wrap.innerHTML = '';
+  const tiles = el('div', { class: 'tiles' });
+  const tile = (k, v) => {
+    const t = el('div', { class: 'tile' });
+    t.appendChild(el('div', { class: 'k', text: k }));
+    t.appendChild(el('div', { class: 'v', text: v }));
+    return t;
+  };
+  tiles.appendChild(tile('当前版本', 'v' + state.version.current));
+  tiles.appendChild(tile('下一个 patch', 'v' + (state.version.next.patch || '—')));
+  tiles.appendChild(tile('HEAD', state.git.commit || '—'));
+  tiles.appendChild(tile('工作树', state.git.dirty ? '有未提交改动' : '干净'));
+  wrap.appendChild(tiles);
+}
+
+/**
+ * 发布确认面板。三件事要用户依次确认：版本号 → 更新说明 → 是否发公告。
+ * 「确认发布」在勾上那句"我知道所有用户端都会收到更新提示"之前一直是禁用的
+ * —— 这是全站唯一会主动打扰所有用户的按钮，值得多一道手续。
+ */
+function publishFlow(candidate) {
+  const cur = releaseState ? releaseState.version.current : '0.0.0';
+  const next = releaseState ? releaseState.version.next : { patch: null, minor: null, major: null };
+
+  const body = el('div');
+
+  const warn = el('div', { class: 'danger-note' });
+  warn.appendChild(el('b', { text: '点「确认发布」后，所有用户端会收到更新提示。' }));
+  warn.appendChild(el('div', { text: '在此之前，无论你构建过多少个测试版本，用户端都收不到任何通知。这是这条流水线唯一的推送开关。' }));
+  body.appendChild(warn);
+
+  body.appendChild(el('p', {
+    text: '候选版本 ' + candidate.id + '（commit ' + (candidate.gitCommit || '未知') + '）' +
+      (candidate.dirty ? ' —— 注意：构建时工作树有未提交改动，这个 commit 并不能复现这次的字节。' : ''),
+  }));
+
+  // 1. 版本号
+  const verField = el('div', { class: 'field' });
+  verField.appendChild(el('label', { text: '① 版本号（当前 v' + cur + '）' }));
+  const picks = el('div', { class: 'verpick' });
+  const input = el('input', { type: 'text', id: 'pubVersion', value: next.patch || cur, autocomplete: 'off' });
+  const KINDS = [
+    { kind: 'patch', label: 'patch', v: next.patch },
+    { kind: 'minor', label: 'minor', v: next.minor },
+    { kind: 'major', label: 'major', v: next.major },
+  ];
+  for (const k of KINDS) {
+    const b = el('button', { class: 'small' + (k.kind === 'patch' ? ' on' : ''), text: k.label + ' → ' + (k.v || '—') });
+    b.addEventListener('click', () => {
+      for (const other of picks.querySelectorAll('button')) other.classList.remove('on');
+      b.classList.add('on');
+      input.value = k.v || '';
+      refreshPlan();
+    });
+    picks.appendChild(b);
+  }
+  verField.appendChild(picks);
+  verField.appendChild(input);
+  verField.appendChild(el('div', { class: 'help', text: '也可以直接手填。硬门禁 minVersions 不会被这次发布改动 —— 那是会把旧客户端锁死的开关，要动请去「版本发布」页签。' }));
+  body.appendChild(verField);
+
+  // 2. 更新说明
+  const notesField = el('div', { class: 'field' });
+  notesField.appendChild(el('label', { text: '② 更新说明（用户在更新提示里看到的就是这段）' }));
+  const notes = el('textarea', { id: 'pubNotes', placeholder: '例如：文件卡片可以直接在 Finder 里打开了；修了几个手机端拖拽的毛病。', style: 'min-height:80px' });
+  notesField.appendChild(notes);
+  body.appendChild(notesField);
+
+  // 3. 公告
+  const annLine = el('div', { style: 'margin-bottom:6px' });
+  const annCheck = el('input', { type: 'checkbox', id: 'pubAnnounce' });
+  annCheck.checked = true;
+  const annLabel = el('label', { class: 'checkline' });
+  annLabel.appendChild(annCheck);
+  annLabel.appendChild(document.createTextNode('③ 同时发一条站内公告（正文 = 更新说明首行 + 版本号）'));
+  annLine.appendChild(annLabel);
+  body.appendChild(annLine);
+
+  const srvLine = el('div', { style: 'margin-bottom:6px' });
+  const srvCheck = el('input', { type: 'checkbox', id: 'pubRestartServer' });
+  const srvLabel = el('label', { class: 'checkline' });
+  srvLabel.appendChild(srvCheck);
+  srvLabel.appendChild(document.createTextNode('顺带重启生产服务端（这次改动碰了 apps/server 就勾上）'));
+  srvLine.appendChild(srvLabel);
+  body.appendChild(srvLine);
+
+  const planBox = el('div', { class: 'plan-box', text: '…' });
+  body.appendChild(el('div', { class: 'help', text: '将要发出的请求（预演，点确认前不会真的发）：', style: 'margin-top:10px' }));
+  body.appendChild(planBox);
+
+  const armLabel = el('label', { class: 'checkline', style: 'margin-top:14px; color:var(--fail)' });
+  const armCheck = el('input', { type: 'checkbox' });
+  armLabel.appendChild(armCheck);
+  armLabel.appendChild(document.createTextNode('我确认要把这个版本推送给所有用户端'));
+  body.appendChild(armLabel);
+
+  let planTimer = null;
+  async function refreshPlan() {
+    const version = input.value.trim();
+    const btn = m.actions.querySelector('#btnConfirmPublish');
+    if (btn) btn.disabled = !armCheck.checked || !/^\\d+\\.\\d+\\.\\d+$/.test(version);
+    if (!/^\\d+\\.\\d+\\.\\d+$/.test(version)) { planBox.textContent = '版本号必须是 x.y.z'; return; }
+    try {
+      const r = await api('/api/release/publish/plan', {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ version, notes: notes.value, announce: annCheck.checked }),
+      });
+      if (!r.ok) { planBox.textContent = r.error || '预演失败'; return; }
+      const p = r.plan;
+      const lines = [
+        'package.json  version: ' + p.packageJson.from + ' → ' + p.packageJson.to,
+        '$ ' + p.build,
+        '重启生产 Web 实例' + (srvCheck.checked ? ' + 生产服务端' : ''),
+        p.versionPolicy.method + ' ' + p.versionPolicy.path,
+        '  ' + JSON.stringify(p.versionPolicy.body),
+        '  （minVersions 不在 body 里 —— PUT 是 patch 语义，硬门禁保持不变）',
+      ];
+      if (p.announcement) {
+        lines.push(p.announcement.method + ' ' + p.announcement.path);
+        lines.push('  ' + JSON.stringify(p.announcement.body));
+      } else {
+        lines.push('（不发公告）');
+      }
+      planBox.textContent = lines.join('\\n');
+    } catch (e) {
+      planBox.textContent = '预演失败：' + e.message;
+    }
+  }
+  const debouncedPlan = () => { if (planTimer) clearTimeout(planTimer); planTimer = setTimeout(refreshPlan, 250); };
+
+  const m = showModal({
+    title: '发布版本',
+    wide: true,
+    body,
+    actions: [
+      { label: '取消' },
+      {
+        label: '确认发布', className: 'danger', id: 'btnConfirmPublish', disabled: true,
+        onClick: async () => {
+          const version = input.value.trim();
+          const payload = {
+            candidateId: candidate.id,
+            version,
+            notes: notes.value,
+            announce: annCheck.checked,
+            restartServer: srvCheck.checked,
+          };
+          try {
+            const armed = await api('/api/release/publish/arm', {
+              method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload),
+            });
+            if (!armed.ok) { toast(armed.error || '发布未被确认'); return; }
+            runPublishStream(armed.token);
+          } catch (e) {
+            toast('发布失败：' + e.message);
+          }
+        },
+      },
+    ],
+  });
+
+  input.addEventListener('input', debouncedPlan);
+  notes.addEventListener('input', debouncedPlan);
+  annCheck.addEventListener('change', debouncedPlan);
+  srvCheck.addEventListener('change', debouncedPlan);
+  armCheck.addEventListener('change', refreshPlan);
+  refreshPlan();
+}
+
+function runPublishStream(token) {
+  const log = document.getElementById('publishLog');
+  log.classList.remove('hidden');
+  log.textContent = '';
+  activateTab('release');
+  document.getElementById('publishLog').scrollIntoView({ behavior: 'smooth', block: 'center' });
+  const es = new EventSource('/api/release/publish/stream?token=' + encodeURIComponent(token));
+  es.addEventListener('log', (ev) => appendLog(log, JSON.parse(ev.data).line));
+  es.addEventListener('step', (ev) => { const d = JSON.parse(ev.data); appendLog(log, '· ' + d.id + ' → ' + d.status); });
+  es.addEventListener('done', (ev) => {
+    const d = JSON.parse(ev.data);
+    es.close();
+    toast(d.ok ? '已发布 v' + d.version : '发布在 "' + d.failedAt + '" 失败，看日志');
+    loadReleaseState();
+  });
+  es.onerror = () => es.close();
+}
+
+// --- 四区：历史与回滚 ---------------------------------------------------------
+
+function renderPublished(state) {
+  const wrap = document.getElementById('publishedBody');
+  wrap.innerHTML = '';
+  const list = state.published || [];
+  if (list.length === 0) {
+    wrap.appendChild(el('div', { class: 'check-detail', text: '还没有发布过任何版本 —— 用户端至今没收到过更新提示。' }));
+    return;
+  }
+  const rows = list.map((c, i) => {
+    const ops = el('span', { class: 'row' });
+    const btnGuide = el('button', { class: 'small', text: '回滚指引' });
+    btnGuide.addEventListener('click', () => rollbackGuideFlow(c));
+    ops.appendChild(btnGuide);
+    // 上一个已发布版本才是"改回去"的目标；最老的那条没有更早的可回。
+    const prev = list[i + 1];
+    if (prev && prev.publishedVersion) {
+      const btnLatest = el('button', { class: 'small danger', text: '更新提示改回 v' + prev.publishedVersion });
+      btnLatest.addEventListener('click', () => rollbackLatestFlow(prev.publishedVersion));
+      ops.appendChild(btnLatest);
+    }
+    const noteSummary = (c.notes || '').split('\\n').map((l) => l.trim()).filter(Boolean)[0] || '—';
+    return [
+      'v' + c.publishedVersion,
+      fmtTime(c.publishedAt),
+      el('code', { class: 'inline mono', text: c.gitCommit || '—' }),
+      noteSummary.length > 40 ? noteSummary.slice(0, 40) + '…' : noteSummary,
+      ops,
+    ];
+  });
+  wrap.appendChild(makeTable(['版本', '发布时间', 'commit', '说明', '操作'], rows));
+}
+
+function rollbackGuideFlow(c) {
+  api('/api/release/rollback-guide', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ candidateId: c.id }),
+  }).then((r) => {
+    if (!r.ok) { toast(r.error || '取不到回滚指引'); return; }
+    const body = el('div');
+    body.appendChild(el('p', { text: '控制台不会替你跑这几条命令 —— 自动 git reset 会把别人还没提交的改动一起删掉。自己在仓库根目录跑：' }));
+    for (const cmd of r.guide.commands) body.appendChild(el('div', { class: 'check-fix', text: cmd }));
+    if (r.guide.dirty) {
+      body.appendChild(el('p', { text: '注意：这个版本构建时工作树是脏的，checkout 到该 commit 并不能复现当时的字节。', style: 'margin-top:10px' }));
+    }
+    body.appendChild(el('div', { class: 'danger-note', text: r.guide.warning }));
+    showModal({ title: '回滚到 v' + c.publishedVersion, body, actions: [{ label: '知道了' }] });
+  }).catch((e) => toast('取不到回滚指引：' + e.message));
+}
+
+function rollbackLatestFlow(version) {
+  const body = el('div');
+  body.appendChild(el('p', {
+    text: '把版本策略里的 latestVersions 改回 v' + version + ' —— 客户端不再被提示"有新版本"。' +
+      '这是止血用的：代码还是新的，只是不再催人升级。',
+  }));
+  body.appendChild(el('div', { class: 'danger-note', text: '这会立刻改变所有用户端看到的更新提示状态。minVersions（硬门禁）不动。' }));
+  showModal({
+    title: '把更新提示改回 v' + version,
+    body,
+    actions: [
+      { label: '取消' },
+      {
+        label: '改回 v' + version, className: 'danger',
+        onClick: async () => {
+          try {
+            const r = await api('/api/release/rollback-latest', {
+              method: 'POST', headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({ version }),
+            });
+            toast(r.ok ? '更新提示已改回 v' + version : '失败：' + (r.error || '未知'));
+            loadReleaseState();
+          } catch (e) {
+            toast('失败：' + e.message);
+          }
+        },
+      },
+    ],
+  });
+}
+
+// --- 状态装载 -----------------------------------------------------------------
+
+function loadReleaseState() {
+  return api('/api/release/state').then((state) => {
+    releaseState = state;
+    if (state.prefs && typeof state.prefs.buildDesktop === 'boolean') {
+      document.getElementById('buildDesktop').checked = state.prefs.buildDesktop;
+    }
+    renderRunMode(state);
+    renderCandidates(state);
+    renderPublishState(state);
+    renderPublished(state);
+    return state;
+  }).catch((e) => {
+    const wrap = document.getElementById('candidatesBody');
+    wrap.innerHTML = '';
+    wrap.appendChild(errorNode(e.message, () => loadReleaseState()));
+  });
+}
 
 // ---------- owner key notice ----------
 

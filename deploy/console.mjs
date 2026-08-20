@@ -8,13 +8,32 @@ import { URL } from 'node:url'
 import fs from 'node:fs'
 import crypto from 'node:crypto'
 
-import { REPO_ROOT, RUN_DIR, ENV_PATH } from './lib/paths.mjs'
+import { REPO_ROOT, RUN_DIR, ENV_PATH, RELEASES_DIR } from './lib/paths.mjs'
 import { renderPage } from './lib/page.mjs'
 import { runAllChecks } from './lib/checks.mjs'
 import { detectMigrationBundle } from './lib/migration.mjs'
 import { ENV_FIELDS } from './lib/envfields.mjs'
 import { readEnvKeys, upsertEnv } from './lib/envfile.mjs'
 import { openBrowser } from './lib/platform.mjs'
+import { detectAgentClis, buildPrompt, dispatchToAgent } from './lib/agents.mjs'
+import {
+  versionInfo,
+  gitInfo,
+  readCandidates,
+  publishedHistory,
+  buildTestVersion,
+  startPreview,
+  stopPreview,
+  previewStatus,
+  detectRunMode,
+  planPublish,
+  publish,
+  rollbackGuide,
+  rollbackLatestVersion,
+  readPrefs,
+  savePrefs,
+  isValidVersion,
+} from './lib/release.mjs'
 import {
   ensureEnv,
   getPorts,
@@ -44,6 +63,7 @@ import {
 } from './lib/runtime.mjs'
 
 fs.mkdirSync(RUN_DIR, { recursive: true })
+fs.mkdirSync(RELEASES_DIR, { recursive: true })
 
 // .env should exist from the very first page load, even before anyone
 // clicks "deploy" — the env panel needs somewhere to read/write values.
@@ -95,6 +115,41 @@ function proxyOwner(req, res, url) {
     else res.end()
   })
   req.pipe(upstream)
+}
+
+/**
+ * Same destination as proxyOwner(), but called from console code rather than
+ * piped from the browser — the 发布 flow has to talk to the Owner API itself
+ * (PUT version-policy / POST announcements) and only this process holds the key.
+ * Never throws: returns { ok, status, json, error }.
+ */
+function ownerRequest(method, apiPath, bodyObj) {
+  const { apiPort } = getPorts()
+  const payload = bodyObj === undefined ? null : Buffer.from(JSON.stringify(bodyObj), 'utf8')
+  return new Promise((resolve) => {
+    const headers = { 'x-owner-key': ownerKey.key }
+    if (payload) {
+      headers['content-type'] = 'application/json'
+      headers['content-length'] = payload.length
+    }
+    const req = http.request(
+      { host: '127.0.0.1', port: apiPort, method, path: apiPath, headers, timeout: 30000 },
+      (up) => {
+        let data = ''
+        up.on('data', (c) => (data += c))
+        up.on('end', () => {
+          let json = null
+          try { json = JSON.parse(data) } catch { /* non-JSON body */ }
+          const ok = (up.statusCode || 0) >= 200 && (up.statusCode || 0) < 300
+          resolve({ ok, status: up.statusCode, json, error: ok ? null : (json && (json.error || json.message)) || data.slice(0, 300) })
+        })
+      },
+    )
+    req.on('timeout', () => req.destroy(new Error('upstream timeout')))
+    req.on('error', (err) => resolve({ ok: false, status: null, json: null, error: err.message }))
+    if (payload) req.write(payload)
+    req.end()
+  })
 }
 
 function sendJson(res, status, body) {
@@ -334,6 +389,193 @@ route('GET', '/api/owner-meta', async (req, res) => {
 // see lib/migration.mjs for the exact convention it checks.
 route('GET', '/api/migration-status', async (req, res) => {
   sendJson(res, 200, detectMigrationBundle())
+})
+
+// ===========================================================================
+// 更新与发布（页签九）
+//
+// 三段流水线，边界很硬：
+//   /api/release/agent-*    把活交给本机 agent CLI —— 只写文件、开终端，
+//                           不碰版本号，不碰服务端。
+//   /api/release/build/*    构建测试版本 + 独立端口的测试实例 —— 完全本地，
+//                           用户端一无所知。
+//   /api/release/publish/*  **唯一**会让用户端收到更新提示的路径。为了不让
+//                           一个 GET 就能触发发布，它分两步：先 POST /arm
+//                           拿一次性 token，再用 token 开 SSE 流。
+// ===========================================================================
+
+route('GET', '/api/release/state', async (req, res) => {
+  const ports = getPorts()
+  const [git, runMode] = await Promise.all([gitInfo(), detectRunMode(ports)])
+  const preview = previewStatus()
+  sendJson(res, 200, {
+    version: versionInfo(),
+    git,
+    runMode,
+    ports,
+    preview,
+    candidates: readCandidates().slice(0, 5),
+    published: publishedHistory(),
+    prefs: readPrefs(),
+  })
+})
+
+route('GET', '/api/release/agents', async (req, res) => {
+  const agents = await detectAgentClis()
+  const prefs = readPrefs()
+  sendJson(res, 200, { agents, lastChoice: prefs.agentCli || null })
+})
+
+route('POST', '/api/release/prefs', async (req, res) => {
+  let parsed = {}
+  try { parsed = JSON.parse((await readBody(req)) || '{}') } catch { /* keep defaults */ }
+  const patch = {}
+  if (typeof parsed.agentCli === 'string') patch.agentCli = parsed.agentCli
+  if (typeof parsed.buildDesktop === 'boolean') patch.buildDesktop = parsed.buildDesktop
+  sendJson(res, 200, { ok: true, prefs: savePrefs(patch) })
+})
+
+/** 开场白全文，给「复制开场白」用（不写文件、不开终端）。 */
+route('POST', '/api/release/agent-prompt', async (req, res) => {
+  let parsed = {}
+  try { parsed = JSON.parse((await readBody(req)) || '{}') } catch { /* keep defaults */ }
+  const built = buildPrompt(parsed.requirement)
+  if (!built.ok) return sendJson(res, 200, { ok: false, error: '找不到 docs/AGENT_BRIEF.md —— 开场白的主体就是这份文件。' })
+  sendJson(res, 200, { ok: true, prompt: built.prompt })
+})
+
+/**
+ * 唤起 agent 开工。`dryRun: true`（或环境变量 CREWMIND_CONSOLE_DRY_RUN=1）
+ * 只把开场白落盘并把将要执行的命令原样回给页面，不真的开终端 —— 自动化验证
+ * 走的就是这条路，真开一个终端等于真的唤起 agent 烧额度。
+ */
+route('POST', '/api/release/agent-dispatch', async (req, res) => {
+  let parsed = {}
+  try { parsed = JSON.parse((await readBody(req)) || '{}') } catch { /* keep defaults */ }
+  const requirement = String(parsed.requirement || '').trim()
+  if (!requirement) return sendJson(res, 400, { ok: false, error: '先写一句需求。' })
+  const agents = await detectAgentClis()
+  const chosen = agents.find((a) => a.id === parsed.cli)
+  if (!chosen || !chosen.available) return sendJson(res, 400, { ok: false, error: '选中的 agent CLI 在本机不可用。' })
+  savePrefs({ agentCli: chosen.id })
+  const dryRun = parsed.dryRun === true || process.env.CREWMIND_CONSOLE_DRY_RUN === '1'
+  const result = await dispatchToAgent({ cliBin: chosen.path || chosen.bin, requirement, dryRun })
+  sendJson(res, result.ok ? 200 : 500, result)
+})
+
+route('GET', '/api/release/build/stream', async (req, res) => {
+  const url = new URL(req.url, 'http://127.0.0.1')
+  const desktop = url.searchParams.get('desktop') === '1'
+  const emit = startSse(res)
+  let result
+  try {
+    result = await buildTestVersion((e) => emit(e), { desktop })
+  } catch (err) {
+    emit('log', { line: `[控制台] 构建测试版本时出错: ${err.stack || err.message}` })
+    result = { ok: false, failedAt: 'internal' }
+  }
+  emit('done', result)
+  res.end()
+})
+
+route('POST', '/api/release/preview/start', async (req, res) => {
+  let parsed = {}
+  try { parsed = JSON.parse((await readBody(req)) || '{}') } catch { /* keep defaults */ }
+  const { apiPort, webPort } = getPorts()
+  const result = await startPreview({ candidateId: parsed.candidateId, avoidPorts: [apiPort, webPort] })
+  sendJson(res, 200, result)
+})
+
+route('POST', '/api/release/preview/stop', async (req, res) => {
+  sendJson(res, 200, { ok: true, ...(await stopPreview()) })
+})
+
+/**
+ * 发布预演：把这次发布**将要**发出的每一个请求原样算出来返回，一个都不发。
+ * 确认面板照着它渲染，自动化验证也只该看这里。
+ */
+route('POST', '/api/release/publish/plan', async (req, res) => {
+  let parsed = {}
+  try { parsed = JSON.parse((await readBody(req)) || '{}') } catch { /* keep defaults */ }
+  if (!isValidVersion(parsed.version)) return sendJson(res, 400, { ok: false, error: '版本号必须是 x.y.z' })
+  sendJson(res, 200, {
+    ok: true,
+    plan: planPublish({ version: parsed.version, notes: parsed.notes, announce: parsed.announce !== false }),
+  })
+})
+
+// One-shot tokens for the armed publish. In memory only: restarting the
+// console cancels anything that was armed but never fired.
+const armedPublishes = new Map()
+
+route('POST', '/api/release/publish/arm', async (req, res) => {
+  let parsed = {}
+  try { parsed = JSON.parse((await readBody(req)) || '{}') } catch { /* keep defaults */ }
+  if (!isValidVersion(parsed.version)) return sendJson(res, 400, { ok: false, error: '版本号必须是 x.y.z' })
+  const token = crypto.randomBytes(16).toString('hex')
+  armedPublishes.set(token, {
+    candidateId: typeof parsed.candidateId === 'string' ? parsed.candidateId : null,
+    version: parsed.version,
+    notes: String(parsed.notes || ''),
+    announce: parsed.announce !== false,
+    restartServer: parsed.restartServer === true,
+    armedAt: Date.now(),
+  })
+  // 5 分钟不点就作废 —— 一个躺在内存里的"随时可发布"没有存在的理由。
+  setTimeout(() => armedPublishes.delete(token), 5 * 60 * 1000).unref?.()
+  sendJson(res, 200, { ok: true, token })
+})
+
+route('GET', '/api/release/publish/stream', async (req, res) => {
+  const url = new URL(req.url, 'http://127.0.0.1')
+  const token = url.searchParams.get('token') || ''
+  const armed = armedPublishes.get(token)
+  const emit = startSse(res)
+  if (!armed) {
+    emit('log', { line: '这次发布没有被确认（token 无效或已过期）—— 回到确认面板重新走一遍。' })
+    emit('done', { ok: false, failedAt: 'not-armed' })
+    res.end()
+    return
+  }
+  armedPublishes.delete(token) // 一次性
+  let result
+  try {
+    result = await publish((e) => emit(e), armed, {
+      ownerRequest,
+      getPorts,
+      restartWeb: async ({ webPort }) => {
+        await stopWeb()
+        startWeb({ webPort })
+        return waitForWebReachable(webPort, { timeoutMs: 20000 })
+      },
+      restartServerFn: async ({ apiPort }) => {
+        await stopServer()
+        startServer({ apiPort })
+        return waitForServerHealth(apiPort, { timeoutMs: 40000 })
+      },
+    })
+  } catch (err) {
+    emit('log', { line: `[控制台] 发布过程出错: ${err.stack || err.message}` })
+    result = { ok: false, failedAt: 'internal' }
+  }
+  emit('done', result)
+  res.end()
+})
+
+route('POST', '/api/release/rollback-guide', async (req, res) => {
+  let parsed = {}
+  try { parsed = JSON.parse((await readBody(req)) || '{}') } catch { /* keep defaults */ }
+  const candidate = readCandidates().find((c) => c.id === parsed.candidateId)
+  if (!candidate) return sendJson(res, 404, { ok: false, error: '找不到这个版本记录' })
+  sendJson(res, 200, { ok: true, guide: rollbackGuide(candidate) })
+})
+
+/** 止血键：把 latestVersions 改回上一个版本，新客户端不再被提示升级。 */
+route('POST', '/api/release/rollback-latest', async (req, res) => {
+  let parsed = {}
+  try { parsed = JSON.parse((await readBody(req)) || '{}') } catch { /* keep defaults */ }
+  const result = await rollbackLatestVersion(parsed.version, { ownerRequest })
+  sendJson(res, result.ok ? 200 : 400, result)
 })
 
 const server = http.createServer(async (req, res) => {

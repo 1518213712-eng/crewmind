@@ -17,8 +17,10 @@ coverage/
 # 运行时数据：用户上传的头像
 /avatars/
 
-# 部署控制台：进程 pid / 日志
+# 部署控制台：进程 pid / 日志 / 交给 agent 的开场白临时文件
 /deploy/run/
+# 部署控制台：候选版本与发布记录（本机运维状态，不是源码）
+/deploy/releases/
 backups/
 dist-app/
 .claude/
