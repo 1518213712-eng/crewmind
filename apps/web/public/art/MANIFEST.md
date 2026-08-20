@@ -796,3 +796,26 @@ ffmpeg -i in.mp4 -filter_complex "
 已授权的既有标签页（复用上一实例中断前打开的标签页，未新开会话）；深色版重新生成 1 次后立即
 下载验收，未额外重试。压缩/裁切/RMSE 计算均在本机 ffmpeg + Python 完成，未上传任何素材到
 第三方服务。未执行 `git commit`（工作区改动待用户自己提交）。
+
+## 第八轮：落地页 section 素材（2026-08-21）
+
+产品落地页（`/`）下半部分各 section 的配图，与 hero 那段 CloudFront 视频
+同族：**深黑底 + 紫粉渐变辉光 + 点阵像素颗粒 + 细噪点**。
+
+风格词（逐字用于每次生成，后接各自构图词）：
+```
+deep black background, purple to magenta gradient bloom, subtle dot-matrix pixel
+grid texture, fine film grain, cinematic minimal abstract composition, soft
+glowing edges, high contrast, no text, no letters, no logos, no UI mockups, no people
+```
+
+| 文件 | 尺寸 | 内容 |
+|---|---|---|
+| `landing/art/feature-1..5.webp` | 640² | 气泡碎成像素 / 发光文档层叠 / 三束光汇聚 / 竖光柱电平 / 发光方碑 |
+| `landing/art/step-1..3.webp` | 480² | 节点连线 / 单点放射环 / 文档从光中浮出 |
+| `landing/art/private-hero.webp` | 1600×900 | 暗紫场中的发光方碑 + 远处点阵雨 |
+
+**`landing/motion/section-ambient.mp4`（+ poster）复用第七轮的
+`motion/chat-wallpaper-dark.mp4`**：那段本就是为"铺在内容背后不抢注意力"
+生成的黑紫弥散雾（首尾 RMSE 0.736 已验证无缝、9.25s、508KB、无音轨），
+与本轮需求完全一致，不重复生成。落地页 Download 节用它做背景。
