@@ -21,3 +21,4 @@ coverage/
 /deploy/run/
 backups/
 dist-app/
+.claude/

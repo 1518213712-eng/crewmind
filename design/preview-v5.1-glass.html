@@ -1,0 +1,976 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Crewmind v5.1 玻璃语言 &amp; 图标决策预览</title>
+<style>
+  /* ==========================================================================
+   * 令牌 —— 原样抄自 apps/web/src/styles/tokens.css 的 v5.1 黑+紫取值，
+   * 只额外新增「玻璃层」与「涂鸦底纹」两组本页专用令牌（生产令牌里没有，
+   * 因为 v5 主线明确退役了玻璃 —— 见该文件 §B.2 的注释）。
+   * ========================================================================== */
+  :root,
+  html[data-theme='light'] {
+    color-scheme: light;
+    --surface-canvas: #fbfafc;
+    --surface-raised: #ffffff;
+    --surface-feature: #f3f1f6;
+    --surface-sunken: #f8f7fa;
+    --surface-field: #f3f1f5;
+    --rule-hairline: #edeaf2;
+    --rule-strong: #e1dde8;
+    --ink-primary: #1f1c24;
+    --ink-secondary: #645f6e;
+    --ink-tertiary: #6b667a;
+    --ink-inverted: #fbfafc;
+    --action-primary: #7c3aed;
+    --action-primary-hover: #6b2fd6;
+    --accent-tint: #f2ecfe;
+    --color-green: #189a4d;
+    --color-red: #e3474c;
+    --shadow-hairline: 0 0 0 1px var(--rule-hairline);
+    --shadow-btn: 0 0 0 1px var(--rule-hairline), 0 1px 2px rgba(16, 24, 40, 0.04);
+    --shadow-card: 0 0 0 1px var(--rule-hairline), 0 1px 3px rgba(16, 24, 40, 0.04);
+    --shadow-raised: 0 0 0 1px var(--rule-strong), 0 4px 12px rgba(16, 24, 40, 0.08);
+    --shadow-overlay: 0 0 0 1px var(--rule-strong), 0 12px 32px rgba(16, 24, 40, 0.14);
+
+    /* --- 本页新增：玻璃层（v5.1 提案，供拍板） --- */
+    --glass-blur: 20px;
+    --glass-surface: rgba(255, 255, 255, 0.58);
+    --glass-surface-strong: rgba(255, 255, 255, 0.74);
+    --glass-border: rgba(255, 255, 255, 0.55);
+    --glass-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.75),
+      0 1px 0 rgba(31, 28, 36, 0.05), 0 10px 26px rgba(31, 28, 36, 0.12);
+
+    /* --- 本页新增：涂鸦底纹密度（浅色 4%-6% 墨紫，取中值） --- */
+    --doodle-opacity: 0.05;
+  }
+
+  html[data-theme='dark'] {
+    color-scheme: dark;
+    --surface-canvas: #131118;
+    --surface-raised: #1e1b24;
+    --surface-feature: #17151c;
+    --surface-sunken: #1a1820;
+    --surface-field: #262230;
+    --rule-hairline: #2e2a38;
+    --rule-strong: #3b3646;
+    --ink-primary: #f2f0f5;
+    --ink-secondary: #a5a0af;
+    --ink-tertiary: #837e92;
+    --ink-inverted: #131118;
+    --action-primary: #a78bfa;
+    --action-primary-hover: #c4b0ff;
+    --accent-tint: rgba(167, 139, 250, 0.16);
+    --color-green: #3dbb72;
+    --color-red: #ee5c61;
+    --shadow-hairline: 0 0 0 1px var(--rule-hairline);
+    --shadow-btn: 0 0 0 1px var(--rule-hairline), 0 1px 2px rgba(0, 0, 0, 0.24);
+    --shadow-card: 0 0 0 1px var(--rule-hairline), 0 1px 3px rgba(0, 0, 0, 0.28);
+    --shadow-raised: 0 0 0 1px var(--rule-strong), 0 4px 14px rgba(0, 0, 0, 0.36);
+    --shadow-overlay: 0 0 0 1px var(--rule-strong), 0 14px 36px rgba(0, 0, 0, 0.46);
+
+    --glass-blur: 20px;
+    --glass-surface: rgba(30, 27, 36, 0.5);
+    --glass-surface-strong: rgba(30, 27, 36, 0.68);
+    --glass-border: rgba(255, 255, 255, 0.08);
+    --glass-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06),
+      0 1px 0 rgba(0, 0, 0, 0.3), 0 12px 30px rgba(0, 0, 0, 0.5);
+
+    --doodle-opacity: 0.065;
+  }
+
+  * { box-sizing: border-box; }
+
+  body {
+    margin: 0;
+    background: var(--surface-feature);
+    color: var(--ink-primary);
+    font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', 'PingFang SC',
+      'Hiragino Sans GB', 'Microsoft YaHei', Arial, sans-serif;
+    font-size: 14px;
+    line-height: 1.55;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  svg { display: block; }
+
+  /* ---------- 顶部说明条 + 主题切换 ---------- */
+  .page-head {
+    position: sticky;
+    top: 0;
+    z-index: 50;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    max-width: 1080px;
+    margin: 0 auto;
+    padding: 18px 24px;
+    background: var(--glass-surface-strong);
+    backdrop-filter: blur(var(--glass-blur));
+    -webkit-backdrop-filter: blur(var(--glass-blur));
+    border-bottom: 1px solid var(--rule-hairline);
+  }
+  .page-head-text h1 { font-size: 16px; font-weight: 600; margin: 0 0 3px; }
+  .page-head-text p { margin: 0; font-size: 12.5px; color: var(--ink-tertiary); max-width: 620px; }
+  .theme-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 3px;
+    border-radius: 999px;
+    background: var(--surface-raised);
+    box-shadow: var(--shadow-btn);
+    flex-shrink: 0;
+  }
+  .theme-toggle button {
+    appearance: none;
+    border: none;
+    background: transparent;
+    color: var(--ink-tertiary);
+    font-size: 12.5px;
+    font-weight: 500;
+    font-family: inherit;
+    padding: 6px 13px;
+    border-radius: 999px;
+    cursor: pointer;
+    transition: background-color 120ms ease, color 120ms ease;
+  }
+  .theme-toggle button.active { background: var(--ink-primary); color: var(--surface-canvas); }
+  .theme-toggle button:not(.active):hover { background: var(--surface-sunken); color: var(--ink-secondary); }
+
+  main { max-width: 1080px; margin: 0 auto; padding: 8px 24px 96px; }
+
+  section.gp-section { margin-top: 56px; }
+  section.gp-section:first-of-type { margin-top: 32px; }
+  .gp-section-head { margin-bottom: 18px; }
+  .gp-section-kicker {
+    display: inline-flex;
+    align-items: center;
+    height: 20px;
+    padding: 0 8px;
+    border-radius: 999px;
+    background: var(--accent-tint);
+    color: var(--action-primary-hover);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    margin-bottom: 8px;
+  }
+  .gp-section-head h2 { font-size: 19px; font-weight: 600; margin: 0 0 6px; }
+  .gp-section-head p { font-size: 13px; color: var(--ink-secondary); margin: 0; max-width: 720px; }
+
+  .gp-lead {
+    max-width: 780px;
+    font-size: 13.5px;
+    color: var(--ink-secondary);
+    background: var(--surface-raised);
+    box-shadow: var(--shadow-card);
+    border-radius: 14px;
+    padding: 16px 18px;
+    margin: 0 0 8px;
+  }
+  .gp-lead strong { color: var(--ink-primary); }
+  .gp-decision-list { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+  .gp-decision-list li { display: flex; align-items: flex-start; gap: 8px; font-size: 13px; color: var(--ink-primary); }
+  .gp-decision-list .box {
+    flex-shrink: 0; width: 15px; height: 15px; margin-top: 1.5px; border-radius: 4px;
+    box-shadow: var(--shadow-hairline); background: var(--surface-sunken);
+  }
+
+  /* ============================================================
+   * 通用：细线图标（house style，24 视窗）与玻璃基类
+   * ============================================================ */
+  .gp-icon { flex-shrink: 0; }
+  .gp-glass {
+    background: var(--glass-surface);
+    backdrop-filter: blur(var(--glass-blur)) saturate(160%);
+    -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(160%);
+    box-shadow: var(--glass-shadow);
+  }
+
+  /* ============================================================
+   * 板块 1 —— 桌面三栏 mock
+   * ============================================================ */
+  .gp-variant-label {
+    display: inline-flex; align-items: center; gap: 6px;
+    font-size: 12.5px; font-weight: 600; color: var(--ink-primary);
+    margin-bottom: 10px;
+  }
+  .gp-variant-label .tag {
+    display: inline-flex; align-items: center; height: 18px; padding: 0 7px;
+    border-radius: 5px; background: var(--surface-sunken); box-shadow: var(--shadow-hairline);
+    font-size: 10.5px; font-weight: 600; color: var(--ink-secondary);
+  }
+
+  .gp-desktop-frame {
+    position: relative;
+    width: 900px;
+    max-width: 100%;
+    height: 480px;
+    display: grid;
+    grid-template-columns: 186px 1fr 178px;
+    border-radius: 16px;
+    overflow: hidden;
+    background: var(--surface-raised);
+    box-shadow: var(--shadow-overlay);
+  }
+
+  .gp-side {
+    background: var(--surface-feature);
+    border-right: 1px solid var(--rule-hairline);
+    padding: 14px 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    overflow: hidden;
+  }
+  .gp-side-right { border-right: none; border-left: 1px solid var(--rule-hairline); }
+  .gp-workspace {
+    display: flex; align-items: center; gap: 8px; padding: 6px 6px 12px;
+    border-bottom: 1px solid var(--rule-hairline); margin-bottom: 8px;
+  }
+  .gp-workspace-mark {
+    width: 26px; height: 26px; border-radius: 8px; background: var(--ink-primary); color: var(--surface-canvas);
+    display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 600; flex-shrink: 0;
+  }
+  .gp-workspace-text { min-width: 0; }
+  .gp-workspace-name { font-size: 12.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .gp-workspace-sub { font-size: 10.5px; color: var(--ink-tertiary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .gp-side-search {
+    display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 8px; margin-bottom: 8px;
+    border-radius: 7px; background: var(--surface-field); color: var(--ink-tertiary); font-size: 11.5px;
+  }
+  .gp-side-sec { font-size: 10px; font-weight: 600; letter-spacing: 0.04em; color: var(--ink-tertiary); text-transform: uppercase; margin: 6px 6px 2px; }
+  .gp-side-item {
+    display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 8px; border-radius: 7px;
+    color: var(--ink-secondary); font-size: 12px; cursor: default;
+  }
+  .gp-side-item.active { background: var(--surface-canvas); color: var(--ink-primary); font-weight: 500; box-shadow: var(--shadow-hairline); }
+  .gp-side-item .gp-icon { color: var(--ink-tertiary); }
+  .gp-side-item.active .gp-icon { color: var(--ink-primary); }
+  .gp-side-item-label { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .gp-side-count {
+    min-width: 16px; height: 16px; padding: 0 4px; border-radius: 999px; background: var(--action-primary);
+    color: var(--ink-inverted); font-size: 9.5px; font-weight: 700; display: flex; align-items: center; justify-content: center;
+  }
+  .gp-colleague { display: flex; align-items: center; gap: 8px; padding: 6px; border-radius: 8px; }
+  .gp-colleague-avatar {
+    position: relative; width: 26px; height: 26px; border-radius: 999px; background: var(--accent-tint);
+    color: var(--action-primary-hover); font-size: 11px; font-weight: 700; display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+  }
+  .gp-dot { position: absolute; right: -1px; bottom: -1px; width: 8px; height: 8px; border-radius: 999px; border: 2px solid var(--surface-feature); }
+  .gp-dot.on { background: var(--color-green); }
+  .gp-dot.away { background: var(--ink-tertiary); }
+  .gp-colleague-text { min-width: 0; }
+  .gp-colleague-name { font-size: 11.5px; font-weight: 500; color: var(--ink-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .gp-colleague-role { font-size: 10px; color: var(--ink-tertiary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  /* --- 中间聊天区：玻璃发生的地方 --- */
+  .gp-chat-pane { position: relative; background: var(--surface-canvas); overflow: hidden; }
+  .gp-doodle-layer { position: absolute; inset: 0; opacity: var(--doodle-opacity); pointer-events: none; }
+  .gp-doodle-layer path, .gp-doodle-layer circle {
+    fill: none; stroke: var(--action-primary); stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round;
+  }
+
+  .gp-chat-timeline {
+    position: absolute; inset: 0; overflow: hidden;
+    padding: 40px 18px 76px;
+    display: flex; flex-direction: column; gap: 14px;
+  }
+  .gp-msg-row { display: flex; gap: 9px; align-items: flex-start; }
+  .gp-msg-row.from-user { justify-content: flex-end; }
+  .gp-avatar {
+    width: 26px; height: 26px; border-radius: 999px; background: var(--accent-tint); color: var(--action-primary-hover);
+    font-size: 11px; font-weight: 700; flex-shrink: 0; display: flex; align-items: center; justify-content: center;
+  }
+  .gp-msg-agent { max-width: 74%; }
+  .gp-msg-agent-name { font-size: 12px; font-weight: 500; color: var(--ink-primary); margin-bottom: 3px; }
+  .gp-msg-agent-name .role { font-weight: 400; color: var(--ink-tertiary); margin-left: 4px; }
+  .gp-msg-agent-body {
+    font-size: 12.5px; line-height: 1.55; color: var(--ink-primary);
+    background: var(--surface-raised); border-radius: 12px; padding: 8px 11px; box-shadow: var(--shadow-hairline);
+  }
+  .gp-msg-user-bubble {
+    max-width: 68%; background: var(--surface-field); color: var(--ink-primary);
+    padding: 8px 12px; border-radius: 12px; font-size: 12.5px; line-height: 1.5; box-shadow: var(--shadow-hairline);
+  }
+  .gp-chip {
+    display: inline-flex; align-items: center; gap: 4px; height: 17px; padding: 0 6px; margin-top: 5px;
+    border-radius: 5px; background: var(--surface-sunken); box-shadow: var(--shadow-hairline);
+    font-family: 'JetBrains Mono', monospace; font-size: 10px; color: var(--ink-secondary);
+  }
+  .gp-chip-dot { width: 5px; height: 5px; border-radius: 999px; background: var(--action-primary); }
+
+  /* 玻璃顶栏 */
+  .gp-topbar {
+    position: absolute; top: 0; left: 0; right: 0; height: 52px; z-index: 5;
+    display: flex; align-items: center; gap: 10px; padding: 0 12px;
+    border-bottom: 1px solid var(--glass-border);
+  }
+  .gp-icon-btn {
+    width: 28px; height: 28px; border-radius: 999px; display: flex; align-items: center; justify-content: center;
+    color: var(--ink-secondary); flex-shrink: 0;
+  }
+  .gp-topbar-title { flex: 1; min-width: 0; }
+  .gp-room-name { display: block; font-size: 12.5px; font-weight: 600; color: var(--ink-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .gp-room-sub { display: block; font-size: 10.5px; color: var(--ink-tertiary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .gp-topbar-actions { display: flex; align-items: center; gap: 2px; position: relative; flex-shrink: 0; }
+
+  /* 玻璃下拉菜单 */
+  .gp-dropdown {
+    position: absolute; top: 40px; right: 0; width: 168px; z-index: 6;
+    border-radius: 12px; padding: 6px;
+  }
+  .gp-dropdown-item {
+    display: flex; align-items: center; height: 28px; padding: 0 9px; border-radius: 8px;
+    font-size: 12px; color: var(--ink-primary);
+  }
+  .gp-dropdown-item.danger { color: var(--color-red); }
+  .gp-dropdown-sep { height: 1px; background: var(--glass-border); margin: 4px 4px; }
+
+  /* 玻璃悬浮 composer */
+  .gp-composer-wrap {
+    position: absolute; left: 14px; right: 14px; bottom: 14px; height: 44px; z-index: 5;
+    border-radius: 999px; display: flex; align-items: center; gap: 6px; padding: 0 6px 0 13px;
+  }
+  .gp-composer-field { flex: 1; min-width: 0; font-size: 12px; color: var(--ink-tertiary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .gp-send-btn {
+    width: 30px; height: 30px; border-radius: 999px; background: var(--ink-primary); color: var(--surface-canvas);
+    display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+  }
+  html[data-theme='dark'] .gp-send-btn { background: var(--action-primary); color: var(--ink-inverted); }
+
+  .gp-caption { margin: 10px 2px 0; font-size: 12px; color: var(--ink-tertiary); max-width: 900px; }
+  .gp-caption strong { color: var(--ink-secondary); }
+
+  .gp-variant-block + .gp-variant-block { margin-top: 34px; }
+
+  /* ============================================================
+   * 板块 2 —— 手机 mock
+   * ============================================================ */
+  .gp-phone-row { display: flex; gap: 40px; flex-wrap: wrap; align-items: flex-start; }
+  .gp-phone-frame {
+    position: relative;
+    width: 390px; height: 700px;
+    border-radius: 46px;
+    background: var(--ink-primary);
+    padding: 12px;
+    box-shadow: var(--shadow-overlay);
+    flex-shrink: 0;
+  }
+  .gp-phone-screen {
+    position: relative; width: 100%; height: 100%; border-radius: 34px; overflow: hidden;
+    background: var(--surface-canvas);
+  }
+  .gp-status-bar {
+    position: absolute; top: 0; left: 0; right: 0; height: 46px; z-index: 7;
+    display: flex; align-items: center; justify-content: space-between; padding: 0 22px;
+    font-size: 13px; font-weight: 600; color: var(--ink-primary);
+  }
+  .gp-status-bar .dot-cluster { display: flex; gap: 3px; align-items: center; font-size: 10px; font-weight: 500; color: var(--ink-secondary); }
+
+  .gp-mobile-timeline {
+    position: absolute; inset: 0; overflow: hidden;
+    padding: 108px 14px 116px;
+    display: flex; flex-direction: column; gap: 12px;
+  }
+
+  .gp-mobile-topbar {
+    position: absolute; top: 46px; left: 10px; right: 10px; height: 52px; z-index: 6;
+    border-radius: 999px; display: flex; align-items: center; gap: 8px; padding: 0 8px 0 6px;
+  }
+  .gp-mobile-avatar {
+    width: 32px; height: 32px; border-radius: 999px; background: var(--accent-tint); color: var(--action-primary-hover);
+    font-size: 12px; font-weight: 700; display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+  }
+  .gp-mobile-title { flex: 1; min-width: 0; }
+  .gp-mobile-room { display: block; font-size: 13px; font-weight: 600; color: var(--ink-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .gp-mobile-sub { display: block; font-size: 10.5px; color: var(--ink-tertiary); }
+
+  .gp-mobile-composer {
+    position: absolute; left: 12px; right: 12px; bottom: 26px; height: 48px; z-index: 6;
+    border-radius: 999px; display: flex; align-items: center; gap: 8px; padding: 0 6px 0 15px;
+  }
+
+  .gp-sheet {
+    position: absolute; left: 0; right: 0; bottom: 0; z-index: 8;
+    border-radius: 24px 24px 0 0; padding: 10px 18px 26px;
+  }
+  .gp-sheet-handle { width: 36px; height: 4px; border-radius: 999px; background: var(--glass-border); margin: 0 auto 14px; }
+  .gp-sheet-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px 8px; }
+  .gp-sheet-item { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+  .gp-sheet-icon {
+    width: 46px; height: 46px; border-radius: 14px; display: flex; align-items: center; justify-content: center;
+    background: var(--surface-raised); box-shadow: var(--shadow-hairline); color: var(--ink-primary);
+  }
+  .gp-sheet-label { font-size: 10.5px; color: var(--ink-secondary); }
+
+  .gp-phone-note { max-width: 300px; font-size: 12.5px; color: var(--ink-secondary); line-height: 1.7; padding-top: 6px; }
+  .gp-phone-note h3 { font-size: 13px; margin: 0 0 8px; color: var(--ink-primary); }
+  .gp-phone-note ul { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; }
+
+  /* ============================================================
+   * 板块 3 —— 图标对比
+   * ============================================================ */
+  .gp-icon-table {
+    background: var(--surface-raised); border-radius: 16px; box-shadow: var(--shadow-card);
+    padding: 4px 20px;
+  }
+  .gp-icon-row { display: flex; gap: 20px; align-items: center; padding: 18px 0; }
+  .gp-icon-row + .gp-icon-row { border-top: 1px solid var(--rule-hairline); }
+  .gp-icon-row-label { width: 190px; flex-shrink: 0; }
+  .gp-icon-row-label .tt { font-size: 12.5px; font-weight: 600; color: var(--ink-primary); margin-bottom: 3px; }
+  .gp-icon-row-label .tag {
+    display: inline-flex; align-items: center; height: 16px; padding: 0 6px; margin-bottom: 5px;
+    border-radius: 5px; background: var(--accent-tint); color: var(--action-primary-hover); font-size: 9.5px; font-weight: 700;
+  }
+  .gp-icon-row-label .mood { font-size: 11.5px; color: var(--ink-tertiary); line-height: 1.5; }
+  .gp-icon-row-icons { flex: 1; display: flex; gap: 4px; overflow-x: auto; }
+  .gp-icon-cell {
+    flex: 1; min-width: 54px; display: flex; flex-direction: column; align-items: center; gap: 7px;
+    padding: 6px 2px;
+  }
+  .gp-icon-cell .box {
+    width: 36px; height: 36px; border-radius: 9px; background: var(--surface-feature);
+    display: flex; align-items: center; justify-content: center; color: var(--ink-primary);
+  }
+  .gp-icon-cell .lb { font-size: 9.5px; color: var(--ink-tertiary); white-space: nowrap; }
+  .gp-row-current .box svg { stroke: var(--ink-primary); }
+  .gp-row-fill .box { color: var(--ink-primary); }
+
+  .gp-icon-footnote { font-size: 11px; color: var(--ink-tertiary); padding: 10px 4px 0; }
+
+  /* ============================================================
+   * 板块 4 —— 落地说明
+   * ============================================================ */
+  .gp-landing {
+    background: var(--ink-primary); color: var(--ink-inverted);
+    border-radius: 16px; padding: 22px 24px;
+    display: flex; flex-direction: column; gap: 12px;
+  }
+  html[data-theme='dark'] .gp-landing { background: var(--surface-raised); color: var(--ink-primary); box-shadow: var(--shadow-overlay); }
+  .gp-landing p { margin: 0; font-size: 13.5px; line-height: 1.75; }
+  .gp-landing-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-top: 4px; }
+  .gp-landing-card {
+    background: rgba(255, 255, 255, 0.06); border-radius: 10px; padding: 12px 14px;
+  }
+  html[data-theme='dark'] .gp-landing-card { background: var(--surface-sunken); }
+  .gp-landing-card .tt { font-size: 11.5px; font-weight: 700; margin-bottom: 5px; opacity: 0.85; }
+  .gp-landing-card .bd { font-size: 12px; line-height: 1.6; opacity: 0.78; }
+
+  @media (max-width: 980px) {
+    .gp-landing-grid { grid-template-columns: 1fr; }
+    .gp-icon-row { flex-direction: column; align-items: flex-start; }
+    .gp-icon-row-label { width: auto; }
+    .gp-icon-row-icons { width: 100%; }
+  }
+
+  footer.gp-footer { max-width: 1080px; margin: 0 auto; padding: 0 24px 48px; font-size: 11.5px; color: var(--ink-tertiary); }
+</style>
+</head>
+<body>
+
+  <div class="page-head">
+    <div class="page-head-text">
+      <h1>Crewmind v5.1 · Liquid Glass 语言 &amp; 图标决策预览</h1>
+      <p>纯静态预览页，不改动任何生产代码。用于拍板两件事：①玻璃语言是否引入、要不要底纹　②图标是否从细线换成 Phosphor Duotone / Fill。</p>
+    </div>
+    <div class="theme-toggle" role="group" aria-label="主题切换">
+      <button type="button" data-theme-btn="light" class="active">浅色</button>
+      <button type="button" data-theme-btn="dark">深色</button>
+    </div>
+  </div>
+
+  <main>
+
+    <div class="gp-lead">
+      待拍板的两个独立决策 —— 互不捆绑，任选其一也成立：
+      <ul class="gp-decision-list">
+        <li><span class="box"></span><span><strong>① 玻璃语言</strong>：web/桌面端顶栏、composer、下拉菜单换成 Liquid Glass；顺带定「要不要背后的涂鸦底纹」——这是玻璃之外的第二个独立开关。</span></li>
+        <li><span class="box"></span><span><strong>② 图标族</strong>：从现有细线风（1.8 描边线性）换成 Phosphor 家族，二选一或维持现状——Duotone（双色调，更有质感）或 Fill（圆润实心）。</span></li>
+      </ul>
+    </div>
+
+    <!-- ============================================================
+         板块 1 —— 桌面聊天区玻璃化
+    ============================================================= -->
+    <section class="gp-section" id="sec-desktop">
+      <div class="gp-section-head">
+        <span class="gp-section-kicker">板块 1 / 4</span>
+        <h2>桌面聊天区玻璃化</h2>
+        <p>三栏缩影：侧栏与同事栏保持实心（结构层，不玻璃化）；顶栏、悬浮 composer、下拉菜单三处玻璃（功能层）。消息气泡本身永远实心——HIG 的规矩是玻璃不进内容层。两个变体唯一的区别是时间线背后有没有底纹。</p>
+      </div>
+
+      <!-- 变体 A：玻璃 + 底纹 -->
+      <div class="gp-variant-block">
+        <div class="gp-variant-label">变体 A <span class="tag">玻璃 + 底纹</span></div>
+        <div class="gp-desktop-frame">
+
+          <aside class="gp-side">
+            <div class="gp-workspace">
+              <div class="gp-workspace-mark">启</div>
+              <div class="gp-workspace-text">
+                <div class="gp-workspace-name">启明工作室</div>
+                <div class="gp-workspace-sub">内容运营空间</div>
+              </div>
+            </div>
+            <div class="gp-side-search">
+              <svg class="gp-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="6.2"/><path d="M15.6 15.6L20 20"/></svg>
+              搜索
+            </div>
+            <div class="gp-side-sec">工作区</div>
+            <div class="gp-side-item">
+              <svg class="gp-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h10M18 8h2M4 16h4M12 16h8"/><circle cx="16" cy="8" r="2"/><circle cx="10" cy="16" r="2"/></svg>
+              <span class="gp-side-item-label">Agent 任务</span><span class="gp-side-count">3</span>
+            </div>
+            <div class="gp-side-item">
+              <svg class="gp-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3.5h7l5 5v12H6z"/><path d="M13 3.5v5h5M9 13h6M9 16.5h4"/></svg>
+              <span class="gp-side-item-label">收件箱</span>
+            </div>
+            <div class="gp-side-sec">群聊</div>
+            <div class="gp-side-item active">
+              <svg class="gp-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20.5 12.6a7.6 7.6 0 0 1-10.9 6.8L4 20.5l1.1-5.4A7.6 7.6 0 1 1 20.5 12.6z"/></svg>
+              <span class="gp-side-item-label">产品讨论组</span><span class="gp-side-count">3</span>
+            </div>
+            <div class="gp-side-item">
+              <svg class="gp-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20.5 12.6a7.6 7.6 0 0 1-10.9 6.8L4 20.5l1.1-5.4A7.6 7.6 0 1 1 20.5 12.6z"/></svg>
+              <span class="gp-side-item-label">客服支持组</span>
+            </div>
+          </aside>
+
+          <div class="gp-chat-pane">
+            <svg class="gp-doodle-layer" xmlns="http://www.w3.org/2000/svg" width="100%" height="100%">
+              <defs>
+                <pattern id="gpDoodleDesktopA" width="200" height="200" patternUnits="userSpaceOnUse">
+                  <g transform="translate(40,42) rotate(-10)">
+                    <circle r="15"/><circle r="3.4"/>
+                    <path d="M0,-15 L0,-22 M0,15 L0,22 M13,-7.5 L19,-11 M-13,7.5 L-19,11 M13,7.5 L19,11 M-13,-7.5 L-19,-11"/>
+                  </g>
+                  <g transform="translate(152,54) rotate(6)">
+                    <path d="M-17,-11 h34 a6,6 0 0 1 6,6 v9 a6,6 0 0 1 -6,6 h-19 l-8,7 v-7 h-7 a6,6 0 0 1 -6,-6 v-9 a6,6 0 0 1 6,-6 z"/>
+                  </g>
+                  <g transform="translate(46,152) rotate(15)">
+                    <circle r="8.5"/><circle r="2.6"/>
+                    <path d="M0,-8.5 L0,-14.5 M0,8.5 L0,14.5 M8.5,0 L14.5,0 M-8.5,0 L-14.5,0 M6,-6 L10,-10 M6,6 L10,10 M-6,6 L-10,10 M-6,-6 L-10,-10"/>
+                  </g>
+                  <g transform="translate(152,156) rotate(-8)">
+                    <path d="M-10,-14 h13 l7,7 v21 h-20 z"/>
+                    <path d="M3,-14 v7 h7"/>
+                    <path d="M-6,4 h12 M-6,9 h8"/>
+                  </g>
+                </pattern>
+              </defs>
+              <rect width="100%" height="100%" fill="url(#gpDoodleDesktopA)"/>
+            </svg>
+
+            <div class="gp-chat-timeline">
+              <div class="gp-msg-row">
+                <div class="gp-avatar">A</div>
+                <div class="gp-msg-agent">
+                  <div class="gp-msg-agent-name">Ada<span class="role">产品经理 agent</span></div>
+                  <div class="gp-msg-agent-body">我把这周的访谈纪要整理好了，重点分三块。</div>
+                  <div class="gp-chip"><span class="gp-chip-dot"></span>访谈纪要.md</div>
+                </div>
+              </div>
+              <div class="gp-msg-row from-user">
+                <div class="gp-msg-user-bubble">先看第二块，定价那部分</div>
+              </div>
+              <div class="gp-msg-row">
+                <div class="gp-avatar">R</div>
+                <div class="gp-msg-agent">
+                  <div class="gp-msg-agent-name">Ray<span class="role">工程 agent</span></div>
+                  <div class="gp-msg-agent-body">定价逻辑我这边同步改了草案，等 Ada 过一遍。</div>
+                </div>
+              </div>
+              <div class="gp-msg-row from-user">
+                <div class="gp-msg-user-bubble">辛苦，今天之内出个结论</div>
+              </div>
+            </div>
+
+            <header class="gp-glass gp-topbar">
+              <button class="gp-icon-btn"><svg class="gp-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+              <div class="gp-topbar-title">
+                <span class="gp-room-name">产品讨论组</span>
+                <span class="gp-room-sub">4 位同事 · Ada 正在输入…</span>
+              </div>
+              <div class="gp-topbar-actions">
+                <button class="gp-icon-btn"><svg class="gp-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="6.2"/><path d="M15.6 15.6L20 20"/></svg></button>
+                <button class="gp-icon-btn"><svg class="gp-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="5.5" cy="12" r="1.2" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.2" fill="currentColor" stroke="none"/><circle cx="18.5" cy="12" r="1.2" fill="currentColor" stroke="none"/></svg></button>
+                <div class="gp-glass gp-dropdown">
+                  <div class="gp-dropdown-item">置顶会话</div>
+                  <div class="gp-dropdown-item">静音通知</div>
+                  <div class="gp-dropdown-item">导出记录</div>
+                  <div class="gp-dropdown-sep"></div>
+                  <div class="gp-dropdown-item danger">离开群聊</div>
+                </div>
+              </div>
+            </header>
+
+            <div class="gp-glass gp-composer-wrap">
+              <button class="gp-icon-btn"><svg class="gp-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11.5l-7.6 7.6a4.6 4.6 0 0 1-6.5-6.5l8-8a3.1 3.1 0 0 1 4.4 4.4l-8 8a1.6 1.6 0 0 1-2.2-2.2l7.3-7.3"/></svg></button>
+              <div class="gp-composer-field">跟 Ada 说点什么…</div>
+              <button class="gp-icon-btn"><svg class="gp-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.6"/><path d="M15.6 8.4v4.6a2.6 2.6 0 0 0 5.2 0V12a8.8 8.8 0 1 0-3.5 7"/></svg></button>
+              <button class="gp-send-btn"><svg class="gp-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button>
+            </div>
+          </div>
+
+          <aside class="gp-side gp-side-right">
+            <div class="gp-side-sec">在场同事</div>
+            <div class="gp-colleague">
+              <div class="gp-colleague-avatar">A<span class="gp-dot on"></span></div>
+              <div class="gp-colleague-text"><div class="gp-colleague-name">Ada</div><div class="gp-colleague-role">产品经理</div></div>
+            </div>
+            <div class="gp-colleague">
+              <div class="gp-colleague-avatar">R<span class="gp-dot on"></span></div>
+              <div class="gp-colleague-text"><div class="gp-colleague-name">Ray</div><div class="gp-colleague-role">工程</div></div>
+            </div>
+            <div class="gp-colleague">
+              <div class="gp-colleague-avatar">M<span class="gp-dot away"></span></div>
+              <div class="gp-colleague-text"><div class="gp-colleague-name">Mia</div><div class="gp-colleague-role">设计</div></div>
+            </div>
+          </aside>
+        </div>
+        <p class="gp-caption"><strong>看点：</strong>顶栏下压一截消息，透过玻璃能看到模糊的气泡边缘——这是「滚动边缘效果」的示意；底纹只在空白画布上，气泡区域完全盖住了它。</p>
+      </div>
+
+      <!-- 变体 B：玻璃，无底纹 -->
+      <div class="gp-variant-block">
+        <div class="gp-variant-label">变体 B <span class="tag">玻璃，无底纹</span></div>
+        <div class="gp-desktop-frame">
+
+          <aside class="gp-side">
+            <div class="gp-workspace">
+              <div class="gp-workspace-mark">启</div>
+              <div class="gp-workspace-text">
+                <div class="gp-workspace-name">启明工作室</div>
+                <div class="gp-workspace-sub">内容运营空间</div>
+              </div>
+            </div>
+            <div class="gp-side-search">
+              <svg class="gp-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="6.2"/><path d="M15.6 15.6L20 20"/></svg>
+              搜索
+            </div>
+            <div class="gp-side-sec">工作区</div>
+            <div class="gp-side-item">
+              <svg class="gp-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h10M18 8h2M4 16h4M12 16h8"/><circle cx="16" cy="8" r="2"/><circle cx="10" cy="16" r="2"/></svg>
+              <span class="gp-side-item-label">Agent 任务</span><span class="gp-side-count">3</span>
+            </div>
+            <div class="gp-side-item">
+              <svg class="gp-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3.5h7l5 5v12H6z"/><path d="M13 3.5v5h5M9 13h6M9 16.5h4"/></svg>
+              <span class="gp-side-item-label">收件箱</span>
+            </div>
+            <div class="gp-side-sec">群聊</div>
+            <div class="gp-side-item active">
+              <svg class="gp-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20.5 12.6a7.6 7.6 0 0 1-10.9 6.8L4 20.5l1.1-5.4A7.6 7.6 0 1 1 20.5 12.6z"/></svg>
+              <span class="gp-side-item-label">产品讨论组</span><span class="gp-side-count">3</span>
+            </div>
+            <div class="gp-side-item">
+              <svg class="gp-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20.5 12.6a7.6 7.6 0 0 1-10.9 6.8L4 20.5l1.1-5.4A7.6 7.6 0 1 1 20.5 12.6z"/></svg>
+              <span class="gp-side-item-label">客服支持组</span>
+            </div>
+          </aside>
+
+          <div class="gp-chat-pane">
+            <div class="gp-chat-timeline">
+              <div class="gp-msg-row">
+                <div class="gp-avatar">A</div>
+                <div class="gp-msg-agent">
+                  <div class="gp-msg-agent-name">Ada<span class="role">产品经理 agent</span></div>
+                  <div class="gp-msg-agent-body">我把这周的访谈纪要整理好了，重点分三块。</div>
+                  <div class="gp-chip"><span class="gp-chip-dot"></span>访谈纪要.md</div>
+                </div>
+              </div>
+              <div class="gp-msg-row from-user">
+                <div class="gp-msg-user-bubble">先看第二块，定价那部分</div>
+              </div>
+              <div class="gp-msg-row">
+                <div class="gp-avatar">R</div>
+                <div class="gp-msg-agent">
+                  <div class="gp-msg-agent-name">Ray<span class="role">工程 agent</span></div>
+                  <div class="gp-msg-agent-body">定价逻辑我这边同步改了草案，等 Ada 过一遍。</div>
+                </div>
+              </div>
+              <div class="gp-msg-row from-user">
+                <div class="gp-msg-user-bubble">辛苦，今天之内出个结论</div>
+              </div>
+            </div>
+
+            <header class="gp-glass gp-topbar">
+              <button class="gp-icon-btn"><svg class="gp-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+              <div class="gp-topbar-title">
+                <span class="gp-room-name">产品讨论组</span>
+                <span class="gp-room-sub">4 位同事 · Ada 正在输入…</span>
+              </div>
+              <div class="gp-topbar-actions">
+                <button class="gp-icon-btn"><svg class="gp-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="6.2"/><path d="M15.6 15.6L20 20"/></svg></button>
+                <button class="gp-icon-btn"><svg class="gp-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="5.5" cy="12" r="1.2" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.2" fill="currentColor" stroke="none"/><circle cx="18.5" cy="12" r="1.2" fill="currentColor" stroke="none"/></svg></button>
+              </div>
+            </header>
+
+            <div class="gp-glass gp-composer-wrap">
+              <button class="gp-icon-btn"><svg class="gp-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11.5l-7.6 7.6a4.6 4.6 0 0 1-6.5-6.5l8-8a3.1 3.1 0 0 1 4.4 4.4l-8 8a1.6 1.6 0 0 1-2.2-2.2l7.3-7.3"/></svg></button>
+              <div class="gp-composer-field">跟 Ada 说点什么…</div>
+              <button class="gp-icon-btn"><svg class="gp-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.6"/><path d="M15.6 8.4v4.6a2.6 2.6 0 0 0 5.2 0V12a8.8 8.8 0 1 0-3.5 7"/></svg></button>
+              <button class="gp-send-btn"><svg class="gp-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button>
+            </div>
+          </div>
+
+          <aside class="gp-side gp-side-right">
+            <div class="gp-side-sec">在场同事</div>
+            <div class="gp-colleague">
+              <div class="gp-colleague-avatar">A<span class="gp-dot on"></span></div>
+              <div class="gp-colleague-text"><div class="gp-colleague-name">Ada</div><div class="gp-colleague-role">产品经理</div></div>
+            </div>
+            <div class="gp-colleague">
+              <div class="gp-colleague-avatar">R<span class="gp-dot on"></span></div>
+              <div class="gp-colleague-text"><div class="gp-colleague-name">Ray</div><div class="gp-colleague-role">工程</div></div>
+            </div>
+            <div class="gp-colleague">
+              <div class="gp-colleague-avatar">M<span class="gp-dot away"></span></div>
+              <div class="gp-colleague-text"><div class="gp-colleague-name">Mia</div><div class="gp-colleague-role">设计</div></div>
+            </div>
+          </aside>
+        </div>
+        <p class="gp-caption"><strong>看点：</strong>同一套玻璃顶栏 / composer / 下拉菜单，画布是纯 <code>--surface-canvas</code>。哪个更「Crewmind」，哪个更「像在抄 Telegram」，两张放一起最容易判断。</p>
+      </div>
+    </section>
+
+    <!-- ============================================================
+         板块 2 —— 手机端 mock
+    ============================================================= -->
+    <section class="gp-section" id="sec-mobile">
+      <div class="gp-section-head">
+        <span class="gp-section-kicker">板块 2 / 4</span>
+        <h2>手机端玻璃 mock</h2>
+        <p>iPhone 比例（390×700）：玻璃药丸顶栏、玻璃悬浮 composer、以及长按「+」弹出的玻璃底部动作板——与 Telegram iOS 参考同构，同时叠加底纹作为完整形态展示。</p>
+      </div>
+
+      <div class="gp-phone-row">
+        <div class="gp-phone-frame">
+          <div class="gp-phone-screen">
+
+            <svg class="gp-doodle-layer" xmlns="http://www.w3.org/2000/svg" width="100%" height="100%">
+              <defs>
+                <pattern id="gpDoodleMobile" width="170" height="170" patternUnits="userSpaceOnUse">
+                  <g transform="translate(34,36) rotate(-10)">
+                    <circle r="13"/><circle r="3"/>
+                    <path d="M0,-13 L0,-19 M0,13 L0,19 M11.3,-6.5 L16.5,-9.5 M-11.3,6.5 L-16.5,9.5 M11.3,6.5 L16.5,9.5 M-11.3,-6.5 L-16.5,-9.5"/>
+                  </g>
+                  <g transform="translate(128,46) rotate(6)">
+                    <path d="M-14,-9 h28 a5,5 0 0 1 5,5 v7 a5,5 0 0 1 -5,5 h-16 l-6.5,6 v-6 h-5.5 a5,5 0 0 1 -5,-5 v-7 a5,5 0 0 1 5,-5 z"/>
+                  </g>
+                  <g transform="translate(38,128) rotate(15)">
+                    <circle r="7.2"/><circle r="2.2"/>
+                    <path d="M0,-7.2 L0,-12.2 M0,7.2 L0,12.2 M7.2,0 L12.2,0 M-7.2,0 L-12.2,0 M5.1,-5.1 L8.5,-8.5 M5.1,5.1 L8.5,8.5 M-5.1,5.1 L-8.5,8.5 M-5.1,-5.1 L-8.5,-8.5"/>
+                  </g>
+                  <g transform="translate(128,132) rotate(-8)">
+                    <path d="M-8,-12 h11 l6,6 v18 h-17 z"/>
+                    <path d="M3,-12 v6 h6"/>
+                    <path d="M-5,3 h10 M-5,7 h7"/>
+                  </g>
+                </pattern>
+              </defs>
+              <rect width="100%" height="100%" fill="url(#gpDoodleMobile)"/>
+            </svg>
+
+            <div class="gp-status-bar">
+              <span>9:41</span>
+              <span class="dot-cluster">●●● 5G 87%</span>
+            </div>
+
+            <div class="gp-mobile-timeline">
+              <div class="gp-msg-row">
+                <div class="gp-avatar">A</div>
+                <div class="gp-msg-agent">
+                  <div class="gp-msg-agent-name">Ada<span class="role">产品经理</span></div>
+                  <div class="gp-msg-agent-body">重点分三块，先看定价。</div>
+                </div>
+              </div>
+              <div class="gp-msg-row from-user">
+                <div class="gp-msg-user-bubble">好，发我看看</div>
+              </div>
+              <div class="gp-msg-row">
+                <div class="gp-avatar">R</div>
+                <div class="gp-msg-agent">
+                  <div class="gp-msg-agent-name">Ray<span class="role">工程</span></div>
+                  <div class="gp-msg-agent-body">草案同步好了，@Ada 过一遍</div>
+                </div>
+              </div>
+            </div>
+
+            <header class="gp-glass gp-mobile-topbar">
+              <button class="gp-icon-btn"><svg class="gp-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"/></svg></button>
+              <div class="gp-mobile-avatar">产</div>
+              <div class="gp-mobile-title">
+                <span class="gp-mobile-room">产品讨论组</span>
+                <span class="gp-mobile-sub">4 位同事</span>
+              </div>
+              <button class="gp-icon-btn"><svg class="gp-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="5.5" cy="12" r="1.2" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.2" fill="currentColor" stroke="none"/><circle cx="18.5" cy="12" r="1.2" fill="currentColor" stroke="none"/></svg></button>
+            </header>
+
+            <div class="gp-glass gp-mobile-composer">
+              <button class="gp-icon-btn"><svg class="gp-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg></button>
+              <div class="gp-composer-field">Message</div>
+              <button class="gp-send-btn"><svg class="gp-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button>
+            </div>
+
+            <div class="gp-glass gp-sheet">
+              <div class="gp-sheet-handle"></div>
+              <div class="gp-sheet-grid">
+                <div class="gp-sheet-item"><div class="gp-sheet-icon"><svg class="gp-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8.5V5.5A1.5 1.5 0 015.5 4h3M15.5 4h3A1.5 1.5 0 0120 5.5v3M20 15.5v3a1.5 1.5 0 01-1.5 1.5h-3M8.5 20h-3A1.5 1.5 0 014 18.5v-3"/><path d="M9 12h6"/></svg></div><div class="gp-sheet-label">拍照</div></div>
+                <div class="gp-sheet-item"><div class="gp-sheet-icon"><svg class="gp-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3.5h7l5 5v12H6z"/><path d="M13 3.5v5h5M9 13h6M9 16.5h4"/></svg></div><div class="gp-sheet-label">文件</div></div>
+                <div class="gp-sheet-item"><div class="gp-sheet-icon"><svg class="gp-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8.5" r="3.2"/><path d="M3.5 19a5.5 5.5 0 0 1 11 0"/><path d="M16 5.8a3.2 3.2 0 0 1 0 5.4M17.5 14.2a5.5 5.5 0 0 1 3 4.8"/></svg></div><div class="gp-sheet-label">联系人</div></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="gp-phone-note">
+          <h3>与桌面端共享的机制</h3>
+          <ul>
+            <li>顶栏、composer、动作板三处都是「功能层」玻璃，气泡照旧实心。</li>
+            <li>底纹是同一份 SVG pattern，只是 tile 从 200px 缩到 170px 适配窄屏。</li>
+            <li>动作板演示了玻璃在「短暂、模态、可撤销」交互里的用法——和下拉菜单是同一类。</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================================================
+         板块 3 —— 图标对比
+    ============================================================= -->
+    <section class="gp-section" id="sec-icons">
+      <div class="gp-section-head">
+        <span class="gp-section-kicker">板块 3 / 4 · 重点</span>
+        <h2>图标对比 —— 12 个常用图标，三种画法</h2>
+        <p>同尺寸 20px 并排。第一行原样抄自 <code>apps/web/src/components/Icons.tsx</code>；第二、三行是 <code>@phosphor-icons/core@2.1.1</code>（MIT）里 duotone / fill 变体的真实 path，直接取自 npm 包，没有手画。</p>
+      </div>
+
+      <div class="gp-icon-table">
+
+        <div class="gp-icon-row gp-row-current">
+          <div class="gp-icon-row-label">
+            <span class="tag">现状</span>
+            <div class="tt">细线 · 1.8 描边线性</div>
+            <div class="mood">钢笔手账感，克制到近乎冷淡，越看越素。</div>
+          </div>
+          <div class="gp-icon-row-icons">
+            <div class="gp-icon-cell"><div class="box"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="6.2"/><path d="M15.6 15.6L20 20"/></svg></div><span class="lb">搜索</span></div>
+            <div class="gp-icon-cell"><div class="box"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 6.5A1.5 1.5 0 0 1 5 5h3.8l1.8 2.2H19a1.5 1.5 0 0 1 1.5 1.5v9.3A1.5 1.5 0 0 1 19 19.5H5a1.5 1.5 0 0 1-1.5-1.5z"/></svg></div><span class="lb">文件夹</span></div>
+            <div class="gp-icon-cell"><div class="box"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3.5h7l5 5v12H6z"/><path d="M13 3.5v5h5M9 13h6M9 16.5h4"/></svg></div><span class="lb">文件</span></div>
+            <div class="gp-icon-cell"><div class="box"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M6 11l6-6 6 6"/></svg></div><span class="lb">发送</span></div>
+            <div class="gp-icon-cell"><div class="box"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11.5l-7.6 7.6a4.6 4.6 0 0 1-6.5-6.5l8-8a3.1 3.1 0 0 1 4.4 4.4l-8 8a1.6 1.6 0 0 1-2.2-2.2l7.3-7.3"/></svg></div><span class="lb">附件</span></div>
+            <div class="gp-icon-cell"><div class="box"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.6"/><path d="M15.6 8.4v4.6a2.6 2.6 0 0 0 5.2 0V12a8.8 8.8 0 1 0-3.5 7"/></svg></div><span class="lb">@</span></div>
+            <div class="gp-icon-cell"><div class="box"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h10M18 8h2M4 16h4M12 16h8"/><circle cx="16" cy="8" r="2"/><circle cx="10" cy="16" r="2"/></svg></div><span class="lb">设置</span></div>
+            <div class="gp-icon-cell"><div class="box"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8.5" r="3.2"/><path d="M3.5 19a5.5 5.5 0 0 1 11 0"/><path d="M16 5.8a3.2 3.2 0 0 1 0 5.4M17.5 14.2a5.5 5.5 0 0 1 3 4.8"/></svg></div><span class="lb">成员</span></div>
+            <div class="gp-icon-cell"><div class="box"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l12 12M18 6L6 18"/></svg></div><span class="lb">停止*</span></div>
+            <div class="gp-icon-cell"><div class="box"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 7h15M9.5 7V5.2A1.2 1.2 0 0 1 10.7 4h2.6a1.2 1.2 0 0 1 1.2 1.2V7"/><path d="M6.5 7l.8 12a1.4 1.4 0 0 0 1.4 1.3h6.6a1.4 1.4 0 0 0 1.4-1.3l.8-12"/></svg></div><span class="lb">删除</span></div>
+            <div class="gp-icon-cell"><div class="box"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4.5l8.5 15h-17z"/><path d="M12 10v4"/><circle cx="12" cy="16.6" r="0.9" fill="currentColor" stroke="none"/></svg></div><span class="lb">铃铛*</span></div>
+            <div class="gp-icon-cell"><div class="box"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 17a8 8 0 1 1 16 0"/><path d="M12 17l4-5"/><circle cx="12" cy="17" r="1.1" fill="currentColor" stroke="none"/></svg></div><span class="lb">图表*</span></div>
+          </div>
+        </div>
+
+        <div class="gp-icon-row gp-row-duotone">
+          <div class="gp-icon-row-label">
+            <span class="tag">方案一</span>
+            <div class="tt">Phosphor Duotone</div>
+            <div class="mood">墨色主形 + 20% 紫底形，两层叠出体积感，比线性图标更「有内容」。</div>
+          </div>
+          <div class="gp-icon-row-icons">
+            <div class="gp-icon-cell"><div class="box"><svg width="20" height="20" viewBox="0 0 256 256"><path fill="var(--action-primary)" opacity="0.2" d="M192,112a80,80,0,1,1-80-80A80,80,0,0,1,192,112Z"/><path fill="var(--ink-primary)" d="M229.66,218.34,179.6,168.28a88.21,88.21,0,1,0-11.32,11.31l50.06,50.07a8,8,0,0,0,11.32-11.32ZM40,112a72,72,0,1,1,72,72A72.08,72.08,0,0,1,40,112Z"/></svg></div><span class="lb">搜索</span></div>
+            <div class="gp-icon-cell"><div class="box"><svg width="20" height="20" viewBox="0 0 256 256"><path fill="var(--action-primary)" opacity="0.2" d="M128,80H32V56a8,8,0,0,1,8-8H92.69a8,8,0,0,1,5.65,2.34Z"/><path fill="var(--ink-primary)" d="M216,72H131.31L104,44.69A15.86,15.86,0,0,0,92.69,40H40A16,16,0,0,0,24,56V200.62A15.4,15.4,0,0,0,39.38,216H216.89A15.13,15.13,0,0,0,232,200.89V88A16,16,0,0,0,216,72ZM92.69,56l16,16H40V56ZM216,200H40V88H216Z"/></svg></div><span class="lb">文件夹</span></div>
+            <div class="gp-icon-cell"><div class="box"><svg width="20" height="20" viewBox="0 0 256 256"><path fill="var(--action-primary)" opacity="0.2" d="M208,88H152V32Z"/><path fill="var(--ink-primary)" d="M213.66,82.34l-56-56A8,8,0,0,0,152,24H56A16,16,0,0,0,40,40V216a16,16,0,0,0,16,16H200a16,16,0,0,0,16-16V88A8,8,0,0,0,213.66,82.34ZM160,51.31,188.69,80H160ZM200,216H56V40h88V88a8,8,0,0,0,8,8h48V216Z"/></svg></div><span class="lb">文件</span></div>
+            <div class="gp-icon-cell"><div class="box"><svg width="20" height="20" viewBox="0 0 256 256"><path fill="var(--action-primary)" opacity="0.2" d="M221.28,215.51,128,184,34.72,215.51a8,8,0,0,1-9.67-11.44l95.85-168a8,8,0,0,1,14,0l96.09,168A8,8,0,0,1,221.28,215.51Z"/><path fill="var(--ink-primary)" d="M237.9,200.1,141.85,32.18a16,16,0,0,0-27.89,0l-95.89,168a16,16,0,0,0,19.26,22.92L128,192.45l90.67,30.63A16.22,16.22,0,0,0,224,224a16,16,0,0,0,13.86-23.9Zm-14.05,7.84L136,178.26V120a8,8,0,0,0-16,0v58.26L32.16,207.94,32,208,127.86,40,224,208Z"/></svg></div><span class="lb">发送</span></div>
+            <div class="gp-icon-cell"><div class="box"><svg width="20" height="20" viewBox="0 0 256 256"><path fill="var(--action-primary)" opacity="0.2" d="M180.75,104.75,204,128l-82.06,81.94a48,48,0,0,1-67.88-67.88L153.37,41.37a32,32,0,0,1,45.26,45.26Z"/><path fill="var(--ink-primary)" d="M209.66,122.34a8,8,0,0,1,0,11.32l-82.05,82a56,56,0,0,1-79.2-79.21L147.67,35.73a40,40,0,1,1,56.61,56.55L105,193A24,24,0,1,1,71,159L154.3,74.38A8,8,0,1,1,165.7,85.6L82.39,170.31a8,8,0,1,0,11.27,11.36L192.93,81A24,24,0,1,0,159,47L59.76,147.68a40,40,0,1,0,56.53,56.62l82.06-82A8,8,0,0,1,209.66,122.34Z"/></svg></div><span class="lb">附件</span></div>
+            <div class="gp-icon-cell"><div class="box"><svg width="20" height="20" viewBox="0 0 256 256"><path fill="var(--action-primary)" opacity="0.2" d="M224,128a96,96,0,1,1-96-96A96,96,0,0,1,224,128Z"/><path fill="var(--ink-primary)" d="M128,24a104,104,0,0,0,0,208c21.51,0,44.1-6.48,60.43-17.33a8,8,0,0,0-8.86-13.33C166,210.38,146.21,216,128,216a88,88,0,1,1,88-88c0,26.45-10.88,32-20,32s-20-5.55-20-32V88a8,8,0,0,0-16,0v4.26a48,48,0,1,0,5.93,65.1c6,12,16.35,18.64,30.07,18.64,22.54,0,36-17.94,36-48A104.11,104.11,0,0,0,128,24Zm0,136a32,32,0,1,1,32-32A32,32,0,0,1,128,160Z"/></svg></div><span class="lb">@</span></div>
+            <div class="gp-icon-cell"><div class="box"><svg width="20" height="20" viewBox="0 0 256 256"><path fill="var(--action-primary)" opacity="0.2" d="M207.86,123.18l16.78-21a99.14,99.14,0,0,0-10.07-24.29l-26.7-3a81,81,0,0,0-6.81-6.81l-3-26.71a99.43,99.43,0,0,0-24.3-10l-21,16.77a81.59,81.59,0,0,0-9.64,0l-21-16.78A99.14,99.14,0,0,0,77.91,41.43l-3,26.7a81,81,0,0,0-6.81,6.81l-26.71,3a99.43,99.43,0,0,0-10,24.3l16.77,21a81.59,81.59,0,0,0,0,9.64l-16.78,21a99.14,99.14,0,0,0,10.07,24.29l26.7,3a81,81,0,0,0,6.81,6.81l3,26.71a99.43,99.43,0,0,0,24.3,10l21-16.77a81.59,81.59,0,0,0,9.64,0l21,16.78a99.14,99.14,0,0,0,24.29-10.07l3-26.7a81,81,0,0,0,6.81-6.81l26.71-3a99.43,99.43,0,0,0,10-24.3l-16.77-21A81.59,81.59,0,0,0,207.86,123.18ZM128,168a40,40,0,1,1,40-40A40,40,0,0,1,128,168Z"/><path fill="var(--ink-primary)" d="M128,80a48,48,0,1,0,48,48A48.05,48.05,0,0,0,128,80Zm0,80a32,32,0,1,1,32-32A32,32,0,0,1,128,160Zm88-29.84q.06-2.16,0-4.32l14.92-18.64a8,8,0,0,0,1.48-7.06,107.6,107.6,0,0,0-10.88-26.25,8,8,0,0,0-6-3.93l-23.72-2.64q-1.48-1.56-3-3L186,40.54a8,8,0,0,0-3.94-6,107.29,107.29,0,0,0-26.25-10.86,8,8,0,0,0-7.06,1.48L130.16,40Q128,40,125.84,40L107.2,25.11a8,8,0,0,0-7.06-1.48A107.6,107.6,0,0,0,73.89,34.51a8,8,0,0,0-3.93,6L67.32,64.27q-1.56,1.49-3,3L40.54,70a8,8,0,0,0-6,3.94,107.71,107.71,0,0,0-10.87,26.25,8,8,0,0,0,1.49,7.06L40,125.84Q40,128,40,130.16L25.11,148.8a8,8,0,0,0-1.48,7.06,107.6,107.6,0,0,0,10.88,26.25,8,8,0,0,0,6,3.93l23.72,2.64q1.49,1.56,3,3L70,215.46a8,8,0,0,0,3.94,6,107.71,107.71,0,0,0,26.25,10.87,8,8,0,0,0,7.06-1.49L125.84,216q2.16.06,4.32,0l18.64,14.92a8,8,0,0,0,7.06,1.48,107.21,107.21,0,0,0,26.25-10.88,8,8,0,0,0,3.93-6l2.64-23.72q1.56-1.48,3-3L215.46,186a8,8,0,0,0,6-3.94,107.71,107.71,0,0,0,10.87-26.25,8,8,0,0,0-1.49-7.06Z"/></svg></div><span class="lb">设置</span></div>
+            <div class="gp-icon-cell"><div class="box"><svg width="20" height="20" viewBox="0 0 256 256"><path fill="var(--action-primary)" opacity="0.2" d="M136,108A52,52,0,1,1,84,56,52,52,0,0,1,136,108Z"/><path fill="var(--ink-primary)" d="M117.25,157.92a60,60,0,1,0-66.5,0A95.83,95.83,0,0,0,3.53,195.63a8,8,0,1,0,13.4,8.74,80,80,0,0,1,134.14,0,8,8,0,0,0,13.4-8.74A95.83,95.83,0,0,0,117.25,157.92ZM40,108a44,44,0,1,1,44,44A44.05,44.05,0,0,1,40,108Zm210.14,98.7a8,8,0,0,1-11.07-2.33A79.83,79.83,0,0,0,172,168a8,8,0,0,1,0-16,44,44,0,1,0-16.34-84.87,8,8,0,1,1-5.94-14.85,60,60,0,0,1,55.53,105.64,95.83,95.83,0,0,1,47.22,37.71A8,8,0,0,1,250.14,206.7Z"/></svg></div><span class="lb">成员</span></div>
+            <div class="gp-icon-cell"><div class="box"><svg width="20" height="20" viewBox="0 0 256 256"><path fill="var(--action-primary)" opacity="0.2" d="M208,56V200a8,8,0,0,1-8,8H56a8,8,0,0,1-8-8V56a8,8,0,0,1,8-8H200A8,8,0,0,1,208,56Z"/><path fill="var(--ink-primary)" d="M200,40H56A16,16,0,0,0,40,56V200a16,16,0,0,0,16,16H200a16,16,0,0,0,16-16V56A16,16,0,0,0,200,40Zm0,160H56V56H200V200Z"/></svg></div><span class="lb">停止</span></div>
+            <div class="gp-icon-cell"><div class="box"><svg width="20" height="20" viewBox="0 0 256 256"><path fill="var(--action-primary)" opacity="0.2" d="M200,56V208a8,8,0,0,1-8,8H64a8,8,0,0,1-8-8V56Z"/><path fill="var(--ink-primary)" d="M216,48H176V40a24,24,0,0,0-24-24H104A24,24,0,0,0,80,40v8H40a8,8,0,0,0,0,16h8V208a16,16,0,0,0,16,16H192a16,16,0,0,0,16-16V64h8a8,8,0,0,0,0-16ZM96,40a8,8,0,0,1,8-8h48a8,8,0,0,1,8,8v8H96Zm96,168H64V64H192ZM112,104v64a8,8,0,0,1-16,0V104a8,8,0,0,1,16,0Zm48,0v64a8,8,0,0,1-16,0V104a8,8,0,0,1,16,0Z"/></svg></div><span class="lb">删除</span></div>
+            <div class="gp-icon-cell"><div class="box"><svg width="20" height="20" viewBox="0 0 256 256"><path fill="var(--action-primary)" opacity="0.2" d="M208,192H48a8,8,0,0,1-6.88-12C47.71,168.6,56,139.81,56,104a72,72,0,0,1,144,0c0,35.82,8.3,64.6,14.9,76A8,8,0,0,1,208,192Z"/><path fill="var(--ink-primary)" d="M221.8,175.94C216.25,166.38,208,139.33,208,104a80,80,0,1,0-160,0c0,35.34-8.26,62.38-13.81,71.94A16,16,0,0,0,48,200H88.81a40,40,0,0,0,78.38,0H208a16,16,0,0,0,13.8-24.06ZM128,216a24,24,0,0,1-22.62-16h45.24A24,24,0,0,1,128,216ZM48,184c7.7-13.24,16-43.92,16-80a64,64,0,1,1,128,0c0,36.05,8.28,66.73,16,80Z"/></svg></div><span class="lb">铃铛</span></div>
+            <div class="gp-icon-cell"><div class="box"><svg width="20" height="20" viewBox="0 0 256 256"><path fill="var(--action-primary)" opacity="0.2" d="M208,40V208H152V40Z"/><path fill="var(--ink-primary)" d="M224,200h-8V40a8,8,0,0,0-8-8H152a8,8,0,0,0-8,8V80H96a8,8,0,0,0-8,8v40H48a8,8,0,0,0-8,8v64H32a8,8,0,0,0,0,16H224a8,8,0,0,0,0-16ZM160,48h40V200H160ZM104,96h40V200H104ZM56,144H88v56H56Z"/></svg></div><span class="lb">图表</span></div>
+          </div>
+        </div>
+
+        <div class="gp-icon-row gp-row-fill">
+          <div class="gp-icon-row-label">
+            <span class="tag">方案二</span>
+            <div class="tt">Phosphor Fill 圆润实心</div>
+            <div class="mood">纯 currentColor，圆头饱满，最接近 Telegram 那种「软件质感」。</div>
+          </div>
+          <div class="gp-icon-row-icons">
+            <div class="gp-icon-cell"><div class="box"><svg width="20" height="20" viewBox="0 0 256 256" fill="currentColor"><path d="M168,112a56,56,0,1,1-56-56A56,56,0,0,1,168,112Zm61.66,117.66a8,8,0,0,1-11.32,0l-50.06-50.07a88,88,0,1,1,11.32-11.31l50.06,50.06A8,8,0,0,1,229.66,229.66ZM112,184a72,72,0,1,0-72-72A72.08,72.08,0,0,0,112,184Z"/></svg></div><span class="lb">搜索</span></div>
+            <div class="gp-icon-cell"><div class="box"><svg width="20" height="20" viewBox="0 0 256 256" fill="currentColor"><path d="M216,72H131.31L104,44.69A15.88,15.88,0,0,0,92.69,40H40A16,16,0,0,0,24,56V200.62A15.41,15.41,0,0,0,39.39,216h177.5A15.13,15.13,0,0,0,232,200.89V88A16,16,0,0,0,216,72ZM40,56H92.69l16,16H40Z"/></svg></div><span class="lb">文件夹</span></div>
+            <div class="gp-icon-cell"><div class="box"><svg width="20" height="20" viewBox="0 0 256 256" fill="currentColor"><path d="M213.66,82.34l-56-56A8,8,0,0,0,152,24H56A16,16,0,0,0,40,40V216a16,16,0,0,0,16,16H200a16,16,0,0,0,16-16V88A8,8,0,0,0,213.66,82.34ZM152,88V44l44,44Z"/></svg></div><span class="lb">文件</span></div>
+            <div class="gp-icon-cell"><div class="box"><svg width="20" height="20" viewBox="0 0 256 256" fill="currentColor"><path d="M236.2,218.31A15.88,15.88,0,0,1,224,224a16.22,16.22,0,0,1-5.37-.92l-79.95-27a4,4,0,0,1-2.72-3.79V120a8,8,0,0,0-8.53-8,8.19,8.19,0,0,0-7.47,8.26v72a4,4,0,0,1-2.72,3.79l-79.95,27a16,16,0,0,1-19.26-22.92L114,32.13a16,16,0,0,1,27.89,0L237.9,200.1A15.89,15.89,0,0,1,236.2,218.31Z"/></svg></div><span class="lb">发送</span></div>
+            <div class="gp-icon-cell"><div class="box"><svg width="20" height="20" viewBox="0 0 256 256" fill="currentColor"><path d="M128,24A104,104,0,1,0,232,128,104.11,104.11,0,0,0,128,24Zm37.66,50.34a8,8,0,0,0-11.32,0L87.09,143A24,24,0,1,0,121,177l49.32-50.32a8,8,0,1,1,11.42,11.2l-49.37,50.38a40,40,0,1,1-56.62-56.51L143,63.09A24,24,0,1,1,177,97L109.71,165.6a8,8,0,1,1-11.42-11.2L165.6,85.71a8,8,0,0,0,.06-11.37Z"/></svg></div><span class="lb">附件</span></div>
+            <div class="gp-icon-cell"><div class="box"><svg width="20" height="20" viewBox="0 0 256 256" fill="currentColor"><path d="M232,128c0,.51,0,1,0,1.52-.34,14.26-5.63,30.48-28,30.48-23.14,0-28-17.4-28-32V88a8,8,0,0,0-8.53-8A8.17,8.17,0,0,0,160,88.27v4a48,48,0,1,0,6.73,64.05,40.19,40.19,0,0,0,3.38,5C175.48,168,185.71,176,204,176a54.81,54.81,0,0,0,9.22-.75,4,4,0,0,1,4.09,6A104.05,104.05,0,0,1,125.91,232C71.13,230.9,26.2,186.86,24.08,132.11A104,104,0,1,1,232,128ZM96,128a32,32,0,1,0,32-32A32,32,0,0,0,96,128Z"/></svg></div><span class="lb">@</span></div>
+            <div class="gp-icon-cell"><div class="box"><svg width="20" height="20" viewBox="0 0 256 256" fill="currentColor"><path d="M216,130.16q.06-2.16,0-4.32l14.92-18.64a8,8,0,0,0,1.48-7.06,107.6,107.6,0,0,0-10.88-26.25,8,8,0,0,0-6-3.93l-23.72-2.64q-1.48-1.56-3-3L186,40.54a8,8,0,0,0-3.94-6,107.29,107.29,0,0,0-26.25-10.86,8,8,0,0,0-7.06,1.48L130.16,40Q128,40,125.84,40L107.2,25.11a8,8,0,0,0-7.06-1.48A107.6,107.6,0,0,0,73.89,34.51a8,8,0,0,0-3.93,6L67.32,64.27q-1.56,1.49-3,3L40.54,70a8,8,0,0,0-6,3.94,107.71,107.71,0,0,0-10.87,26.25,8,8,0,0,0,1.49,7.06L40,125.84Q40,128,40,130.16L25.11,148.8a8,8,0,0,0-1.48,7.06,107.6,107.6,0,0,0,10.88,26.25,8,8,0,0,0,6,3.93l23.72,2.64q1.49,1.56,3,3L70,215.46a8,8,0,0,0,3.94,6,107.71,107.71,0,0,0,26.25,10.87,8,8,0,0,0,7.06-1.49L125.84,216q2.16.06,4.32,0l18.64,14.92a8,8,0,0,0,7.06,1.48,107.21,107.21,0,0,0,26.25-10.88,8,8,0,0,0,3.93-6l2.64-23.72q1.56-1.48,3-3L215.46,186a8,8,0,0,0,6-3.94,107.71,107.71,0,0,0,10.87-26.25,8,8,0,0,0-1.49-7.06ZM128,168a40,40,0,1,1,40-40A40,40,0,0,1,128,168Z"/></svg></div><span class="lb">设置</span></div>
+            <div class="gp-icon-cell"><div class="box"><svg width="20" height="20" viewBox="0 0 256 256" fill="currentColor"><path d="M164.47,195.63a8,8,0,0,1-6.7,12.37H10.23a8,8,0,0,1-6.7-12.37,95.83,95.83,0,0,1,47.22-37.71,60,60,0,1,1,66.5,0A95.83,95.83,0,0,1,164.47,195.63Zm87.91-.15a95.87,95.87,0,0,0-47.13-37.56A60,60,0,0,0,144.7,54.59a4,4,0,0,0-1.33,6A75.83,75.83,0,0,1,147,150.53a4,4,0,0,0,1.07,5.53,112.32,112.32,0,0,1,29.85,30.83,23.92,23.92,0,0,1,3.65,16.47,4,4,0,0,0,3.95,4.64h60.3a8,8,0,0,0,7.73-5.93A8.22,8.22,0,0,0,252.38,195.48Z"/></svg></div><span class="lb">成员</span></div>
+            <div class="gp-icon-cell"><div class="box"><svg width="20" height="20" viewBox="0 0 256 256" fill="currentColor"><path d="M216,56V200a16,16,0,0,1-16,16H56a16,16,0,0,1-16-16V56A16,16,0,0,1,56,40H200A16,16,0,0,1,216,56Z"/></svg></div><span class="lb">停止</span></div>
+            <div class="gp-icon-cell"><div class="box"><svg width="20" height="20" viewBox="0 0 256 256" fill="currentColor"><path d="M216,48H176V40a24,24,0,0,0-24-24H104A24,24,0,0,0,80,40v8H40a8,8,0,0,0,0,16h8V208a16,16,0,0,0,16,16H192a16,16,0,0,0,16-16V64h8a8,8,0,0,0,0-16ZM112,168a8,8,0,0,1-16,0V104a8,8,0,0,1,16,0Zm48,0a8,8,0,0,1-16,0V104a8,8,0,0,1,16,0Zm0-120H96V40a8,8,0,0,1,8-8h48a8,8,0,0,1,8,8Z"/></svg></div><span class="lb">删除</span></div>
+            <div class="gp-icon-cell"><div class="box"><svg width="20" height="20" viewBox="0 0 256 256" fill="currentColor"><path d="M221.8,175.94C216.25,166.38,208,139.33,208,104a80,80,0,1,0-160,0c0,35.34-8.26,62.38-13.81,71.94A16,16,0,0,0,48,200H88.81a40,40,0,0,0,78.38,0H208a16,16,0,0,0,13.8-24.06ZM128,216a24,24,0,0,1-22.62-16h45.24A24,24,0,0,1,128,216Z"/></svg></div><span class="lb">铃铛</span></div>
+            <div class="gp-icon-cell"><div class="box"><svg width="20" height="20" viewBox="0 0 256 256" fill="currentColor"><path d="M232,208a8,8,0,0,1-8,8H32a8,8,0,0,1,0-16h8V136a8,8,0,0,1,8-8H72a8,8,0,0,1,8,8v64H96V88a8,8,0,0,1,8-8h32a8,8,0,0,1,8,8V200h16V40a8,8,0,0,1,8-8h40a8,8,0,0,1,8,8V200h8A8,8,0,0,1,232,208Z"/></svg></div><span class="lb">图表</span></div>
+          </div>
+        </div>
+
+        <div class="gp-icon-footnote">* 现状库（Icons.tsx）暂无独立的「停止 / 铃铛 / 图表」图标，第一行分别用 IconClose / IconAlert / IconGauge 代替示意，不影响右两行的真实 Phosphor 取值对比。</div>
+      </div>
+    </section>
+
+    <!-- ============================================================
+         板块 4 —— 落地说明
+    ============================================================= -->
+    <section class="gp-section" id="sec-landing">
+      <div class="gp-section-head">
+        <span class="gp-section-kicker">板块 4 / 4</span>
+        <h2>落地说明</h2>
+      </div>
+      <div class="gp-landing">
+        <p>玻璃有白名单：只用在顶栏 / composer / 下拉菜单 / 底部动作板这类<strong>功能层</strong>，同屏最多 3 处，消息气泡永远实心；底纹是独立开关，可以只要玻璃不要底纹；图标切换只换 Icons.tsx 内部的 path 数据，所有 <code>&lt;IconXxx/&gt;</code> 调用点不用动一行。</p>
+        <div class="gp-landing-grid">
+          <div class="gp-landing-card">
+            <div class="tt">玻璃白名单</div>
+            <div class="bd">顶栏 · composer · 下拉菜单 · 底部动作板。同屏 ≤ 3 处，气泡 / 卡片 / 侧栏永远实心。</div>
+          </div>
+          <div class="gp-landing-card">
+            <div class="tt">底纹是可选项</div>
+            <div class="bd">与玻璃解耦的独立开关：一个 CSS 变量控制显隐，可以只要玻璃、不要底纹。</div>
+          </div>
+          <div class="gp-landing-card">
+            <div class="tt">图标切换方式</div>
+            <div class="bd">只换 Icons.tsx 里每个函数返回的 svg path/fill，组件里的调用点、size prop 全部不变。</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <footer class="gp-footer">
+    design/preview-v5.1-glass.html · 纯预览，不改动生产代码 · 令牌取自 apps/web/src/styles/tokens.css v5.1 · 图标取自 apps/web/src/components/Icons.tsx 与 @phosphor-icons/core@2.1.1（MIT）
+  </footer>
+
+<script>
+  (function () {
+    var root = document.documentElement;
+    var buttons = document.querySelectorAll('[data-theme-btn]');
+    function setTheme(theme) {
+      root.setAttribute('data-theme', theme);
+      buttons.forEach(function (btn) {
+        btn.classList.toggle('active', btn.getAttribute('data-theme-btn') === theme);
+      });
+    }
+    buttons.forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        setTheme(btn.getAttribute('data-theme-btn'));
+      });
+    });
+  })();
+</script>
+
+</body>
+</html>
