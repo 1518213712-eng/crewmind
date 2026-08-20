@@ -30,6 +30,7 @@ import { IconDownload } from './Icons'
 import FileBadge from './FileBadge'
 import ImageBubble, { isImageFile } from './ImageBubble'
 import UserAvatar from './UserAvatar'
+import { openColleagueProfile } from './ColleagueRail'
 import '../styles/fileMessage.css'
 
 export interface FileMessageSender {
@@ -44,6 +45,12 @@ export interface FileMessageSender {
    * 事件只记了名字没记 id，所以这里是可选的。
    */
   userId?: string
+  /**
+   * agent 发送者的花名册 id——点头像开 ColleagueProfile 要用。管家发的文件
+   * （kind === 'agent' 但其实是小柯）没有档案可看，这里就是 undefined，
+   * 头像退回不可点（见 Timeline.tsx 两处构造 sender 的地方）。
+   */
+  agentMemberId?: string
 }
 
 export interface FileMessageProps {
@@ -57,6 +64,13 @@ export interface FileMessageProps {
   version?: number
   /** 同一个人连着发的第二个文件不再重复头像与名字。 */
   startsGroup: boolean
+  /**
+   * 人类发送者当下在不在线——点头像弹出的轻量资料卡要用，由 Timeline.tsx
+   * 从它已订阅的 roomData.presence 算好传下来（理由同 ChatMessageBubble
+   * 的同名 prop：一条时间线可能有几百行文件消息，不值得每行各订阅一次
+   * store）。agent 发送者不用这个字段。
+   */
+  online?: boolean
 }
 
 export default function FileMessage({
@@ -68,6 +82,7 @@ export default function FileMessage({
   createdAt,
   version,
   startsGroup,
+  online,
 }: FileMessageProps): React.ReactElement {
   const { state } = useApp()
   const token = state.token
@@ -96,13 +111,27 @@ export default function FileMessage({
       <div className="fm-avatar-slot">
         {startsGroup &&
           (sender.kind === 'agent' && sender.avatarUrl ? (
-            <img className="fm-avatar" src={sender.avatarUrl} alt="" draggable={false} />
+            sender.agentMemberId ? (
+              <button
+                type="button"
+                className="fm-avatar-btn"
+                onClick={() => openColleagueProfile(sender.agentMemberId!)}
+                title={`查看 ${sender.name} 的档案`}
+                aria-label={`查看 ${sender.name} 的档案`}
+              >
+                <img className="fm-avatar" src={sender.avatarUrl} alt="" draggable={false} />
+              </button>
+            ) : (
+              <img className="fm-avatar" src={sender.avatarUrl} alt="" draggable={false} />
+            )
           ) : (
             <UserAvatar
               name={sender.name}
               avatar={senderUser?.avatar}
               className="fm-avatar"
               initialClassName="fm-avatar-human"
+              clickable={sender.kind === 'user' && !!sender.userId}
+              online={online}
             />
           ))}
       </div>

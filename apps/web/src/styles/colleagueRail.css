@@ -521,3 +521,129 @@
     height: 32px;
   }
 }
+
+/* ==========================================================================
+ * 添加成员面板（AddMembersPanel.tsx）—— 同事栏「+」的新落点。
+ *
+ * 外壳（cp-overlay/cp-drawer/cp-header/cp-section/cp-btn…）借 colleagueProfile.css
+ * 的抽屉材质，这里只补候选人列表相关、那份文件里没有的几个类。
+ * ========================================================================== */
+
+.cram-hint {
+  margin: 0 0 var(--space-3);
+  font-family: var(--font-sans);
+  font-size: var(--text-body-sm);
+  line-height: var(--line-height-normal);
+  color: var(--ink-secondary);
+}
+
+.cram-hire-btn {
+  width: 100%;
+}
+
+.cram-search {
+  width: 100%;
+  margin-bottom: var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--radius-field);
+  background: var(--surface-sunken);
+  color: var(--ink-primary);
+  font-family: var(--font-sans);
+  font-size: var(--ui-md);
+}
+
+.cram-search::placeholder {
+  color: var(--ink-tertiary);
+}
+
+.cram-search:focus {
+  outline: none;
+  border-color: var(--action-primary);
+}
+
+.cram-candidate-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  max-height: 46vh;
+  overflow-y: auto;
+}
+
+.cram-candidate-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-2) 0;
+}
+
+.cram-candidate-main {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.cram-candidate-avatar {
+  flex-shrink: 0;
+  width: 34px;
+  height: 34px;
+  border-radius: var(--radius-pill);
+  object-fit: cover;
+  border: 1px solid var(--rule-hairline);
+  background: var(--surface-sunken);
+}
+
+.cram-candidate-avatar-initial {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-sans);
+  font-size: var(--ui-md);
+  font-weight: var(--font-weight-semibold);
+  color: var(--ink-secondary);
+  background: var(--surface-sunken);
+}
+
+/* 人名可长（改名最长 40 字），这一行只有它一个可变宽度的元素，直接让 +
+   裁切即可（DESIGN.md §14.2 规矩 2）。 */
+.cram-candidate-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-sans);
+  font-size: var(--text-body-sm);
+  color: var(--ink-primary);
+}
+
+.cram-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-3);
+}
+
+.cram-empty-title {
+  font-family: var(--font-sans);
+  font-size: var(--text-body);
+  font-weight: var(--font-weight-medium);
+  color: var(--ink-primary);
+}
+
+.cram-empty-body {
+  margin: 0;
+  font-family: var(--font-sans);
+  font-size: var(--text-body-sm);
+  line-height: var(--line-height-normal);
+  color: var(--ink-secondary);
+}
+
+.cram-empty-hint {
+  margin: 0;
+  font-family: var(--font-sans);
+  font-size: var(--ui-sm);
+  letter-spacing: var(--ui-tracking);
+  color: var(--ink-tertiary);
+}

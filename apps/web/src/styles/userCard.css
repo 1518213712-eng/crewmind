@@ -1,0 +1,144 @@
+/*
+ * 轻量资料卡（UserAvatar.tsx 的 `clickable` 分支）—— 点一个人类成员的
+ * 头像弹出的小卡片：名字 + 在线状态，仅此而已。跟 ColleagueProfile 那种
+ * 「档案」不是一回事——人类成员没有模型、没有任务列表、没有记忆容量这些
+ * 字段可看，硬凑一份假档案不如老老实实只给这一行信息。
+ *
+ * 材质沿用 DESIGN.md §6.3 的弹层规范（cm-fade-in 遮罩 + cm-pop-in 面板，
+ * 零 backdrop-filter），但体量比 cp-drawer 小得多——一张居中卡片就够，
+ * 两个断点通用，不需要单独的手机全屏形态。
+ */
+
+.ucard-avatar-btn {
+  display: inline-flex;
+  padding: 0;
+  border: none;
+  background: transparent;
+  border-radius: var(--radius-pill);
+  cursor: pointer;
+  transition: filter var(--transition-fast), transform var(--transition-fast);
+}
+
+.ucard-avatar-btn:hover {
+  filter: brightness(1.15);
+}
+
+.ucard-avatar-btn:active {
+  transform: scale(var(--press-scale));
+}
+
+.ucard-avatar-btn:focus-visible {
+  outline: 2px solid var(--action-primary);
+  outline-offset: 2px;
+}
+
+.ucard-overlay {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--color-overlay);
+  padding: var(--space-6);
+  z-index: var(--z-modal);
+  animation: cm-fade-in var(--dur-normal) var(--ease-out) both;
+}
+
+.ucard-card {
+  position: relative;
+  width: min(280px, 100%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-6) var(--space-5) var(--space-5);
+  background: var(--surface-raised);
+  border: 1px solid var(--rule-hairline);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-overlay);
+  animation: cm-pop-in var(--dur-normal) var(--ease-out) both;
+}
+
+.ucard-close {
+  position: absolute;
+  top: var(--space-2);
+  right: var(--space-2);
+  width: 32px;
+  height: 32px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  background: transparent;
+  border-radius: var(--radius-sm);
+  color: var(--ink-tertiary);
+  transition: background var(--transition-fast), color var(--transition-fast);
+}
+
+.ucard-close:hover {
+  background: var(--surface-sunken);
+  color: var(--ink-primary);
+}
+
+.ucard-avatar,
+.ucard-avatar-initial {
+  width: 56px;
+  height: 56px;
+  border-radius: var(--radius-pill);
+  object-fit: cover;
+  border: 1px solid var(--rule-hairline);
+  background: var(--surface-sunken);
+}
+
+.ucard-avatar-initial {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-sans);
+  font-size: var(--text-title);
+  font-weight: var(--font-weight-semibold);
+  color: var(--ink-secondary);
+}
+
+.ucard-name {
+  font-family: var(--font-sans);
+  font-size: var(--text-body);
+  font-weight: var(--font-weight-medium);
+  color: var(--ink-primary);
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ucard-status {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-family: var(--font-sans);
+  font-size: var(--ui-sm);
+  letter-spacing: var(--ui-tracking);
+  color: var(--ink-tertiary);
+}
+
+.ucard-status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: var(--radius-pill);
+  background: var(--ink-tertiary);
+}
+
+.ucard-status-online {
+  color: var(--color-green);
+}
+
+.ucard-status-online .ucard-status-dot {
+  background: var(--color-green);
+}
+
+@media (max-width: 640px) {
+  .ucard-close {
+    width: 44px;
+    height: 44px;
+  }
+}

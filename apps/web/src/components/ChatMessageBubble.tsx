@@ -6,6 +6,7 @@ import { formatTime } from '../utils/format'
 import { avatarUrlForId, butlerAvatarUrl } from '../avatars'
 import { useResolvedTheme } from '../theme'
 import { openTaskProcess } from './TaskProcessPanel'
+import { openColleagueProfile } from './ColleagueRail'
 import { IconLightCheck, IconTask } from './Icons'
 import ForwardCard from './ForwardCard'
 import UserAvatar from './UserAvatar'
@@ -27,6 +28,13 @@ interface ChatMessageBubbleProps {
    * @我 的消息高亮标记 —— 在气泡上显示淡色背景（只在气泡，不在整行）。
    */
   isMentioned?: boolean
+  /**
+   * 发送者当下在不在线——只对「别人的人类消息」有意义，点头像弹出的轻量
+   * 资料卡要用。由 Timeline.tsx 从它已经订阅的 roomData.presence 算好传
+   * 下来，这里不再自己订阅一次 store（一条时间线可能有几百行，每行各订
+   * 阅一次 context 是不必要的重渲染源）。
+   */
+  online?: boolean
 }
 
 /*
@@ -95,7 +103,13 @@ function TaskStamp({ taskId }: { taskId: string }): React.ReactElement {
  *                        这一点由头像+名字承担，不再需要卡片区分"是不是人"。
  *   系统        —— 居中、小号、无衬线的灰字，不占视觉重量。
  */
-export default function ChatMessageBubble({ message, startsGroup = true, pending, isMentioned }: ChatMessageBubbleProps): React.ReactElement {
+export default function ChatMessageBubble({
+  message,
+  startsGroup = true,
+  pending,
+  isMentioned,
+  online,
+}: ChatMessageBubbleProps): React.ReactElement {
   const { state } = useApp()
   const theme = useResolvedTheme()
 
@@ -119,7 +133,23 @@ export default function ChatMessageBubble({ message, startsGroup = true, pending
     return (
       <div className={`msg-agent cm-enter${startsGroup ? '' : ' msg-agent-cont'}`}>
         <div className="msg-agent-gutter">
-          {startsGroup && <img className="msg-avatar" src={avatarSrc} alt="" draggable={false} />}
+          {startsGroup &&
+            (isButler ? (
+              // 管家不是可雇的同事，没有档案可看（见 ColleagueRail.tsx 顶部
+              // 注释：「管家不在这里——它不是 agent 成员，是派单入口本身」），
+              // 头像不做成按钮，省得点了没反应还要用户自己猜为什么。
+              <img className="msg-avatar" src={avatarSrc} alt="" draggable={false} />
+            ) : (
+              <button
+                type="button"
+                className="msg-avatar-btn"
+                onClick={() => openColleagueProfile(message.senderId)}
+                title={`查看 ${message.senderName} 的档案`}
+                aria-label={`查看 ${message.senderName} 的档案`}
+              >
+                <img className="msg-avatar" src={avatarSrc} alt="" draggable={false} />
+              </button>
+            ))}
         </div>
         <div className={`msg-agent-main${isMentioned ? ' msg-mention' : ''}`}>
           {startsGroup && (
@@ -163,6 +193,8 @@ export default function ChatMessageBubble({ message, startsGroup = true, pending
               avatar={senderUser?.avatar}
               className="msg-avatar"
               initialClassName="msg-avatar-initial"
+              clickable
+              online={online}
             />
           )}
         </div>

@@ -45,6 +45,30 @@
   background: var(--surface-sunken);
 }
 
+/* 头像点击的手感——同 message.css 的 .msg-avatar-btn，透明包壳、不带自己的尺寸。 */
+.fm-avatar-btn {
+  display: inline-flex;
+  padding: 0;
+  border: none;
+  background: transparent;
+  border-radius: var(--radius-pill);
+  cursor: pointer;
+  transition: filter var(--transition-fast), transform var(--transition-fast);
+}
+
+.fm-avatar-btn:hover {
+  filter: brightness(1.15);
+}
+
+.fm-avatar-btn:active {
+  transform: scale(var(--press-scale));
+}
+
+.fm-avatar-btn:focus-visible {
+  outline: 2px solid var(--action-primary);
+  outline-offset: 2px;
+}
+
 .fm-main {
   min-width: 0;
   flex: 1;

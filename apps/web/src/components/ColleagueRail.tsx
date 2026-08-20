@@ -12,6 +12,7 @@
  */
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
+import { createPortal } from 'react-dom'
 import type { AgentMember, TaskSummary } from '@shared/protocol'
 import { AGENT_SENDER_NAME } from '@shared/protocol'
 import { useApp, useRoomData, useRoomTasks } from '../store/AppContext'
@@ -22,8 +23,27 @@ import { truncate } from '../utils/format'
 import { IconPanelRight } from './CollabIcons'
 import ColleagueProfile from './ColleagueProfile'
 import ElapsedClock from './ElapsedClock'
-import HireAgentDialog from './HireAgentDialog'
+import AddMembersPanel from './AddMembersPanel'
 import '../styles/colleagueRail.css'
+
+/**
+ * 「请打开这位同事的档案」的广播事件 —— 跟 TaskProcessPanel.tsx 的
+ * `openTaskProcess` 同一个手法：点头像的地方（聊天气泡、文件消息）离这个
+ * 组件很远，不值得为一次跳转把 agents 名单整个提到 RoomView 里维护第二份。
+ *
+ * 关键的一点是**必须 portal**（见下面 ColleagueProfile 的渲染处）：手机断点
+ * 收起态的 `.cr-rail` 是 `display: none`（colleagueRail.css ≤640px 块），
+ * 如果档案抽屉是它的 DOM 子节点，收起时点头像会把 profileId 设进状态但
+ * 抽屉跟着祖先一起被 display:none 吞掉、界面上什么都不会发生——这正是
+ * 「点了 agent 没反应」在手机上最容易踩中的那种坑，头像可点起来之后必须
+ * 避开它。
+ */
+export const OPEN_COLLEAGUE_PROFILE_EVENT = 'crewmind:open-colleague-profile'
+
+/** 打开某位同事的档案——供聊天气泡 / 文件消息的头像点击调用。 */
+export function openColleagueProfile(agentId: string): void {
+  window.dispatchEvent(new CustomEvent(OPEN_COLLEAGUE_PROFILE_EVENT, { detail: { agentId } }))
+}
 
 /** 一位同事此刻在做什么 —— 全部由 room_tasks 推导，不引入第二份状态。 */
 export type ColleagueActivity =
@@ -79,7 +99,7 @@ export default function ColleagueRail({ roomId, collapsed, onToggleCollapsed }: 
   const [loaded, setLoaded] = useState(false)
   const [unavailable, setUnavailable] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [hireOpen, setHireOpen] = useState(false)
+  const [addMembersOpen, setAddMembersOpen] = useState(false)
   const [profileId, setProfileId] = useState<string | null>(null)
   /*
    * 停止钮原来要进档案才够得着（太深）——现在状态行上直接放一枚。本地
@@ -121,6 +141,20 @@ export default function ColleagueRail({ roomId, collapsed, onToggleCollapsed }: 
   useEffect(() => {
     void loadAgents()
   }, [loadAgents, rosterSignal])
+
+  /*
+   * 头像点击的落点：聊天气泡 / 文件消息广播 openColleagueProfile(agentId)，
+   * 这里接住并打开档案。找不到（还没加载完、或这条消息来自已退休的同事）
+   * 就静默不开——档案本来就没有东西可看，硬弹一个空壳不比什么都不做更好。
+   */
+  useEffect(() => {
+    function onOpenProfile(e: Event): void {
+      const detail = (e as CustomEvent<{ agentId: string }>).detail
+      if (detail?.agentId) setProfileId(detail.agentId)
+    }
+    window.addEventListener(OPEN_COLLEAGUE_PROFILE_EVENT, onOpenProfile)
+    return () => window.removeEventListener(OPEN_COLLEAGUE_PROFILE_EVENT, onOpenProfile)
+  }, [])
 
   /*
    * agent_context_warning 带着新的 contextUsage 广播过来，但名单是快照 ——
@@ -256,32 +290,48 @@ export default function ColleagueRail({ roomId, collapsed, onToggleCollapsed }: 
         })}
       </div>
 
-      <button type="button" className="cr-hire" onClick={() => setHireOpen(true)} disabled={!token} title="招募同事">
+      <button
+        type="button"
+        className="cr-hire"
+        onClick={() => setAddMembersOpen(true)}
+        disabled={!token}
+        title="添加成员"
+      >
         <span className="cr-hire-plus" aria-hidden>
           +
         </span>
-        <span className="cr-hire-text">招募同事</span>
+        <span className="cr-hire-text">添加成员</span>
       </button>
 
-      {hireOpen && (
-        <HireAgentDialog
-          roomId={roomId}
-          onClose={() => setHireOpen(false)}
-          onHired={(agent) => setAgents((prev) => [...prev, agent])}
-        />
-      )}
+      {/*
+        两块浮层都 portal 到 body：这一栏在手机断点收起态是 display:none
+        （colleagueRail.css ≤640px），嵌在它 DOM 里的抽屉会被祖先一起吞掉。
+        portal 之后渲染位置跟 DOM 归属脱钩，档案能在任何时候（包括头像点击
+        触发、这一栏当下正收着）弹出来——见上面 openColleagueProfile 的注释。
+      */}
+      {profileAgent &&
+        createPortal(
+          <ColleagueProfile
+            roomId={roomId}
+            agent={profileAgent}
+            activity={activityFor(profileAgent.id, tasks)}
+            otherActiveAgents={agents.filter((a) => a.id !== profileAgent.id)}
+            onClose={() => setProfileId(null)}
+            onUpdated={handleUpdated}
+            onArchived={handleArchived}
+          />,
+          document.body,
+        )}
 
-      {profileAgent && (
-        <ColleagueProfile
-          roomId={roomId}
-          agent={profileAgent}
-          activity={activityFor(profileAgent.id, tasks)}
-          otherActiveAgents={agents.filter((a) => a.id !== profileAgent.id)}
-          onClose={() => setProfileId(null)}
-          onUpdated={handleUpdated}
-          onArchived={handleArchived}
-        />
-      )}
+      {addMembersOpen &&
+        createPortal(
+          <AddMembersPanel
+            roomId={roomId}
+            onClose={() => setAddMembersOpen(false)}
+            onHired={(agent) => setAgents((prev) => [...prev, agent])}
+          />,
+          document.body,
+        )}
     </aside>
   )
 }

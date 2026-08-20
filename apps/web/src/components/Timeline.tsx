@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { AgentEvent, ChatMessage } from '@shared/protocol'
-import { AGENT_SENDER_NAME, RECALL_WINDOW_MS } from '@shared/protocol'
+import { AGENT_SENDER_ID, AGENT_SENDER_NAME, RECALL_WINDOW_MS } from '@shared/protocol'
 import type { TimelineItem } from '../utils/timeline'
 import { useApp, useRoomData, useRoomTasks } from '../store/AppContext'
 import ChatMessageBubble from './ChatMessageBubble'
@@ -220,6 +220,11 @@ function fileMessagesFromTask(
 ): FileMsgEntry[] {
   const out: FileMsgEntry[] = []
   const seen = new Set<string>()
+  // TaskGroup（utils/timeline.ts，不归这次施工所有）没有直接暴露
+  // agentMemberId，但派单卡事件（butler_plan）本来就带着「这单派给谁」，
+  // 从这条任务自己的事件流里取，不用改 identityFor 这条 prop 链的形状。
+  const plan = task.events.find((e) => e.type === 'butler_plan')
+  const agentMemberId = plan?.type === 'butler_plan' ? plan.agentMemberId : undefined
   for (const event of task.events) {
     if (event.type === 'file_output') {
       if (seen.has(event.file.relPath)) continue
@@ -227,7 +232,7 @@ function fileMessagesFromTask(
       out.push({
         sortKey: event.createdAt,
         senderKey: `agent:${task.taskId}`,
-        sender: { kind: 'agent', name: identity.name, avatarUrl: identity.avatarUrl },
+        sender: { kind: 'agent', name: identity.name, avatarUrl: identity.avatarUrl, agentMemberId },
         name: event.file.name,
         relPath: event.file.relPath,
         size: event.file.size,
@@ -311,7 +316,13 @@ function buildRows(
           senderKey: `${item.message.kind}:${item.message.senderId}`,
           sender:
             item.message.kind === 'agent'
-              ? { kind: 'agent', name: item.message.senderName }
+              ? {
+                  kind: 'agent',
+                  name: item.message.senderName,
+                  // 管家发的文件没有档案可看（同上，管家不是可雇的同事），
+                  // 这里保持 undefined 让头像退回不可点。
+                  agentMemberId: item.message.senderId === AGENT_SENDER_ID ? undefined : item.message.senderId,
+                }
               : { kind: 'user', name: item.message.senderName, userId: item.message.senderId },
           name: fileOnMessage.name,
           relPath: fileOnMessage.relPath,
@@ -983,6 +994,14 @@ export default function Timeline({
                   createdAt={row.msg.sortKey}
                   version={row.msg.version}
                   startsGroup={row.startsGroup}
+                  // 头像轻量资料卡要的在线状态——算好传下去，不让 FileMessage
+                  // 自己再订阅一次 store（跟下面 ChatMessageBubble 的 online
+                  // 同一条理由）。
+                  online={
+                    fmSender.kind === 'user' && fmSender.userId
+                      ? roomData.presence.some((u) => u.id === fmSender.userId)
+                      : undefined
+                  }
                 />
               </SelectableRow>
             )
@@ -1009,7 +1028,12 @@ export default function Timeline({
               }
               selection={selection}
             >
-              <ChatMessageBubble message={m} startsGroup={row.startsGroup} isMentioned={mentionsMe} />
+              <ChatMessageBubble
+                message={m}
+                startsGroup={row.startsGroup}
+                isMentioned={mentionsMe}
+                online={m.kind === 'user' ? roomData.presence.some((u) => u.id === m.senderId) : undefined}
+              />
             </SelectableRow>
           )
         })}

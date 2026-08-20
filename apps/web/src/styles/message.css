@@ -203,6 +203,36 @@
   user-select: none;
 }
 
+/*
+ * 头像点击的手感——一个透明的包壳按钮，不带自己的尺寸（宽高完全交给内部
+ * 的 .msg-avatar/.msg-avatar-initial 决定，跟着它们的响应式断点走，不用
+ * 在这里重复一遍 36→30px 那组媒体查询）。hover 微亮、按压回弹，克制到
+ * 不改变消息流本来的视觉密度（DESIGN.md：要有可点击的手感，但不能挤占
+ * 版面）。
+ */
+.msg-avatar-btn {
+  display: inline-flex;
+  padding: 0;
+  border: none;
+  background: transparent;
+  border-radius: var(--radius-pill);
+  cursor: pointer;
+  transition: filter var(--transition-fast), transform var(--transition-fast);
+}
+
+.msg-avatar-btn:hover {
+  filter: brightness(1.15);
+}
+
+.msg-avatar-btn:active {
+  transform: scale(var(--press-scale));
+}
+
+.msg-avatar-btn:focus-visible {
+  outline: 2px solid var(--action-primary);
+  outline-offset: 2px;
+}
+
 /* 人类没有版画头像，用姓名首字的字母牌 */
 .msg-avatar-initial {
   display: flex;
