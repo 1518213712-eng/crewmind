@@ -1,0 +1,12 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Capability for the main window — the only window this shell ever creates, always pointed at the local Crewmind deploy console (127.0.0.1, port chosen at spawn time). The page itself is plain HTML/JS with zero Tauri awareness (no invoke() calls), so this only needs to exist so the window gets Tauri's baseline core permissions.",
+  "windows": ["main"],
+  "remote": {
+    "urls": ["http://127.0.0.1:*/*", "http://localhost:*/*"]
+  },
+  "permissions": [
+    "core:default"
+  ]
+}

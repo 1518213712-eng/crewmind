@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Crewmind 总控</title>
+    <style>
+      html, body { height: 100%; margin: 0; }
+      body {
+        display: flex; align-items: center; justify-content: center;
+        background: #131118; color: #f1efec;
+        font-family: -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif;
+      }
+    </style>
+  </head>
+  <body>
+    <!--
+      Not the app's real UI. The main window is built in Rust's setup() with
+      an explicit external URL (WebviewUrl::External) pointed at the local
+      deploy console (http://127.0.0.1:<port>/, started by spawning
+      `node deploy/console.mjs`) once it's confirmed listening — this file is
+      never actually navigated to in normal operation. It exists only because
+      Tauri's bundler requires a legal `frontendDist` directory, and as a
+      non-blank fallback if URL resolution ever went wrong.
+    -->
+    <p>Crewmind console shell — this placeholder should not normally be visible.</p>
+  </body>
+</html>
