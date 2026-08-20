@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process'
 import path from 'node:path'
 import type { TokenUsage } from '../../../../../packages/shared/src/protocol'
 import { config } from '../../config'
+import { redact } from '../../crypto/redact'
 import { buildSkillPromptSection } from '../../skills/prompt'
 import type { ResolvedMcpServer } from '../../skills/types'
 import type { AgentRuntime, RunTaskParams, RunTaskResult } from './types'
@@ -544,11 +545,19 @@ export function createCodexRuntime(): AgentRuntime {
           return
         }
 
-        const error =
+        // REDACTED: this runtime passes MCP env values on the command line
+        // (see the "-c" caveat above), so a config-parse failure prints them
+        // straight back on stderr — and `error` is persisted as an AgentEvent
+        // and rendered in the room. Feed the values we know about to the
+        // redactor so they are blanked by exact match, not just by pattern.
+        const knownSecrets = (params.mcpServers ?? []).flatMap((s) => Object.values(s.env ?? {}))
+        const error = redact(
           fatalError ||
-          stderrTail.trim() ||
-          (warnings.length > 0 ? warnings.join('; ') : null) ||
-          `Codex exited with code ${code ?? 'null'}`
+            stderrTail.trim() ||
+            (warnings.length > 0 ? warnings.join('; ') : null) ||
+            `Codex exited with code ${code ?? 'null'}`,
+          ...knownSecrets,
+        )
         resolve({ ok: false, resultText: '', costUsd: null, durationMs, error, usage })
       })
     })
@@ -565,8 +574,11 @@ export function createCodexRuntime(): AgentRuntime {
     // resuming (params.sessionId is set) — an ordinary task failure in a
     // brand-new session must not trigger a retry loop.
     if (!first.ok && params.sessionId && looksLikeResumeFailure(first.error ?? '')) {
+      // first.error is already redacted by spawnOnce, but pass it through
+      // again: this line goes to the process log, which is the one place a
+      // stray credential would sit unnoticed the longest.
       console.warn(
-        `[codex] resume failed for session "${params.sessionId}" (${first.error}); retrying with a new session`,
+        `[codex] resume failed for session "${params.sessionId}" (${redact(first.error ?? '')}); retrying with a new session`,
       )
       return await spawnOnce(params, null)
     }

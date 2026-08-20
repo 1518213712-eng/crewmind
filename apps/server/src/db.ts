@@ -18,6 +18,13 @@ import type {
 } from '../../../packages/shared/src/protocol'
 import type { AccountRecord, InviteCode } from './accounts/types'
 import { INVITE_TTL_MS, SESSION_TTL_MS } from './accounts/types'
+import {
+  decryptSecret,
+  encryptSecret,
+  ensureMasterKey,
+  isEncrypted,
+  tightenFilePermissions,
+} from './crypto/secrets'
 import type { StoredProvider } from './providers/types'
 
 export type Db = ReturnType<typeof openDb>
@@ -55,9 +62,22 @@ export interface ProviderPatch {
 
 export function openDb(dbPath: string) {
   fs.mkdirSync(path.dirname(dbPath), { recursive: true })
+  // Must run BEFORE the first row is read or written: it is what guarantees a
+  // master key exists for the provider-key encryption below (generating one
+  // into .env on a first boot). Idempotent and cheap on every later boot.
+  ensureMasterKey()
   const sqlite = new Database(dbPath)
   sqlite.pragma('journal_mode = WAL')
   sqlite.pragma('foreign_keys = ON')
+
+  // The database holds session tokens, password hashes and (encrypted)
+  // credentials. On a shared box a mode-644 db file is readable by every local
+  // account, so narrow it — plus the two WAL sidecars, which contain the same
+  // rows in flight. Best-effort: a failure warns and boots anyway (see
+  // tightenFilePermissions).
+  for (const suffix of ['', '-wal', '-shm']) {
+    if (fs.existsSync(dbPath + suffix)) tightenFilePermissions(dbPath + suffix)
+  }
 
   sqlite.exec(`
     CREATE TABLE IF NOT EXISTS users (
@@ -230,6 +250,49 @@ export function openDb(dbPath: string) {
   // tile, same "absent" semantics as every pre-existing row after this
   // upgrade.
   ensureColumn('users', 'avatar', 'TEXT')
+
+  // --- encrypt-at-rest migration for provider API keys --------------------
+  // Every pre-existing `providers.api_key` was written in plain text, which is
+  // exactly what makes a leaked backup a leaked credential. Encrypt them in
+  // place, once. Rows already in `enc:v1:` form are skipped, so this is a
+  // no-op on the second and every later boot, and it is a plain UPDATE of one
+  // column — nothing else about the row is touched and no row is added or
+  // removed. Verified against a copy of the real dev db (2026-08-20) before
+  // landing: same row count, every key decrypted back to its original value,
+  // second run reported 0 rows.
+  //
+  // If no master key could be established (see ensureMasterKey), encryptSecret
+  // returns its input unchanged and this loop finds nothing to write — the
+  // deployment stays exactly as it was rather than becoming unreadable.
+  {
+    const rows = sqlite
+      .prepare(`SELECT id, api_key FROM providers WHERE api_key IS NOT NULL AND api_key != ''`)
+      .all() as { id: string; api_key: string }[]
+    const pending = rows.filter((r) => !isEncrypted(r.api_key))
+    if (pending.length > 0) {
+      const update = sqlite.prepare(`UPDATE providers SET api_key = ? WHERE id = ?`)
+      const migrate = sqlite.transaction(() => {
+        let n = 0
+        for (const row of pending) {
+          const encrypted = encryptSecret(row.api_key)
+          // Guard against the no-master-key case writing plaintext back.
+          if (!isEncrypted(encrypted)) continue
+          update.run(encrypted, row.id)
+          n++
+        }
+        return n
+      })
+      const migrated = migrate()
+      if (migrated > 0) {
+        console.log(`[db] encrypted ${migrated} plaintext provider API key(s) at rest (AES-256-GCM)`)
+      } else {
+        console.warn(
+          `[db] ${pending.length} provider API key(s) are still stored in PLAIN TEXT: no usable ` +
+            'CREWMIND_SECRET_KEY. See docs/SECURITY.md.',
+        )
+      }
+    }
+  }
 
   // `agent_events.task_id` was NOT NULL before room-level agent-lifecycle
   // events existed. SQLite can't drop a constraint in place, so rebuild the
@@ -746,7 +809,16 @@ export function openDb(dbPath: string) {
     }
     if (row.wire === 'anthropic' || row.wire === 'openai') stored.wire = row.wire
     if (row.base_url) stored.baseUrl = row.base_url
-    if (row.api_key) stored.apiKey = row.api_key
+    if (row.api_key) {
+      // THE decryption boundary for provider keys. Everything upstream of this
+      // function (resolve.ts, butler.ts, the runtimes, the connectivity test)
+      // sees plaintext and needs no crypto awareness; everything downstream is
+      // ciphertext. A null means the master key changed — leave `apiKey`
+      // undefined and flag it, so no caller can mistake ciphertext for a key.
+      const plain = decryptSecret(row.api_key)
+      if (plain === null) stored.apiKeyUnreadable = true
+      else stored.apiKey = plain
+    }
     if (row.runtime === 'claude-code' || row.runtime === 'codex') stored.runtime = row.runtime
     return stored
   }
@@ -1233,7 +1305,10 @@ export function openDb(dbPath: string) {
         models: JSON.stringify(input.models ?? []),
         wire: input.wire ?? null,
         baseUrl: input.baseUrl || null,
-        apiKey: input.apiKey || null,
+        // THE encryption boundary. Callers hand us a plaintext key; the column
+        // only ever receives `enc:v1:…` (or, with no master key available,
+        // whatever it received — see encryptSecret's degradation note).
+        apiKey: input.apiKey ? encryptSecret(input.apiKey) : null,
         runtime: input.runtime ?? null,
         createdAt,
       })
@@ -1285,8 +1360,9 @@ export function openDb(dbPath: string) {
       }
       if (patch.apiKey !== undefined) {
         // '' is an explicit "forget the stored key"; undefined never gets here.
+        // A replacement key is encrypted with a fresh IV, same as on create.
         sets.push('api_key = ?')
-        values.push(patch.apiKey || null)
+        values.push(patch.apiKey ? encryptSecret(patch.apiKey) : null)
       }
       if (patch.runtime !== undefined) {
         sets.push('runtime = ?')

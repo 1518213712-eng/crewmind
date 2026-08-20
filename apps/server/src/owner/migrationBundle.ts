@@ -33,8 +33,34 @@ import type { Db } from '../db'
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const repoRoot = path.resolve(__dirname, '..', '..', '..', '..')
 
-/** Directories excluded from the git-less fallback source snapshot (see file header). */
-const SOURCE_EXCLUDES = ['node_modules', '.git', 'workspaces', 'backups', 'deploy/run', 'dist', 'target']
+/**
+ * Directories excluded from the git-less fallback source snapshot (see file
+ * header).
+ *
+ * `.env` IS THE SECURITY-CRITICAL ENTRY. It holds CREWMIND_SECRET_KEY, the
+ * master key that decrypts every provider API key and MCP credential in the
+ * `backup/` directory sitting right next to it in this same archive. Shipping
+ * both together would make the encryption ornamental: whoever gets the bundle
+ * gets the keys. The bundle therefore carries ciphertext only, and MIGRATE.md
+ * tells the operator to move the master key across by a separate, secure route.
+ *
+ * The `git archive HEAD` path (preferred, used whenever this is a git checkout)
+ * excludes `.env` for free — it is gitignored and untracked — so this list is
+ * the belt to that path's braces, covering the deployment that was itself
+ * unpacked from a previous bundle and never re-initialized as a repo.
+ */
+const ENV_FILE_NAMES = ['.env', '.env.local', '.env.production']
+
+const SOURCE_EXCLUDES = [
+  'node_modules',
+  '.git',
+  'workspaces',
+  'backups',
+  'deploy/run',
+  'dist',
+  'target',
+  ...ENV_FILE_NAMES,
+]
 
 function run(cmd: string, args: string[]): Promise<void> {
   return new Promise((resolve, reject) => {
@@ -97,9 +123,27 @@ const MIGRATE_MD = `# Crewmind 迁移包
 这个压缩包是从旧机器上生成的一次性搬家包，包含：
 
 - \`source/\` —— 服务器源码树（\`git archive HEAD\` 快照，或不含 node_modules /
-  .git / workspaces / backups / deploy/run / dist / target 的等价 tar 快照）
+  .git / workspaces / backups / deploy/run / dist / target / .env 的等价 tar 快照）
 - \`backup/\` —— 生成本压缩包那一刻的全量数据备份（数据库 + 工作区 + 文件版本）
 - 本文件
+
+## ⚠️ 主密钥不在这个包里（这是故意的）
+
+数据库里存的供应商 API key 与 MCP 凭据都是 **AES-256-GCM 密文**（\`enc:v1:…\`），
+解密它们要用旧机器 \`.env\` 里的 \`CREWMIND_SECRET_KEY\`。
+
+**这个压缩包刻意不包含 \`.env\`。** 否则密文和钥匙装在同一个盒子里，加密就等于
+没做——包一旦泄露（网盘、聊天转发、U 盘丢了），所有密钥跟着一起泄露。
+
+所以：
+
+- 想在新机器上继续用原来的供应商密钥 —— 请你**另行、安全地**把旧机器 \`.env\`
+  里那一行 \`CREWMIND_SECRET_KEY=…\` 传过去（密码管理器共享、当面拷贝均可；
+  不要和这个包走同一条渠道），恢复备份后把它写进新机器的 \`.env\` 再启动。
+- 不想传，或者已经传丢了 —— 也没关系：其他数据（群聊、文件、成员、日程、
+  历史版本）都完好，只是「模型供给」里每个供应商的密钥要重新填一次。
+- 旧机器 \`.env\` 里的其他配置（\`CREWMIND_OWNER_KEY\`、OnlyOffice 密钥、隧道
+  域名等）同理，都需要你自己在新机器上重新填写。
 
 ## 新机器上的三步
 
@@ -159,6 +203,18 @@ export async function streamMigrationBundle(reply: FastifyReply, deps: Migration
     await snapshotSource(sourceTar)
     await run('tar', ['-xf', sourceTar, '-C', sourceDir])
     fs.rmSync(sourceTar, { force: true })
+    // Belt-and-braces: neither snapshot path is supposed to produce a `.env`
+    // (see SOURCE_EXCLUDES), but a deployment that force-added it to git would
+    // slip one through `git archive`, and that single file would hand over the
+    // master key for every credential in the backup below. Check the staged
+    // tree itself rather than trusting the producer.
+    for (const name of ENV_FILE_NAMES) {
+      const leaked = path.join(sourceDir, name)
+      if (fs.existsSync(leaked)) {
+        fs.rmSync(leaked, { force: true })
+        console.warn(`[migration] removed ${name} from the bundle's source tree (it carries CREWMIND_SECRET_KEY)`)
+      }
+    }
 
     // 2. Fresh full backup, staged in its own subdir (not the server's
     // persistent backups/ list — this copy only needs to survive long enough

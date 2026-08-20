@@ -620,6 +620,8 @@ export function targetForProvider(db: Db, providerId: string, model?: string): T
     provider.wire = stored.wire
     provider.baseUrl = stored.baseUrl
     provider.apiKey = stored.apiKey
+    // Same carry-through as providers/resolve.ts — see ResolvedProvider.
+    if (stored.apiKeyUnreadable) provider.apiKeyUnreadable = true
   } else {
     provider.runtime = stored.runtime
   }

@@ -6,8 +6,9 @@
 // `messages` request (max_tokens: 1). Every request is bounded by a 10s
 // timeout so a black-holed endpoint can't hang the route.
 
+import { redact, redactError } from '../crypto/redact'
 import { detectSubscriptionRuntime } from './detect'
-import type { StoredProvider } from './types'
+import { PROVIDER_KEY_UNREADABLE_MESSAGE, type StoredProvider } from './types'
 
 const TEST_TIMEOUT_MS = 10_000
 
@@ -22,23 +23,32 @@ function trimBase(baseUrl: string | undefined, fallback: string): string {
   return (baseUrl || fallback).replace(/\/+$/, '')
 }
 
-function describeError(err: unknown): string {
+function describeError(err: unknown, apiKey?: string): string {
   if (err instanceof Error) {
     if (err.name === 'TimeoutError' || err.name === 'AbortError') {
       return `Request timed out after ${TEST_TIMEOUT_MS / 1000}s.`
     }
     // fetch wraps DNS/TLS/connection failures in a generic "fetch failed".
     const cause = (err as { cause?: { message?: string; code?: string } }).cause
-    if (cause?.code || cause?.message) return `${err.message} (${cause.code ?? cause.message})`
-    return err.message
+    if (cause?.code || cause?.message) return redact(`${err.message} (${cause.code ?? cause.message})`, apiKey)
+    return redactError(err, apiKey)
   }
-  return String(err)
+  return redact(String(err), apiKey)
 }
 
-async function readErrorBody(response: Response): Promise<string> {
+/**
+ * Reads a failed response body for display — REDACTED.
+ *
+ * This is the single most likely way a key escapes this server: vendors quote
+ * the credential they just rejected straight back at you ("Incorrect API key
+ * provided: sk-…"), and this string is returned to the browser AND written to
+ * the Fastify access log. Redacting here covers both wires at once, because
+ * every non-2xx path below goes through this function.
+ */
+async function readErrorBody(response: Response, apiKey?: string): Promise<string> {
   try {
     const text = await response.text()
-    return text.slice(0, 300)
+    return redact(text.slice(0, 300), apiKey)
   } catch {
     return ''
   }
@@ -65,7 +75,7 @@ async function testOpenAiWire(p: StoredProvider): Promise<ProviderTestResult> {
     }
     // 401/403 is a definitive credential answer — no point retrying with chat.
     if (response.status === 401 || response.status === 403) {
-      return { ok: false, error: `HTTP ${response.status} from ${base}/models: ${await readErrorBody(response)}` }
+      return { ok: false, error: `HTTP ${response.status} from ${base}/models: ${await readErrorBody(response, p.apiKey)}` }
     }
   } catch (err) {
     // Network-level failure: fall through and give the chat route a chance,
@@ -86,11 +96,14 @@ async function testOpenAiWire(p: StoredProvider): Promise<ProviderTestResult> {
       signal: AbortSignal.timeout(TEST_TIMEOUT_MS),
     })
     if (!response.ok) {
-      return { ok: false, error: `HTTP ${response.status} from ${base}/chat/completions: ${await readErrorBody(response)}` }
+      return {
+        ok: false,
+        error: `HTTP ${response.status} from ${base}/chat/completions: ${await readErrorBody(response, p.apiKey)}`,
+      }
     }
     return { ok: true }
   } catch (err) {
-    return { ok: false, error: describeError(err) }
+    return { ok: false, error: describeError(err, p.apiKey) }
   }
 }
 
@@ -116,11 +129,11 @@ async function testAnthropicWire(p: StoredProvider): Promise<ProviderTestResult>
       signal: AbortSignal.timeout(TEST_TIMEOUT_MS),
     })
     if (!response.ok) {
-      return { ok: false, error: `HTTP ${response.status} from ${base}/v1/messages: ${await readErrorBody(response)}` }
+      return { ok: false, error: `HTTP ${response.status} from ${base}/v1/messages: ${await readErrorBody(response, p.apiKey)}` }
     }
     return { ok: true }
   } catch (err) {
-    return { ok: false, error: describeError(err) }
+    return { ok: false, error: describeError(err, p.apiKey) }
   }
 }
 
@@ -130,6 +143,11 @@ export async function testProvider(p: StoredProvider): Promise<ProviderTestResul
     const availability = await detectSubscriptionRuntime(p.runtime ?? 'claude-code')
     return availability.available ? { ok: true } : { ok: false, error: availability.reason }
   }
+
+  // A key IS stored but the master key can no longer read it. Say so plainly
+  // instead of "no API key configured" — the fix (retype the key) is the same,
+  // but only this wording explains why a provider that worked yesterday stopped.
+  if (p.apiKeyUnreadable) return { ok: false, error: PROVIDER_KEY_UNREADABLE_MESSAGE }
 
   if (!p.apiKey) return { ok: false, error: 'No API key configured for this provider.' }
 

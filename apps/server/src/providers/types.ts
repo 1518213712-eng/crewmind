@@ -1,11 +1,16 @@
 // Internal provider shape (server-side only) and the sanitizer that turns it
 // into the client-facing `Provider` from the shared protocol.
 //
-// SECURITY: `StoredProvider.apiKey` is the raw secret. It is stored in plain
-// text in SQLite (acceptable for a self-hosted, single-tenant deployment where
-// the DB file already lives next to the workspaces it can read), but it must
-// NEVER leave the process. Every response that carries a provider goes through
-// `toPublicProvider()`, which drops the key and exposes only `hasApiKey`.
+// SECURITY: `StoredProvider.apiKey` is the raw secret, in plaintext — this
+// shape is the DECRYPTED, in-memory view. At rest the `providers.api_key`
+// column holds `enc:v1:…` AES-256-GCM ciphertext (crypto/secrets.ts); db.ts
+// encrypts on the way in and decrypts on the way out, so nothing else in the
+// server has to think about it.
+//
+// The plaintext must NEVER leave the process. Every response that carries a
+// provider goes through `toPublicProvider()`, which drops the key and exposes
+// only `hasApiKey`. Never log it, never put it in an AgentEvent, and never
+// interpolate it into an error string (use crypto/redact.ts).
 
 import type {
   Provider,
@@ -39,10 +44,31 @@ export interface StoredProvider {
   baseUrl?: string
   /** Raw secret — never serialize this to a client. */
   apiKey?: string
+  /**
+   * True when a key IS stored but could not be decrypted — the master key was
+   * rotated or lost. `apiKey` is left undefined in that case, deliberately:
+   * handing the raw ciphertext to a vendor as if it were a key would be worse
+   * than having no key at all. Callers should surface
+   * PROVIDER_KEY_UNREADABLE rather than a generic "no key configured", so the
+   * operator knows to re-enter it instead of hunting for a bug.
+   */
+  apiKeyUnreadable?: boolean
 
   // --- kind: 'subscription' ---
   runtime?: SubscriptionRuntime
 }
+
+/**
+ * Machine-readable marker for "there is a key on this provider, but this server
+ * can no longer read it". Prefixed onto the human sentence so a client (or a
+ * log grep) can key off it without parsing Chinese prose.
+ */
+export const PROVIDER_KEY_UNREADABLE = 'provider_key_unreadable'
+
+/** The one sentence a human should see when a stored key cannot be decrypted. */
+export const PROVIDER_KEY_UNREADABLE_MESSAGE =
+  `${PROVIDER_KEY_UNREADABLE}: 这个供应商的密钥无法解密（服务器的主密钥 ` +
+  `CREWMIND_SECRET_KEY 变了或丢了），请在「模型供给」里重新填写一次密钥。`
 
 /** Result of a read-only probe for a locally-installed subscription runtime. */
 export interface RuntimeAvailability {
@@ -68,6 +94,10 @@ export function toPublicProvider(p: StoredProvider, availability?: RuntimeAvaila
   if (p.kind === 'api') {
     out.wire = p.wire
     out.baseUrl = p.baseUrl
+    // An UNREADABLE key reports hasApiKey: false on purpose. The only thing
+    // the operator can do about it is type a new key in, and that is exactly
+    // what the "no key saved" UI state prompts them to do. Claiming a key is
+    // saved while every request using it fails would be the worse lie.
     out.hasApiKey = Boolean(p.apiKey)
   } else {
     out.runtime = p.runtime

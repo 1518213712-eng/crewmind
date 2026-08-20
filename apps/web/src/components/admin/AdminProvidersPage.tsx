@@ -422,7 +422,20 @@ export default function AdminProvidersPage(): React.ReactElement {
         >
           <form className="ac-form" onSubmit={handleSubmit}>
             {form.mode === 'create' && (
-              <Field label="选择预设" hint={selectedPreset?.note}>
+              <Field
+                label="选择预设"
+                hint={
+                  selectedPreset?.note ?? (
+                    // 最安全的密钥是不存在的密钥：订阅态跑的是这台机器上已登录的
+                    // CLI，服务器不保存任何凭据。presets.ts 把订阅项排在最前，
+                    // 这句话解释为什么它们排在那儿。
+                    <>
+                      订阅态（列表最前两项）用服务器本机已登录的 CLI 跑，
+                      <strong>不需要 API key</strong>，服务器上也就没有可泄露的密钥——能用就优先用它。
+                    </>
+                  )
+                }
+              >
                 <div className="ac-preset-grid">
                   {presets.map((preset) => (
                     <button
@@ -442,7 +455,11 @@ export default function AdminProvidersPage(): React.ReactElement {
                         </span>
                         <span className="ac-preset-name">{preset.name}</span>
                       </span>
-                      <span className="ac-preset-kind">{preset.kind === 'api' ? 'API' : '订阅'}</span>
+                      {/* 订阅态没有密钥可存，也就没有密钥可泄露——把这件事写在
+                          卡片上，而不是让人读完全部说明才发现。 */}
+                      <span className="ac-preset-kind">
+                        {preset.kind === 'api' ? 'API · 需密钥' : '订阅 · 无需密钥'}
+                      </span>
                     </button>
                   ))}
                 </div>
@@ -504,7 +521,11 @@ export default function AdminProvidersPage(): React.ReactElement {
                   />
                 </Field>
 
-                <Field label="API Key" htmlFor="ac-p-apikey" hint="保存在服务端，任何接口都不会把它回传给浏览器。">
+                <Field
+                  label="API Key"
+                  htmlFor="ac-p-apikey"
+                  hint="密钥加密后存储在服务器（AES-256-GCM，主密钥不进数据库、不进备份），任何接口都不会回传；忘记了只能覆盖，不能查看。"
+                >
                   <input
                     id="ac-p-apikey"
                     className="ac-input"

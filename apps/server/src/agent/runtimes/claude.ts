@@ -2,6 +2,8 @@ import type { McpServerConfig } from '@anthropic-ai/claude-agent-sdk'
 import { query } from '@anthropic-ai/claude-agent-sdk'
 import type { TokenUsage } from '../../../../../packages/shared/src/protocol'
 import { config } from '../../config'
+import { redact } from '../../crypto/redact'
+import { PROVIDER_KEY_UNREADABLE_MESSAGE } from '../../providers/types'
 import { budgetExceededMessage, taskBudgetUsd } from '../../runtimeBudget'
 import { buildSkillPlugin } from '../../skills/claudePlugin'
 import type { ResolvedMcpServer } from '../../skills/types'
@@ -126,6 +128,21 @@ export function createClaudeRuntime(): AgentRuntime {
   async function runTask(params: RunTaskParams): Promise<RunTaskResult> {
     const { prompt, workspaceDir, sessionId, abortSignal, onSessionId, onToolUse, onAssistantText, provider, allowedTools } =
       params
+
+    // A key IS stored for this provider but this server can no longer decrypt
+    // it (master key rotated or lost). Refuse HERE, before spending anything:
+    // buildClaudeEnv strips every ambient ANTHROPIC_* var for an API provider,
+    // so continuing would call the vendor with no credential and report an
+    // opaque 401 that sends the operator looking for the wrong bug.
+    if (provider?.kind === 'api' && provider.apiKeyUnreadable) {
+      return {
+        ok: false,
+        resultText: '',
+        costUsd: null,
+        durationMs: 0,
+        error: PROVIDER_KEY_UNREADABLE_MESSAGE,
+      }
+    }
 
     // Skills are loaded natively, through a throwaway local plugin — the only
     // route the SDK offers for a skill directory outside its settings sources.
@@ -266,8 +283,13 @@ export function createClaudeRuntime(): AgentRuntime {
               usage,
             }
           } else {
-            const errorText =
-              msg.errors && msg.errors.length > 0 ? msg.errors.join('; ') : `Task ended with subtype "${msg.subtype}"`
+            // SDK error strings can quote the upstream response body, and a
+            // rejecting vendor echoes the key it rejected. This text is
+            // persisted as an AgentEvent and shown in the room, so redact it.
+            const errorText = redact(
+              msg.errors && msg.errors.length > 0 ? msg.errors.join('; ') : `Task ended with subtype "${msg.subtype}"`,
+              provider?.apiKey,
+            )
             result = {
               ok: false,
               resultText: '',

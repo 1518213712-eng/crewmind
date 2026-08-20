@@ -17,6 +17,42 @@ export interface CreateBackupOptions {
   backupDir?: string
 }
 
+/**
+ * Shipped inside every archive. The security paragraph is the point: a backup
+ * is the file most likely to end up somewhere it shouldn't (a network drive, a
+ * chat attachment, an old laptop), so it has to say for itself what it does and
+ * does not carry.
+ */
+const BACKUP_README = `# Crewmind 备份包
+
+包含：
+
+- \`crewmind.db\` —— 数据库快照（群聊、成员、任务、日程、供应商配置…）
+- \`workspaces/\` —— 每个群的工作区文件
+- \`file-versions/\` —— 文件历史版本（撤销 agent 改动用的）
+- \`manifest.json\` —— 生成时间、版本、各表行数
+
+## 关于密钥
+
+数据库里存的供应商 API key 与 MCP 凭据是 **AES-256-GCM 密文**（\`enc:v1:…\`），
+解密要用服务器 \`.env\` 里的 \`CREWMIND_SECRET_KEY\`。
+
+**这个包里没有 \`.env\`，也没有那把主密钥**——所以即使这个文件泄露了，里面的
+供应商密钥也拿不出来。代价是：把这个备份恢复到一台**不同**的机器上时，除非你
+另行把 \`CREWMIND_SECRET_KEY\` 也安全地带过去，否则那些密钥解不开，需要在
+「模型供给」里重新填写。恢复到原机器（\`.env\` 还在）则不受影响。
+
+其余数据（聊天记录、文件、成员、日程、历史版本）**没有加密**，请把这个文件本身
+当作敏感资料保管。
+
+## 怎么恢复
+
+管理后台「备份」页 -> 恢复；或 \`POST /api/owner/backups/:name/restore\`。
+恢复会先自动生成一份当前状态的安全快照，再覆盖。
+
+详见仓库里的 \`docs/SECURITY.md\`。
+`
+
 export interface CreateBackupResult {
   /** Absolute path of the finished archive (or, in the archiver-less fallback, directory). */
   path: string
@@ -119,6 +155,11 @@ export async function createBackup(opts: CreateBackupOptions): Promise<CreateBac
       },
     }
     fs.writeFileSync(path.join(staging, 'manifest.json'), JSON.stringify(manifest, null, 2))
+
+    // Plain-language note for whoever opens this archive by hand, months from
+    // now, on a machine that no longer runs Crewmind. restore.ts reads only the
+    // four known paths above, so an extra file here is inert.
+    fs.writeFileSync(path.join(staging, 'README.md'), BACKUP_README)
 
     const ext = format === 'tar.gz' ? '.tar.gz' : format === 'zip' ? '.zip' : ''
     const name = `crewmind-backup-${backupTimestamp()}${ext}`

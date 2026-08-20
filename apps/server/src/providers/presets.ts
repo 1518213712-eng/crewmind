@@ -32,6 +32,37 @@ export interface ProviderPreset {
 }
 
 export const PROVIDER_PRESETS: ProviderPreset[] = [
+  // --- Subscription runtimes: NO API KEY --------------------------------
+  //
+  // Listed FIRST on purpose. These run the CLI already logged in on this
+  // machine, so the server never stores a credential for them — which makes
+  // them the only option with no key to leak, no key to rotate, and nothing
+  // for a stolen backup to give away. Everything below this point means
+  // trusting the server with a secret; see docs/SECURITY.md.
+  {
+    key: 'claude-code',
+    name: 'Claude Code (subscription)',
+    kind: 'subscription',
+    runtime: 'claude-code',
+    models: ['default', 'sonnet', 'opus', 'haiku'],
+    note:
+      '无需 API key：直接用这台服务器上已登录的 Claude Code。服务器不保存任何凭据，' +
+      '也就没有可泄露的密钥；按订阅计费，没有单次任务的美元成本。',
+  },
+  {
+    key: 'codex',
+    name: 'Codex (ChatGPT subscription)',
+    kind: 'subscription',
+    runtime: 'codex',
+    // ChatGPT-account logins may only use the CLI's own default model —
+    // naming a specific one (e.g. gpt-5.1-codex) is rejected upstream with
+    // "not supported when using Codex with a ChatGPT account".
+    models: ['default'],
+    note:
+      '无需 API key：直接用这台服务器上已登录的 Codex CLI。服务器不保存任何凭据，' +
+      '也就没有可泄露的密钥；模型由 CLI 自己决定。',
+  },
+
   // --- Anthropic ---------------------------------------------------------
   {
     key: 'anthropic',
@@ -141,27 +172,6 @@ export const PROVIDER_PRESETS: ProviderPreset[] = [
     baseUrl: '',
     models: [],
     note: 'Any OpenAI- or Anthropic-compatible server: pick the wire, paste the base URL, list the models you want.',
-  },
-
-  // --- Subscription runtimes (no API key; local CLI + personal login) -----
-  {
-    key: 'claude-code',
-    name: 'Claude Code (subscription)',
-    kind: 'subscription',
-    runtime: 'claude-code',
-    models: ['default', 'sonnet', 'opus', 'haiku'],
-    note: 'Uses this machine\'s Claude Code login. No API key, no per-task USD cost.',
-  },
-  {
-    key: 'codex',
-    name: 'Codex (ChatGPT subscription)',
-    kind: 'subscription',
-    runtime: 'codex',
-    // ChatGPT-account logins may only use the CLI's own default model —
-    // naming a specific one (e.g. gpt-5.1-codex) is rejected upstream with
-    // "not supported when using Codex with a ChatGPT account".
-    models: ['default'],
-    note: 'Uses this machine\'s Codex CLI login. No API key, no per-task USD cost. Model is chosen by the CLI.',
   },
 ]
 

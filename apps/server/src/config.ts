@@ -60,6 +60,11 @@ export const config = {
   dbPath: path.resolve(process.cwd(), process.env.CREWMIND_DB_PATH || './crewmind.db'),
   workspacesDir: path.resolve(process.cwd(), process.env.CREWMIND_WORKSPACES_DIR || '../../workspaces'),
   model: process.env.CREWMIND_MODEL || undefined,
+  // NOTE: deliberately NOT mirrored here — the master key for credential
+  // encryption (CREWMIND_SECRET_KEY) is read only by crypto/secrets.ts, which
+  // also generates and persists it on first boot. Keeping it out of this
+  // exported object means it cannot be swept into a config dump, a health
+  // response or a log line by accident.
   anthropicApiKey: process.env.ANTHROPIC_API_KEY,
   anthropicBaseUrl: process.env.ANTHROPIC_BASE_URL,
   // Which agent runtime to run room tasks with. 'claude' = Claude Agent SDK

@@ -29,8 +29,15 @@ export interface ResolvedProvider {
   wire?: WireProtocol
   /** kind 'api'. Empty/undefined = the vendor's official endpoint. */
   baseUrl?: string
-  /** kind 'api'. Raw secret. */
+  /** kind 'api'. Raw secret (decrypted by db.ts on the way out of SQLite). */
   apiKey?: string
+  /**
+   * kind 'api'. A key IS stored but could not be decrypted (the master key
+   * changed or was lost), so `apiKey` is deliberately undefined. Runtimes must
+   * refuse the task with a message that says so, rather than calling the vendor
+   * unauthenticated and reporting a confusing 401.
+   */
+  apiKeyUnreadable?: boolean
   /** kind 'subscription' */
   runtime?: SubscriptionRuntime
   /** Model to run this task with. Undefined = let the runtime decide. */

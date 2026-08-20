@@ -14,7 +14,9 @@ import path from 'node:path'
 import { nanoid } from 'nanoid'
 import type { TokenUsage } from '../../../../../packages/shared/src/protocol'
 import { resolveSafeWorkspacePath } from '../../files'
+import { redact } from '../../crypto/redact'
 import { estimateCostUsd } from '../../providers/pricing'
+import { PROVIDER_KEY_UNREADABLE_MESSAGE } from '../../providers/types'
 import { budgetExceededMessage, taskBudgetUsd } from '../../runtimeBudget'
 import { buildSkillPromptSection } from '../../skills/prompt'
 import type { AgentRuntime, ResolvedProvider, RunTaskParams, RunTaskResult } from './types'
@@ -295,17 +297,25 @@ export function createOpenAiRuntime(): AgentRuntime {
     // this task out of the guardrail even when a default is configured.
     const effectiveBudgetUsd = params.budgetUsd !== undefined ? params.budgetUsd : taskBudgetUsd
 
+    // EVERY failure message this runtime produces goes through here, and every
+    // one of them is persisted as an AgentEvent and shown in the room. Several
+    // quote a vendor's raw response body verbatim, and vendors echo the key
+    // they rejected ("Incorrect API key provided: sk-…"), so redaction belongs
+    // at this single choke point rather than at each call site.
     const fail = (error: string): RunTaskResult => ({
       ok: false,
       resultText: '',
       costUsd: reportedCostUsd,
       durationMs: Date.now() - startedAt,
-      error,
+      error: redact(error, provider?.apiKey),
       usage,
     })
 
     const model = provider?.model
     if (!model) return fail('No model configured for this OpenAI-compatible provider.')
+    // A stored-but-undecryptable key is a distinct failure from an unset one:
+    // the operator has to retype it, and only this message says so.
+    if (provider?.apiKeyUnreadable) return fail(PROVIDER_KEY_UNREADABLE_MESSAGE)
     if (!provider?.apiKey) return fail(`Provider "${provider?.name ?? 'unknown'}" has no API key configured.`)
 
     // Refuse before spending anything, rather than answering without the tools

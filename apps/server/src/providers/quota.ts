@@ -17,11 +17,13 @@
 // once a minute rather than on every open.
 
 import { spawn } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import fsp from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import type { ProviderQuota, QuotaWindow } from '../../../../packages/shared/src/protocol'
+import { redact, redactError } from '../crypto/redact'
 import type { Db } from '../db'
 import { summarize } from '../usage/store'
 import type { StoredProvider } from './types'
@@ -51,16 +53,24 @@ export function clearQuotaCache(): void {
   cache.clear()
 }
 
-function describeError(err: unknown): string {
+/**
+ * Renders a probe failure for the usage panel — REDACTED.
+ *
+ * `unavailableReason` is shown to every member and logged, so anything a fetch
+ * error might have picked up (a URL with an embedded token, an SDK that quotes
+ * the request headers) must be blanked on the way out. Pass the provider's key
+ * when it is in scope so the blanking is exact-match, not pattern-only.
+ */
+function describeError(err: unknown, apiKey?: string): string {
   if (err instanceof Error) {
     if (err.name === 'TimeoutError' || err.name === 'AbortError') {
       return `探测超时（${PROBE_TIMEOUT_MS / 1000}s）`
     }
     const cause = (err as { cause?: { message?: string; code?: string } }).cause
-    if (cause?.code || cause?.message) return `${err.message}（${cause.code ?? cause.message}）`
-    return err.message
+    if (cause?.code || cause?.message) return redact(`${err.message}（${cause.code ?? cause.message}）`, apiKey)
+    return redactError(err, apiKey)
   }
-  return String(err)
+  return redact(String(err), apiKey)
 }
 
 /** Human label for a rolling window, given its length in minutes. */
@@ -685,7 +695,7 @@ async function probeApiBalance(p: StoredProvider): Promise<LiveQuota> {
     }
     return { balance, fetchedAt: Date.now() }
   } catch (err) {
-    return { unavailableReason: `${probe.label} 余额查询失败：${describeError(err)}` }
+    return { unavailableReason: `${probe.label} 余额查询失败：${describeError(err, p.apiKey)}` }
   }
 }
 
@@ -700,7 +710,12 @@ async function probeApiBalance(p: StoredProvider): Promise<LiveQuota> {
  */
 function cacheKey(p: StoredProvider): string {
   if (p.kind === 'subscription') return `sub:${p.runtime ?? ''}`
-  return `api:${p.id}:${p.baseUrl ?? ''}:${p.apiKey ? p.apiKey.slice(-6) : ''}`
+  // A HASH of the key, not a slice of it. The cache key lives in a
+  // process-wide Map, which is exactly the kind of structure that ends up in a
+  // heap snapshot or a debug dump — no fragment of a real credential belongs
+  // there. The hash changes when the key changes, which is all this needs.
+  const keyTag = p.apiKey ? createHash('sha256').update(p.apiKey).digest('hex').slice(0, 12) : ''
+  return `api:${p.id}:${p.baseUrl ?? ''}:${keyTag}`
 }
 
 async function probeProvider(p: StoredProvider): Promise<LiveQuota> {

@@ -110,6 +110,9 @@ export function resolveTaskTarget(db: Db, room: Room): TaskTarget {
     provider.wire = stored.wire
     provider.baseUrl = stored.baseUrl
     provider.apiKey = stored.apiKey
+    // Carried through so the runtime can fail with "re-enter this key" rather
+    // than calling the vendor with no credential at all. See StoredProvider.
+    if (stored.apiKeyUnreadable) provider.apiKeyUnreadable = true
   } else {
     provider.runtime = stored.runtime
   }

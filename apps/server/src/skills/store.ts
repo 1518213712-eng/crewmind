@@ -30,6 +30,7 @@ import { fileURLToPath } from 'node:url'
 import type Database from 'better-sqlite3'
 import { nanoid } from 'nanoid'
 import type { CapabilityOrigin } from '../../../../packages/shared/src/protocol'
+import { decryptSecret, encryptSecret, isEncrypted } from '../crypto/secrets'
 import type { ResolvedMcpServer, StoredMcpServer, StoredSkillPack } from './types'
 import { toResolvedMcpServer } from './types'
 
@@ -264,9 +265,49 @@ function rowToMcp(row: McpRow): StoredMcpServer {
   } else if (row.url) {
     out.url = row.url
   }
-  const env = parseJson<Record<string, string>>(row.env, {})
-  if (env && typeof env === 'object' && Object.keys(env).length > 0) out.env = env
+  out.env = decryptEnv(row.env, row.name)
+  if (!out.env) delete out.env
   return out
+}
+
+/**
+ * THE decryption boundary for MCP credentials (mirror of db.ts's provider-key
+ * boundary). Each VALUE in the stored map is `enc:v1:…` ciphertext; names stay
+ * in the clear so the UI can list `envKeys` without a master key.
+ *
+ * A value that will not decrypt (master key rotated or lost) is DROPPED, not
+ * passed through: handing raw ciphertext to an MCP server as if it were a token
+ * would produce a baffling auth failure inside somebody else's process. Dropping
+ * it makes the name disappear from `envKeys`, which is the same UI state as
+ * "never set" — i.e. the one that prompts the operator to type it in again.
+ */
+function decryptEnv(raw: string | null, serverName: string): Record<string, string> | undefined {
+  const stored = parseJson<Record<string, string>>(raw, {})
+  if (!stored || typeof stored !== 'object') return undefined
+  const out: Record<string, string> = {}
+  const unreadable: string[] = []
+  for (const [name, value] of Object.entries(stored)) {
+    if (typeof value !== 'string') continue
+    const plain = decryptSecret(value)
+    if (plain === null) unreadable.push(name)
+    else out[name] = plain
+  }
+  if (unreadable.length > 0) {
+    // Names only — the values are exactly what must not reach a log.
+    console.warn(
+      `[mcp] server "${serverName}": ${unreadable.length} stored credential(s) could not be ` +
+        `decrypted and were dropped (${unreadable.join(', ')}). Re-enter them in 能力库; see docs/SECURITY.md.`,
+    )
+  }
+  return Object.keys(out).length > 0 ? out : undefined
+}
+
+/** THE encryption boundary: plaintext values in, `enc:v1:…` values out. */
+function encryptEnv(env: Record<string, string> | undefined): string | null {
+  if (!env || Object.keys(env).length === 0) return null
+  const out: Record<string, string> = {}
+  for (const [name, value] of Object.entries(env)) out[name] = encryptSecret(value)
+  return JSON.stringify(out)
 }
 
 interface Statements {
@@ -340,6 +381,47 @@ function ensureSchema(sqlite: SqliteDb) {
 
   ensureColumn(sqlite, 'mcp_servers', 'origin', `TEXT NOT NULL DEFAULT 'team'`)
   ensureColumn(sqlite, 'mcp_servers', 'uploaded_by', 'TEXT')
+
+  // --- encrypt-at-rest migration for MCP credentials ----------------------
+  // Same discipline (and same one-shot idempotency) as db.ts's provider-key
+  // migration: every VALUE in a stored env map that isn't already `enc:v1:…`
+  // gets encrypted in place. Names are left alone — they are not secrets, and
+  // the UI has to list them without a master key. A row whose values are all
+  // encrypted already is not rewritten, so a second boot writes nothing.
+  {
+    const rows = sqlite
+      .prepare(`SELECT id, name, env FROM mcp_servers WHERE env IS NOT NULL AND env != ''`)
+      .all() as { id: string; name: string; env: string }[]
+    const update = sqlite.prepare(`UPDATE mcp_servers SET env = ? WHERE id = ?`)
+    let migrated = 0
+    for (const row of rows) {
+      let parsed: Record<string, unknown>
+      try {
+        parsed = JSON.parse(row.env) as Record<string, unknown>
+      } catch {
+        continue // corrupt column; rowToMcp already tolerates it
+      }
+      if (!parsed || typeof parsed !== 'object') continue
+      const next: Record<string, string> = {}
+      let changed = false
+      for (const [name, value] of Object.entries(parsed)) {
+        if (typeof value !== 'string') continue
+        if (isEncrypted(value)) {
+          next[name] = value
+          continue
+        }
+        const encrypted = encryptSecret(value)
+        next[name] = encrypted
+        if (isEncrypted(encrypted)) changed = true
+      }
+      if (!changed) continue
+      update.run(JSON.stringify(next), row.id)
+      migrated++
+    }
+    if (migrated > 0) {
+      console.log(`[mcp] encrypted stored credentials for ${migrated} MCP server(s) at rest (AES-256-GCM)`)
+    }
+  }
 }
 
 function statementsFor(sqlite: SqliteDb): Statements {
@@ -509,7 +591,7 @@ export function createCapabilityStore(sqlite: SqliteDb): CapabilityStore {
         command: s.command ?? null,
         args: s.args && s.args.length > 0 ? JSON.stringify(s.args) : null,
         url: s.url ?? null,
-        env: s.env && Object.keys(s.env).length > 0 ? JSON.stringify(s.env) : null,
+        env: encryptEnv(s.env),
         enabled: s.enabled ? 1 : 0,
         origin: s.origin,
         uploadedBy: s.uploadedBy ?? null,
