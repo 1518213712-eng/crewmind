@@ -199,6 +199,30 @@
   color: var(--state-error);
 }
 
+/* 阻塞态卡片里的「重试」——不确定服务是否已经恢复时，比关掉重开更顺手。 */
+.office-editor-retry {
+  flex-shrink: 0;
+  border: 1px solid var(--rule-strong);
+  background: transparent;
+  border-radius: var(--radius-outline-btn);
+  padding: var(--space-2) var(--space-4);
+  font-family: var(--font-sans);
+  font-size: var(--ui-sm);
+  font-weight: var(--font-weight-medium);
+  color: var(--ink-secondary);
+  transition: background var(--transition-fast), color var(--transition-fast), border-color var(--transition-fast);
+}
+
+.office-editor-retry:hover {
+  background: var(--surface-sunken);
+  color: var(--ink-primary);
+  border-color: var(--ink-primary);
+}
+
+.office-editor-retry:active {
+  transform: translateY(1px);
+}
+
 .office-editor-mount {
   flex: 1;
   min-height: 0;

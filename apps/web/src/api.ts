@@ -40,10 +40,20 @@ export class ApiError extends Error {
    * a raw fetch rejection. See `isNetworkFailure`.
    */
   bodyWasJson: boolean
-  constructor(status: number, message: string, bodyWasJson = true) {
+  /**
+   * Machine-readable error tag, when the server's error body carried one
+   * (e.g. `code: 'doc_service_down'` from the preview/editor endpoints — see
+   * protocol.ts's file preview & editor session section). Undefined for the
+   * many endpoints that only ever send a human `error` string; callers that
+   * need to branch on failure kind check this instead of matching `message`
+   * text, which is meant for display, not comparison.
+   */
+  code?: string
+  constructor(status: number, message: string, bodyWasJson = true, code?: string) {
     super(message)
     this.status = status
     this.bodyWasJson = bodyWasJson
+    this.code = code
   }
 }
 
@@ -97,15 +107,17 @@ async function request<T>(
   if (!res.ok) {
     let message = res.statusText
     let bodyWasJson = true
+    let code: string | undefined
     try {
-      const data = (await res.json()) as { error?: string }
+      const data = (await res.json()) as { error?: string; code?: string }
       if (data?.error) message = data.error
+      if (typeof data?.code === 'string') code = data.code
     } catch {
       // Not JSON — see ApiError.bodyWasJson: this is what a proxy's own
       // error page looks like when the app server behind it never answered.
       bodyWasJson = false
     }
-    throw new ApiError(res.status, message, bodyWasJson)
+    throw new ApiError(res.status, message, bodyWasJson, code)
   }
   if (res.status === 204) return undefined as T
   return (await res.json()) as T
@@ -486,7 +498,22 @@ export function previewAssetUrl(roomId: string, relPath: string): string {
 // owns the URL and must revoke it when it's no longer displayed.
 export async function fetchPreviewAssetUrl(token: string, roomId: string, relPath: string): Promise<string> {
   const res = await fetch(previewAssetUrl(roomId, relPath), { headers: { Authorization: `Bearer ${token}` } })
-  if (!res.ok) throw new ApiError(res.status, res.statusText)
+  if (!res.ok) {
+    // Parse the JSON error body (same shape `request()` handles) rather than
+    // just the bare status text, so a `doc_service_down` 503 here (e.g. the
+    // document service goes away between the metadata call and this byte
+    // fetch) still carries its `code` for FilePreviewPane to recognize.
+    let message = res.statusText
+    let code: string | undefined
+    try {
+      const data = (await res.json()) as { error?: string; code?: string }
+      if (data?.error) message = data.error
+      if (typeof data?.code === 'string') code = data.code
+    } catch {
+      // not JSON — fall back to statusText
+    }
+    throw new ApiError(res.status, message, true, code)
+  }
   const blob = await res.blob()
   return URL.createObjectURL(blob)
 }

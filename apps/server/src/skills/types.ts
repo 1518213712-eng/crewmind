@@ -3,10 +3,13 @@
 // from the shared protocol.
 //
 // SECURITY — this is the same discipline as providers/types.ts's `apiKey`:
-// `StoredMcpServer.env` holds RAW SECRET VALUES (tokens, keys). They are stored
-// in plain text in SQLite (acceptable for a self-hosted single-tenant
-// deployment whose DB file already sits next to the workspaces it can read),
-// but they must NEVER leave the process. Every response that carries an MCP
+// `StoredMcpServer.env` holds RAW SECRET VALUES (tokens, keys) — this shape is
+// the DECRYPTED, in-memory view. At rest each VALUE in the `mcp_servers.env`
+// JSON map is `enc:v1:…` AES-256-GCM ciphertext (crypto/secrets.ts); store.ts
+// encrypts on the way in and decrypts on the way out. Names stay in the clear
+// so `envKeys` can be listed without a master key.
+//
+// The plaintext values must NEVER leave the process. Every response that carries an MCP
 // server goes through `toPublicMcpServer()`, which drops the values and exposes
 // only `envKeys`. Raw `StoredMcpServer` values must never be returned from a
 // route, put in an AgentEvent, or logged.
