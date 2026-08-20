@@ -11,7 +11,7 @@ import crypto from 'node:crypto'
 import { REPO_ROOT, RUN_DIR, ENV_PATH, RELEASES_DIR } from './lib/paths.mjs'
 import { renderPage } from './lib/page.mjs'
 import { runAllChecks } from './lib/checks.mjs'
-import { detectMigrationBundle } from './lib/migration.mjs'
+import { detectMigrationBundle, isFreshInstall } from './lib/migration.mjs'
 import { ENV_FIELDS } from './lib/envfields.mjs'
 import { readEnvKeys, upsertEnv } from './lib/envfile.mjs'
 import { openBrowser } from './lib/platform.mjs'
@@ -217,6 +217,8 @@ async function buildState() {
   return {
     repoRoot: REPO_ROOT,
     ports: { apiPort, webPort },
+    // 数据库不存在或为空 = 这台机器从没部署过 —— 服务器页签据此显示首次使用引导卡。
+    firstRun: isFreshInstall(),
     env: { exists: fs.existsSync(ENV_PATH), values: envValues },
     server: { pid: sPid.pid, alive: sPid.alive, healthy: !!sHealth.healthy },
     web: { pid: wPid.pid, alive: wPid.alive, reachable: !!wReach, buildExists: webBuildExists() },

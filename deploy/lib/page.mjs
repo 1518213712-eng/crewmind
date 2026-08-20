@@ -2,17 +2,29 @@
 // no external requests) so the whole `deploy/` folder stays copy-paste
 // portable with zero build step and zero third-party dependencies.
 //
-// 2026-08: upgraded from a single-column deploy page into a tabbed 运营总控
-// (left sidebar). Tab 1 keeps the original deploy/run functionality verbatim;
-// the other tabs speak the Owner API (packages/shared/src/protocol.ts, "Owner
-// API" section) THROUGH the console's /api/owner/* proxy, which attaches the
-// X-Owner-Key header server-side. Owner endpoints that 404 (not implemented
-// yet) or can't be reached (server down) render a "服务端未就绪" state
-// instead of an error — the console is built against the contract.
+// 2026-08-21: 10 页签合并为 5 个（服务器 / 团队 / 更新与发布 / 数据 / 能力库）。
+// 合并只动信息架构，不删能力：原「健康」并入服务器、「邀请码」并入团队、
+// 「版本发布」+「公告」并入更新与发布的高级折叠区、「用量」并入数据。
+// 每个页签顶部一行说明 + 编号流程，说明这一页要按什么顺序操作。
+//
+// 视觉对齐客户端 v5.1（黑紫 + 玻璃）：令牌值直接照抄 apps/web 的深浅两套，
+// 图标从 apps/web/src/components/Icons.tsx（+ CollabIcons / admin/icons）
+// 抄 Phosphor Duotone 的 path 数据，在这里写成纯 HTML 内联 SVG。判据沿用客户端：
+// 纯记号形（+、×、箭头、波形）单层 currentColor；物件形（文件夹、盾牌、齿轮）
+// 可双层带 20% tint。
+//
+// 其余各页仍然通过 console 的 /api/owner/* 代理说 Owner API
+// （packages/shared/src/protocol.ts 的 "Owner API" 段），X-Owner-Key 由
+// console 进程附加，浏览器接触不到。Owner 端点 404（尚未实现）或连不上
+// （服务端没起）时渲染统一的「服务端未就绪」空态，而不是报错。
 import { ENV_FIELDS } from './envfields.mjs'
+
+// 环境变量表单默认只显示这 4 个键，其余进「更多设置」折叠区。
+const COMMON_ENV_KEYS = ['PORT', 'CREWMIND_RUNTIME', 'ANTHROPIC_API_KEY', 'CREWMIND_MODEL']
 
 export function renderPage() {
   const fieldsJson = JSON.stringify(ENV_FIELDS)
+  const commonKeysJson = JSON.stringify(COMMON_ENV_KEYS)
   return `<!doctype html>
 <html lang="zh-CN">
 <head>
@@ -20,390 +32,654 @@ export function renderPage() {
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>Crewmind 总控</title>
 <style>
+  /* ---------------------------------------------------------------------
+     令牌 —— 值照抄客户端 v5.1，深浅两套走 prefers-color-scheme（总控跟随系统）。
+     绿/橙/红语义色保留原值不动（状态勾叉、危险按钮）。
+     --------------------------------------------------------------------- */
   :root {
     --bg: #fbfafc;
-    --panel: #ffffff;
-    --panel-2: #f2ecfe;
-    --border: #edeaf2;
+    --canvas: #f3f1f6;
+    --surface: #ffffff;
+    --sunken: #f8f7fa;
+    --hover: #f4f2f7;
     --text: #1f1c24;
-    --muted: #645f6e;
+    --text-2: #645f6e;
+    --text-3: #6b667a;
+    --line: #edeaf2;
+    --line-strong: #e1dde8;
     --accent: #7c3aed;
+    --accent-tint: #f2ecfe;
     --accent-contrast: #ffffff;
+    --hairline: var(--line);
+    --glass: rgba(255, 255, 255, 0.72);
     --ok: #3f8f52;
     --ok-bg: #e9f5ea;
     --warn: #b8790f;
     --warn-bg: #fbf1de;
     --fail: #c1442f;
     --fail-bg: #fbe9e5;
-    --code-bg: #f2ecfe;
-    --shadow: 0 1px 2px rgba(31, 28, 36, 0.06), 0 4px 14px rgba(31, 28, 36, 0.05);
+    --shadow: 0 1px 2px rgba(0, 0, 0, 0.06), 0 8px 24px rgba(0, 0, 0, 0.10);
+    --r-card: 14px;
+    --r-ctl: 8px;
+    --r-pill: 999px;
+    --ease: cubic-bezier(.22, 1, .36, 1);
+    --font: -apple-system, BlinkMacSystemFont, "PingFang SC", "Inter", system-ui, "Segoe UI", sans-serif;
+    --mono: ui-monospace, "JetBrains Mono", SFMono-Regular, Menlo, Consolas, monospace;
   }
   @media (prefers-color-scheme: dark) {
     :root {
       --bg: #131118;
-      --panel: #1e1b24;
-      --panel-2: rgba(167, 139, 250, 0.16);
-      --border: #2e2a38;
+      --canvas: #17151c;
+      --surface: #1e1b24;
+      --sunken: #1a1820;
+      --hover: #262230;
       --text: #f2f0f5;
-      --muted: #a5a0af;
+      --text-2: #a5a0af;
+      --text-3: #7d7889;
+      --line: #2e2a38;
+      --line-strong: #3b3646;
       --accent: #a78bfa;
-      --accent-contrast: #ffffff;
+      --accent-tint: rgba(167, 139, 250, 0.16);
+      --accent-contrast: #17151c;
+      --hairline: rgba(255, 255, 255, 0.08);
+      --glass: rgba(19, 17, 24, 0.72);
       --ok: #6ac386;
       --ok-bg: #1f2f22;
       --warn: #e3ac4c;
       --warn-bg: #322a17;
       --fail: #e78573;
       --fail-bg: #35211d;
-      --code-bg: #1e1b24;
-      --shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 4px 14px rgba(0, 0, 0, 0.25);
+      --shadow: 0 1px 2px rgba(0, 0, 0, 0.30), 0 8px 24px rgba(0, 0, 0, 0.35);
     }
   }
+
   * { box-sizing: border-box; }
-  [hidden] { display: none !important; }
+  [hidden], .hidden { display: none !important; }
+  html { scroll-behavior: smooth; }
   body {
     margin: 0;
-    background: var(--bg);
+    /* 导航是 sticky + 100vh，页面比一屏长时它自己的底色会在 100vh 处断开。
+       用一层贯穿整个文档高度的左列渐变把那道缝补上（≤900px 导航变顶部条时取消）。 */
+    background: linear-gradient(to right, var(--canvas) 0, var(--canvas) 200px, var(--bg) 200px);
     color: var(--text);
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    font-family: var(--font);
+    font-size: 14px;
     line-height: 1.55;
+    -webkit-font-smoothing: antialiased;
   }
+  svg.ic { flex-shrink: 0; vertical-align: -0.16em; }
+
+  /* ---- 布局 ---- */
   .layout { display: flex; min-height: 100vh; }
   nav.side {
-    width: 190px; flex-shrink: 0; padding: 24px 12px;
-    border-right: 1px solid var(--border);
+    width: 200px; flex-shrink: 0; padding: 20px 12px;
+    background: var(--canvas);
+    border-right: 1px solid var(--hairline);
     position: sticky; top: 0; align-self: flex-start; height: 100vh; overflow-y: auto;
   }
-  nav.side .brand { font-size: 16px; font-weight: 700; padding: 0 10px 14px; }
-  nav.side .brand small { display: block; font-weight: 400; font-size: 11px; color: var(--muted); }
-  .nav-item {
-    display: block; width: 100%; text-align: left; margin-bottom: 2px;
-    border: none; background: transparent; color: var(--muted);
-    padding: 8px 10px; border-radius: 8px; font: inherit; font-size: 13.5px; cursor: pointer;
+  nav.side .brand {
+    display: flex; align-items: center; gap: 8px;
+    font-size: 15px; font-weight: 700; letter-spacing: -0.01em;
+    padding: 2px 8px 16px;
   }
-  .nav-item:hover { background: var(--panel-2); color: var(--text); }
-  .nav-item.active { background: var(--accent); color: var(--accent-contrast); font-weight: 600; }
+  nav.side .brand small { display: block; font-weight: 400; font-size: 11px; color: var(--text-3); letter-spacing: 0; }
+  .nav-item {
+    display: flex; align-items: center; gap: 9px; width: 100%; text-align: left; margin-bottom: 2px;
+    border: 1px solid transparent; background: transparent; color: var(--text-2);
+    padding: 8px 10px; border-radius: var(--r-ctl); font: inherit; font-size: 13.5px; cursor: pointer;
+    transition: background .16s var(--ease), color .16s var(--ease);
+  }
+  .nav-item:hover { background: var(--hover); color: var(--text); }
+  .nav-item.active { background: var(--accent-tint); color: var(--accent); font-weight: 600; }
   main.main { flex: 1; min-width: 0; }
-  .wrap { max-width: 920px; margin: 0 auto; padding: 28px 20px 80px; }
-  @media (max-width: 760px) {
+  .wrap { max-width: 880px; margin: 0 auto; padding: 12px 20px 96px; }
+
+  /* ---- 玻璃顶栏：未滚动时透明，滚动才显形（同客户端手机端顶栏） ---- */
+  .topbar {
+    position: sticky; top: 0; z-index: 30;
+    background: transparent; border-bottom: 1px solid transparent;
+    transition: background .18s var(--ease), border-color .18s var(--ease), backdrop-filter .18s var(--ease);
+  }
+  body.scrolled .topbar {
+    background: var(--glass);
+    -webkit-backdrop-filter: blur(20px) saturate(180%);
+    backdrop-filter: blur(20px) saturate(180%);
+    border-bottom-color: var(--hairline);
+  }
+  .topbar-in {
+    max-width: 880px; margin: 0 auto; padding: 10px 20px;
+    display: flex; align-items: center; gap: 10px;
+    font-size: 13.5px; font-weight: 600;
+    opacity: 0; transform: translateY(-4px);
+    transition: opacity .18s var(--ease), transform .18s var(--ease);
+  }
+  body.scrolled .topbar-in { opacity: 1; transform: none; }
+
+  @media (max-width: 900px) {
+    body { background: var(--bg); }
     .layout { display: block; }
     nav.side {
-      width: auto; height: auto; position: static; border-right: none;
-      border-bottom: 1px solid var(--border);
-      display: flex; align-items: center; gap: 4px; overflow-x: auto; padding: 10px 12px;
+      width: auto; height: auto; border-right: none;
+      position: sticky; top: 0; z-index: 31;
+      background: var(--glass);
+      -webkit-backdrop-filter: blur(20px) saturate(180%);
+      backdrop-filter: blur(20px) saturate(180%);
+      border-bottom: 1px solid transparent;
+      display: flex; align-items: center; gap: 4px; overflow-x: auto; padding: 8px 12px;
+      transition: border-color .18s var(--ease);
     }
-    nav.side .brand { padding: 0 8px 0 0; white-space: nowrap; }
+    body.scrolled nav.side { border-bottom-color: var(--hairline); }
+    nav.side .brand { padding: 0 10px 0 2px; white-space: nowrap; }
     nav.side .brand small { display: none; }
     .nav-item { width: auto; white-space: nowrap; margin-bottom: 0; }
+    .topbar { display: none; }
+    .wrap { padding-top: 18px; }
   }
-  header.top { margin-bottom: 24px; }
-  header.top h1 { font-size: 22px; margin: 0 0 4px; }
-  header.top p { margin: 0; color: var(--muted); font-size: 13px; }
+
+  /* ---- 页头：一行说明 + 编号流程 ---- */
+  header.top { margin: 8px 0 20px; }
+  header.top h1 {
+    font-size: 21px; margin: 0 0 6px; letter-spacing: -0.015em;
+    display: flex; align-items: center; gap: 9px;
+  }
+  header.top h1 svg { color: var(--accent); }
+  header.top .lede { margin: 0; color: var(--text-2); font-size: 13px; }
+  ol.flow {
+    display: flex; flex-wrap: wrap; gap: 6px; list-style: none;
+    margin: 12px 0 0; padding: 0; counter-reset: flowstep;
+  }
+  ol.flow li {
+    counter-increment: flowstep;
+    display: inline-flex; align-items: center; gap: 7px;
+    font-size: 12.5px; color: var(--text-2);
+    background: var(--sunken); border: 1px solid var(--hairline);
+    border-radius: var(--r-pill); padding: 4px 12px 4px 5px;
+  }
+  ol.flow li::before {
+    content: counter(flowstep);
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 18px; height: 18px; border-radius: 50%;
+    background: var(--accent-tint); color: var(--accent);
+    font-size: 11px; font-weight: 700; font-variant-numeric: tabular-nums;
+  }
+
+  /* ---- 卡片 ---- */
   .card {
-    background: var(--panel);
-    border: 1px solid var(--border);
-    border-radius: 12px;
+    background: var(--surface);
+    border: 1px solid var(--hairline);
+    border-radius: var(--r-card);
     box-shadow: var(--shadow);
     padding: 18px 20px;
-    margin-bottom: 18px;
+    margin-bottom: 16px;
   }
-  .card h2 { font-size: 15px; margin: 0 0 4px; display: flex; align-items: center; gap: 8px; }
-  .card .desc { color: var(--muted); font-size: 12.5px; margin: 0 0 14px; }
+  .card h2 { font-size: 14.5px; margin: 0 0 4px; display: flex; align-items: center; gap: 8px; letter-spacing: -0.01em; }
+  .card h2 svg { color: var(--text-3); }
+  .card h3 { font-size: 13.5px; margin: 22px 0 8px; display: flex; align-items: center; gap: 7px; }
+  .card h3:first-child { margin-top: 0; }
+  .card .desc { color: var(--text-2); font-size: 12.5px; margin: 0 0 14px; }
+  .card.guide { border-color: var(--accent); background: linear-gradient(180deg, var(--accent-tint), transparent 60%), var(--surface); }
   .row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
   .row + .row { margin-top: 10px; }
+  .spacer { flex: 1; }
+
+  /* ---- 控件 ---- */
   button {
-    font: inherit;
-    border: 1px solid var(--border);
-    background: var(--panel-2);
+    display: inline-flex; align-items: center; gap: 6px;
+    font: inherit; font-size: 13px;
+    border: 1px solid var(--hairline);
+    background: var(--sunken);
     color: var(--text);
-    padding: 8px 14px;
-    border-radius: 8px;
+    padding: 7px 13px;
+    border-radius: var(--r-ctl);
     cursor: pointer;
+    transition: background .14s var(--ease), transform .1s var(--ease), border-color .14s var(--ease);
   }
-  button:hover:not(:disabled) { filter: brightness(0.97); }
-  button:disabled { opacity: 0.5; cursor: not-allowed; }
+  button:hover:not(:disabled) { background: var(--hover); border-color: var(--line-strong); }
+  button:active:not(:disabled) { transform: translateY(1px); }
+  button:disabled { opacity: 0.45; cursor: not-allowed; }
   button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-contrast); font-weight: 600; }
+  button.primary:hover:not(:disabled) { filter: brightness(1.08); background: var(--accent); border-color: var(--accent); }
   button.danger { border-color: var(--fail); color: var(--fail); background: transparent; }
-  button.small { padding: 5px 10px; font-size: 12.5px; }
-  .badge { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; padding: 3px 9px; border-radius: 999px; font-weight: 600; }
+  button.danger:hover:not(:disabled) { background: var(--fail-bg); border-color: var(--fail); }
+  button.small { padding: 4px 10px; font-size: 12.5px; gap: 5px; }
+  button.ghost { background: transparent; }
+
+  .field { margin-bottom: 12px; }
+  .field label { display: block; font-size: 12.5px; font-weight: 600; margin-bottom: 5px; }
+  .field .help { font-size: 11.5px; color: var(--text-3); margin-top: 4px; }
+  .field input, .field select, .field textarea {
+    width: 100%; font: inherit; font-size: 13px; padding: 7px 10px; border-radius: var(--r-ctl);
+    border: 1px solid var(--hairline); background: var(--sunken); color: var(--text);
+    transition: border-color .14s var(--ease), box-shadow .14s var(--ease);
+  }
+  .field input:focus, .field select:focus, .field textarea:focus {
+    outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-tint);
+  }
+  .field textarea { resize: vertical; min-height: 64px; font-family: inherit; }
+  .field-required::after { content: " *"; color: var(--fail); }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px; }
+  @media (max-width: 640px) { .grid2 { grid-template-columns: 1fr; } }
+  input[type="file"] { font: inherit; font-size: 12.5px; color: var(--text-2); max-width: 100%; }
+  .checkline { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--text-2); cursor: pointer; }
+  .checkline input { margin: 0; accent-color: var(--accent); }
+
+  /* ---- 折叠区 ---- */
+  details.fold {
+    border: 1px solid var(--hairline); border-radius: var(--r-ctl);
+    background: var(--sunken); margin-top: 6px;
+  }
+  details.fold > summary {
+    list-style: none; cursor: pointer; padding: 9px 13px;
+    font-size: 12.5px; font-weight: 600; color: var(--text-2);
+    display: flex; align-items: center; gap: 7px;
+  }
+  details.fold > summary::-webkit-details-marker { display: none; }
+  details.fold > summary svg { transition: transform .16s var(--ease); }
+  details.fold[open] > summary svg { transform: rotate(180deg); }
+  details.fold > summary:hover { color: var(--text); }
+  .fold-body { padding: 4px 13px 14px; border-top: 1px solid var(--hairline); }
+
+  /* ---- chip / dot ---- */
+  .badge {
+    display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px;
+    padding: 3px 9px; border-radius: var(--r-pill); font-weight: 600; white-space: nowrap;
+  }
   .badge.ok { background: var(--ok-bg); color: var(--ok); }
   .badge.warn { background: var(--warn-bg); color: var(--warn); }
   .badge.fail { background: var(--fail-bg); color: var(--fail); }
-  .badge.muted { background: var(--panel-2); color: var(--muted); }
+  .badge.muted { background: var(--sunken); color: var(--text-3); border: 1px solid var(--hairline); }
+  .badge.accent { background: var(--accent-tint); color: var(--accent); }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--text-3); flex-shrink: 0; }
+  .dot.ok { background: var(--ok); }
+  .dot.fail { background: var(--fail); }
+  .dot.warn { background: var(--warn); }
+
+  /* ---- 状态行（chip 化） ---- */
+  .statlist { display: flex; flex-direction: column; gap: 2px; }
+  .statrow {
+    display: flex; align-items: center; gap: 10px; padding: 7px 0;
+    border-top: 1px solid var(--hairline); font-size: 13px;
+  }
+  .statrow:first-child { border-top: none; }
+  .statrow .k { min-width: 82px; color: var(--text-2); font-size: 12.5px; }
+  .statrow .hint { color: var(--text-3); font-size: 12px; min-width: 0; }
+
+  /* ---- 检查清单 ---- */
   ul.checklist { list-style: none; margin: 0; padding: 0; }
   ul.checklist li {
     display: flex; align-items: flex-start; gap: 10px;
-    padding: 9px 0; border-top: 1px solid var(--border);
+    padding: 9px 0; border-top: 1px solid var(--hairline);
   }
   ul.checklist li:first-child { border-top: none; }
   .check-main { flex: 1; min-width: 0; }
   .check-label { font-weight: 600; font-size: 13.5px; }
-  .check-detail { color: var(--muted); font-size: 12.5px; margin-top: 2px; }
-  .check-fix { font-size: 12px; margin-top: 6px; background: var(--code-bg); border-radius: 6px; padding: 6px 9px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre-wrap; word-break: break-word; }
-  .steps { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 12px; }
-  .step-pill { font-size: 12px; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--border); color: var(--muted); }
-  .step-pill.running { border-color: var(--accent); color: var(--accent); }
-  .step-pill.ok { border-color: var(--ok); color: var(--ok); }
-  .step-pill.fail { border-color: var(--fail); color: var(--fail); }
-  .step-pill.skipped { border-color: var(--border); color: var(--muted); text-decoration: line-through; }
-  pre.log {
-    background: var(--code-bg);
-    border-radius: 8px;
-    padding: 10px 12px;
-    font-size: 12px;
-    max-height: 260px;
-    overflow: auto;
-    margin: 0;
-    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-    white-space: pre-wrap;
-    word-break: break-word;
+  .check-detail { color: var(--text-2); font-size: 12.5px; margin-top: 2px; }
+  .check-fix {
+    font-size: 12px; margin-top: 6px; background: var(--sunken); border: 1px solid var(--hairline);
+    border-radius: 6px; padding: 6px 9px; font-family: var(--mono);
+    white-space: pre-wrap; word-break: break-word;
   }
-  .field { margin-bottom: 12px; }
-  .field label { display: block; font-size: 12.5px; font-weight: 600; margin-bottom: 4px; }
-  .field .help { font-size: 11.5px; color: var(--muted); margin-top: 3px; }
-  .field input, .field select, .field textarea {
-    width: 100%; font: inherit; padding: 7px 9px; border-radius: 7px;
-    border: 1px solid var(--border); background: var(--panel-2); color: var(--text);
-  }
-  .field textarea { resize: vertical; min-height: 64px; }
-  .field-required::after { content: " *"; color: var(--fail); }
-  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px; }
-  @media (max-width: 640px) { .grid2 { grid-template-columns: 1fr; } }
-  .status-line { display: flex; align-items: center; gap: 8px; font-size: 13px; padding: 6px 0; }
-  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); flex-shrink: 0; }
-  .dot.ok { background: var(--ok); }
-  .dot.fail { background: var(--fail); }
-  .dot.warn { background: var(--warn); }
-  code.inline { background: var(--code-bg); padding: 1px 6px; border-radius: 5px; font-size: 12px; }
-  a.link { color: var(--accent); text-decoration: none; }
-  a.link:hover { text-decoration: underline; }
-  .hidden { display: none !important; }
-  .toast {
-    position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%);
-    background: var(--text); color: var(--bg); padding: 8px 16px; border-radius: 8px;
-    font-size: 13px; opacity: 0; pointer-events: none; transition: opacity 0.2s;
-    box-shadow: var(--shadow); z-index: 60;
-  }
-  .toast.show { opacity: 1; }
 
-  /* ---- owner tabs ---- */
+  /* ---- 步骤药丸 ---- */
+  .steps { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 12px; }
+  .step-pill {
+    font-size: 11.5px; padding: 3px 10px; border-radius: var(--r-pill);
+    border: 1px solid var(--hairline); color: var(--text-3); background: var(--sunken);
+  }
+  .step-pill.running { border-color: var(--accent); color: var(--accent); background: var(--accent-tint); }
+  .step-pill.ok { border-color: var(--ok); color: var(--ok); background: var(--ok-bg); }
+  .step-pill.fail { border-color: var(--fail); color: var(--fail); background: var(--fail-bg); }
+  .step-pill.skipped { color: var(--text-3); text-decoration: line-through; }
+
+  /* ---- 日志块 ---- */
+  pre.log {
+    background: var(--sunken); border: 1px solid var(--hairline);
+    border-radius: var(--r-ctl); padding: 10px 12px; font-size: 12px;
+    max-height: 260px; overflow: auto; margin: 0;
+    font-family: var(--mono); white-space: pre-wrap; word-break: break-word;
+    color: var(--text-2);
+  }
+
+  /* ---- 表格 ---- */
   .tbl-scroll { overflow-x: auto; }
   table.tbl { width: 100%; border-collapse: collapse; font-size: 13px; }
   table.tbl th {
-    text-align: left; font-size: 12px; color: var(--muted); font-weight: 600;
-    padding: 6px 10px 6px 0; border-bottom: 1px solid var(--border); white-space: nowrap;
+    text-align: left; font-size: 11.5px; color: var(--text-3); font-weight: 600;
+    padding: 6px 12px 6px 0; border-bottom: 1px solid var(--hairline); white-space: nowrap;
   }
-  table.tbl td { padding: 8px 10px 8px 0; border-bottom: 1px solid var(--border); vertical-align: top; }
+  table.tbl td { padding: 9px 12px 9px 0; border-bottom: 1px solid var(--hairline); vertical-align: middle; }
   table.tbl tr:last-child td { border-bottom: none; }
-  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px; }
-  .notready {
-    border: 1px dashed var(--border); border-radius: 10px; padding: 22px;
-    text-align: center; color: var(--muted); font-size: 13px;
+  .mono { font-family: var(--mono); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+  code.inline {
+    background: var(--sunken); border: 1px solid var(--hairline);
+    padding: 1px 6px; border-radius: 5px; font-size: 12px; font-family: var(--mono);
   }
-  .notready b { display: block; color: var(--text); font-size: 14px; margin-bottom: 4px; }
-  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-bottom: 14px; }
-  .tile { background: var(--panel-2); border-radius: 10px; padding: 10px 12px; }
-  .tile .k { font-size: 11.5px; color: var(--muted); }
-  .tile .v { font-size: 17px; font-weight: 700; margin-top: 2px; word-break: break-word; }
+  a.link { color: var(--accent); text-decoration: none; }
+  a.link:hover { text-decoration: underline; }
+
+  /* ---- 统一空态 ---- */
+  .empty {
+    display: flex; flex-direction: column; align-items: center; gap: 8px;
+    border: 1px dashed var(--line-strong); border-radius: var(--r-card); padding: 26px 20px;
+    text-align: center; color: var(--text-2); font-size: 13px;
+  }
+  .empty svg { color: var(--text-3); }
+  .empty b { color: var(--text); font-size: 13.5px; font-weight: 600; }
+
+  /* ---- 数据格子 ---- */
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(148px, 1fr)); gap: 10px; margin-bottom: 14px; }
+  .tile { background: var(--sunken); border: 1px solid var(--hairline); border-radius: var(--r-ctl); padding: 10px 12px; }
+  .tile .k { font-size: 11.5px; color: var(--text-3); }
+  .tile .v { font-size: 17px; font-weight: 700; margin-top: 2px; word-break: break-word; font-family: var(--mono); letter-spacing: -0.01em; }
+
+  /* ---- 提示条 ---- */
   .notice {
-    background: var(--warn-bg); color: var(--warn); border-radius: 10px;
+    background: var(--warn-bg); color: var(--warn); border-radius: var(--r-ctl);
     padding: 10px 14px; font-size: 12.5px; margin-bottom: 16px;
   }
   .notice.accent {
     background: var(--accent); color: var(--accent-contrast);
     display: flex; align-items: center; justify-content: space-between;
-    gap: 12px; flex-wrap: wrap; font-size: 13.5px; font-weight: 600;
-    padding: 12px 16px;
+    gap: 12px; flex-wrap: wrap; font-size: 13px; font-weight: 600; padding: 11px 16px;
   }
-  .notice.accent button {
-    background: var(--accent-contrast); color: var(--accent); border-color: transparent;
-    font-weight: 700; flex-shrink: 0;
-  }
-  .steps-guide { display: flex; flex-wrap: wrap; gap: 10px; margin: 10px 0 4px; }
+  .notice.accent button { background: var(--accent-contrast); color: var(--accent); border-color: transparent; font-weight: 700; flex-shrink: 0; }
+  .danger-note { background: var(--fail-bg); color: var(--fail); border-radius: var(--r-ctl); padding: 10px 14px; font-size: 12.5px; margin: 12px 0; }
+  .steps-guide { display: flex; flex-wrap: wrap; gap: 10px; margin: 12px 0 0; }
   .steps-guide .step-item {
-    flex: 1 1 160px; background: var(--panel-2); border-radius: 10px; padding: 10px 12px; font-size: 12.5px;
+    flex: 1 1 180px; background: var(--sunken); border: 1px solid var(--hairline);
+    border-radius: var(--r-ctl); padding: 11px 13px; font-size: 12.5px; color: var(--text-2);
   }
-  .steps-guide .step-item b { display: block; font-size: 12px; color: var(--accent); margin-bottom: 3px; }
-  .origin-badge { font-size: 11px; padding: 2px 8px; border-radius: 999px; font-weight: 600; }
-  .origin-badge.builtin { background: var(--panel-2); color: var(--muted); }
+  .steps-guide .step-item b { display: block; font-size: 12px; color: var(--accent); margin-bottom: 4px; }
+  /* 按钮自己占一行 —— 跟在正文后面内联会被文字挤成半截。 */
+  .steps-guide .step-item button { display: flex; width: fit-content; margin-top: 10px; }
+
+  .origin-badge { font-size: 11px; padding: 2px 8px; border-radius: var(--r-pill); font-weight: 600; }
+  .origin-badge.builtin { background: var(--sunken); color: var(--text-3); border: 1px solid var(--hairline); }
   .origin-badge.official { background: var(--ok-bg); color: var(--ok); }
   .origin-badge.team { background: var(--warn-bg); color: var(--warn); }
+
+  /* ---- 弹窗 ---- */
   .modal-overlay {
-    position: fixed; inset: 0; background: rgba(0,0,0,0.45); z-index: 50;
+    position: fixed; inset: 0; background: rgba(0, 0, 0, 0.5); z-index: 50;
     display: flex; align-items: center; justify-content: center; padding: 20px;
+    -webkit-backdrop-filter: blur(2px); backdrop-filter: blur(2px);
   }
   .modal {
-    background: var(--panel); border: 1px solid var(--border); border-radius: 12px;
+    background: var(--surface); border: 1px solid var(--hairline); border-radius: var(--r-card);
     box-shadow: var(--shadow); max-width: 460px; width: 100%; padding: 18px 20px;
     max-height: 85vh; overflow-y: auto;
+    animation: rise .16s var(--ease);
   }
-  .modal h3 { margin: 0 0 8px; font-size: 15px; }
-  .modal .modal-body { font-size: 13px; color: var(--muted); }
+  .modal.wide { max-width: 560px; }
+  .modal h3 { margin: 0 0 10px; font-size: 15px; }
+  .modal .modal-body { font-size: 13px; color: var(--text-2); }
   .modal .modal-body p { margin: 0 0 10px; }
+  .modal .modal-body .field label { color: var(--text); }
   .modal .modal-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 16px; }
-  .secret-box {
-    display: flex; align-items: center; gap: 8px; background: var(--code-bg);
-    border-radius: 8px; padding: 10px 12px; margin: 10px 0;
+  .modal input[type="text"] {
+    width: 100%; font: inherit; font-size: 13px; padding: 7px 10px; border-radius: var(--r-ctl);
+    border: 1px solid var(--hairline); background: var(--sunken); color: var(--text);
   }
-  .secret-box code { flex: 1; word-break: break-all; font-size: 13px; }
+  .secret-box {
+    display: flex; align-items: center; gap: 8px; background: var(--sunken);
+    border: 1px solid var(--hairline); border-radius: var(--r-ctl); padding: 10px 12px; margin: 10px 0;
+  }
+  .secret-box code { flex: 1; word-break: break-all; font-size: 13px; font-family: var(--mono); }
+
+  .toast {
+    position: fixed; bottom: 22px; left: 50%; transform: translateX(-50%);
+    background: var(--text); color: var(--bg); padding: 8px 16px; border-radius: var(--r-ctl);
+    font-size: 13px; opacity: 0; pointer-events: none; transition: opacity .2s var(--ease);
+    box-shadow: var(--shadow); z-index: 60;
+  }
+  .toast.show { opacity: 1; }
 
   /* ---- 更新与发布 ---- */
-  .checkline { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--muted); cursor: pointer; }
-  .checkline input { margin: 0; }
-  .card h3 { font-size: 13.5px; margin: 20px 0 8px; }
-  .agent-pick { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+  .agent-pick { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
   .agent-pick label {
     display: inline-flex; align-items: center; gap: 7px; font-size: 13px;
-    border: 1px solid var(--border); background: var(--panel-2);
-    border-radius: 9px; padding: 7px 12px; cursor: pointer;
+    border: 1px solid var(--hairline); background: var(--sunken);
+    border-radius: var(--r-ctl); padding: 7px 12px; cursor: pointer;
   }
-  .agent-pick label.off { opacity: 0.5; cursor: not-allowed; }
-  .agent-pick label.on { border-color: var(--accent); color: var(--accent); font-weight: 600; }
-  .agent-pick .where { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 11px; color: var(--muted); }
-  /* 发布确认面板比其它弹窗要装得下更多东西（版本号、说明、将发出的请求）。 */
-  .modal.wide { max-width: 560px; }
-  .modal .field label { color: var(--text); }
+  .agent-pick label.off { opacity: 0.45; cursor: not-allowed; }
+  .agent-pick label.on { border-color: var(--accent); color: var(--accent); font-weight: 600; background: var(--accent-tint); }
+  .agent-pick input { accent-color: var(--accent); margin: 0; }
+  .agent-pick .where { font-family: var(--mono); font-size: 11px; color: var(--text-3); }
   .verpick { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
   .verpick button.on { background: var(--accent); border-color: var(--accent); color: var(--accent-contrast); font-weight: 600; }
-  .danger-note {
-    background: var(--fail-bg); color: var(--fail); border-radius: 10px;
-    padding: 10px 14px; font-size: 12.5px; margin: 12px 0;
-  }
   .plan-box {
-    background: var(--code-bg); border-radius: 8px; padding: 10px 12px; margin-top: 10px;
-    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-    font-size: 11.5px; white-space: pre-wrap; word-break: break-word; max-height: 190px; overflow: auto;
+    background: var(--sunken); border: 1px solid var(--hairline); border-radius: var(--r-ctl);
+    padding: 10px 12px; margin-top: 8px; font-family: var(--mono);
+    font-size: 11.5px; white-space: pre-wrap; word-break: break-word; max-height: 180px; overflow: auto;
+    color: var(--text-2);
+  }
+
+  /* ---- 动效 ---- */
+  @keyframes rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+  .tab { animation: rise .16s var(--ease); }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+    *, *::before, *::after { animation: none !important; transition: none !important; }
   }
 </style>
 </head>
 <body>
 <div class="layout">
   <nav class="side" id="sideNav">
-    <div class="brand">Crewmind 总控<small>127.0.0.1 only</small></div>
-    <button class="nav-item active" data-tab="ops">部署运维</button>
-    <button class="nav-item" data-tab="users">用户</button>
-    <button class="nav-item" data-tab="invites">邀请码</button>
-    <button class="nav-item" data-tab="library">能力库</button>
-    <button class="nav-item" data-tab="versions">版本发布</button>
-    <button class="nav-item" data-tab="announcements">公告</button>
-    <button class="nav-item" data-tab="backups">备份</button>
-    <button class="nav-item" data-tab="health">健康</button>
-    <button class="nav-item" data-tab="usage">用量</button>
-    <button class="nav-item" data-tab="release">更新与发布</button>
+    <div class="brand">
+      <span>Crewmind 总控<small>127.0.0.1 only</small></span>
+    </div>
+    <button class="nav-item active" data-tab="server">
+      <svg class="ic" width="17" height="17" viewBox="0 0 256 256" aria-hidden="true" focusable="false"><path fill="currentColor" opacity=".2" d="M232,152v24a8,8,0,0,1-8,8H32a8,8,0,0,1-8-8V153.13C24,95.65,70.15,48.2,127.63,48A104,104,0,0,1,232,152Z"/><path fill="currentColor" d="M207.06,72.67A111.24,111.24,0,0,0,128,40h-.4C66.07,40.21,16,91,16,153.13V176a16,16,0,0,0,16,16H224a16,16,0,0,0,16-16V152A111.25,111.25,0,0,0,207.06,72.67ZM224,176H119.71l54.76-75.3a8,8,0,0,0-12.94-9.42L99.92,176H32V153.13c0-3.08.15-6.12.43-9.13H56a8,8,0,0,0,0-16H35.27c10.32-38.86,44-68.24,84.73-71.66V80a8,8,0,0,0,16,0V56.33A96.14,96.14,0,0,1,221,128H200a8,8,0,0,0,0,16h23.67c.21,2.65.33,5.31.33,8Z"/></svg>
+      服务器
+    </button>
+    <button class="nav-item" data-tab="team">
+      <svg class="ic" width="17" height="17" viewBox="0 0 256 256" aria-hidden="true" focusable="false"><path fill="currentColor" opacity=".2" d="M136,108A52,52,0,1,1,84,56,52,52,0,0,1,136,108Z"/><path fill="currentColor" d="M117.25,157.92a60,60,0,1,0-66.5,0A95.83,95.83,0,0,0,3.53,195.63a8,8,0,1,0,13.4,8.74,80,80,0,0,1,134.14,0,8,8,0,0,0,13.4-8.74A95.83,95.83,0,0,0,117.25,157.92ZM40,108a44,44,0,1,1,44,44A44.05,44.05,0,0,1,40,108Zm210.14,98.7a8,8,0,0,1-11.07-2.33A79.83,79.83,0,0,0,172,168a8,8,0,0,1,0-16,44,44,0,1,0-16.34-84.87,8,8,0,1,1-5.94-14.85,60,60,0,0,1,55.53,105.64,95.83,95.83,0,0,1,47.22,37.71A8,8,0,0,1,250.14,206.7Z"/></svg>
+      团队
+    </button>
+    <button class="nav-item" data-tab="release">
+      <svg class="ic" width="17" height="17" viewBox="0 0 256 256" aria-hidden="true" focusable="false"><path fill="currentColor" d="M224,48V96a8,8,0,0,1-8,8H168a8,8,0,0,1,0-16h28.69L182.06,73.37a79.56,79.56,0,0,0-56.13-23.43h-.45A79.52,79.52,0,0,0,69.59,72.71,8,8,0,0,1,58.41,61.27a96,96,0,0,1,135,.79L208,76.69V48a8,8,0,0,1,16,0ZM186.41,183.29a80,80,0,0,1-112.47-.66L59.31,168H88a8,8,0,0,0,0-16H40a8,8,0,0,0-8,8v48a8,8,0,0,0,16,0V179.31l14.63,14.63A95.43,95.43,0,0,0,130,222.06h.53a95.36,95.36,0,0,0,67.07-27.33,8,8,0,0,0-11.18-11.44Z"/></svg>
+      更新与发布
+    </button>
+    <button class="nav-item" data-tab="data">
+      <svg class="ic" width="17" height="17" viewBox="0 0 256 256" aria-hidden="true" focusable="false"><path fill="currentColor" opacity=".2" d="M216,96v96a8,8,0,0,1-8,8H48a8,8,0,0,1-8-8V96Z"/><path fill="currentColor" d="M224,48H32A16,16,0,0,0,16,64V88a16,16,0,0,0,16,16v88a16,16,0,0,0,16,16H208a16,16,0,0,0,16-16V104a16,16,0,0,0,16-16V64A16,16,0,0,0,224,48ZM208,192H48V104H208ZM224,88H32V64H224V88ZM96,136a8,8,0,0,1,8-8h48a8,8,0,0,1,0,16H104A8,8,0,0,1,96,136Z"/></svg>
+      数据
+    </button>
+    <button class="nav-item" data-tab="library">
+      <svg class="ic" width="17" height="17" viewBox="0 0 256 256" aria-hidden="true" focusable="false"><path fill="currentColor" opacity=".2" d="M232,56V200H160a32,32,0,0,0-32,32,32,32,0,0,0-32-32H24V56H96a32,32,0,0,1,32,32,32,32,0,0,1,32-32Z"/><path fill="currentColor" d="M232,48H160a40,40,0,0,0-32,16A40,40,0,0,0,96,48H24a8,8,0,0,0-8,8V200a8,8,0,0,0,8,8H96a24,24,0,0,1,24,24,8,8,0,0,0,16,0,24,24,0,0,1,24-24h72a8,8,0,0,0,8-8V56A8,8,0,0,0,232,48ZM96,192H32V64H96a24,24,0,0,1,24,24V200A39.81,39.81,0,0,0,96,192Zm128,0H160a39.81,39.81,0,0,0-24,8V88a24,24,0,0,1,24-24h64Z"/></svg>
+      能力库
+    </button>
   </nav>
-  <main class="main"><div class="wrap">
+  <main class="main">
+    <div class="topbar" id="topbar"><div class="topbar-in"><span id="topbarTitle">服务器</span><span id="topbarChip"></span></div></div>
+    <div class="wrap">
 
   <div class="notice hidden" id="ownerKeyNotice">
     本次启动新生成了 <code class="inline">CREWMIND_OWNER_KEY</code> 并写入 .env —— 需要重启服务端后，Owner API 才会认这把钥匙。
   </div>
 
-  <!-- ======================= 页签 1：部署运维（原有功能） ======================= -->
-  <div class="tab" id="tab-ops">
-  <header class="top">
-    <h1>部署运维</h1>
-    <p>本地部署 / 启动工具 &middot; 只监听 127.0.0.1 &middot; 仓库路径见下方</p>
-    <p id="repoRootLine" style="margin-top:4px"><code class="inline" id="repoRoot">…</code></p>
-  </header>
+  <!-- =================== ① 服务器（部署运维 + 健康） =================== -->
+  <div class="tab" id="tab-server">
+    <header class="top">
+      <h1>
+        <svg class="ic" width="20" height="20" viewBox="0 0 256 256" aria-hidden="true" focusable="false"><path fill="currentColor" opacity=".2" d="M232,152v24a8,8,0,0,1-8,8H32a8,8,0,0,1-8-8V153.13C24,95.65,70.15,48.2,127.63,48A104,104,0,0,1,232,152Z"/><path fill="currentColor" d="M207.06,72.67A111.24,111.24,0,0,0,128,40h-.4C66.07,40.21,16,91,16,153.13V176a16,16,0,0,0,16,16H224a16,16,0,0,0,16-16V152A111.25,111.25,0,0,0,207.06,72.67ZM224,176H119.71l54.76-75.3a8,8,0,0,0-12.94-9.42L99.92,176H32V153.13c0-3.08.15-6.12.43-9.13H56a8,8,0,0,0,0-16H35.27c10.32-38.86,44-68.24,84.73-71.66V80a8,8,0,0,0,16,0V56.33A96.14,96.14,0,0,1,221,128H200a8,8,0,0,0,0,16h23.67c.21,2.65.33,5.31.33,8Z"/></svg>
+        服务器
+      </h1>
+      <p class="lede">这台机器上的 Crewmind 服务。</p>
+      <ol class="flow"><li>环境检查</li><li>一键部署（首次）</li><li>启动服务器</li><li>打开工作台</li></ol>
+      <p class="lede" style="margin-top:8px"><code class="inline" id="repoRoot">…</code></p>
+    </header>
 
-  <div class="notice accent hidden" id="migrationBanner">
-    <span id="migrationBannerText">检测到迁移包数据 —— 部署完成后可一键恢复。</span>
-    <button class="small" id="btnMigrationRestore">立即恢复</button>
-  </div>
-
-  <section class="card">
-    <h2>① 环境检查</h2>
-    <p class="desc">检查 Node / npm / Docker / 文档预览依赖。不会自动执行需要 sudo 的命令，只给出命令，你来决定要不要跑。</p>
-    <div class="row">
-      <button class="primary" id="btnCheck">运行环境检查</button>
-      <span class="badge muted" id="checkSummary" hidden></span>
+    <div class="notice accent hidden" id="migrationBanner">
+      <span id="migrationBannerText">检测到迁移包数据 —— 部署完成后可一键恢复。</span>
+      <button class="small" id="btnMigrationRestore">立即恢复</button>
     </div>
-    <ul class="checklist" id="checkList" style="margin-top:12px"></ul>
-  </section>
 
-  <section class="card">
-    <h2>② 环境变量</h2>
-    <p class="desc">首次部署会自动从 .env.example 生成 .env。这里只补缺，已经有值的字段不会被覆盖 —— 除非你自己在这里改了再保存。</p>
-    <div class="grid2" id="envFields"></div>
-    <div class="row">
-      <button class="primary" id="btnSaveEnv">保存</button>
-      <span class="badge" id="envSaveStatus" hidden></span>
-    </div>
-  </section>
+    <!-- 首次使用引导：只在「从未部署过」（数据库不存在或为空）时出现 -->
+    <section class="card guide hidden" id="firstRunGuide">
+      <h2>
+        <svg class="ic" width="16" height="16" viewBox="0 0 256 256" aria-hidden="true" focusable="false"><path fill="currentColor" style="color:var(--accent)" d="M224,128a8,8,0,0,1-8,8H136v80a8,8,0,0,1-16,0V136H40a8,8,0,0,1,0-16h80V40a8,8,0,0,1,16,0v80h80A8,8,0,0,1,224,128Z"/></svg>
+        首次使用：三步跑起来
+      </h2>
+      <p class="desc">这台机器还没部署过 Crewmind。按顺序点完这三步就能打开工作台。</p>
+      <div class="steps-guide">
+        <div class="step-item">
+          <b>① 环境检查</b>看 Node / npm / Docker 齐不齐。只读，不会改任何东西。
+          <button class="small" id="btnGuideCheck">运行环境检查</button>
+        </div>
+        <div class="step-item">
+          <b>② 一键部署</b>装依赖、构建、起容器、启动服务端。几分钟，可重复点。
+          <button class="small" id="btnGuideDeploy">开始部署</button>
+        </div>
+        <div class="step-item">
+          <b>③ 启动并打开</b>部署完成后启动服务器，然后打开工作台注册第一个账号。
+          <button class="small" id="btnGuideStart">启动服务器</button>
+        </div>
+      </div>
+    </section>
 
-  <section class="card">
-    <h2>③ 一键部署</h2>
-    <p class="desc">npm install → npm run build → 补全 .env → docker compose up -d（如可用）→ 启动服务端并等待健康检查。全程幂等，重复点安全。</p>
-    <div class="steps" id="deploySteps">
-      <span class="step-pill" data-step="env">环境变量</span>
-      <span class="step-pill" data-step="install">安装依赖</span>
-      <span class="step-pill" data-step="build">构建</span>
-      <span class="step-pill" data-step="docker">容器服务</span>
-      <span class="step-pill" data-step="start">启动 &amp; 健康检查</span>
-    </div>
-    <div class="row">
-      <button class="primary" id="btnDeploy">开始部署</button>
-    </div>
-    <pre class="log" id="deployLog" style="margin-top:12px"></pre>
-  </section>
-
-  <section class="card">
-    <h2>④ 启动 / 停止 / 状态</h2>
-    <p class="desc">生产模式：服务端用 tsx 单次运行（非 watch），Web 用 vite preview 提供构建产物。进程信息在 <code class="inline">deploy/run/</code>。</p>
-    <div id="statusLines"></div>
-    <div class="row" style="margin-top:10px">
-      <button class="primary" id="btnStart">启动</button>
-      <button class="danger" id="btnStop">停止</button>
-      <button id="btnRefreshStatus">刷新状态</button>
-    </div>
-    <pre class="log" id="startLog" style="margin-top:12px" hidden></pre>
-  </section>
-
-  <section class="card">
-    <h2>⑤ 打开</h2>
-    <div class="row">
-      <button class="primary" id="btnOpenWeb">打开工作台</button>
-      <button id="btnOpenAdmin">打开管理后台</button>
-    </div>
-  </section>
-
-  <section class="card">
-    <h2>⑥ 文档服务（docx 在线预览 / 编辑）</h2>
-    <p class="desc">Gotenberg（文档预览转换）+ OnlyOffice（在线编辑）两个容器。docx 预览/编辑报错多半是这两个没起来 —— 通常是 docker（colima / Docker Desktop）本身没启动。</p>
-    <div id="docServiceLines"></div>
-    <div class="row" style="margin-top:10px">
-      <button class="primary" id="btnDocServiceStart">启动文档服务</button>
-      <button class="danger" id="btnDocServiceStop">停止文档服务</button>
-    </div>
-    <pre class="log" id="docServiceLog" style="margin-top:12px" hidden></pre>
-  </section>
-
-  <section class="card hidden" id="tunnelCard">
-    <h2>⑦ 外部访问（Cloudflare 隧道，可选）</h2>
-    <p class="desc">通过 scripts/tunnel.sh 起一条公开 HTTPS 隧道，方便异地队友临时访问。地址是公开的 —— 真正的门是邀请码和密码。</p>
-    <div class="row">
-      <button class="primary" id="btnTunnelStart">启动隧道</button>
-      <button class="danger" id="btnTunnelStop">停止隧道</button>
-      <span id="tunnelUrlBadge"></span>
-    </div>
-    <pre class="log" id="tunnelLog" style="margin-top:12px" hidden></pre>
-  </section>
-  </div>
-
-  <!-- ======================= 页签 2：用户 ======================= -->
-  <div class="tab hidden" id="tab-users">
-    <header class="top"><h1>用户</h1><p>服务器上的全部账号。重置密码 / 删除成员都走服务端的 Owner API，与产品内管理后台共用同一套写路径。</p></header>
     <section class="card">
+      <h2>
+        <svg class="ic" width="16" height="16" viewBox="0 0 256 256" aria-hidden="true" focusable="false"><path fill="currentColor" opacity=".2" d="M216,48V208a8,8,0,0,1-8,8H48a8,8,0,0,1-8-8V48a8,8,0,0,1,8-8H208A8,8,0,0,1,216,48Z"/><path fill="currentColor" d="M173.66,98.34a8,8,0,0,1,0,11.32l-56,56a8,8,0,0,1-11.32,0l-24-24a8,8,0,0,1,11.32-11.32L112,148.69l50.34-50.35A8,8,0,0,1,173.66,98.34ZM224,48V208a16,16,0,0,1-16,16H48a16,16,0,0,1-16-16V48A16,16,0,0,1,48,32H208A16,16,0,0,1,224,48ZM208,208V48H48V208H208Z"/></svg>
+        ① 环境检查
+      </h2>
+      <p class="desc">只读检查，不会自动跑需要 sudo 的命令 —— 缺什么就把命令列出来，你自己决定跑不跑。</p>
+      <div class="row">
+        <button class="primary" id="btnCheck">运行环境检查</button>
+        <span class="badge muted" id="checkSummary" hidden></span>
+      </div>
+      <ul class="checklist" id="checkList" style="margin-top:12px"></ul>
+    </section>
+
+    <section class="card">
+      <h2>
+        <svg class="ic" width="16" height="16" viewBox="0 0 256 256" aria-hidden="true" focusable="false"><path fill="currentColor" opacity=".2" d="M128,80a24,24,0,1,1-24-24A24,24,0,0,1,128,80Zm40,72a24,24,0,1,0,24,24A24,24,0,0,0,168,152Z"/><path fill="currentColor" d="M40,88H73a32,32,0,0,0,62,0h81a8,8,0,0,0,0-16H135a32,32,0,0,0-62,0H40a8,8,0,0,0,0,16Zm64-24A16,16,0,1,1,88,80,16,16,0,0,1,104,64ZM216,168H199a32,32,0,0,0-62,0H40a8,8,0,0,0,0,16h97a32,32,0,0,0,62,0h17a8,8,0,0,0,0-16Zm-48,24a16,16,0,1,1,16-16A16,16,0,0,1,168,192Z"/></svg>
+        ② 环境变量
+      </h2>
+      <p class="desc">首次部署会自动从 .env.example 生成 .env。这里只补缺，已有值不会被覆盖。</p>
+      <div class="grid2" id="envFields"></div>
+      <details class="fold">
+        <summary>
+          <svg class="ic" width="14" height="14" viewBox="0 0 256 256" aria-hidden="true" focusable="false"><path fill="currentColor" d="M215.39,92.94A8,8,0,0,0,208,88H48a8,8,0,0,0-5.66,13.66l80,80a8,8,0,0,0,11.32,0l80-80A8,8,0,0,0,215.39,92.94ZM128,164.69,67.31,104H188.69Z"/></svg>
+          更多设置
+        </summary>
+        <div class="fold-body"><div class="grid2" id="envFieldsAdv"></div></div>
+      </details>
+      <div class="row" style="margin-top:14px">
+        <button class="primary" id="btnSaveEnv">保存</button>
+        <span class="badge" id="envSaveStatus" hidden></span>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>
+        <svg class="ic" width="16" height="16" viewBox="0 0 256 256" aria-hidden="true" focusable="false"><path fill="currentColor" opacity=".2" d="M224,56V200a8,8,0,0,1-8,8H40a8,8,0,0,1-8-8V56a8,8,0,0,1,8-8H216A8,8,0,0,1,224,56Z"/><path fill="currentColor" d="M128,128a8,8,0,0,1-3,6.25l-40,32a8,8,0,1,1-10-12.5L107.19,128,75,102.25a8,8,0,1,1,10-12.5l40,32A8,8,0,0,1,128,128Zm48,24H136a8,8,0,0,0,0,16h40a8,8,0,0,0,0-16Zm56-96V200a16,16,0,0,1-16,16H40a16,16,0,0,1-16-16V56A16,16,0,0,1,40,40H216A16,16,0,0,1,232,56ZM216,200V56H40V200H216Z"/></svg>
+        ③ 一键部署
+      </h2>
+      <p class="desc">npm install → build → 补全 .env → docker compose up -d → 启动并等健康检查。幂等，重复点安全。</p>
+      <div class="steps" id="deploySteps">
+        <span class="step-pill" data-step="env">环境变量</span>
+        <span class="step-pill" data-step="install">安装依赖</span>
+        <span class="step-pill" data-step="build">构建</span>
+        <span class="step-pill" data-step="docker">容器服务</span>
+        <span class="step-pill" data-step="start">启动 &amp; 健康检查</span>
+      </div>
+      <div class="row"><button class="primary" id="btnDeploy">开始部署</button></div>
+      <pre class="log hidden" id="deployLog" style="margin-top:12px"></pre>
+    </section>
+
+    <section class="card">
+      <h2>
+        <svg class="ic" width="16" height="16" viewBox="0 0 256 256" aria-hidden="true" focusable="false"><path fill="currentColor" d="M240,128a8,8,0,0,1-8,8H204.94l-37.78,75.58A8,8,0,0,1,160,216h-.4a8,8,0,0,1-7.08-5.14L95.35,60.76,63.28,131.31A8,8,0,0,1,56,136H24a8,8,0,0,1,0-16H50.85L88.72,36.69a8,8,0,0,1,14.76.46l57.51,151,31.85-63.71A8,8,0,0,1,200,120h32A8,8,0,0,1,240,128Z"/></svg>
+        ④ 运行状态
+      </h2>
+      <p class="desc">生产模式：服务端 tsx 单次运行，Web 用 vite preview 提供构建产物。进程信息在 <code class="inline">deploy/run/</code>。</p>
+      <div class="statlist" id="statusLines"></div>
+      <div class="row" style="margin-top:12px">
+        <button class="primary" id="btnStart">启动</button>
+        <button class="danger" id="btnStop">停止</button>
+        <button id="btnRefreshStatus">刷新状态</button>
+      </div>
+      <pre class="log" id="startLog" style="margin-top:12px" hidden></pre>
+    </section>
+
+    <section class="card">
+      <h2>⑤ 打开</h2>
+      <div class="row">
+        <button class="primary" id="btnOpenWeb">打开工作台</button>
+        <button id="btnOpenAdmin">打开管理后台</button>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>
+        <svg class="ic" width="16" height="16" viewBox="0 0 256 256" aria-hidden="true" focusable="false"><path fill="currentColor" opacity=".2" d="M232,152v24a8,8,0,0,1-8,8H32a8,8,0,0,1-8-8V153.13C24,95.65,70.15,48.2,127.63,48A104,104,0,0,1,232,152Z"/><path fill="currentColor" d="M207.06,72.67A111.24,111.24,0,0,0,128,40h-.4C66.07,40.21,16,91,16,153.13V176a16,16,0,0,0,16,16H224a16,16,0,0,0,16-16V152A111.25,111.25,0,0,0,207.06,72.67ZM224,176H119.71l54.76-75.3a8,8,0,0,0-12.94-9.42L99.92,176H32V153.13c0-3.08.15-6.12.43-9.13H56a8,8,0,0,0,0-16H35.27c10.32-38.86,44-68.24,84.73-71.66V80a8,8,0,0,0,16,0V56.33A96.14,96.14,0,0,1,221,128H200a8,8,0,0,0,0,16h23.67c.21,2.65.33,5.31.33,8Z"/></svg>
+        ⑥ 运行状况
+      </h2>
+      <p class="desc">服务端自报的运行指标，停留在这一页时每 30 秒自动刷新。</p>
+      <div class="row" style="margin-bottom:12px">
+        <button id="btnHealthReload">立即刷新</button>
+        <span class="badge muted" id="healthStamp" hidden></span>
+      </div>
+      <div id="healthBody"></div>
+    </section>
+
+    <section class="card">
+      <h2>
+        <svg class="ic" width="16" height="16" viewBox="0 0 256 256" aria-hidden="true" focusable="false"><path fill="currentColor" opacity=".2" d="M212,132l-58.63,58.63a32,32,0,0,1-45.25,0L65.37,147.88a32,32,0,0,1,0-45.25L124,44Z"/><path fill="currentColor" d="M237.66,66.34a8,8,0,0,0-11.32,0L192,100.69,155.31,64l34.35-34.34a8,8,0,1,0-11.32-11.32L144,52.69,117.66,26.34a8,8,0,0,0-11.32,11.32L112.69,44l-53,53a40,40,0,0,0,0,56.57l15.71,15.71L26.34,218.34a8,8,0,0,0,11.32,11.32l49.09-49.09,15.71,15.71a40,40,0,0,0,56.57,0l53-53,6.34,6.35a8,8,0,0,0,11.32-11.32L203.31,112l34.35-34.34A8,8,0,0,0,237.66,66.34ZM147.72,185a24,24,0,0,1-33.95,0L71,142.23a24,24,0,0,1,0-33.95l53-53L200.69,132Z"/></svg>
+        ⑦ 文档服务（docx 预览 / 在线编辑）
+      </h2>
+      <p class="desc">Gotenberg + OnlyOffice 两个容器。docx 报错多半是它们没起来 —— 通常是 docker 本身没启动。</p>
+      <div class="statlist" id="docServiceLines"></div>
+      <div class="row" style="margin-top:12px">
+        <button class="primary" id="btnDocServiceStart">启动文档服务</button>
+        <button class="danger" id="btnDocServiceStop">停止文档服务</button>
+      </div>
+      <pre class="log" id="docServiceLog" style="margin-top:12px" hidden></pre>
+    </section>
+
+    <section class="card hidden" id="tunnelCard">
+      <h2>
+        <svg class="ic" width="16" height="16" viewBox="0 0 256 256" aria-hidden="true" focusable="false"><path fill="currentColor" opacity=".2" d="M152,192V144c-61.4,0-104.61,37.19-121.07,54.72a4,4,0,0,1-6.9-3.18C31.51,130.45,99.19,80,152,80V32l80,80Z"/><path fill="currentColor" d="M237.66,106.35l-80-80A8,8,0,0,0,144,32V72.35c-25.94,2.22-54.59,14.92-78.16,34.91-28.38,24.08-46.05,55.11-49.76,87.37a12,12,0,0,0,20.68,9.58h0c11-11.71,50.14-48.74,107.24-52V192a8,8,0,0,0,13.66,5.65l80-80A8,8,0,0,0,237.66,106.35ZM160,172.69V144a8,8,0,0,0-8-8c-28.08,0-55.43,7.33-81.29,21.8a196.17,196.17,0,0,0-36.57,26.52c5.8-23.84,20.42-46.51,42.05-64.86C99.41,99.77,127.75,88,152,88a8,8,0,0,0,8-8V51.32L220.69,112Z"/></svg>
+        ⑧ 外部访问（Cloudflare 隧道，可选）
+      </h2>
+      <p class="desc">起一条公开 HTTPS 隧道，方便异地队友临时访问。地址是公开的 —— 真正的门是邀请码和密码。</p>
+      <div class="row">
+        <button class="primary" id="btnTunnelStart">启动隧道</button>
+        <button class="danger" id="btnTunnelStop">停止隧道</button>
+        <span id="tunnelUrlBadge"></span>
+      </div>
+      <pre class="log" id="tunnelLog" style="margin-top:12px" hidden></pre>
+    </section>
+  </div>
+
+  <!-- =================== ② 团队（用户 + 邀请码） =================== -->
+  <div class="tab hidden" id="tab-team">
+    <header class="top">
+      <h1>
+        <svg class="ic" width="20" height="20" viewBox="0 0 256 256" aria-hidden="true" focusable="false"><path fill="currentColor" opacity=".2" d="M136,108A52,52,0,1,1,84,56,52,52,0,0,1,136,108Z"/><path fill="currentColor" d="M117.25,157.92a60,60,0,1,0-66.5,0A95.83,95.83,0,0,0,3.53,195.63a8,8,0,1,0,13.4,8.74,80,80,0,0,1,134.14,0,8,8,0,0,0,13.4-8.74A95.83,95.83,0,0,0,117.25,157.92ZM40,108a44,44,0,1,1,44,44A44.05,44.05,0,0,1,40,108Zm210.14,98.7a8,8,0,0,1-11.07-2.33A79.83,79.83,0,0,0,172,168a8,8,0,0,1,0-16,44,44,0,1,0-16.34-84.87,8,8,0,1,1-5.94-14.85,60,60,0,0,1,55.53,105.64,95.83,95.83,0,0,1,47.22,37.71A8,8,0,0,1,250.14,206.7Z"/></svg>
+        团队
+      </h1>
+      <p class="lede">谁能进这台服务器。</p>
+      <ol class="flow"><li>签发邀请码</li><li>发给同事注册</li><li>需要时在这里重置密码 / 调整权限</li></ol>
+    </header>
+
+    <section class="card">
+      <h2>成员</h2>
+      <p class="desc">服务器上的全部账号。写操作走服务端 Owner API，与产品内管理后台共用同一套写路径。</p>
       <div class="row" style="margin-bottom:12px">
         <button id="btnUsersReload">刷新</button>
         <span class="badge muted" id="usersCount" hidden></span>
       </div>
       <div id="usersBody"></div>
     </section>
-  </div>
 
-  <!-- ======================= 页签 3：邀请码 ======================= -->
-  <div class="tab hidden" id="tab-invites">
-    <header class="top"><h1>邀请码</h1><p>新成员注册需要邀请码（一次性，自动过期）。在这里签发，把 code 发给要加入的人。</p></header>
     <section class="card">
+      <h2>
+        <svg class="ic" width="16" height="16" viewBox="0 0 256 256" aria-hidden="true" focusable="false"><path fill="currentColor" opacity=".2" d="M232,98.36C230.73,136.92,198.67,168,160.09,168a71.68,71.68,0,0,1-26.92-5.17h0L120,176H96v24H72v24H40a8,8,0,0,1-8-8V187.31a8,8,0,0,1,2.34-5.65l58.83-58.83h0A71.68,71.68,0,0,1,88,95.91c0-38.58,31.08-70.64,69.64-71.87A72,72,0,0,1,232,98.36Z"/><path fill="currentColor" d="M216.57,39.43A80,80,0,0,0,83.91,120.78L28.69,176A15.86,15.86,0,0,0,24,187.31V216a16,16,0,0,0,16,16H72a8,8,0,0,0,8-8V208H96a8,8,0,0,0,8-8V184h16a8,8,0,0,0,5.66-2.34l9.56-9.57A79.73,79.73,0,0,0,160,176h.1A80,80,0,0,0,216.57,39.43ZM224,98.1c-1.09,34.09-29.75,61.86-63.89,61.9H160a63.7,63.7,0,0,1-23.65-4.51,8,8,0,0,0-8.84,1.68L116.69,168H96a8,8,0,0,0-8,8v16H72a8,8,0,0,0-8,8v16H40V187.31l58.83-58.82a8,8,0,0,0,1.68-8.84A63.72,63.72,0,0,1,96,95.92c0-34.14,27.81-62.8,61.9-63.89A64,64,0,0,1,224,98.1ZM192,76a12,12,0,1,1-12-12A12,12,0,0,1,192,76Z"/></svg>
+        邀请码
+      </h2>
+      <p class="desc">新成员注册需要邀请码（一次性，自动过期）。签发后把 code 发给要加入的人。</p>
       <div class="row" style="margin-bottom:12px">
         <button class="primary" id="btnInviteCreate">签发邀请码</button>
         <button id="btnInvitesReload">刷新</button>
@@ -413,168 +689,43 @@ export function renderPage() {
     </section>
   </div>
 
-  <!-- ======================= 页签：能力库 ======================= -->
-  <div class="tab hidden" id="tab-library">
-    <header class="top">
-      <h1>能力库</h1>
-      <p>全站 Skill / MCP 登记簿。官方包会出现在所有团队的能力列表里，标「推荐」——
-        是否启用永远由各群自己决定，总控只负责分发，绝不强制启用。</p>
-    </header>
-
-    <section class="card">
-      <h2>上传官方 Skill</h2>
-      <p class="desc">zip 包，根目录（或唯一顶层目录）里要有 SKILL.md。上传后 origin 记为「官方」，出现在所有团队的能力列表。</p>
-      <div class="row">
-        <input type="file" id="librarySkillFile" accept=".zip" />
-        <button class="primary" id="btnLibrarySkillUpload">上传</button>
-      </div>
-    </section>
-
-    <section class="card">
-      <h2>导入官方 MCP</h2>
-      <p class="desc">粘贴 manifest JSON（name / description / transport / command / args / url / envKeys）。不接受 env 的值 —— 那些和普通 MCP 一样由各群管理员事后填。</p>
-      <div class="field">
-        <textarea id="libraryMcpManifest" placeholder='{"name":"...","description":"...","transport":"stdio","command":"...","args":[],"envKeys":[]}' style="min-height:110px"></textarea>
-      </div>
-      <div class="row"><button class="primary" id="btnLibraryMcpImport">导入</button></div>
-    </section>
-
-    <section class="card">
-      <div class="row" style="margin-bottom:12px">
-        <button id="btnLibraryReload">刷新</button>
-      </div>
-      <div id="libraryBody"></div>
-    </section>
-  </div>
-
-  <!-- ======================= 页签 4：版本发布 ======================= -->
-  <div class="tab hidden" id="tab-versions">
-    <header class="top"><h1>版本发布</h1><p>三端版本门禁（min = 低于即强制更新，latest = 提示可更新）。</p></header>
-    <section class="card">
-      <p class="desc" style="margin-bottom:14px">
-        各端更新机制不同：<b>Web</b> 端刷新页面即完成更新（版本门禁只触发一个"请刷新"的提示/拦截）；
-        <b>iOS / macOS</b> 原生壳走 App Store / TestFlight 分发，总控不负责推送安装包 ——
-        这里只做门禁：低于 min 版本的客户端会被要求先去商店更新。
-      </p>
-      <div id="versionsBody"></div>
-    </section>
-  </div>
-
-  <!-- ======================= 页签 5：公告 ======================= -->
-  <div class="tab hidden" id="tab-announcements">
-    <header class="top"><h1>公告</h1><p>发布后所有登录用户会看到站点横幅，到期自动消失。只有总控能发公告，产品内管理员不能。</p></header>
-    <section class="card">
-      <h2>发布公告</h2>
-      <div class="field"><label for="annText">内容</label><textarea id="annText" placeholder="例如：今晚 23:00 服务器维护，预计 10 分钟。"></textarea></div>
-      <div class="grid2">
-        <div class="field">
-          <label for="annLevel">级别</label>
-          <select id="annLevel">
-            <option value="info">info — 普通通知</option>
-            <option value="warning">warning — 橙色警示</option>
-          </select>
-        </div>
-        <div class="field">
-          <label for="annExpires">过期时间（留空 = 一直显示直到删除）</label>
-          <input type="datetime-local" id="annExpires" />
-        </div>
-      </div>
-      <div class="row"><button class="primary" id="btnAnnCreate">发布</button></div>
-    </section>
-    <section class="card">
-      <h2>历史公告（含已过期）</h2>
-      <div class="row" style="margin-bottom:12px"><button id="btnAnnReload">刷新</button></div>
-      <div id="annBody"></div>
-    </section>
-  </div>
-
-  <!-- ======================= 页签 6：备份 ======================= -->
-  <div class="tab hidden" id="tab-backups">
-    <header class="top"><h1>备份</h1><p>数据库 + 工作区快照。恢复会覆盖当前数据，操作前请三思。</p></header>
-
-    <section class="card">
-      <h2>打包迁移</h2>
-      <p class="desc">把源码 + 全量备份（数据库/工作区/文件版本）+ 这个控制台 + 恢复说明打成一个包，直接搬到新机器。文件较大，打包和下载都需要一点时间。</p>
-      <div class="row">
-        <button class="primary" id="btnMigrationBundleCreate">打包并下载</button>
-      </div>
-      <div class="steps-guide">
-        <div class="step-item"><b>① 拷到新机</b>把下载的包整个拷到新机器上任意目录。</div>
-        <div class="step-item"><b>② 解包</b>解压（tar.gz 用 <code class="inline">tar -xzf</code>，或图形工具双击）。</div>
-        <div class="step-item"><b>③ 双击控制台</b>进解包出来的 <code class="inline">deploy/</code> 目录，双击控制台入口，跟着「部署运维」页签走一遍部署；部署完这里会出现恢复引导条。</div>
-      </div>
-    </section>
-
-    <section class="card">
-      <div class="row" style="margin-bottom:12px">
-        <button class="primary" id="btnBackupCreate">新建备份</button>
-        <button id="btnBackupsReload">刷新</button>
-      </div>
-      <div id="backupsBody"></div>
-    </section>
-  </div>
-
-  <!-- ======================= 页签 7：健康 ======================= -->
-  <div class="tab hidden" id="tab-health">
-    <header class="top"><h1>健康</h1><p>服务端运行状态，每 30 秒自动刷新。</p></header>
-    <section class="card">
-      <div class="row" style="margin-bottom:12px">
-        <button id="btnHealthReload">立即刷新</button>
-        <span class="badge muted" id="healthStamp" hidden></span>
-      </div>
-      <div id="healthBody"></div>
-    </section>
-  </div>
-
-  <!-- ======================= 页签 8：用量 ======================= -->
-  <div class="tab hidden" id="tab-usage">
-    <header class="top"><h1>用量</h1><p>全服务器 token / 费用汇总（近 30 天）。按人/按群的细分图表在产品内管理后台看。</p></header>
-    <section class="card">
-      <div class="row" style="margin-bottom:12px"><button id="btnUsageReload">刷新</button></div>
-      <div id="usageBody"></div>
-    </section>
-  </div>
-
-  <!-- ======================= 页签 9：更新与发布 ======================= -->
+  <!-- ============ ③ 更新与发布（+ 版本门禁 + 公告，并入高级折叠区） ============ -->
   <div class="tab hidden" id="tab-release">
     <header class="top">
-      <h1>更新与发布</h1>
-      <p>填一句需求 → 交给本机的 AI agent 去改 → 构建测试版本自己先试 → 满意了，由你亲手点发布。</p>
-      <p style="margin-top:4px"><b>没点发布之前，任何用户端都收不到更新提示。</b>这是刻意的：发布是唯一的推送开关。</p>
+      <h1>
+        <svg class="ic" width="20" height="20" viewBox="0 0 256 256" aria-hidden="true" focusable="false"><path fill="currentColor" d="M224,48V96a8,8,0,0,1-8,8H168a8,8,0,0,1,0-16h28.69L182.06,73.37a79.56,79.56,0,0,0-56.13-23.43h-.45A79.52,79.52,0,0,0,69.59,72.71,8,8,0,0,1,58.41,61.27a96,96,0,0,1,135,.79L208,76.69V48a8,8,0,0,1,16,0ZM186.41,183.29a80,80,0,0,1-112.47-.66L59.31,168H88a8,8,0,0,0,0-16H40a8,8,0,0,0-8,8v48a8,8,0,0,0,16,0V179.31l14.63,14.63A95.43,95.43,0,0,0,130,222.06h.53a95.36,95.36,0,0,0,67.07-27.33,8,8,0,0,0-11.18-11.44Z"/></svg>
+        更新与发布
+      </h1>
+      <p class="lede">改代码 → 自己试 → 再推给所有人。</p>
+      <ol class="flow">
+        <li>填需求唤起本机 AI</li><li>构建测试版本</li><li>打开测试版验收</li><li>满意了点发布（不点就没人收到通知）</li>
+      </ol>
     </header>
 
     <div class="notice hidden" id="releaseModeNotice"></div>
 
     <section class="card">
-      <h2>① 交给 AI 改</h2>
-      <p class="desc">
-        开场白 = <code class="inline">docs/AGENT_BRIEF.md</code> 全文 + 你写的需求 + 一句固定收尾。
-        哪怕换一个完全没有本项目记忆的 agent，靠这份 brief 也能几分钟上手 —— 所以别让它烂掉，
-        agent 发现了新坑应该补回那份文件。
-      </p>
+      <h2>
+        <svg class="ic" width="16" height="16" viewBox="0 0 256 256" aria-hidden="true" focusable="false"><path fill="currentColor" opacity=".2" d="M224,56V200a8,8,0,0,1-8,8H40a8,8,0,0,1-8-8V56a8,8,0,0,1,8-8H216A8,8,0,0,1,224,56Z"/><path fill="currentColor" d="M128,128a8,8,0,0,1-3,6.25l-40,32a8,8,0,1,1-10-12.5L107.19,128,75,102.25a8,8,0,1,1,10-12.5l40,32A8,8,0,0,1,128,128Zm48,24H136a8,8,0,0,0,0,16h40a8,8,0,0,0,0-16Zm56-96V200a16,16,0,0,1-16,16H40a16,16,0,0,1-16-16V56A16,16,0,0,1,40,40H216A16,16,0,0,1,232,56ZM216,200V56H40V200H216Z"/></svg>
+        ① 交给 AI 改
+      </h2>
+      <p class="desc">开场白 = <code class="inline">docs/AGENT_BRIEF.md</code> 全文 + 你写的需求。agent 只提交代码，版本与发布永远由你在这一页点。</p>
       <div id="agentClis"></div>
       <div class="field">
-        <label for="agentRequirement">这次要改什么（写清楚"要什么效果"，不用写"怎么实现"）</label>
-        <textarea id="agentRequirement" placeholder="例如：群聊里的文件卡片，加一个「在 Finder 里显示」的按钮。" style="min-height:96px"></textarea>
+        <label for="agentRequirement">这次要改什么（写"要什么效果"，不用写"怎么实现"）</label>
+        <textarea id="agentRequirement" placeholder="例如：群聊里的文件卡片，加一个「在 Finder 里显示」的按钮。" style="min-height:88px"></textarea>
       </div>
       <div class="row">
         <button class="primary" id="btnAgentDispatch">唤起 agent 开工</button>
         <button id="btnAgentCopy">复制开场白</button>
         <label class="checkline"><input type="checkbox" id="agentDryRun" />只生成命令，不开终端（预演）</label>
       </div>
-      <div class="notice" style="margin:14px 0 0">
-        agent 干完活只负责提交代码。<b>版本与发布永远由你在这一页点</b> ——
-        开场白里已经写死了「不要自己 bump 版本或发布」。
-      </div>
       <pre class="log hidden" id="agentDispatchOut" style="margin-top:12px"></pre>
     </section>
 
     <section class="card">
       <h2>② 构建测试版本</h2>
-      <p class="desc">
-        typecheck → build（可选再打一个 macOS .app）。构建成功会登记一条候选版本。
-        这一步完全在本机，<b>不改版本号、不通知任何客户端</b>。
-      </p>
+      <p class="desc">typecheck → build（可选再打一个 macOS .app）。完全在本机，<b>不改版本号、不通知任何客户端</b>。</p>
       <div class="steps" id="buildSteps">
         <span class="step-pill" data-step="typecheck">typecheck</span>
         <span class="step-pill" data-step="build">build</span>
@@ -585,37 +736,175 @@ export function renderPage() {
         <label class="checkline"><input type="checkbox" id="buildDesktop" />同时构建 macOS 用户端 .app</label>
       </div>
       <pre class="log hidden" id="buildLog" style="margin-top:12px"></pre>
-      <h3>候选版本（最近 5 条）</h3>
+      <h3>③ 候选版本（最近 5 条）——「打开测试版」自己验收</h3>
       <div id="candidatesBody"></div>
     </section>
 
     <section class="card">
-      <h2>③ 发布</h2>
-      <p class="desc">
-        在上面的候选版本里点「发布这个版本」。发布会改版本号、重建、重启生产实例，
-        最后才更新版本策略并（可选）发一条站内公告 —— 用户端就是在最后这一步才知道有新版本。
-      </p>
+      <h2>④ 发布</h2>
+      <p class="desc">在上面的候选版本里点「发布这个版本」。发布会改版本号、重建、重启生产实例，最后更新版本策略并（可选）发一条公告 —— 用户端在最后这一步才知道有新版本。</p>
       <div id="publishState"></div>
       <pre class="log hidden" id="publishLog" style="margin-top:12px"></pre>
+
+      <details class="fold" id="releaseAdv" style="margin-top:16px">
+        <summary>
+          <svg class="ic" width="14" height="14" viewBox="0 0 256 256" aria-hidden="true" focusable="false"><path fill="currentColor" d="M215.39,92.94A8,8,0,0,0,208,88H48a8,8,0,0,0-5.66,13.66l80,80a8,8,0,0,0,11.32,0l80-80A8,8,0,0,0,215.39,92.94ZM128,164.69,67.31,104H188.69Z"/></svg>
+          高级：手动改版本门禁 / 单独发公告
+        </summary>
+        <div class="fold-body">
+          <h3 style="margin-top:14px">
+            <svg class="ic" width="15" height="15" viewBox="0 0 256 256" aria-hidden="true" focusable="false"><path fill="currentColor" opacity=".2" d="M216,56v56c0,96-88,120-88,120S40,208,40,112V56a8,8,0,0,1,8-8H208A8,8,0,0,1,216,56Z"/><path fill="currentColor" d="M208,40H48A16,16,0,0,0,32,56v56c0,52.72,25.52,84.67,46.93,102.19,23.06,18.86,46,25.26,47,25.53a8,8,0,0,0,4.2,0c1-.27,23.91-6.67,47-25.53C198.48,196.67,224,164.72,224,112V56A16,16,0,0,0,208,40Zm0,72c0,37.07-13.66,67.16-40.6,89.42A129.3,129.3,0,0,1,128,223.62a128.25,128.25,0,0,1-38.92-21.81C61.82,179.51,48,149.3,48,112l0-56,160,0ZM82.34,141.66a8,8,0,0,1,11.32-11.32L112,148.69l50.34-50.35a8,8,0,0,1,11.32,11.32l-56,56a8,8,0,0,1-11.32,0Z"/></svg>
+            版本门禁 minVersions（危险）
+          </h3>
+          <p class="desc">min = 低于即强制更新，latest = 提示可更新。把 min 调高会立刻把旧客户端锁死，要求先去商店更新。正常发布流程不会碰 min。</p>
+          <p class="desc">各端更新机制不同：<b>Web</b> 刷新页面即完成更新；<b>iOS / macOS</b> 原生壳走 App Store / TestFlight，总控不推送安装包，这里只做门禁。</p>
+          <div id="versionsBody"></div>
+
+          <h3>
+            <svg class="ic" width="15" height="15" viewBox="0 0 256 256" aria-hidden="true" focusable="false"><path fill="currentColor" opacity=".2" d="M224,128A96,96,0,0,1,79.93,211.11h0L42.54,223.58a8,8,0,0,1-10.12-10.12l12.47-37.39h0A96,96,0,1,1,224,128Z"/><path fill="currentColor" d="M128,24A104,104,0,0,0,36.18,176.88L24.83,210.93a16,16,0,0,0,20.24,20.24l34.05-11.35A104,104,0,1,0,128,24Zm0,192a87.87,87.87,0,0,1-44.06-11.81,8,8,0,0,0-6.54-.67L40,216,52.47,178.6a8,8,0,0,0-.66-6.54A88,88,0,1,1,128,216Z"/></svg>
+            单独发一条公告（不发版）
+          </h3>
+          <p class="desc">发布后所有登录用户会看到站点横幅，到期自动消失。只有总控能发公告，产品内管理员不能。</p>
+          <div class="field"><label for="annText">内容</label><textarea id="annText" placeholder="例如：今晚 23:00 服务器维护，预计 10 分钟。"></textarea></div>
+          <div class="grid2">
+            <div class="field">
+              <label for="annLevel">级别</label>
+              <select id="annLevel">
+                <option value="info">info — 普通通知</option>
+                <option value="warning">warning — 橙色警示</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="annExpires">过期时间（留空 = 一直显示直到删除）</label>
+              <input type="datetime-local" id="annExpires" />
+            </div>
+          </div>
+          <div class="row"><button class="primary" id="btnAnnCreate">发布公告</button><button id="btnAnnReload">刷新历史</button></div>
+          <h3>历史公告（含已过期）</h3>
+          <div id="annBody"></div>
+        </div>
+      </details>
     </section>
 
     <section class="card">
-      <h2>④ 历史与回滚</h2>
-      <p class="desc">
-        已经发布出去的版本。回滚不自动跑 <code class="inline">git reset</code>（会连别人没提交的改动一起删）——
-        这里给命令，你自己跑。真正能立刻止血的是「把更新提示改回上一版」。
-      </p>
+      <h2>⑤ 历史与回滚</h2>
+      <p class="desc">已经发布出去的版本。回滚不自动跑 <code class="inline">git reset</code>（会连别人没提交的改动一起删）—— 这里给命令，你自己跑。能立刻止血的是「把更新提示改回上一版」。</p>
       <div id="publishedBody"></div>
     </section>
   </div>
 
-  </div></main>
+  <!-- =================== ④ 数据（备份 + 用量） =================== -->
+  <div class="tab hidden" id="tab-data">
+    <header class="top">
+      <h1>
+        <svg class="ic" width="20" height="20" viewBox="0 0 256 256" aria-hidden="true" focusable="false"><path fill="currentColor" opacity=".2" d="M216,96v96a8,8,0,0,1-8,8H48a8,8,0,0,1-8-8V96Z"/><path fill="currentColor" d="M224,48H32A16,16,0,0,0,16,64V88a16,16,0,0,0,16,16v88a16,16,0,0,0,16,16H208a16,16,0,0,0,16-16V104a16,16,0,0,0,16-16V64A16,16,0,0,0,224,48ZM208,192H48V104H208ZM224,88H32V64H224V88ZM96,136a8,8,0,0,1,8-8h48a8,8,0,0,1,0,16H104A8,8,0,0,1,96,136Z"/></svg>
+        数据
+      </h1>
+      <p class="lede">定期备份，换机器时打包带走。</p>
+      <ol class="flow"><li>新建备份</li><li>下载留存</li><li>换机器时用「打包迁移」</li></ol>
+    </header>
+
+    <section class="card">
+      <h2>备份</h2>
+      <p class="desc">数据库 + 工作区快照。恢复会覆盖当前数据，不可撤销。</p>
+      <div class="row" style="margin-bottom:12px">
+        <button class="primary" id="btnBackupCreate">新建备份</button>
+        <button id="btnBackupsReload">刷新</button>
+      </div>
+      <div id="backupsBody"></div>
+    </section>
+
+    <section class="card">
+      <h2>打包迁移</h2>
+      <p class="desc">把源码 + 全量备份 + 这个控制台 + 恢复说明打成一个包，直接搬到新机器。文件较大，打包和下载都要点时间。</p>
+      <div class="row"><button class="primary" id="btnMigrationBundleCreate">打包并下载</button></div>
+      <div class="steps-guide">
+        <div class="step-item"><b>① 拷到新机</b>把下载的包整个拷到新机器上任意目录。</div>
+        <div class="step-item"><b>② 解包</b>解压（tar.gz 用 <code class="inline">tar -xzf</code>，或双击）。</div>
+        <div class="step-item"><b>③ 双击控制台</b>进解包出来的 <code class="inline">deploy/</code>，双击控制台入口，按「服务器」页签走一遍部署；部署完这里会出现恢复引导条。</div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>用量</h2>
+      <p class="desc">全服务器 token / 费用汇总（近 30 天）。按人/按群的细分图表在产品内管理后台看。</p>
+      <div class="row" style="margin-bottom:12px"><button id="btnUsageReload">刷新</button></div>
+      <div id="usageBody"></div>
+    </section>
+  </div>
+
+  <!-- =================== ⑤ 能力库 =================== -->
+  <div class="tab hidden" id="tab-library">
+    <header class="top">
+      <h1>
+        <svg class="ic" width="20" height="20" viewBox="0 0 256 256" aria-hidden="true" focusable="false"><path fill="currentColor" opacity=".2" d="M232,56V200H160a32,32,0,0,0-32,32,32,32,0,0,0-32-32H24V56H96a32,32,0,0,1,32,32,32,32,0,0,1,32-32Z"/><path fill="currentColor" d="M232,48H160a40,40,0,0,0-32,16A40,40,0,0,0,96,48H24a8,8,0,0,0-8,8V200a8,8,0,0,0,8,8H96a24,24,0,0,1,24,24,8,8,0,0,0,16,0,24,24,0,0,1,24-24h72a8,8,0,0,0,8-8V56A8,8,0,0,0,232,48ZM96,192H32V64H96a24,24,0,0,1,24,24V200A39.81,39.81,0,0,0,96,192Zm128,0H160a39.81,39.81,0,0,0-24,8V88a24,24,0,0,1,24-24h64Z"/></svg>
+        能力库
+      </h1>
+      <p class="lede">全站 Skill / MCP 登记簿。官方包标「推荐」出现在所有团队，但是否启用永远由各群自己决定。</p>
+      <ol class="flow"><li>上传 Skill / 导入 MCP</li><li>自动登记为「官方」</li><li>各群在自己的能力列表里按需启用</li></ol>
+    </header>
+
+    <section class="card">
+      <h2>上传官方 Skill</h2>
+      <p class="desc">zip 包，根目录（或唯一顶层目录）里要有 SKILL.md。</p>
+      <div class="row">
+        <input type="file" id="librarySkillFile" accept=".zip" />
+        <button class="primary" id="btnLibrarySkillUpload">上传</button>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>导入官方 MCP</h2>
+      <p class="desc">粘贴 manifest JSON。不接受 env 的值 —— 那些和普通 MCP 一样由各群管理员事后填。</p>
+      <div class="field">
+        <textarea id="libraryMcpManifest" placeholder='{"name":"...","description":"...","transport":"stdio","command":"...","args":[],"envKeys":[]}' style="min-height:100px; font-family:var(--mono); font-size:12px"></textarea>
+      </div>
+      <div class="row"><button class="primary" id="btnLibraryMcpImport">导入</button></div>
+    </section>
+
+    <section class="card">
+      <h2>已登记</h2>
+      <div class="row" style="margin-bottom:12px"><button id="btnLibraryReload">刷新</button></div>
+      <div id="libraryBody"></div>
+    </section>
+  </div>
+
+    </div>
+  </main>
 </div>
 <div class="toast" id="toast"></div>
 <div class="modal-overlay hidden" id="modalOverlay"><div class="modal" id="modalBox"></div></div>
 
 <script>
 const ENV_FIELDS = ${fieldsJson};
+const COMMON_ENV_KEYS = ${commonKeysJson};
+
+// ---------- 图标：Phosphor Duotone path 数据抄自 apps/web 的 Icons.tsx /
+// CollabIcons.tsx / admin/icons.tsx。记号形单层 currentColor，物件形双层带 20% tint。
+// play / stop 客户端没有对应图标，按同一 256 网格画的纯记号形，单层。 ----------
+const ICONS = {
+  play: '<path fill="currentColor" d="M96,50.5,214,122.4a6.5,6.5,0,0,1,0,11.2L96,205.5A6.5,6.5,0,0,1,86,200V56A6.5,6.5,0,0,1,96,50.5Z"/>',
+  stop: '<path fill="currentColor" d="M180,68H76a8,8,0,0,0-8,8V180a8,8,0,0,0,8,8H180a8,8,0,0,0,8-8V76A8,8,0,0,0,180,68Z"/>',
+  refresh: '<path fill="currentColor" d="M224,128a96,96,0,0,1-94.71,96H128A95.38,95.38,0,0,1,62.1,197.8a8,8,0,0,1,11-11.63A80,80,0,1,0,71.43,71.39a3.07,3.07,0,0,1-.26.25L44.59,96H72a8,8,0,0,1,0,16H24a8,8,0,0,1-8-8V56a8,8,0,0,1,16,0V85.8L60.25,60A96,96,0,0,1,224,128Z"/>',
+  download: '<path fill="currentColor" d="M224,144v64a8,8,0,0,1-8,8H40a8,8,0,0,1-8-8V144a8,8,0,0,1,16,0v56H208V144a8,8,0,0,1,16,0Zm-101.66,5.66a8,8,0,0,0,11.32,0l40-40a8,8,0,0,0-11.32-11.32L136,124.69V32a8,8,0,0,0-16,0v92.69L93.66,98.34a8,8,0,0,0-11.32,11.32Z"/>',
+  upload: '<path fill="currentColor" d="M224,144v64a8,8,0,0,1-8,8H40a8,8,0,0,1-8-8V144a8,8,0,0,1,16,0v56H208V144a8,8,0,0,1,16,0ZM93.66,77.66,120,51.31V144a8,8,0,0,0,16,0V51.31l26.34,26.35a8,8,0,0,0,11.32-11.32l-40-40a8,8,0,0,0-11.32,0l-40,40A8,8,0,0,0,93.66,77.66Z"/>',
+  trash: '<path fill="currentColor" opacity=".2" d="M200,56V208a8,8,0,0,1-8,8H64a8,8,0,0,1-8-8V56Z"/><path fill="currentColor" d="M216,48H176V40a24,24,0,0,0-24-24H104A24,24,0,0,0,80,40v8H40a8,8,0,0,0,0,16h8V208a16,16,0,0,0,16,16H192a16,16,0,0,0,16-16V64h8a8,8,0,0,0,0-16ZM96,40a8,8,0,0,1,8-8h48a8,8,0,0,1,8,8v8H96Zm96,168H64V64H192ZM112,104v64a8,8,0,0,1-16,0V104a8,8,0,0,1,16,0Zm48,0v64a8,8,0,0,1-16,0V104a8,8,0,0,1,16,0Z"/>',
+  copy: '<path fill="currentColor" opacity=".2" d="M216,40V168H168V88H88V40Z"/><path fill="currentColor" d="M216,32H88a8,8,0,0,0-8,8V80H40a8,8,0,0,0-8,8V216a8,8,0,0,0,8,8H168a8,8,0,0,0,8-8V176h40a8,8,0,0,0,8-8V40A8,8,0,0,0,216,32ZM160,208H48V96H160Zm48-48H176V88a8,8,0,0,0-8-8H96V48H208Z"/>',
+  plus: '<path fill="currentColor" d="M224,128a8,8,0,0,1-8,8H136v80a8,8,0,0,1-16,0V136H40a8,8,0,0,1,0-16h80V40a8,8,0,0,1,16,0v80h80A8,8,0,0,1,224,128Z"/>',
+  alert: '<path fill="currentColor" opacity=".2" d="M215.46,216H40.54C27.92,216,20,202.79,26.13,192.09L113.59,40.22c6.3-11,22.52-11,28.82,0l87.46,151.87C236,202.79,228.08,216,215.46,216Z"/><path fill="currentColor" d="M236.8,188.09,149.35,36.22h0a24.76,24.76,0,0,0-42.7,0L19.2,188.09a23.51,23.51,0,0,0,0,23.72A24.35,24.35,0,0,0,40.55,224h174.9a24.35,24.35,0,0,0,21.33-12.19A23.51,23.51,0,0,0,236.8,188.09ZM222.93,203.8a8.5,8.5,0,0,1-7.48,4.2H40.55a8.5,8.5,0,0,1-7.48-4.2,7.59,7.59,0,0,1,0-7.72L120.52,44.21a8.75,8.75,0,0,1,15,0l87.45,151.87A7.59,7.59,0,0,1,222.93,203.8ZM120,144V104a8,8,0,0,1,16,0v40a8,8,0,0,1-16,0Zm20,36a12,12,0,1,1-12-12A12,12,0,0,1,140,180Z"/>',
+  plug: '<path fill="currentColor" opacity=".2" d="M212,132l-58.63,58.63a32,32,0,0,1-45.25,0L65.37,147.88a32,32,0,0,1,0-45.25L124,44Z"/><path fill="currentColor" d="M237.66,66.34a8,8,0,0,0-11.32,0L192,100.69,155.31,64l34.35-34.34a8,8,0,1,0-11.32-11.32L144,52.69,117.66,26.34a8,8,0,0,0-11.32,11.32L112.69,44l-53,53a40,40,0,0,0,0,56.57l15.71,15.71L26.34,218.34a8,8,0,0,0,11.32,11.32l49.09-49.09,15.71,15.71a40,40,0,0,0,56.57,0l53-53,6.34,6.35a8,8,0,0,0,11.32-11.32L203.31,112l34.35-34.34A8,8,0,0,0,237.66,66.34ZM147.72,185a24,24,0,0,1-33.95,0L71,142.23a24,24,0,0,1,0-33.95l53-53L200.69,132Z"/>',
+  key: '<path fill="currentColor" opacity=".2" d="M232,98.36C230.73,136.92,198.67,168,160.09,168a71.68,71.68,0,0,1-26.92-5.17h0L120,176H96v24H72v24H40a8,8,0,0,1-8-8V187.31a8,8,0,0,1,2.34-5.65l58.83-58.83h0A71.68,71.68,0,0,1,88,95.91c0-38.58,31.08-70.64,69.64-71.87A72,72,0,0,1,232,98.36Z"/><path fill="currentColor" d="M216.57,39.43A80,80,0,0,0,83.91,120.78L28.69,176A15.86,15.86,0,0,0,24,187.31V216a16,16,0,0,0,16,16H72a8,8,0,0,0,8-8V208H96a8,8,0,0,0,8-8V184h16a8,8,0,0,0,5.66-2.34l9.56-9.57A79.73,79.73,0,0,0,160,176h.1A80,80,0,0,0,216.57,39.43ZM224,98.1c-1.09,34.09-29.75,61.86-63.89,61.9H160a63.7,63.7,0,0,1-23.65-4.51,8,8,0,0,0-8.84,1.68L116.69,168H96a8,8,0,0,0-8,8v16H72a8,8,0,0,0-8,8v16H40V187.31l58.83-58.82a8,8,0,0,0,1.68-8.84A63.72,63.72,0,0,1,96,95.92c0-34.14,27.81-62.8,61.9-63.89A64,64,0,0,1,224,98.1ZM192,76a12,12,0,1,1-12-12A12,12,0,0,1,192,76Z"/>',
+  shield: '<path fill="currentColor" opacity=".2" d="M216,56v56c0,96-88,120-88,120S40,208,40,112V56a8,8,0,0,1,8-8H208A8,8,0,0,1,216,56Z"/><path fill="currentColor" d="M208,40H48A16,16,0,0,0,32,56v56c0,52.72,25.52,84.67,46.93,102.19,23.06,18.86,46,25.26,47,25.53a8,8,0,0,0,4.2,0c1-.27,23.91-6.67,47-25.53C198.48,196.67,224,164.72,224,112V56A16,16,0,0,0,208,40Zm0,72c0,37.07-13.66,67.16-40.6,89.42A129.3,129.3,0,0,1,128,223.62a128.25,128.25,0,0,1-38.92-21.81C61.82,179.51,48,149.3,48,112l0-56,160,0ZM82.34,141.66a8,8,0,0,1,11.32-11.32L112,148.69l50.34-50.35a8,8,0,0,1,11.32,11.32l-56,56a8,8,0,0,1-11.32,0Z"/>',
+  archive: '<path fill="currentColor" opacity=".2" d="M216,96v96a8,8,0,0,1-8,8H48a8,8,0,0,1-8-8V96Z"/><path fill="currentColor" d="M224,48H32A16,16,0,0,0,16,64V88a16,16,0,0,0,16,16v88a16,16,0,0,0,16,16H208a16,16,0,0,0,16-16V104a16,16,0,0,0,16-16V64A16,16,0,0,0,224,48ZM208,192H48V104H208ZM224,88H32V64H224V88ZM96,136a8,8,0,0,1,8-8h48a8,8,0,0,1,0,16H104A8,8,0,0,1,96,136Z"/>',
+  plug2: '<path fill="currentColor" d="M240,128a8,8,0,0,1-8,8H204.94l-37.78,75.58A8,8,0,0,1,160,216h-.4a8,8,0,0,1-7.08-5.14L95.35,60.76,63.28,131.31A8,8,0,0,1,56,136H24a8,8,0,0,1,0-16H50.85L88.72,36.69a8,8,0,0,1,14.76.46l57.51,151,31.85-63.71A8,8,0,0,1,200,120h32A8,8,0,0,1,240,128Z"/>',
+};
+
+function iconHtml(name, size) {
+  var d = ICONS[name];
+  if (!d) return '';
+  var s = size || 15;
+  return '<svg class="ic" width="' + s + '" height="' + s + '" viewBox="0 0 256 256" aria-hidden="true" focusable="false">' + d + '</svg>';
+}
 
 function el(tag, attrs, children) {
   const node = document.createElement(tag);
@@ -626,6 +915,14 @@ function el(tag, attrs, children) {
   }
   if (children) for (const c of children) node.appendChild(c);
   return node;
+}
+
+/** 带图标的按钮：icon 名可以为 null（纯文字按钮）。 */
+function iconBtn(cls, iconName, text) {
+  const b = el('button', { class: cls || '' });
+  if (iconName) b.innerHTML = iconHtml(iconName, 14);
+  b.appendChild(document.createTextNode(text));
+  return b;
 }
 
 function toast(msg) {
@@ -646,43 +943,74 @@ function statusIcon(status) {
   return status === 'ok' ? '✓' : status === 'warn' ? '!' : status === 'fail' ? '×' : '…';
 }
 
-// ---------- tabs ----------
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+// ---------- 页签 ----------
+//
+// 10 → 5：ops+health → server，users+invites → team，
+// release+versions+announcements → release，backups+usage → data，library 不变。
+// 老 hash 继续认，映射到新页签，收藏过的链接不会失效。
+
+const TAB_TITLES = { server: '服务器', team: '团队', release: '更新与发布', data: '数据', library: '能力库' };
+const LEGACY_TABS = {
+  ops: 'server', health: 'server',
+  users: 'team', invites: 'team',
+  versions: 'release', announcements: 'release',
+  backups: 'data', usage: 'data',
+};
 
 let healthTimer = null;
 
 const TAB_LOADERS = {
-  users: () => loadUsers(),
-  invites: () => loadInvites(),
-  library: () => loadLibrary(),
-  versions: () => loadVersions(),
-  announcements: () => loadAnnouncements(),
-  backups: () => loadBackups(),
-  health: () => loadHealth(),
-  usage: () => loadUsage(),
+  server: () => { loadHealth(); },
+  team: () => { loadUsers(); loadInvites(); },
   release: () => loadRelease(),
+  data: () => { loadBackups(); loadUsage(); },
+  library: () => loadLibrary(),
 };
 
 function activateTab(name) {
+  if (LEGACY_TABS[name]) name = LEGACY_TABS[name];
+  if (!TAB_TITLES[name]) name = 'server';
   for (const btn of document.querySelectorAll('#sideNav .nav-item')) {
     btn.classList.toggle('active', btn.dataset.tab === name);
   }
   for (const tab of document.querySelectorAll('.tab')) {
-    tab.classList.toggle('hidden', tab.id !== 'tab-' + name);
+    const on = tab.id === 'tab-' + name;
+    tab.classList.toggle('hidden', !on);
+    if (on) { tab.style.animation = 'none'; void tab.offsetWidth; tab.style.animation = ''; }
   }
+  document.getElementById('topbarTitle').textContent = TAB_TITLES[name];
   if (healthTimer) { clearInterval(healthTimer); healthTimer = null; }
-  if (name === 'health') {
-    healthTimer = setInterval(() => loadHealth({ silent: true }), 30000);
-  }
+  if (name === 'server') healthTimer = setInterval(() => loadHealth(), 30000);
   if (TAB_LOADERS[name]) TAB_LOADERS[name]();
   if (location.hash !== '#' + name) history.replaceState(null, '', '#' + name);
 }
 
 document.getElementById('sideNav').addEventListener('click', (ev) => {
   const btn = ev.target.closest('.nav-item');
-  if (btn) activateTab(btn.dataset.tab);
+  if (btn) { activateTab(btn.dataset.tab); window.scrollTo({ top: 0 }); }
 });
 
-// ---------- modal ----------
+// 直接改地址栏 hash / 浏览器前进后退也要换页签 —— 否则 #team 这种深链只在
+// 冷加载时生效，回退一步就停在原页签上。
+window.addEventListener('hashchange', () => {
+  const want = (location.hash || '').slice(1);
+  const resolved = LEGACY_TABS[want] || want;
+  const current = document.querySelector('#sideNav .nav-item.active');
+  if (resolved && current && current.dataset.tab !== resolved) activateTab(resolved);
+});
+
+// 玻璃顶栏：未滚动透明，滚起来才显形。
+function onScroll() {
+  document.body.classList.toggle('scrolled', window.scrollY > 8);
+}
+window.addEventListener('scroll', onScroll, { passive: true });
+onScroll();
+
+// ---------- 弹窗 ----------
 
 function closeModal() {
   document.getElementById('modalOverlay').classList.add('hidden');
@@ -728,6 +1056,9 @@ function showModal(cfg) {
 document.getElementById('modalOverlay').addEventListener('click', (ev) => {
   if (ev.target.id === 'modalOverlay') closeModal();
 });
+document.addEventListener('keydown', (ev) => {
+  if (ev.key === 'Escape' && !document.getElementById('modalOverlay').classList.contains('hidden')) closeModal();
+});
 
 function copyText(text) {
   if (navigator.clipboard && navigator.clipboard.writeText) {
@@ -740,16 +1071,17 @@ function copyText(text) {
 function secretBox(text) {
   const box = el('div', { class: 'secret-box' });
   box.appendChild(el('code', { text }));
-  const btn = el('button', { class: 'small', text: '复制' });
+  const btn = iconBtn('small', 'copy', '复制');
   btn.addEventListener('click', () => copyText(text));
   box.appendChild(btn);
   return box;
 }
 
 // ---------- owner api plumbing ----------
-
+//
 // 所有 /api/owner/* 请求由控制台进程代理转发到 http://127.0.0.1:<PORT>，
 // X-Owner-Key 在控制台一侧附加，浏览器接触不到 key。
+
 class NotReadyError extends Error {
   constructor(reason) { super('owner api not ready'); this.notReady = true; this.reason = reason; }
 }
@@ -777,33 +1109,39 @@ async function ownerApi(path, opts) {
   return ct.includes('application/json') ? res.json() : res.text();
 }
 
-function notReadyNode(reason, retry) {
-  const wrap = el('div', { class: 'notready' });
-  wrap.appendChild(el('b', { text: '服务端未就绪' }));
-  wrap.appendChild(el('div', {
-    text: reason === 'offline'
-      ? 'Crewmind 服务端没有响应 —— 先在「部署运维」页签启动服务端。'
-      : '服务端还没实现这个 Owner API 端点（正在开发中）。等服务端更新并重启后再来。',
-  }));
-  const btn = el('button', { class: 'small', text: '重试', style: 'margin-top:12px' });
-  btn.addEventListener('click', retry);
-  wrap.appendChild(btn);
+/** 全站统一空态：图标 + 一句话 + 重试按钮。 */
+function emptyState(opts) {
+  const wrap = el('div', { class: 'empty' });
+  wrap.appendChild(el('span', { html: iconHtml(opts.icon || 'alert', 22) }));
+  wrap.appendChild(el('b', { text: opts.title }));
+  if (opts.line) wrap.appendChild(el('div', { text: opts.line }));
+  if (opts.retry) {
+    const btn = iconBtn('small', 'refresh', opts.retryLabel || '重试');
+    btn.addEventListener('click', opts.retry);
+    wrap.appendChild(btn);
+  }
   return wrap;
 }
 
+function notReadyNode(reason, retry) {
+  return emptyState({
+    icon: 'alert',
+    title: '服务端未就绪',
+    line: reason === 'offline'
+      ? 'Crewmind 服务端没有响应 —— 先去「服务器」页签启动。'
+      : '服务端还没实现这个 Owner API 端点，等它更新并重启。',
+    retry,
+  });
+}
+
 function errorNode(msg, retry) {
-  const wrap = el('div', { class: 'notready' });
-  wrap.appendChild(el('b', { text: '请求失败' }));
-  wrap.appendChild(el('div', { text: msg }));
-  const btn = el('button', { class: 'small', text: '重试', style: 'margin-top:12px' });
-  btn.addEventListener('click', retry);
-  wrap.appendChild(btn);
-  return wrap;
+  return emptyState({ icon: 'alert', title: '请求失败', line: msg, retry });
 }
 
 /** 包一层通用加载：容器里渲染 loading → 数据 / 未就绪 / 错误。 */
 async function ownerLoad(containerId, fetcher, renderer, retry) {
   const wrap = document.getElementById(containerId);
+  if (!wrap) return;
   wrap.innerHTML = '';
   wrap.appendChild(el('div', { class: 'check-detail', text: '加载中…' }));
   try {
@@ -816,7 +1154,7 @@ async function ownerLoad(containerId, fetcher, renderer, retry) {
   }
 }
 
-// ---------- formatting helpers ----------
+// ---------- 格式化 ----------
 
 function fmtTime(ms) {
   if (!ms) return '—';
@@ -876,7 +1214,20 @@ function makeTable(headers, rows) {
   return scroll;
 }
 
-// ---------- tab: users ----------
+function tileGrid(pairs) {
+  const tiles = el('div', { class: 'tiles' });
+  for (const [k, v] of pairs) {
+    const t = el('div', { class: 'tile' });
+    t.appendChild(el('div', { class: 'k', text: k }));
+    t.appendChild(el('div', { class: 'v', text: v }));
+    tiles.appendChild(t);
+  }
+  return tiles;
+}
+
+// ===========================================================================
+// 页签 ②：团队 —— 成员（原「用户」）+ 邀请码
+// ===========================================================================
 
 function loadUsers() {
   return ownerLoad('usersBody', () => ownerApi('/api/owner/users'), (wrap, data) => {
@@ -885,7 +1236,7 @@ function loadUsers() {
     count.hidden = false;
     count.textContent = users.length + ' 个账号';
     if (users.length === 0) {
-      wrap.appendChild(el('div', { class: 'check-detail', text: '还没有任何账号。' }));
+      wrap.appendChild(emptyState({ icon: 'plus', title: '还没有任何账号', line: '先签发一个邀请码，发给第一位同事。' }));
       return;
     }
     const rows = users.map((u) => {
@@ -893,14 +1244,14 @@ function loadUsers() {
       nameCell.appendChild(el('b', { text: u.name }));
       if (u.isAdmin) {
         nameCell.appendChild(document.createTextNode(' '));
-        nameCell.appendChild(el('span', { class: 'badge ok', text: '管理员' }));
+        nameCell.appendChild(el('span', { class: 'badge accent', text: '管理员' }));
       }
       const ops = el('span', { class: 'row' });
-      const btnRole = el('button', { class: 'small', text: u.isAdmin ? '降为成员' : '设为管理员' });
+      const btnRole = iconBtn('small', 'shield', u.isAdmin ? '降为成员' : '设为管理员');
       btnRole.addEventListener('click', () => toggleAdminFlow(u));
-      const btnReset = el('button', { class: 'small', text: '重置密码' });
+      const btnReset = iconBtn('small', 'key', '重置密码');
       btnReset.addEventListener('click', () => resetPasswordFlow(u));
-      const btnDel = el('button', { class: 'small danger', text: '删除成员' });
+      const btnDel = iconBtn('small danger', 'trash', '删除');
       btnDel.addEventListener('click', () => deleteUserFlow(u));
       ops.appendChild(btnRole);
       ops.appendChild(btnReset);
@@ -914,7 +1265,7 @@ function loadUsers() {
 function resetPasswordFlow(u) {
   showModal({
     title: '重置密码：' + u.name,
-    body: el('p', { text: '将为「' + u.name + '」生成一个新的临时密码，旧密码立即失效。确定继续？' }),
+    body: el('p', { text: '生成一个新的临时密码，旧密码立即失效。' }),
     actions: [
       { label: '取消' },
       {
@@ -929,7 +1280,7 @@ function resetPasswordFlow(u) {
               showModal({
                 title: '临时密码（只显示这一次）',
                 body: [
-                  el('p', { text: '「' + u.name + '」的新临时密码如下。关掉这个窗口后不会再显示，请立即复制并转告本人：' }),
+                  el('p', { text: '关掉窗口后不会再显示，请立即复制并转告本人。' }),
                   secretBox(r.temporaryPassword),
                 ],
                 actions: [{ label: '我已复制，关闭' }],
@@ -953,8 +1304,8 @@ function toggleAdminFlow(u) {
     title: (makeAdmin ? '设为管理员' : '降为成员') + '：' + u.name,
     body: el('p', {
       text: makeAdmin
-        ? '「' + u.name + '」将获得产品内管理后台权限（管理成员、发邀请码等）。确定继续？'
-        : '「' + u.name + '」将失去管理员权限。如果这是服务器上最后一个管理员，服务端会拒绝这次操作（没有管理员就没法再签发邀请码或管理成员）。确定继续？',
+        ? '「' + u.name + '」将获得产品内管理后台权限（管理成员、发邀请码等）。'
+        : '「' + u.name + '」将失去管理员权限。如果这是最后一个管理员，服务端会拒绝这次操作。',
     }),
     actions: [
       { label: '取消' },
@@ -980,10 +1331,10 @@ function toggleAdminFlow(u) {
 
 function deleteUserFlow(u) {
   const info = el('div');
-  info.appendChild(el('p', { text: '删除「' + u.name + '」会移除该账号、其登录会话与所有群成员关系，名字将可被重新注册；在线连接会被断开。' }));
-  info.appendChild(el('p', { text: '消息、文件与用量记录会按原名保留（IM 语义：历史属于群，不属于成员）；其个人工作区会被归档而非删除。管理员不能删除自己。' }));
+  info.appendChild(el('p', { text: '移除账号、登录会话与所有群成员关系，在线连接会被断开，名字可被重新注册。' }));
+  info.appendChild(el('p', { text: '消息、文件与用量按原名保留，个人工作区归档而非删除。管理员不能删自己。' }));
   info.appendChild(el('p', { html: '输入名字 <b>' + escapeHtml(u.name) + '</b> 以确认：' }));
-  const input = el('input', { type: 'text', placeholder: u.name, style: 'width:100%; font:inherit; padding:7px 9px; border-radius:7px; border:1px solid var(--border); background:var(--panel-2); color:var(--text)', autocomplete: 'off' });
+  const input = el('input', { type: 'text', placeholder: u.name, autocomplete: 'off' });
   info.appendChild(input);
   const m = showModal({
     title: '删除成员：' + u.name,
@@ -1011,13 +1362,9 @@ function deleteUserFlow(u) {
   input.focus();
 }
 
-function escapeHtml(s) {
-  return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-}
-
 document.getElementById('btnUsersReload').addEventListener('click', () => loadUsers());
 
-// ---------- tab: invites ----------
+// --- 邀请码 ---
 
 function inviteStatus(inv) {
   const now = Date.now();
@@ -1030,18 +1377,18 @@ function loadInvites() {
   return ownerLoad('invitesBody', () => ownerApi('/api/owner/invites'), (wrap, data) => {
     const invites = data.invites || [];
     if (invites.length === 0) {
-      wrap.appendChild(el('div', { class: 'check-detail', text: '还没有签发过邀请码。' }));
+      wrap.appendChild(emptyState({ icon: 'key', title: '还没有签发过邀请码', line: '点上面的「签发邀请码」拿一个。' }));
       return;
     }
     const rows = invites.map((inv) => {
       const codeCell = el('span', { class: 'row' });
       codeCell.appendChild(el('code', { class: 'inline mono', text: inv.code }));
-      const btnCopy = el('button', { class: 'small', text: '复制' });
+      const btnCopy = iconBtn('small', 'copy', '复制');
       btnCopy.addEventListener('click', () => copyText(inv.code));
       codeCell.appendChild(btnCopy);
       const ops = el('span');
       if (!inv.usedBy) {
-        const btnDel = el('button', { class: 'small danger', text: '删除' });
+        const btnDel = iconBtn('small danger', 'trash', '删除');
         btnDel.addEventListener('click', () => deleteInviteFlow(inv));
         ops.appendChild(btnDel);
       }
@@ -1054,7 +1401,7 @@ function loadInvites() {
 function deleteInviteFlow(inv) {
   showModal({
     title: '删除邀请码',
-    body: el('p', { html: '确认删除邀请码 <code class="inline mono">' + escapeHtml(inv.code) + '</code>？删除后这个码不能再用来注册。' }),
+    body: el('p', { html: '删除后 <code class="inline mono">' + escapeHtml(inv.code) + '</code> 不能再用来注册。' }),
     actions: [
       { label: '取消' },
       {
@@ -1094,7 +1441,9 @@ document.getElementById('btnInviteCreate').addEventListener('click', async () =>
 
 document.getElementById('btnInvitesReload').addEventListener('click', () => loadInvites());
 
-// ---------- tab: library ----------
+// ===========================================================================
+// 页签 ⑤：能力库
+// ===========================================================================
 
 function originBadge(pack) {
   const origin = pack.origin || (pack.isBuiltin ? 'builtin' : 'team');
@@ -1103,11 +1452,11 @@ function originBadge(pack) {
 }
 
 function libraryDeleteBtn(kind, pack) {
-  const btn = el('button', { class: 'small danger', text: '删除' });
+  const btn = iconBtn('small danger', 'trash', '删除');
   btn.addEventListener('click', () => {
     showModal({
       title: '删除' + (kind === 'skills' ? ' Skill' : ' MCP') + '：' + pack.name,
-      body: el('p', { text: '确认从能力库删除「' + pack.name + '」？已经在各群启用的这个包不会被追溯移除，但新群将不再能看到它。' }),
+      body: el('p', { text: '已在各群启用的这个包不会被追溯移除，但新群不再能看到它。' }),
       actions: [
         { label: '取消' },
         {
@@ -1133,7 +1482,7 @@ function loadLibrary() {
     const skills = data.skills || [];
     const mcpServers = data.mcpServers || [];
 
-    wrap.appendChild(el('h2', { text: 'Skills', style: 'font-size:14px; margin:0 0 8px' }));
+    wrap.appendChild(el('h3', { text: 'Skills', style: 'margin-top:0' }));
     if (skills.length === 0) {
       wrap.appendChild(el('div', { class: 'check-detail', text: '还没有任何 Skill。', style: 'margin-bottom:20px' }));
     } else {
@@ -1149,7 +1498,7 @@ function loadLibrary() {
       wrap.appendChild(section);
     }
 
-    wrap.appendChild(el('h2', { text: 'MCP', style: 'font-size:14px; margin:0 0 8px' }));
+    wrap.appendChild(el('h3', { text: 'MCP' }));
     if (mcpServers.length === 0) {
       wrap.appendChild(el('div', { class: 'check-detail', text: '还没有任何 MCP。' }));
     } else {
@@ -1212,7 +1561,9 @@ document.getElementById('btnLibraryMcpImport').addEventListener('click', async (
   }
 });
 
-// ---------- tab: versions ----------
+// ===========================================================================
+// 版本门禁（并入「更新与发布」的高级折叠区，不再是独立页签）
+// ===========================================================================
 
 const PLATFORMS = [
   { id: 'web', label: 'Web（刷新即更）' },
@@ -1272,7 +1623,9 @@ async function saveVersions() {
   }
 }
 
-// ---------- tab: announcements ----------
+// ===========================================================================
+// 公告（同上，并入高级折叠区）
+// ===========================================================================
 
 function loadAnnouncements() {
   return ownerLoad('annBody', () => ownerApi('/api/owner/announcements'), (wrap, data) => {
@@ -1293,11 +1646,11 @@ function loadAnnouncements() {
       } else {
         expiredCell.textContent = '长期';
       }
-      const btnDel = el('button', { class: 'small danger', text: '删除' });
+      const btnDel = iconBtn('small danger', 'trash', '删除');
       btnDel.addEventListener('click', () => {
         showModal({
           title: '删除公告',
-          body: el('p', { text: '确认删除这条公告？「' + (a.text.length > 60 ? a.text.slice(0, 60) + '…' : a.text) + '」' }),
+          body: el('p', { text: '「' + (a.text.length > 60 ? a.text.slice(0, 60) + '…' : a.text) + '」' }),
           actions: [
             { label: '取消' },
             {
@@ -1328,41 +1681,64 @@ document.getElementById('btnAnnCreate').addEventListener('click', async () => {
   const expiresRaw = document.getElementById('annExpires').value;
   const body = { text, level };
   if (expiresRaw) body.expiresAt = new Date(expiresRaw).getTime();
-  const btn = document.getElementById('btnAnnCreate');
-  btn.disabled = true;
-  try {
-    await ownerApi('/api/owner/announcements', {
-      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
-    });
-    toast('公告已发布');
-    document.getElementById('annText').value = '';
-    document.getElementById('annExpires').value = '';
-    loadAnnouncements();
-  } catch (e) {
-    toast(e && e.notReady ? '服务端未就绪，无法发布' : '发布失败：' + e.message);
-  } finally {
-    btn.disabled = false;
-  }
+  showModal({
+    title: '发布公告',
+    body: [
+      el('p', { text: '所有登录用户会立刻看到站点横幅。' }),
+      el('p', { text: '「' + (text.length > 60 ? text.slice(0, 60) + '…' : text) + '」' }),
+    ],
+    actions: [
+      { label: '取消' },
+      {
+        label: '确认发布', className: 'primary',
+        onClick: async () => {
+          const btn = document.getElementById('btnAnnCreate');
+          btn.disabled = true;
+          try {
+            await ownerApi('/api/owner/announcements', {
+              method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+            });
+            toast('公告已发布');
+            document.getElementById('annText').value = '';
+            document.getElementById('annExpires').value = '';
+            loadAnnouncements();
+          } catch (e) {
+            toast(e && e.notReady ? '服务端未就绪，无法发布' : '发布失败：' + e.message);
+          } finally {
+            btn.disabled = false;
+          }
+        },
+      },
+    ],
+  });
 });
 
 document.getElementById('btnAnnReload').addEventListener('click', () => loadAnnouncements());
 
-// ---------- tab: backups ----------
+// 高级折叠区第一次展开时才去拉版本策略和公告 —— 收起状态下不打扰服务端。
+let advLoaded = false;
+document.getElementById('releaseAdv').addEventListener('toggle', function () {
+  if (this.open && !advLoaded) { advLoaded = true; loadVersions(); loadAnnouncements(); }
+});
+
+// ===========================================================================
+// 页签 ④：数据 —— 备份 + 打包迁移 + 用量
+// ===========================================================================
 
 function loadBackups() {
   return ownerLoad('backupsBody', () => ownerApi('/api/owner/backups'), (wrap, data) => {
     const backups = data.backups || [];
     if (backups.length === 0) {
-      wrap.appendChild(el('div', { class: 'check-detail', text: '还没有备份。点「新建备份」创建第一个。' }));
+      wrap.appendChild(emptyState({ icon: 'archive', title: '还没有备份', line: '点「新建备份」创建第一个。' }));
       return;
     }
     const rows = backups.map((b) => {
       const ops = el('span', { class: 'row' });
-      const btnDl = el('button', { class: 'small', text: '下载' });
+      const btnDl = iconBtn('small', 'download', '下载');
       btnDl.addEventListener('click', () => {
         window.open('/api/owner/backups/' + encodeURIComponent(b.id) + '/download', '_blank');
       });
-      const btnRestore = el('button', { class: 'small danger', text: '恢复' });
+      const btnRestore = iconBtn('small danger', 'refresh', '恢复');
       btnRestore.addEventListener('click', () => restoreBackupFlow(b));
       ops.appendChild(btnDl);
       ops.appendChild(btnRestore);
@@ -1379,9 +1755,9 @@ function loadBackups() {
 
 function restoreBackupFlow(b) {
   const info = el('div');
-  info.appendChild(el('p', { text: '恢复会用该备份（' + fmtTime(b.createdAt) + '）覆盖当前的数据库与工作区 —— 备份之后产生的所有数据都会丢失，此操作不可撤销。' }));
+  info.appendChild(el('p', { text: '用 ' + fmtTime(b.createdAt) + ' 的备份覆盖当前数据库与工作区，之后产生的数据全部丢失，不可撤销。' }));
   info.appendChild(el('p', { html: '输入 <b>RESTORE</b> 以确认：' }));
-  const input = el('input', { type: 'text', placeholder: 'RESTORE', style: 'width:100%; font:inherit; padding:7px 9px; border-radius:7px; border:1px solid var(--border); background:var(--panel-2); color:var(--text)', autocomplete: 'off' });
+  const input = el('input', { type: 'text', placeholder: 'RESTORE', autocomplete: 'off' });
   info.appendChild(input);
   const m = showModal({
     title: '恢复备份',
@@ -1412,6 +1788,7 @@ function restoreBackupFlow(b) {
 document.getElementById('btnBackupCreate').addEventListener('click', async () => {
   const btn = document.getElementById('btnBackupCreate');
   btn.disabled = true;
+  const orig = btn.textContent;
   btn.textContent = '备份中…';
   try {
     await ownerApi('/api/owner/backups', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
@@ -1421,13 +1798,11 @@ document.getElementById('btnBackupCreate').addEventListener('click', async () =>
     toast(e && e.notReady ? '服务端未就绪，无法备份' : '备份失败：' + e.message);
   } finally {
     btn.disabled = false;
-    btn.textContent = '新建备份';
+    btn.textContent = orig;
   }
 });
 
 document.getElementById('btnBackupsReload').addEventListener('click', () => loadBackups());
-
-// ---------- migration bundle (打包迁移) ----------
 
 /**
  * Downloads bytes through the owner proxy, mapping the same 404/503 states
@@ -1482,50 +1857,6 @@ document.getElementById('btnMigrationBundleCreate').addEventListener('click', as
   }
 });
 
-// ---------- tab: health ----------
-
-function loadHealth(opts) {
-  const silent = opts && opts.silent;
-  const run = () => ownerLoad('healthBody', () => ownerApi('/api/owner/health'), (wrap, h) => {
-    const stamp = document.getElementById('healthStamp');
-    stamp.hidden = false;
-    stamp.textContent = '更新于 ' + fmtTime(Date.now());
-    const tiles = el('div', { class: 'tiles' });
-    const tile = (k, v) => {
-      const t = el('div', { class: 'tile' });
-      t.appendChild(el('div', { class: 'k', text: k }));
-      t.appendChild(el('div', { class: 'v', text: v }));
-      return t;
-    };
-    const srv = h.server || {};
-    const uptimeMs = srv.uptimeMs ?? (srv.uptimeSec !== undefined ? srv.uptimeSec * 1000 : (srv.startedAt ? Date.now() - srv.startedAt : undefined));
-    tiles.appendChild(tile('运行时长 (uptime)', fmtDuration(uptimeMs)));
-    tiles.appendChild(tile('数据库大小', fmtBytes(h.dbSizeBytes)));
-    tiles.appendChild(tile('工作区大小', fmtBytes(h.workspacesSizeBytes)));
-    tiles.appendChild(tile('磁盘剩余', fmtBytes(h.diskFreeBytes)));
-    if (srv.version) tiles.appendChild(tile('服务端版本', srv.version));
-    wrap.appendChild(tiles);
-    if (Array.isArray(h.containers) && h.containers.length > 0) {
-      const rows = h.containers.map((c) => [
-        c.name,
-        c.running ? el('span', { class: 'badge ok', text: '运行中' }) : el('span', { class: 'badge fail', text: '未运行' }),
-      ]);
-      wrap.appendChild(makeTable(['容器', '状态'], rows));
-    } else {
-      wrap.appendChild(el('div', { class: 'check-detail', text: '没有容器信息（Docker 未启用或服务端未上报）。' }));
-    }
-  }, loadHealth);
-  if (silent) {
-    // 静默刷新：失败时不打扰（保持上次内容基础上由 ownerLoad 重绘为未就绪态即可）
-    return run();
-  }
-  return run();
-}
-
-document.getElementById('btnHealthReload').addEventListener('click', () => loadHealth());
-
-// ---------- tab: usage ----------
-
 function loadUsage() {
   const since = Date.now() - 30 * 24 * 60 * 60 * 1000;
   return ownerLoad('usageBody', () => ownerApi('/api/owner/usage?since=' + since), (wrap, data) => {
@@ -1534,20 +1865,14 @@ function loadUsage() {
       wrap.appendChild(el('div', { class: 'check-detail', text: '暂无用量数据。' }));
       return;
     }
-    const tiles = el('div', { class: 'tiles' });
-    const tile = (k, v) => {
-      const t = el('div', { class: 'tile' });
-      t.appendChild(el('div', { class: 'k', text: k }));
-      t.appendChild(el('div', { class: 'v', text: v }));
-      return t;
-    };
     const u = s.total.usage || {};
-    tiles.appendChild(tile('任务数', s.total.taskCount ?? '—'));
-    tiles.appendChild(tile('输入 tokens', fmtTokens(u.inputTokens)));
-    tiles.appendChild(tile('输出 tokens', fmtTokens(u.outputTokens)));
-    tiles.appendChild(tile('缓存命中 tokens', fmtTokens(u.cachedInputTokens)));
-    tiles.appendChild(tile('费用 (USD)', (s.total.costEstimated ? '≈ ' : '') + '$' + Number(s.total.costUsd || 0).toFixed(2)));
-    wrap.appendChild(tiles);
+    wrap.appendChild(tileGrid([
+      ['任务数', String(s.total.taskCount ?? '—')],
+      ['输入 tokens', fmtTokens(u.inputTokens)],
+      ['输出 tokens', fmtTokens(u.outputTokens)],
+      ['缓存命中 tokens', fmtTokens(u.cachedInputTokens)],
+      ['费用 (USD)', (s.total.costEstimated ? '≈ ' : '') + '$' + Number(s.total.costUsd || 0).toFixed(2)],
+    ]));
     wrap.appendChild(el('div', { class: 'check-detail', text: '统计区间：' + fmtTime(s.since) + ' ～ ' + fmtTime(s.until) + '。费用带 ≈ 表示来自本地价目表估算。' }));
     const providers = s.byProvider || [];
     if (providers.length > 0) {
@@ -1563,7 +1888,7 @@ function loadUsage() {
         ];
       });
       const section = el('div', { style: 'margin-top:14px' });
-      section.appendChild(el('h2', { text: '按 provider', style: 'font-size:14px; margin:0 0 8px' }));
+      section.appendChild(el('h3', { text: '按供应商' }));
       section.appendChild(makeTable(['Provider', '任务数', '输入', '输出', '缓存命中', '费用'], rows));
       wrap.appendChild(section);
     }
@@ -1572,12 +1897,47 @@ function loadUsage() {
 
 document.getElementById('btnUsageReload').addEventListener('click', () => loadUsage());
 
-// ---------- tab: 更新与发布 ----------
+// ===========================================================================
+// 页签 ①（下半）：运行状况 —— 原「健康」页签
+// ===========================================================================
+
+function loadHealth() {
+  return ownerLoad('healthBody', () => ownerApi('/api/owner/health'), (wrap, h) => {
+    const stamp = document.getElementById('healthStamp');
+    stamp.hidden = false;
+    stamp.textContent = '更新于 ' + fmtTime(Date.now());
+    const srv = h.server || {};
+    const uptimeMs = srv.uptimeMs ?? (srv.uptimeSec !== undefined ? srv.uptimeSec * 1000 : (srv.startedAt ? Date.now() - srv.startedAt : undefined));
+    const pairs = [
+      ['运行时长 (uptime)', fmtDuration(uptimeMs)],
+      ['数据库大小', fmtBytes(h.dbSizeBytes)],
+      ['工作区大小', fmtBytes(h.workspacesSizeBytes)],
+      ['磁盘剩余', fmtBytes(h.diskFreeBytes)],
+    ];
+    if (srv.version) pairs.push(['服务端版本', srv.version]);
+    wrap.appendChild(tileGrid(pairs));
+    if (Array.isArray(h.containers) && h.containers.length > 0) {
+      const rows = h.containers.map((c) => [
+        c.name,
+        c.running ? el('span', { class: 'badge ok', text: '运行中' }) : el('span', { class: 'badge fail', text: '未运行' }),
+      ]);
+      wrap.appendChild(makeTable(['容器', '状态'], rows));
+    } else {
+      wrap.appendChild(el('div', { class: 'check-detail', text: '没有容器信息（Docker 未启用或服务端未上报）。' }));
+    }
+  }, loadHealth);
+}
+
+document.getElementById('btnHealthReload').addEventListener('click', () => loadHealth());
+
+// ===========================================================================
+// 页签 ③：更新与发布
 //
 // 这一页的全部意义在一句话上：**发布是唯一的推送开关**。
-// 一区（交给 AI 改）和二区（构建测试版本）都只在本机发生，用户端毫不知情；
-// 只有三区的「确认发布」会去改 version-policy 的 latestVersions —— 那一刻起
-// 客户端才会看到更新提示。所以三区的按钮全部是武装式的，一区二区的不是。
+// ①（交给 AI 改）和 ②（构建测试版本）都只在本机发生，用户端毫不知情；
+// 只有 ④ 的「确认发布」会去改 version-policy 的 latestVersions —— 那一刻起
+// 客户端才会看到更新提示。所以 ④ 的按钮全部是武装式的，① ② 的不是。
+// ===========================================================================
 
 let releaseState = null;
 let agentClis = [];
@@ -1586,7 +1946,7 @@ function loadRelease() {
   return Promise.all([loadReleaseState(), loadAgentClis()]);
 }
 
-// --- 一区：agent CLI 探测与派活 ---------------------------------------------
+// --- ①：agent CLI 探测与派活 ---
 
 function renderAgentClis(data) {
   agentClis = data.agents || [];
@@ -1595,15 +1955,16 @@ function renderAgentClis(data) {
   const available = agentClis.filter((a) => a.available);
 
   if (available.length === 0) {
-    const box = el('div', { class: 'notready' });
-    box.appendChild(el('b', { text: '本机没有检测到 agent CLI' }));
-    box.appendChild(el('div', { text: '装一个就能用这一页派活。装完点「重新检测」。' }));
+    const box = emptyState({
+      icon: 'alert',
+      title: '本机没有检测到 agent CLI',
+      line: '装一个就能用这一页派活，装完点「重新检测」。',
+      retry: () => loadAgentClis(),
+      retryLabel: '重新检测',
+    });
     for (const a of agentClis) {
-      box.appendChild(el('div', { class: 'check-fix', text: a.label + '：' + a.install, style: 'text-align:left; margin-top:8px' }));
+      box.insertBefore(el('div', { class: 'check-fix', text: a.label + '：' + a.install, style: 'text-align:left; width:100%' }), box.lastChild);
     }
-    const btn = el('button', { class: 'small', text: '重新检测', style: 'margin-top:12px' });
-    btn.addEventListener('click', () => loadAgentClis());
-    box.appendChild(btn);
     wrap.appendChild(box);
     document.getElementById('btnAgentDispatch').disabled = true;
     return;
@@ -1633,7 +1994,7 @@ function renderAgentClis(data) {
     pick.appendChild(label);
   }
   wrap.appendChild(pick);
-  const reload = el('button', { class: 'small', text: '重新检测' });
+  const reload = iconBtn('small', 'refresh', '重新检测');
   reload.addEventListener('click', () => loadAgentClis());
   wrap.appendChild(reload);
 }
@@ -1704,7 +2065,7 @@ document.getElementById('btnAgentCopy').addEventListener('click', async () => {
   }
 });
 
-// --- 顶部：当前运行模式 -------------------------------------------------------
+// --- 顶部：当前运行模式 ---
 
 function renderRunMode(state) {
   const notice = document.getElementById('releaseModeNotice');
@@ -1716,15 +2077,14 @@ function renderRunMode(state) {
     notice.appendChild(document.createTextNode(
       ' 端口 ' + [m.api && m.api.kind === 'dev' ? state.ports.apiPort : null, m.web && m.web.kind === 'dev' ? state.ports.webPort : null]
         .filter(Boolean).join(' / ') +
-      ' 上跑的是 tsx watch / vite dev。发布流程作用于「生产实例」——' +
-      '不会去重启你的 dev 进程（它们自己会热更新）。',
+      ' 上跑的是 tsx watch / vite dev。发布流程作用于「生产实例」，不会重启你的 dev 进程。',
     ));
   } else {
     notice.classList.add('hidden');
   }
 }
 
-// --- 二区：构建测试版本 + 候选列表 --------------------------------------------
+// --- ②：构建测试版本 + 候选列表 ---
 
 function setBuildStep(id, status) {
   const pill = document.querySelector('#buildSteps [data-step="' + id + '"]');
@@ -1761,9 +2121,9 @@ document.getElementById('btnBuildCandidate').addEventListener('click', () => {
 
 function candidateLabel(c) {
   const span = el('span');
-  span.appendChild(el('b', { text: c.id.replace('cand-', '') }));
+  span.appendChild(el('b', { class: 'mono', text: c.id.replace('cand-', '') }));
   if (c.published) span.appendChild(el('span', { class: 'badge ok', text: '已发布 v' + c.publishedVersion, style: 'margin-left:6px' }));
-  if (c.dirty) span.appendChild(el('span', { class: 'badge warn', text: '工作树有未提交改动', style: 'margin-left:6px' }));
+  if (c.dirty) span.appendChild(el('span', { class: 'badge warn', text: '工作树脏', style: 'margin-left:6px' }));
   if (c.builtDesktop) span.appendChild(el('span', { class: 'badge muted', text: '.app', style: 'margin-left:6px' }));
   return span;
 }
@@ -1773,7 +2133,7 @@ function renderCandidates(state) {
   wrap.innerHTML = '';
   const list = state.candidates || [];
   if (list.length === 0) {
-    wrap.appendChild(el('div', { class: 'check-detail', text: '还没有候选版本。改完代码点上面的「构建测试版本」。' }));
+    wrap.appendChild(emptyState({ icon: 'plus', title: '还没有候选版本', line: '改完代码点上面的「构建测试版本」。' }));
     return;
   }
   const preview = state.preview || {};
@@ -1782,9 +2142,9 @@ function renderCandidates(state) {
     const ops = el('span', { class: 'row' });
 
     const isPreviewing = preview.alive && preview.candidateId === c.id;
-    const btnPreview = el('button', { class: 'small' + (isPreviewing ? ' danger' : '') , text: isPreviewing ? '停止测试版' : '打开测试版' });
+    const btnPreview = iconBtn('small' + (isPreviewing ? ' danger' : ''), isPreviewing ? 'stop' : 'play', isPreviewing ? '停止测试版' : '打开测试版');
     // apps/web/dist 只有一份：后一次构建会盖掉前一次。所以只有最新的候选
-    // 版本能被"打开" —— 老的要看，得按四区的回滚指引 checkout 回去重建。
+    // 版本能被"打开" —— 老的要看，得按⑤的回滚指引 checkout 回去重建。
     if (!isPreviewing && c.id !== newestId) {
       btnPreview.disabled = true;
       btnPreview.title = 'apps/web/dist 已被更新的构建覆盖 —— 要看这个版本，按「历史与回滚」里的指引 checkout 回去重新构建。';
@@ -1792,7 +2152,7 @@ function renderCandidates(state) {
     btnPreview.addEventListener('click', () => (isPreviewing ? stopPreviewInstance(btnPreview) : startPreviewInstance(c, btnPreview)));
     ops.appendChild(btnPreview);
 
-    const btnPublish = el('button', { class: 'small primary', text: '发布这个版本' });
+    const btnPublish = iconBtn('small primary', 'upload', '发布这个版本');
     btnPublish.addEventListener('click', () => publishFlow(c));
     ops.appendChild(btnPublish);
 
@@ -1801,7 +2161,7 @@ function renderCandidates(state) {
   wrap.appendChild(makeTable(['候选版本', '构建时间', 'commit', '提交说明', '操作'], rows));
 
   if (preview.alive && preview.port) {
-    const line = el('div', { class: 'status-line', style: 'margin-top:10px' });
+    const line = el('div', { class: 'statrow', style: 'margin-top:10px' });
     line.appendChild(el('span', { class: 'dot ok' }));
     line.appendChild(document.createTextNode('测试版运行中（pid ' + preview.pid + '）：'));
     const url = 'http://127.0.0.1:' + preview.port + '/';
@@ -1809,8 +2169,7 @@ function renderCandidates(state) {
     wrap.appendChild(line);
     wrap.appendChild(el('div', {
       class: 'check-detail',
-      text: '独立端口、独立 pid（deploy/run/preview-web.pid）、独立日志（preview-web.log），与生产实例互不影响；' +
-        'API 走的是同一个生产服务端，所以你看到的是真实数据。',
+      text: '独立端口、独立 pid、独立日志，与生产实例互不影响；API 走同一个生产服务端，所以看到的是真实数据。',
     }));
   }
 }
@@ -1846,23 +2205,17 @@ async function stopPreviewInstance(btn) {
   }
 }
 
-// --- 三区：发布确认面板 -------------------------------------------------------
+// --- ④：发布确认面板 ---
 
 function renderPublishState(state) {
   const wrap = document.getElementById('publishState');
   wrap.innerHTML = '';
-  const tiles = el('div', { class: 'tiles' });
-  const tile = (k, v) => {
-    const t = el('div', { class: 'tile' });
-    t.appendChild(el('div', { class: 'k', text: k }));
-    t.appendChild(el('div', { class: 'v', text: v }));
-    return t;
-  };
-  tiles.appendChild(tile('当前版本', 'v' + state.version.current));
-  tiles.appendChild(tile('下一个 patch', 'v' + (state.version.next.patch || '—')));
-  tiles.appendChild(tile('HEAD', state.git.commit || '—'));
-  tiles.appendChild(tile('工作树', state.git.dirty ? '有未提交改动' : '干净'));
-  wrap.appendChild(tiles);
+  wrap.appendChild(tileGrid([
+    ['当前版本', 'v' + state.version.current],
+    ['下一个 patch', 'v' + (state.version.next.patch || '—')],
+    ['HEAD', state.git.commit || '—'],
+    ['工作树', state.git.dirty ? '有未提交改动' : '干净'],
+  ]));
 }
 
 /**
@@ -1878,12 +2231,12 @@ function publishFlow(candidate) {
 
   const warn = el('div', { class: 'danger-note' });
   warn.appendChild(el('b', { text: '点「确认发布」后，所有用户端会收到更新提示。' }));
-  warn.appendChild(el('div', { text: '在此之前，无论你构建过多少个测试版本，用户端都收不到任何通知。这是这条流水线唯一的推送开关。' }));
+  warn.appendChild(el('div', { text: '这是这条流水线唯一的推送开关。' }));
   body.appendChild(warn);
 
   body.appendChild(el('p', {
     text: '候选版本 ' + candidate.id + '（commit ' + (candidate.gitCommit || '未知') + '）' +
-      (candidate.dirty ? ' —— 注意：构建时工作树有未提交改动，这个 commit 并不能复现这次的字节。' : ''),
+      (candidate.dirty ? ' —— 构建时工作树是脏的，这个 commit 复现不了这次的字节。' : ''),
   }));
 
   // 1. 版本号
@@ -1908,17 +2261,17 @@ function publishFlow(candidate) {
   }
   verField.appendChild(picks);
   verField.appendChild(input);
-  verField.appendChild(el('div', { class: 'help', text: '也可以直接手填。硬门禁 minVersions 不会被这次发布改动 —— 那是会把旧客户端锁死的开关，要动请去「版本发布」页签。' }));
+  verField.appendChild(el('div', { class: 'help', text: '也可以直接手填。硬门禁 minVersions 不会被这次发布改动 —— 要动它去「④ 发布」卡片下方的「高级」折叠区。' }));
   body.appendChild(verField);
 
   // 2. 更新说明
   const notesField = el('div', { class: 'field' });
   notesField.appendChild(el('label', { text: '② 更新说明（用户在更新提示里看到的就是这段）' }));
-  const notes = el('textarea', { id: 'pubNotes', placeholder: '例如：文件卡片可以直接在 Finder 里打开了；修了几个手机端拖拽的毛病。', style: 'min-height:80px' });
+  const notes = el('textarea', { id: 'pubNotes', placeholder: '例如：文件卡片可以直接在 Finder 里打开了；修了几个手机端拖拽的毛病。', style: 'min-height:76px' });
   notesField.appendChild(notes);
   body.appendChild(notesField);
 
-  // 3. 公告
+  // 3. 公告 + 是否重启服务端
   const annLine = el('div', { style: 'margin-bottom:6px' });
   const annCheck = el('input', { type: 'checkbox', id: 'pubAnnounce' });
   annCheck.checked = true;
@@ -2037,25 +2390,25 @@ function runPublishStream(token) {
   es.onerror = () => es.close();
 }
 
-// --- 四区：历史与回滚 ---------------------------------------------------------
+// --- ⑤：历史与回滚 ---
 
 function renderPublished(state) {
   const wrap = document.getElementById('publishedBody');
   wrap.innerHTML = '';
   const list = state.published || [];
   if (list.length === 0) {
-    wrap.appendChild(el('div', { class: 'check-detail', text: '还没有发布过任何版本 —— 用户端至今没收到过更新提示。' }));
+    wrap.appendChild(emptyState({ icon: 'archive', title: '还没有发布过任何版本', line: '用户端至今没收到过更新提示。' }));
     return;
   }
   const rows = list.map((c, i) => {
     const ops = el('span', { class: 'row' });
-    const btnGuide = el('button', { class: 'small', text: '回滚指引' });
+    const btnGuide = iconBtn('small', 'refresh', '回滚指引');
     btnGuide.addEventListener('click', () => rollbackGuideFlow(c));
     ops.appendChild(btnGuide);
     // 上一个已发布版本才是"改回去"的目标；最老的那条没有更早的可回。
     const prev = list[i + 1];
     if (prev && prev.publishedVersion) {
-      const btnLatest = el('button', { class: 'small danger', text: '更新提示改回 v' + prev.publishedVersion });
+      const btnLatest = iconBtn('small danger', null, '更新提示改回 v' + prev.publishedVersion);
       btnLatest.addEventListener('click', () => rollbackLatestFlow(prev.publishedVersion));
       ops.appendChild(btnLatest);
     }
@@ -2078,10 +2431,10 @@ function rollbackGuideFlow(c) {
   }).then((r) => {
     if (!r.ok) { toast(r.error || '取不到回滚指引'); return; }
     const body = el('div');
-    body.appendChild(el('p', { text: '控制台不会替你跑这几条命令 —— 自动 git reset 会把别人还没提交的改动一起删掉。自己在仓库根目录跑：' }));
+    body.appendChild(el('p', { text: '控制台不替你跑这几条命令 —— 自动 git reset 会把别人没提交的改动一起删。自己在仓库根目录跑：' }));
     for (const cmd of r.guide.commands) body.appendChild(el('div', { class: 'check-fix', text: cmd }));
     if (r.guide.dirty) {
-      body.appendChild(el('p', { text: '注意：这个版本构建时工作树是脏的，checkout 到该 commit 并不能复现当时的字节。', style: 'margin-top:10px' }));
+      body.appendChild(el('p', { text: '注意：这个版本构建时工作树是脏的，checkout 到该 commit 复现不了当时的字节。', style: 'margin-top:10px' }));
     }
     body.appendChild(el('div', { class: 'danger-note', text: r.guide.warning }));
     showModal({ title: '回滚到 v' + c.publishedVersion, body, actions: [{ label: '知道了' }] });
@@ -2090,11 +2443,8 @@ function rollbackGuideFlow(c) {
 
 function rollbackLatestFlow(version) {
   const body = el('div');
-  body.appendChild(el('p', {
-    text: '把版本策略里的 latestVersions 改回 v' + version + ' —— 客户端不再被提示"有新版本"。' +
-      '这是止血用的：代码还是新的，只是不再催人升级。',
-  }));
-  body.appendChild(el('div', { class: 'danger-note', text: '这会立刻改变所有用户端看到的更新提示状态。minVersions（硬门禁）不动。' }));
+  body.appendChild(el('p', { text: '把 latestVersions 改回 v' + version + '，客户端不再被提示"有新版本"。代码还是新的，只是不再催人升级。' }));
+  body.appendChild(el('div', { class: 'danger-note', text: '立刻改变所有用户端看到的更新提示状态。minVersions（硬门禁）不动。' }));
   showModal({
     title: '把更新提示改回 v' + version,
     body,
@@ -2118,8 +2468,6 @@ function rollbackLatestFlow(version) {
     ],
   });
 }
-
-// --- 状态装载 -----------------------------------------------------------------
 
 function loadReleaseState() {
   return api('/api/release/state').then((state) => {
@@ -2145,7 +2493,7 @@ api('/api/owner-meta').then((m) => {
   if (m.keyGenerated) document.getElementById('ownerKeyNotice').classList.remove('hidden');
 }).catch(() => {});
 
-// ---------- migration bundle restore banner ----------
+// ---------- 迁移包恢复引导条 ----------
 // Detected by the console itself (repo root MIGRATE.md + a backup under
 // backups/ + empty/missing db — see deploy/lib/migration.mjs) rather than
 // through the owner proxy, since this has to work even before the server has
@@ -2163,24 +2511,26 @@ function loadMigrationStatus() {
 }
 
 async function migrationRestoreFlow(status) {
-  activateTab('backups');
+  activateTab('data');
   try {
     const data = await ownerApi('/api/owner/backups');
     const backups = data.backups || [];
     const b = backups.find((x) => x.id === status.backupId) || backups[0];
     if (!b) {
-      toast('还没在服务端上找到迁移包里的备份 —— 先在「部署运维」完成部署并启动服务端，再回来点一次。');
+      toast('还没在服务端上找到迁移包里的备份 —— 先在「服务器」完成部署并启动服务端，再回来点一次。');
       return;
     }
     restoreBackupFlow(b);
   } catch (e) {
-    toast(e && e.notReady ? '服务端未就绪 —— 先在「部署运维」完成部署并启动服务端' : '获取备份列表失败：' + e.message);
+    toast(e && e.notReady ? '服务端未就绪 —— 先在「服务器」完成部署并启动服务端' : '获取备份列表失败：' + e.message);
   }
 }
 
 loadMigrationStatus();
 
-// ---------- state / status（部署运维页签） ----------
+// ===========================================================================
+// 页签 ①：服务器 —— 状态 / 环境变量 / 部署 / 启停 / 文档服务 / 隧道
+// ===========================================================================
 
 let lastState = null;
 
@@ -2193,64 +2543,69 @@ async function loadState() {
   renderDocService(state.docService);
   document.getElementById('tunnelCard').classList.toggle('hidden', !state.tunnel.available);
   if (state.tunnel.available) renderTunnel(state.tunnel);
+  // 首次使用引导：数据库不存在或为空 = 这台机器从没部署过。
+  document.getElementById('firstRunGuide').classList.toggle('hidden', !state.firstRun);
   return state;
+}
+
+/** 一行状态：标题 + chip + 一句短提示（只在有问题时才给提示）。 */
+function statRow(wrap, key, chipClass, chipText, hint) {
+  const row = el('div', { class: 'statrow' });
+  row.appendChild(el('span', { class: 'k', text: key }));
+  row.appendChild(el('span', { class: 'badge ' + chipClass, text: chipText }));
+  if (hint) row.appendChild(el('span', { class: 'hint', text: hint }));
+  wrap.appendChild(row);
 }
 
 function renderStatus(state) {
   const wrap = document.getElementById('statusLines');
   wrap.innerHTML = '';
-  const line = (dotClass, text) => {
-    wrap.appendChild(el('div', { class: 'status-line' }, [
-      el('span', { class: 'dot ' + dotClass }),
-      el('span', { text }),
-    ]));
-  };
   const s = state.server, w = state.web, d = state.docker;
-  if (s.alive && s.healthy) line('ok', \`服务端运行中，端口 \${state.ports.apiPort}，健康检查通过 (pid \${s.pid})\`);
-  else if (s.alive && !s.healthy) line('warn', \`服务端进程在跑 (pid \${s.pid})，但健康检查没过 —— 可能还在启动，或看 deploy/run/server.log\`);
-  else line('fail', '服务端未运行');
 
-  if (!w.buildExists) line('warn', 'Web 还没有构建产物（apps/web/dist）—— 跑一次部署或 npm run build');
-  else if (w.alive && w.reachable) line('ok', \`Web 运行中，端口 \${state.ports.webPort} (pid \${w.pid})\`);
-  else if (w.alive && !w.reachable) line('warn', \`Web 进程在跑 (pid \${w.pid})，但还没响应\`);
-  else line('fail', 'Web 未运行');
+  if (s.alive && s.healthy) statRow(wrap, '服务端', 'ok', '运行中', '端口 ' + state.ports.apiPort + ' · pid ' + s.pid);
+  else if (s.alive && !s.healthy) statRow(wrap, '服务端', 'warn', '未就绪', 'pid ' + s.pid + ' 在跑但健康检查没过，看 deploy/run/server.log');
+  else statRow(wrap, '服务端', 'fail', '已停止', null);
 
-  if (!d.available) line('muted', 'Docker 不可用 —— 文档在线编辑关闭，预览可能降级');
-  else {
-    for (const svc of d.services) {
-      const ok = /running|up/i.test(svc.state || svc.status || '');
-      line(ok ? 'ok' : 'warn', \`容器 \${svc.name}: \${svc.status || svc.state}\`);
-    }
-    if (d.services.length === 0) line('warn', 'Docker 可用，但 gotenberg/onlyoffice 容器还没起 —— 跑一次部署会起它们');
+  if (!w.buildExists) statRow(wrap, 'Web', 'warn', '未构建', '没有 apps/web/dist —— 跑一次「一键部署」');
+  else if (w.alive && w.reachable) statRow(wrap, 'Web', 'ok', '运行中', '端口 ' + state.ports.webPort + ' · pid ' + w.pid);
+  else if (w.alive && !w.reachable) statRow(wrap, 'Web', 'warn', '未就绪', 'pid ' + w.pid + ' 在跑但还没响应');
+  else statRow(wrap, 'Web', 'fail', '已停止', null);
+
+  if (!d.available) {
+    statRow(wrap, 'Docker', 'muted', '不可用', '文档在线编辑关闭，预览可能降级');
+  } else if (d.services.length === 0) {
+    statRow(wrap, 'Docker', 'warn', '容器未起', '跑一次部署会起 gotenberg / onlyoffice');
+  } else {
+    const running = d.services.filter((svc) => /running|up/i.test(svc.state || svc.status || '')).length;
+    statRow(wrap, 'Docker', running === d.services.length ? 'ok' : 'warn', running + ' / ' + d.services.length + ' 容器运行中',
+      d.services.map((svc) => svc.name).join('、'));
   }
-}
 
-// ---------- 文档服务卡片 ----------
+  // 顶栏的状态 chip 跟着一起更新。
+  const chip = document.getElementById('topbarChip');
+  chip.className = 'badge ' + (s.alive && s.healthy ? 'ok' : s.alive ? 'warn' : 'fail');
+  chip.textContent = s.alive && s.healthy ? '运行中' : s.alive ? '未就绪' : '已停止';
+}
 
 function renderDocService(ds) {
   const wrap = document.getElementById('docServiceLines');
   wrap.innerHTML = '';
-  const line = (dotClass, text) => {
-    wrap.appendChild(el('div', { class: 'status-line' }, [
-      el('span', { class: 'dot ' + dotClass }),
-      el('span', { text }),
-    ]));
-  };
-  if (!ds) { line('muted', '状态未知 —— 点「刷新状态」再看看'); return; }
+  if (!ds) { statRow(wrap, '文档服务', 'muted', '状态未知', '点「刷新状态」再看看'); return; }
 
   if (!ds.dockerInstalled) {
-    line('fail', '未检测到 docker 命令 —— 文档预览/在线编辑不可用');
+    statRow(wrap, 'docker', 'fail', '未安装', '文档预览 / 在线编辑不可用');
   } else if (!ds.dockerRunning) {
-    line('warn', ds.colimaInstalled ? 'docker 已安装但未运行 —— 点「启动文档服务」会先跑 colima start' : 'docker 已安装但未运行，且未检测到 colima —— 需要手动启动 Docker Desktop 或安装 colima');
+    statRow(wrap, 'docker', 'warn', '未运行',
+      ds.colimaInstalled ? '点「启动文档服务」会先跑 colima start' : '需要手动启动 Docker Desktop，或安装 colima');
   } else if (ds.services.length === 0) {
-    line('warn', 'docker 正常运行，但 gotenberg/onlyoffice 容器还没起 —— 点「启动文档服务」');
+    statRow(wrap, 'docker', 'ok', '运行中', 'gotenberg / onlyoffice 容器还没起 —— 点「启动文档服务」');
   } else {
     for (const svc of ds.services) {
       const ok = /running|up/i.test(svc.state || svc.status || '');
-      line(ok ? 'ok' : 'warn', \`容器 \${svc.name}: \${svc.status || svc.state}\`);
+      statRow(wrap, svc.name, ok ? 'ok' : 'warn', ok ? '运行中' : '异常', svc.status || svc.state);
     }
     const missing = ['gotenberg', 'onlyoffice'].filter((name) => !ds.services.some((s) => s.name === name));
-    for (const name of missing) line('warn', \`容器 \${name}: 未创建 —— 点「启动文档服务」补上\`);
+    for (const name of missing) statRow(wrap, name, 'warn', '未创建', '点「启动文档服务」补上');
   }
 }
 
@@ -2280,7 +2635,7 @@ document.getElementById('btnDocServiceStop').addEventListener('click', () => {
   runDocServiceStream('/api/docservice/stop/stream', document.getElementById('btnDocServiceStart'), document.getElementById('btnDocServiceStop'));
 });
 
-// ---------- env fields ----------
+// ---------- 环境变量表单（常用 4 个 + 更多设置折叠区） ----------
 
 function refreshApiKeyRequired() {
   const runtimeNode = document.getElementById('env_CREWMIND_RUNTIME');
@@ -2289,34 +2644,41 @@ function refreshApiKeyRequired() {
   label.classList.toggle('field-required', runtimeNode.value === 'claude');
 }
 
-function renderEnvFields(values) {
-  const wrap = document.getElementById('envFields');
-  wrap.innerHTML = '';
-  for (const f of ENV_FIELDS) {
-    const value = values[f.key] ?? '';
-    const fieldDiv = el('div', { class: 'field' });
-    const label = el('label', { for: 'env_' + f.key, text: f.label });
-    fieldDiv.appendChild(label);
-    let input;
-    if (f.type === 'select') {
-      input = el('select', { id: 'env_' + f.key });
-      for (const opt of f.options) {
-        const o = el('option', { value: opt.value, text: opt.label });
-        if (opt.value === value) o.setAttribute('selected', 'selected');
-        input.appendChild(o);
-      }
-    } else {
-      input = el('input', {
-        id: 'env_' + f.key,
-        type: f.type === 'password' ? 'password' : f.type === 'number' ? 'number' : 'text',
-        value: value || f.default || '',
-        placeholder: f.default || '',
-        autocomplete: 'off',
-      });
+function envFieldNode(f, values) {
+  const value = values[f.key] ?? '';
+  const fieldDiv = el('div', { class: 'field' });
+  fieldDiv.appendChild(el('label', { for: 'env_' + f.key, text: f.label }));
+  let input;
+  if (f.type === 'select') {
+    input = el('select', { id: 'env_' + f.key });
+    for (const opt of f.options) {
+      const o = el('option', { value: opt.value, text: opt.label });
+      if (opt.value === value) o.setAttribute('selected', 'selected');
+      input.appendChild(o);
     }
-    fieldDiv.appendChild(input);
-    if (f.help) fieldDiv.appendChild(el('div', { class: 'help', text: f.help }));
-    wrap.appendChild(fieldDiv);
+  } else {
+    input = el('input', {
+      id: 'env_' + f.key,
+      type: f.type === 'password' ? 'password' : f.type === 'number' ? 'number' : 'text',
+      value: value || f.default || '',
+      placeholder: f.default || '',
+      autocomplete: 'off',
+    });
+  }
+  fieldDiv.appendChild(input);
+  if (f.help) fieldDiv.appendChild(el('div', { class: 'help', text: f.help }));
+  return fieldDiv;
+}
+
+function renderEnvFields(values) {
+  // 表单里正在编辑的值不能被 8 秒一次的轮询刷掉。
+  if (document.activeElement && document.activeElement.id && document.activeElement.id.indexOf('env_') === 0) return;
+  const common = document.getElementById('envFields');
+  const adv = document.getElementById('envFieldsAdv');
+  common.innerHTML = '';
+  adv.innerHTML = '';
+  for (const f of ENV_FIELDS) {
+    (COMMON_ENV_KEYS.indexOf(f.key) >= 0 ? common : adv).appendChild(envFieldNode(f, values));
   }
   refreshApiKeyRequired();
   const runtimeNode = document.getElementById('env_CREWMIND_RUNTIME');
@@ -2327,7 +2689,7 @@ document.getElementById('btnSaveEnv').addEventListener('click', async () => {
   const values = {};
   for (const f of ENV_FIELDS) {
     const node = document.getElementById('env_' + f.key);
-    values[f.key] = node.value;
+    if (node) values[f.key] = node.value;
   }
   try {
     await api('/api/env', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ values }) });
@@ -2340,9 +2702,9 @@ document.getElementById('btnSaveEnv').addEventListener('click', async () => {
   }
 });
 
-// ---------- checks (SSE) ----------
+// ---------- 环境检查（SSE） ----------
 
-document.getElementById('btnCheck').addEventListener('click', () => {
+function runChecks() {
   const btn = document.getElementById('btnCheck');
   const list = document.getElementById('checkList');
   const summary = document.getElementById('checkSummary');
@@ -2372,9 +2734,11 @@ document.getElementById('btnCheck').addEventListener('click', () => {
     summary.textContent = okCount + ' / ' + total + ' 通过';
   });
   es.onerror = () => { es.close(); btn.disabled = false; };
-});
+}
 
-// ---------- deploy (SSE) ----------
+document.getElementById('btnCheck').addEventListener('click', runChecks);
+
+// ---------- 部署（SSE） ----------
 
 function appendLog(pre, line) {
   pre.textContent += (pre.textContent ? '\\n' : '') + line;
@@ -2387,21 +2751,16 @@ function setStepStatus(id, status) {
   pill.className = 'step-pill' + (status ? ' ' + status : '');
 }
 
-document.getElementById('btnDeploy').addEventListener('click', () => {
+function runDeploy() {
   const btn = document.getElementById('btnDeploy');
   const log = document.getElementById('deployLog');
+  log.classList.remove('hidden');
   log.textContent = '';
   for (const p of document.querySelectorAll('#deploySteps .step-pill')) p.className = 'step-pill';
   btn.disabled = true;
   const es = new EventSource('/api/deploy/stream');
-  es.addEventListener('step', (ev) => {
-    const d = JSON.parse(ev.data);
-    setStepStatus(d.id, d.status);
-  });
-  es.addEventListener('log', (ev) => {
-    const d = JSON.parse(ev.data);
-    appendLog(log, d.line);
-  });
+  es.addEventListener('step', (ev) => { const d = JSON.parse(ev.data); setStepStatus(d.id, d.status); });
+  es.addEventListener('log', (ev) => appendLog(log, JSON.parse(ev.data).line));
   es.addEventListener('done', (ev) => {
     const d = JSON.parse(ev.data);
     es.close();
@@ -2410,11 +2769,13 @@ document.getElementById('btnDeploy').addEventListener('click', () => {
     loadState();
   });
   es.onerror = () => { es.close(); btn.disabled = false; };
-});
+}
 
-// ---------- start / stop ----------
+document.getElementById('btnDeploy').addEventListener('click', runDeploy);
 
-document.getElementById('btnStart').addEventListener('click', () => {
+// ---------- 启动 / 停止 ----------
+
+function runStart() {
   const btn = document.getElementById('btnStart');
   const log = document.getElementById('startLog');
   log.hidden = false;
@@ -2430,7 +2791,9 @@ document.getElementById('btnStart').addEventListener('click', () => {
     loadState();
   });
   es.onerror = () => { es.close(); btn.disabled = false; };
-});
+}
+
+document.getElementById('btnStart').addEventListener('click', runStart);
 
 document.getElementById('btnStop').addEventListener('click', async () => {
   const btn = document.getElementById('btnStop');
@@ -2448,7 +2811,17 @@ document.getElementById('btnStop').addEventListener('click', async () => {
 
 document.getElementById('btnRefreshStatus').addEventListener('click', () => loadState());
 
-// ---------- open buttons ----------
+// 首次使用引导卡里的三个按钮，就是上面那三件事的快捷入口。
+function scrollAndRun(anchorId, fn) {
+  const node = document.getElementById(anchorId);
+  if (node) node.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  fn();
+}
+document.getElementById('btnGuideCheck').addEventListener('click', () => scrollAndRun('btnCheck', runChecks));
+document.getElementById('btnGuideDeploy').addEventListener('click', () => scrollAndRun('btnDeploy', runDeploy));
+document.getElementById('btnGuideStart').addEventListener('click', () => scrollAndRun('btnStart', runStart));
+
+// ---------- 打开 ----------
 
 document.getElementById('btnOpenWeb').addEventListener('click', () => {
   if (!lastState) return;
@@ -2459,7 +2832,7 @@ document.getElementById('btnOpenAdmin').addEventListener('click', () => {
   window.open('http://' + location.hostname + ':' + lastState.ports.webPort + '/#/admin', '_blank');
 });
 
-// ---------- tunnel ----------
+// ---------- 隧道 ----------
 
 function renderTunnel(t) {
   const badge = document.getElementById('tunnelUrlBadge');
@@ -2505,7 +2878,7 @@ loadState().then((state) => {
 setInterval(() => { loadState().catch(() => {}); }, 8000);
 
 const initialTab = (location.hash || '').slice(1);
-if (initialTab && document.getElementById('tab-' + initialTab)) activateTab(initialTab);
+activateTab(initialTab || 'server');
 </script>
 </body>
 </html>

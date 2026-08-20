@@ -64,6 +64,15 @@ function readMigrateSummary(migratePath) {
 }
 
 /**
+ * 「这台机器从未部署过」—— 数据库不存在或为空。服务器页签的首次使用引导卡
+ * 用它决定要不要显示：部署跑完、服务端起过一次之后 db 就有内容了，引导自动消失。
+ */
+export function isFreshInstall() {
+  const { dbPath } = defaultPaths()
+  return isDbEmpty(dbPath)
+}
+
+/**
  * Returns { detected: false } or { detected: true, backupId, migratePath,
  * migrateSummary }. `backupId` is the newest matching backup's filename —
  * the same string the Owner API's `backups[].id` uses (see
