@@ -1,22 +1,265 @@
 /*
- * Crewmind 落地页脚本（2026-08-20）。
+ * Crewmind 落地页脚本（2026-08-21）。
  *
- * 零依赖、零框架，只干六件事：
+ * 零依赖、零框架，只干这几件事：
+ *   0. 中英文切换（I18N 字典 + data-i18n 标记 + localStorage 记忆）
  *   1. stats 的 count-up（进视口一次性触发）
  *   2. 第一屏之下各小节的滚动入场（IntersectionObserver 加 .is-in）
  *   3. 移动端汉堡菜单 + Contact 面板（同一套 sheet 开关：遮罩 / Esc /
  *      点链接 / resize > 720 都关）
  *   4. 导航 active 态跟随当前小节
- *   5. 背景视频只在第一屏可见时播放（滚出去 pause，省电——与应用端
- *      visibilitychange 暂停氛围媒体的纪律一致）
- *   6. 注销 2026-08-20 之前遗留的 scope='/' 旧 Service Worker（见下面第 6 节）
- *   7. Download 区的版本号：GET /api/version-policy 拿 latestVersions.macos，
+ *   5. 背景视频只在第一屏可见时播放；Download 那节的氛围视频同一纪律
+ *      （滚出视口 pause，reduced-motion 下**根本不给它 source**，只剩 poster）
+ *   6. 素材容缺：配图加载失败就把整个 <figure> 收起来，绝不留碎图标
+ *   7. 注销 2026-08-20 之前遗留的 scope='/' 旧 Service Worker
+ *   8. Download 区的版本号：GET /api/version-policy 拿 latestVersions.macos，
  *      拿不到就**什么都不显示**（绝不显示"未知"）
+ *   9. 全页背景层里那块点阵数字雨 canvas（30fps 限帧、后台暂停、窄屏与
+ *      reduced-motion 下根本不启动）
  *
  * 全篇不注册 Service Worker：SW 的 scope 已经收窄到 /app/（见 src/main.tsx）。
  */
 
 const REDUCED_MOTION = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+
+/* ---------------------------------------------------------------------------
+ * 0. 中英双语
+ *
+ * 全站文案就这一份字典。HTML 里写的是英文默认值（没有 JS 也能读），带
+ * data-i18n="key" 的节点由 applyLang() 批量替换 textContent，
+ * data-i18n-label="key" 替换 aria-label。<title>、meta description、
+ * <html lang> 与 <html data-lang>（中文标题字体的 CSS 分支靠它）一起跟着切。
+ *
+ * 加文案的规矩：**先在两个语言里都写好再上 HTML**——applyLang 遇到字典里没有
+ * 的 key 会跳过（保留 HTML 里的英文），不会抛错，但那就成了半截中文页。
+ * ------------------------------------------------------------------------ */
+
+const I18N = {
+  en: {
+    'meta.title': 'Crewmind — AI Coworkers For Every Project',
+    'meta.desc':
+      "Self-hosted AI teammates that work inside your team's group chats — on your server, under your rules.",
+
+    'nav.home': 'Home',
+    'nav.features': 'Features',
+    'nav.download': 'Download',
+    'nav.contact': 'Contact',
+    'nav.signIn': 'Sign in',
+    'nav.homeAria': 'Crewmind home',
+    'nav.menuAria': 'Menu',
+    'nav.langAria': 'Language',
+
+    'hero.trust': 'Self-hosted · Open source',
+    'hero.line1': 'AI Coworkers',
+    'hero.line2': 'For Every Project',
+    'hero.sub':
+      "Self-hosted AI teammates that work inside your team's group chats — on your server, under your rules.",
+    'hero.cta': 'Open Workspace',
+
+    'stats.providers': 'Model Providers',
+    'stats.clients': 'Native Clients',
+    'stats.server': 'On Your Server',
+    'stats.setup': 'Setup Time',
+
+    'how.eyebrow': 'How it works',
+    'how.title': 'Three steps to a working teammate',
+    'how.s1.name': 'Invite your team',
+    'how.s1.note': 'Stand up the server, add your teammates, open a room per project.',
+    'how.s2.name': '@ the butler in a project chat',
+    'how.s2.note': "Describe the job in the room. The agent runs it in that room's workspace.",
+    'how.s3.name': 'Get real files back',
+    'how.s3.note': 'Documents, sheets and decks land in the room, ready to open and edit.',
+
+    'feat.eyebrow': 'Features',
+    'feat.title': 'Built for how teams actually work',
+    'feat.f1.name': 'Delegate in the chat you already use',
+    'feat.f1.note': '@mention an AI coworker in a project room and it picks up the work.',
+    'feat.f2.name': 'Real files, not just replies',
+    'feat.f2.note': 'Agents produce .docx, .xlsx and .pptx you can edit in the browser.',
+    'feat.f3.name': 'Steer one task together',
+    'feat.f3.note': 'Several teammates can direct the same running task, live.',
+    'feat.f4.name': 'Usage and budgets in view',
+    'feat.f4.note': 'A built-in dashboard tracks model spend per provider and per room.',
+    'feat.f5.name': 'Your server, your data',
+    'feat.f5.note': 'Rooms, files and model keys stay on hardware you control.',
+
+    'priv.eyebrow': 'Self-hosted & private',
+    'priv.title': 'Nothing leaves the box you run it on',
+    'priv.lead':
+      'Crewmind is one server you operate: the database, the room workspaces and the generated files all live there. The only traffic that leaves is the model call you configured — to the provider you picked, with the key you supplied.',
+    'priv.p1': 'Runs on your own machine, VPS or LAN box — no Crewmind cloud in the path.',
+    'priv.p2': "Your provider keys stay in your server's config and are never relayed onward.",
+    'priv.p3': 'Reachable over your LAN or a tunnel you control; expose it only as far as you want.',
+    'priv.p4': 'Open source, so the whole thing is auditable and forkable.',
+
+    'get.eyebrow': 'Get Crewmind',
+    'get.title': 'Pick a client, keep the same server',
+    'get.mac.name': 'macOS',
+    'get.mac.button': 'Download for macOS',
+    'get.mac.note':
+      'Apple silicon. The build is unsigned — on first launch, right-click the app and choose Open.',
+    'get.ios.name': 'iPhone',
+    'get.ios.s1': 'Open this page in Safari',
+    'get.ios.s2': 'Tap the Share button',
+    'get.ios.s3': 'Choose "Add to Home Screen"',
+    'get.web.name': 'Web',
+    'get.web.link': 'Continue in browser',
+    'get.web.note': 'Any modern browser. Nothing to install.',
+
+    'foot.copy': '© 2026 Crewmind',
+    'foot.tag': 'Self-hosted · Open source',
+    'foot.by': 'Created by Calvin',
+
+    'contact.title': 'Contact',
+    'contact.note':
+      'Crewmind is self-hosted: your rooms, files and model keys stay on your own server, so there is nothing for us to look up on your behalf.',
+  },
+
+  zh: {
+    'meta.title': 'Crewmind — 为每个项目而来的 AI 同事',
+    'meta.desc':
+      '自托管的 AI 同事，在你团队的群聊里干活——数据在你自己的服务器上，规则由你定。',
+
+    'nav.home': '首页',
+    'nav.features': '功能',
+    'nav.download': '下载',
+    'nav.contact': '联系',
+    'nav.signIn': '登录',
+    'nav.homeAria': 'Crewmind 首页',
+    'nav.menuAria': '菜单',
+    'nav.langAria': '语言',
+
+    'hero.trust': '自托管 · 开源',
+    'hero.line1': 'AI 同事',
+    'hero.line2': '为每个项目而来',
+    'hero.sub':
+      '自托管的 AI 同事，在你团队的群聊里干活——数据在你自己的服务器上，规则由你定。',
+    'hero.cta': '进入工作台',
+
+    'stats.providers': '模型厂商',
+    'stats.clients': '客户端',
+    'stats.server': '数据在自有服务器',
+    'stats.setup': '部署时间',
+
+    'how.eyebrow': '怎么用',
+    'how.title': '三步，让 AI 同事上岗',
+    'how.s1.name': '把团队请进来',
+    'how.s1.note': '装好服务器，拉上同事，一个项目开一个房间。',
+    'how.s2.name': '在项目群里 @ 管家',
+    'how.s2.note': '把活儿说清楚，agent 就在这个房间的工作区里开工。',
+    'how.s3.name': '拿回真正的文件',
+    'how.s3.note': '文档、表格、幻灯片直接落在房间里，点开就能改。',
+
+    'feat.eyebrow': '功能',
+    'feat.title': '照着团队真实的干活方式做',
+    'feat.f1.name': '在你本来就在用的群里派活',
+    'feat.f1.note': '在项目房间里 @ 一位 AI 同事，它就接手了。',
+    'feat.f2.name': '交付的是文件，不只是回复',
+    'feat.f2.note': 'agent 直接产出 .docx、.xlsx、.pptx，浏览器里就能编辑。',
+    'feat.f3.name': '一件任务，多人同时指挥',
+    'feat.f3.note': '几位同事可以一起给正在跑的任务下指令。',
+    'feat.f4.name': '用量和预算摆在眼前',
+    'feat.f4.note': '内置看板按厂商、按房间统计模型花费。',
+    'feat.f5.name': '你的服务器，你的数据',
+    'feat.f5.note': '房间、文件、模型密钥都留在你自己掌握的机器上。',
+
+    'priv.eyebrow': '自托管 · 隐私',
+    'priv.title': '什么都不会离开你跑它的那台机器',
+    'priv.lead':
+      'Crewmind 就是你自己运维的一台服务器：数据库、房间工作区、生成的文件全在上面。唯一出站的流量，是你配置的那次模型调用——发往你选的厂商，用你自己的密钥。',
+    'priv.p1': '跑在你自己的电脑、VPS 或局域网机器上，链路里没有 Crewmind 的云。',
+    'priv.p2': '厂商密钥只存在你服务器的配置里，不会被转发到别处。',
+    'priv.p3': '通过局域网或你自己的隧道访问，想开放到多远由你决定。',
+    'priv.p4': '开源，整套东西都可审计、可 fork。',
+
+    'get.eyebrow': '获取 Crewmind',
+    'get.title': '换客户端，不换服务器',
+    'get.mac.name': 'macOS',
+    'get.mac.button': '下载 macOS 版',
+    'get.mac.note': 'Apple 芯片。安装包未签名——首次打开请右键点应用，选「打开」。',
+    'get.ios.name': 'iPhone',
+    'get.ios.s1': '用 Safari 打开这个页面',
+    'get.ios.s2': '点分享按钮',
+    'get.ios.s3': '选「添加到主屏幕」',
+    'get.web.name': '浏览器',
+    'get.web.link': '在浏览器里继续',
+    'get.web.note': '任意现代浏览器，装都不用装。',
+
+    'foot.copy': '© 2026 Crewmind',
+    'foot.tag': '自托管 · 开源',
+    'foot.by': '由 Calvin 打造',
+
+    'contact.title': '联系',
+    'contact.note':
+      'Crewmind 是自托管的：房间、文件和模型密钥都在你自己的服务器上，我们这边什么都查不到。',
+  },
+}
+
+const LANG_KEY = 'crewmindLang'
+const SUPPORTED_LANGS = Object.keys(I18N)
+// <html lang> 要的是 BCP 47 标签，CSS 分支要的是字典的 key，两者分开。
+const HTML_LANG = { en: 'en', zh: 'zh-CN' }
+
+function readStoredLang() {
+  try {
+    const stored = localStorage.getItem(LANG_KEY)
+    return SUPPORTED_LANGS.includes(stored) ? stored : null
+  } catch {
+    // Safari 无痕模式下 localStorage 会抛——那就每次按浏览器语言来。
+    return null
+  }
+}
+
+function detectLang() {
+  const stored = readStoredLang()
+  if (stored) return stored
+  const tags = [navigator.language || '', ...(navigator.languages || [])].join(' ')
+  return /\bzh\b|zh-/i.test(tags) ? 'zh' : 'en'
+}
+
+const descriptionMeta = document.querySelector('meta[name="description"]')
+const langButtons = Array.from(document.querySelectorAll('[data-lang-set]'))
+
+function applyLang(lang) {
+  const dict = I18N[lang]
+  if (!dict) return
+
+  document.querySelectorAll('[data-i18n]').forEach((el) => {
+    const value = dict[el.dataset.i18n]
+    if (typeof value === 'string') el.textContent = value
+  })
+
+  document.querySelectorAll('[data-i18n-label]').forEach((el) => {
+    const value = dict[el.dataset.i18nLabel]
+    if (typeof value === 'string') el.setAttribute('aria-label', value)
+  })
+
+  document.title = dict['meta.title']
+  if (descriptionMeta) descriptionMeta.setAttribute('content', dict['meta.desc'])
+
+  const root = document.documentElement
+  root.lang = HTML_LANG[lang] || lang
+  root.dataset.lang = lang // 中文标题的字体分支是 html[data-lang='zh']
+
+  langButtons.forEach((btn) => {
+    btn.setAttribute('aria-pressed', String(btn.dataset.langSet === lang))
+  })
+}
+
+function setLang(lang) {
+  applyLang(lang)
+  try {
+    localStorage.setItem(LANG_KEY, lang)
+  } catch {
+    // 存不下就算了，只是下次不记得而已。
+  }
+}
+
+langButtons.forEach((btn) => {
+  btn.addEventListener('click', () => setLang(btn.dataset.langSet))
+})
+
+applyLang(detectLang())
 
 /* ---------------------------------------------------------------------------
  * 1. Stats count-up
@@ -153,6 +396,7 @@ document.querySelectorAll('[data-sheet]').forEach((link) => {
 })
 
 // 菜单里的锚点链接：先关菜单（body 解锁滚动），再让浏览器平滑滚过去。
+// 语言那两颗是 <button>，不在这个选择器里——切完语言菜单不会关，看得见变化。
 document.querySelectorAll('.sheet-menu a').forEach((link) => {
   link.addEventListener('click', (event) => {
     if (link.dataset.sheet) return // 上面那条已经处理
@@ -226,13 +470,16 @@ window.addEventListener('resize', scheduleActiveUpdate)
 updateActiveSection()
 
 /* ---------------------------------------------------------------------------
- * 5. 背景视频：只在第一屏可见时播放
+ * 5. 氛围视频：只在自己那一节可见时播放
+ *
+ * 两处视频（第一屏的背景、Download 那节的氛围）同一条纪律：滚出视口就 pause，
+ * 标签页切后台也 pause，加载失败一声不吭（页面本来就是黑底，少了照样完整）。
  * ------------------------------------------------------------------------ */
 
-const video = document.querySelector('.bg-video')
-if (video) {
-  // 视频加载不出来（CDN 挂了、离线）时不要在控制台刷屏，页面本来就是黑底，
-  // 少了视频依然完整可读。
+function driveAmbientVideo(video, sectionId) {
+  if (!video) return
+
+  // 加载不出来（CDN 挂了、素材还没到、离线）时不要在控制台刷屏。
   video.addEventListener(
     'error',
     (event) => {
@@ -247,7 +494,7 @@ if (video) {
   }
 
   if ('IntersectionObserver' in window) {
-    const videoObserver = new IntersectionObserver(
+    const observer = new IntersectionObserver(
       (entries) => {
         entries.forEach((entry) => {
           if (entry.isIntersecting) tryPlay()
@@ -256,8 +503,8 @@ if (video) {
       },
       { threshold: 0.01 },
     )
-    const page = document.getElementById('home')
-    if (page) videoObserver.observe(page)
+    const host = document.getElementById(sectionId)
+    if (host) observer.observe(host)
   }
 
   // 标签页切到后台也停：和应用端氛围媒体的处理保持一致。
@@ -267,8 +514,61 @@ if (video) {
   })
 }
 
+driveAmbientVideo(document.querySelector('.bg-video'), 'home')
+
+/*
+ * Download 那节的氛围视频：source 是脚本挂上去的，所以 reduced-motion 下它
+ * **根本不会有可播放的源**——元素只剩 poster 那一张静止图，连字节都不下。
+ * 素材（landing/motion/section-ambient.mp4 与同名 -poster.jpg）还没到位时，
+ * 这一节就是纯黑底 + scrim，排版一模一样。
+ */
+const ambient = document.querySelector('.ambient-video')
+if (ambient) {
+  if (REDUCED_MOTION) {
+    ambient.removeAttribute('autoplay')
+    ambient.removeAttribute('loop')
+  } else if (ambient.dataset.src) {
+    const source = document.createElement('source')
+    source.type = 'video/mp4'
+    source.src = ambient.dataset.src
+    ambient.appendChild(source)
+    ambient.load()
+    driveAmbientVideo(ambient, 'download')
+  }
+}
+
 /* ---------------------------------------------------------------------------
- * 6. 清掉 2026-08-20 之前那个 scope='/' 的旧 Service Worker
+ * 6. 素材容缺
+ *
+ * 配图由另一条流水线生成，可能比这份页面晚到。任何一张加载不出来，就把它所在
+ * 的 <figure data-media> 整个收起来——图片位是绝对定位铺满的，容器一收，卡片
+ * / 步骤只是少一块图，排版不塌，也绝不会留下浏览器的碎图标。
+ *
+ * HTML 里那句 inline onerror 是第一道（解析时就在，不等模块脚本执行）；这里
+ * 再补一道，接住"脚本跑起来时图片已经失败了"和"解码失败但没触发 error"的情况。
+ * 两道都幂等。
+ * ------------------------------------------------------------------------ */
+
+document.querySelectorAll('[data-media]').forEach((figure) => {
+  const img = figure.querySelector('img')
+  if (!img) return
+
+  const drop = () => {
+    figure.hidden = true
+    // 左右分栏那种（Self-hosted）：图没了就让栏位收成单列。
+    const host = figure.closest('[data-media-host]')
+    if (host) host.classList.add('no-media')
+  }
+
+  if (img.complete && img.naturalWidth === 0) drop()
+  img.addEventListener('error', drop)
+  img.addEventListener('load', () => {
+    if (img.naturalWidth === 0) drop()
+  })
+})
+
+/* ---------------------------------------------------------------------------
+ * 7. 清掉 2026-08-20 之前那个 scope='/' 的旧 Service Worker
  *
  * 老版本的应用在站点根路径注册过 SW（scope 就是 '/'）。scope 是注册时定死的，
  * 不会因为新版本把注册改成 '/app/' 就自己收窄——老注册会一直在，继续接管
@@ -288,8 +588,9 @@ if ('serviceWorker' in navigator && navigator.serviceWorker.getRegistrations) {
     .catch(() => {})
 }
 
+
 /* ---------------------------------------------------------------------------
- * 7. macOS 版本号
+ * 8. macOS 版本号
  * ------------------------------------------------------------------------ */
 
 const versionEl = document.getElementById('dl-version')
@@ -307,3 +608,146 @@ if (versionEl) {
     })
     .catch(() => {})
 }
+
+/* ---------------------------------------------------------------------------
+ * 9. 全页背景层的点阵数字雨
+ *
+ * 第一屏那段视频里最有辨识度的东西就是这片下落的点阵字符。视频只覆盖第一屏，
+ * 所以第一屏之下由这块 canvas 接着画——同一批字形（0 1 8 S # % < *）、同一支
+ * 淡紫（rgba(214,180,255,·)）、同样的等宽点阵字体（能拿到 Bubbledot 就用它，
+ * 拿不到退等宽），视觉上是一条连续的语言，不是两套东西。
+ *
+ * 三条纪律，都是为了不跟内容抢资源：
+ *   - **限帧 30fps**：rAF 照常跑，但两帧之间不到 33ms 就直接返回；
+ *   - **标签页切后台就停**（visibilitychange），后台不烧 CPU；
+ *   - **≤720px 与 prefers-reduced-motion 下根本不启动**——移动端省电，
+ *     减弱动效时一帧都不画（CSS 里同时 display:none，双保险）。
+ *
+ * 拖尾不是用半透明黑盖出来的（那会在透明的 canvas 上糊出一层黑纱，把底下的
+ * 辉光压掉），而是 destination-out **擦 alpha**：每帧把已有像素的不透明度削掉
+ * 一点，字符自己就淡出了，辉光一点没被弄脏。
+ * ------------------------------------------------------------------------ */
+
+function startRainCanvas() {
+  const canvas = document.querySelector('.site-bg-rain')
+  if (!canvas) return
+
+  const ctx = canvas.getContext('2d')
+  if (!ctx) return
+
+  const CHARS = ['0', '1', '8', 'S', '#', '%', '<', '*']
+  const COL_W = 18 // 列宽
+  const ROW_H = 16 // 落一格的距离：字符因此是一个个的，不是拖成一条竖线
+  const FONT_PX = 13
+  const FRAME_MS = 1000 / 30
+  const FADE = 0.09 // 每帧削掉的 alpha：约 0.8s 一个字符淡尽
+  const MOBILE_Q = window.matchMedia('(max-width: 720px)')
+
+  let w = 0
+  let h = 0
+  let columns = []
+  let raf = 0
+  let lastFrame = 0
+
+  const newColumn = () => ({
+    // 起始偏移各不相同，不然所有列会齐刷刷地一起下来
+    y: -Math.random() * 600,
+    speed: 1.2 + Math.random() * 2, // 1.2–3.2 px/frame
+  })
+
+  function resize() {
+    // 高 DPI 屏上按设备像素画，但封顶 2×：再高只是白烧 GPU，点阵看不出差别。
+    const dpr = Math.min(window.devicePixelRatio || 1, 2)
+    w = window.innerWidth
+    h = window.innerHeight
+    canvas.width = Math.round(w * dpr)
+    canvas.height = Math.round(h * dpr)
+    canvas.style.width = `${w}px`
+    canvas.style.height = `${h}px`
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+    ctx.font = `${FONT_PX}px "BubbledotICG-FinePos", "Geist Pixel Circle", ui-monospace, monospace`
+    ctx.textBaseline = 'top'
+
+    const wanted = Math.ceil(w / COL_W)
+    const next = []
+    for (let i = 0; i < wanted; i++) next.push(columns[i] || newColumn())
+    columns = next
+  }
+
+  function frame(now) {
+    raf = requestAnimationFrame(frame)
+    if (now - lastFrame < FRAME_MS) return
+    lastFrame = now
+
+    // 拖尾：擦 alpha，不涂黑。
+    ctx.globalCompositeOperation = 'destination-out'
+    ctx.fillStyle = `rgba(0, 0, 0, ${FADE})`
+    ctx.fillRect(0, 0, w, h)
+
+    ctx.globalCompositeOperation = 'source-over'
+    ctx.fillStyle = 'rgba(214, 180, 255, 0.5)'
+
+    for (let i = 0; i < columns.length; i++) {
+      const col = columns[i]
+      const before = Math.floor(col.y / ROW_H)
+      col.y += col.speed
+      const after = Math.floor(col.y / ROW_H)
+
+      // 只在跨过一整格时落一个字符：字符之间因此有间隔，字形看得清。
+      if (after !== before && after * ROW_H > -ROW_H && after * ROW_H < h) {
+        ctx.fillText(CHARS[(Math.random() * CHARS.length) | 0], i * COL_W + 3, after * ROW_H)
+      }
+
+      if (col.y > h + ROW_H * 4) {
+        columns[i] = newColumn()
+      }
+    }
+  }
+
+  function start() {
+    if (raf) return
+    resize()
+    lastFrame = 0
+    raf = requestAnimationFrame(frame)
+  }
+
+  function stop() {
+    if (!raf) return
+    cancelAnimationFrame(raf)
+    raf = 0
+    ctx.clearRect(0, 0, w, h)
+  }
+
+  // 窄屏或减弱动效时一帧都不画。两个条件都可能在运行中变化（转屏、系统设置）。
+  function sync() {
+    if (MOBILE_Q.matches || REDUCED_MOTION) stop()
+    else start()
+  }
+
+  let resizeTimer = 0
+  window.addEventListener('resize', () => {
+    window.clearTimeout(resizeTimer)
+    resizeTimer = window.setTimeout(() => {
+      if (raf) resize()
+      sync()
+    }, 150)
+  })
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) stop()
+    else sync()
+  })
+
+  if (MOBILE_Q.addEventListener) MOBILE_Q.addEventListener('change', sync)
+
+  sync()
+
+  // 字体是异步的：Bubbledot 到位后重设 ctx.font 再画（在此之前是等宽兜底）。
+  if (document.fonts && document.fonts.ready) {
+    document.fonts.ready.then(() => {
+      if (raf) resize()
+    })
+  }
+}
+
+startRainCanvas()

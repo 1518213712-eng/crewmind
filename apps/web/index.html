@@ -1,6 +1,6 @@
 <!doctype html>
 <!--
-  Crewmind 落地页（2026-08-20）。
+  Crewmind 落地页（2026-08-21）。
 
   这份 index.html 是**站点根路径 `/`** 的入口，不是聊天应用。聊天应用（React
   SPA）搬到了 `apps/web/app/index.html`，URL 变成 `/app/`（见 vite.config.ts 的
@@ -14,9 +14,13 @@
   版式：第一屏（.page）是严格定死的规范——全屏视频 + header / hero / stats
   三段，高度恰好一屏；其下是可滚动的 How it works / Features / Self-hosted /
   Get Crewmind 四节，视觉语言与第一屏同源（黑底、Inter 正文、点阵字体只用于
-  编号与符号）。改动前先读 apps/web/LANDING.md。
+  编号与短英文标签、药丸圆角、1px 白色光边、同一条 reveal 曲线）。
+  改动前先读 apps/web/LANDING.md。
+
+  文案：全站文案在 landing.js 的 I18N 字典里，节点用 data-i18n 标记。
+  HTML 里写的是英文默认值（无 JS 时也能读），中文由脚本替换。
 -->
-<html lang="en">
+<html lang="en" data-lang="en">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
@@ -29,7 +33,7 @@
     <link rel="icon" href="/landing/logo.webp" type="image/webp" />
     <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
 
-    <!-- UI 字体：Inter 400/500/600。 -->
+    <!-- UI 字体：Inter 400/500/600。中文字形由系统栈兜底（见 landing.css 的 --font-sans）。 -->
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
@@ -37,11 +41,14 @@
     <!--
       主显示字体（点阵）：BubbledotICG-FinePos，走 OnlineWebFonts CDN。
       本地不放 Bubbledot 文件——族名必须精确是 "BubbledotICG-FinePos"。
-      本地只放 fallback：Geist Pixel Circle（见 landing.css 的 @font-face）。
+      本地只放两份：fallback 的 Geist Pixel Circle，以及中文点阵
+      Crewmind Pixel CN（Fusion Pixel 12px 的子集，见 landing.css 的
+      @font-face 与 LANDING.md）。Bubbledot **没有中文字形**，中文大标题的
+      汉字由 Crewmind Pixel CN 接住，字母数字仍然命中 Bubbledot。
     -->
     <link href="https://db.onlinewebfonts.com/c/8cb707a9b8a73f8a7403336b861c3074?family=BubbledotICG-FinePos" rel="stylesheet" />
 
-    <!-- 品牌图标（trust row 的三个头像 + 各节的细线图标）。 -->
+    <!-- 品牌图标（trust row 的三个头像 + feature 卡片的圆形图标片）。 -->
     <link
       rel="stylesheet"
       href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css"
@@ -53,6 +60,23 @@
     <link rel="stylesheet" href="./landing.css" />
   </head>
   <body>
+    <!-- ══ 全页背景层 ═══════════════════════════════════════════════════
+      第一屏那段视频的视觉语言（深黑底 + 紫粉光带 + 点阵数字雨 + 细噪点）用
+      CSS + 一块 canvas 重建，position:fixed 铺满视口、z-index 0。
+
+      它在 <main>（z-index 1）**之下**：第一屏被视频完全盖住，hero 的观感
+      一点没变；往下滚视频离场，这一层接管，不再是断层的纯黑。
+
+      canvas 的内容由 landing.js 画（30fps 限帧、标签页切后台暂停、≤720px 与
+      prefers-reduced-motion 下根本不启动）。辉光与点阵是纯 CSS，不吃 JS。
+    -->
+    <div class="site-bg" aria-hidden="true">
+      <div class="site-bg-glow site-bg-glow-a"></div>
+      <div class="site-bg-glow site-bg-glow-b"></div>
+      <div class="site-bg-dots"></div>
+      <canvas class="site-bg-rain"></canvas>
+    </div>
+
     <main>
       <!-- ══ 第一屏：视频 + header + hero + stats ═══════════════════════ -->
       <div class="page" id="home">
@@ -68,23 +92,36 @@
 
         <!-- ── Header ─────────────────────────────────────────────────── -->
         <header class="site-header">
-          <a class="logo" href="#home" aria-label="Crewmind home">
+          <a class="logo" href="#home" data-i18n-label="nav.homeAria" aria-label="Crewmind home">
             <img src="/landing/logo.webp" alt="" width="52" height="52" />
           </a>
 
           <nav class="nav-pill" aria-label="Main">
-            <a class="nav-link is-active" href="#home" data-section="home" aria-current="page">Home</a>
-            <a class="nav-link" href="#features" data-section="features">Features</a>
-            <a class="nav-link" href="#download" data-section="download">Download</a>
-            <a class="nav-link" href="#contact" data-sheet="contact">Contact</a>
+            <a class="nav-link is-active" href="#home" data-section="home" data-i18n="nav.home" aria-current="page">Home</a>
+            <a class="nav-link" href="#features" data-section="features" data-i18n="nav.features">Features</a>
+            <a class="nav-link" href="#download" data-section="download" data-i18n="nav.download">Download</a>
+            <a class="nav-link" href="#contact" data-sheet="contact" data-i18n="nav.contact">Contact</a>
           </nav>
 
-          <a class="sign-in" href="/app/">Sign in</a>
+          <!--
+            语言切换：深灰药丸里的两段（与 .sign-in 同一块底色、同一条阴影）。
+            ≥901px 时它 position:absolute 挂在 header 右端，**不参与 flex 流**——
+            这样 logo / nav 药丸 / Sign in 的位置和尺寸和加它之前一模一样。
+            ≤900px 回到流里（那时右边没地方浮），≤720px 整个隐藏，改由汉堡菜单里
+            的那一份负责。
+          -->
+          <div class="lang-pill" role="group" data-i18n-label="nav.langAria" aria-label="Language">
+            <button class="lang-opt" type="button" data-lang-set="en" aria-pressed="true">EN</button>
+            <button class="lang-opt" type="button" data-lang-set="zh" aria-pressed="false">中文</button>
+          </div>
+
+          <a class="sign-in" href="/app/" data-i18n="nav.signIn">Sign in</a>
 
           <button
             class="burger"
             id="burger"
             type="button"
+            data-i18n-label="nav.menuAria"
             aria-label="Menu"
             aria-expanded="false"
             aria-controls="mobile-menu"
@@ -105,20 +142,20 @@
             <span class="avatar a3"
               ><span class="avatar-inner"><i class="fa-brands fa-github" aria-hidden="true"></i></span
             ></span>
-            <span class="trust-pill">Self-hosted &middot; Open source</span>
+            <span class="trust-pill" data-i18n="hero.trust">Self-hosted &middot; Open source</span>
           </div>
 
           <h1 class="headline anim">
-            <span class="line line1">AI Coworkers</span>
-            <span class="line line2">For Every Project</span>
+            <span class="line line1" data-i18n="hero.line1">AI Coworkers</span>
+            <span class="line line2" data-i18n="hero.line2">For Every Project</span>
           </h1>
 
-          <p class="subhead anim" style="--d: 0.28s">
+          <p class="subhead anim" style="--d: 0.28s" data-i18n="hero.sub">
             Self-hosted AI teammates that work inside your team's group chats — on your server, under
             your rules.
           </p>
 
-          <a class="cta anim" style="--d: 0.4s" href="/app/">Open Workspace</a>
+          <a class="cta anim" style="--d: 0.4s" href="/app/" data-i18n="hero.cta">Open Workspace</a>
         </div>
 
         <!-- ── Stats ──────────────────────────────────────────────────── -->
@@ -126,167 +163,327 @@
           <div class="stat anim" style="--d: 0.5s">
             <span class="stat-icon" aria-hidden="true">#</span>
             <span class="stat-value" data-target="8" data-suffix="+" data-decimals="0">0</span>
-            <span class="stat-label">Model Providers</span>
+            <span class="stat-label" data-i18n="stats.providers">Model Providers</span>
           </div>
           <div class="stat anim" style="--d: 0.58s">
             <span class="stat-icon" aria-hidden="true">*</span>
             <span class="stat-value" data-target="3" data-suffix="" data-decimals="0">0</span>
-            <span class="stat-label">Native Clients</span>
+            <span class="stat-label" data-i18n="stats.clients">Native Clients</span>
           </div>
           <div class="stat anim" style="--d: 0.66s">
             <span class="stat-icon" aria-hidden="true">%</span>
             <span class="stat-value" data-target="100" data-suffix="%" data-decimals="0">0</span>
-            <span class="stat-label">On Your Server</span>
+            <span class="stat-label" data-i18n="stats.server">On Your Server</span>
           </div>
           <div class="stat anim" style="--d: 0.74s">
             <span class="stat-icon" aria-hidden="true">&lt;</span>
             <span class="stat-value" data-target="5" data-suffix="min" data-decimals="0">0</span>
-            <span class="stat-label">Setup Time</span>
+            <span class="stat-label" data-i18n="stats.setup">Setup Time</span>
           </div>
         </div>
       </div>
 
-      <!-- ══ How it works ═════════════════════════════════════════════ -->
+      <!-- ══ How it works ═════════════════════════════════════════════
+        三步横向排列。每步：点阵大编号 + 一条极淡的横线（`.step-head::after`
+        补到本列右缘，`.step::after` 跨过栅格间隙）→ 配图 → 标题 → 说明。
+        配图缺失时整个 <figure> 自己 hidden，编号 + 连接线仍然成立。
+      -->
       <section class="section" id="how">
-        <p class="section-eyebrow reveal">How it works</p>
-        <h2 class="section-title reveal" style="--d: 0.06s">Three steps to a working teammate</h2>
+        <p class="section-eyebrow reveal" data-i18n="how.eyebrow">How it works</p>
+        <h2 class="section-title reveal" style="--d: 0.06s" data-i18n="how.title">
+          Three steps to a working teammate
+        </h2>
         <ol class="steps">
           <li class="step reveal" style="--d: 0.12s">
-            <span class="step-num" aria-hidden="true">1</span>
-            <span class="step-name">Invite your team</span>
-            <span class="step-note">
+            <span class="step-head"><span class="step-num" aria-hidden="true">01</span></span>
+            <figure class="media step-media" data-media>
+              <img
+                src="/landing/art/step-1.webp"
+                alt=""
+                loading="lazy"
+                decoding="async"
+                onerror="this.parentNode.hidden = true"
+              />
+            </figure>
+            <span class="step-name" data-i18n="how.s1.name">Invite your team</span>
+            <span class="step-note" data-i18n="how.s1.note">
               Stand up the server, add your teammates, open a room per project.
             </span>
           </li>
           <li class="step reveal" style="--d: 0.2s">
-            <span class="step-num" aria-hidden="true">2</span>
-            <span class="step-name">@ the butler in a project chat</span>
-            <span class="step-note">
+            <span class="step-head"><span class="step-num" aria-hidden="true">02</span></span>
+            <figure class="media step-media" data-media>
+              <img
+                src="/landing/art/step-2.webp"
+                alt=""
+                loading="lazy"
+                decoding="async"
+                onerror="this.parentNode.hidden = true"
+              />
+            </figure>
+            <span class="step-name" data-i18n="how.s2.name">@ the butler in a project chat</span>
+            <span class="step-note" data-i18n="how.s2.note">
               Describe the job in the room. The agent runs it in that room's workspace.
             </span>
           </li>
           <li class="step reveal" style="--d: 0.28s">
-            <span class="step-num" aria-hidden="true">3</span>
-            <span class="step-name">Get real files back</span>
-            <span class="step-note">
+            <span class="step-head"><span class="step-num" aria-hidden="true">03</span></span>
+            <figure class="media step-media" data-media>
+              <img
+                src="/landing/art/step-3.webp"
+                alt=""
+                loading="lazy"
+                decoding="async"
+                onerror="this.parentNode.hidden = true"
+              />
+            </figure>
+            <span class="step-name" data-i18n="how.s3.name">Get real files back</span>
+            <span class="step-note" data-i18n="how.s3.note">
               Documents, sheets and decks land in the room, ready to open and edit.
             </span>
           </li>
         </ol>
       </section>
 
-      <!-- ══ Features ═════════════════════════════════════════════════ -->
+      <!-- ══ Features ═════════════════════════════════════════════════
+        不规则栅格：第一条横跨整行（图右文左），其余四条 2×2（图在上）。
+        卡片 = --pill-dark 底 + 1px 白色光边（与 hero 的 .avatar / .trust-pill
+        同一条边），图上压一层渐隐到卡底色的遮罩保证文字可读。
+        每张卡里那颗白色圆形图标片是 hero trust 头像 .avatar-inner 的复用。
+      -->
       <section class="section" id="features">
-        <p class="section-eyebrow reveal">Features</p>
-        <h2 class="section-title reveal" style="--d: 0.06s">Built for how teams actually work</h2>
+        <p class="section-eyebrow reveal" data-i18n="feat.eyebrow">Features</p>
+        <h2 class="section-title reveal" style="--d: 0.06s" data-i18n="feat.title">
+          Built for how teams actually work
+        </h2>
         <ul class="feature-grid">
-          <li class="feature reveal" style="--d: 0.12s">
-            <i class="feature-icon fa-regular fa-comments" aria-hidden="true"></i>
-            <span class="feature-name">Delegate in the chat you already use</span>
-            <span class="feature-note">
-              @mention an AI coworker in a project room and it picks up the work.
-            </span>
-          </li>
-          <li class="feature reveal" style="--d: 0.18s">
-            <i class="feature-icon fa-regular fa-file-lines" aria-hidden="true"></i>
-            <span class="feature-name">Real files, not just replies</span>
-            <span class="feature-note">
-              Agents produce .docx, .xlsx and .pptx you can edit in the browser.
-            </span>
-          </li>
-          <li class="feature reveal" style="--d: 0.24s">
-            <!-- fa-regular fa-user-group 是 Pro 专属，Free 版会渲染成豆腐块；
-                 handshake 在 Free 的 regular 集合里。 -->
-            <i class="feature-icon fa-regular fa-handshake" aria-hidden="true"></i>
-            <span class="feature-name">Steer one task together</span>
-            <span class="feature-note">
-              Several teammates can direct the same running task, live.
-            </span>
-          </li>
-          <li class="feature reveal" style="--d: 0.3s">
-            <i class="feature-icon fa-regular fa-chart-bar" aria-hidden="true"></i>
-            <span class="feature-name">Usage and budgets in view</span>
-            <span class="feature-note">
-              A built-in dashboard tracks model spend per provider and per room.
-            </span>
-          </li>
-          <li class="feature reveal" style="--d: 0.36s">
-            <i class="feature-icon fa-regular fa-hard-drive" aria-hidden="true"></i>
-            <span class="feature-name">Your server, your data</span>
-            <span class="feature-note">
-              Rooms, files and model keys stay on hardware you control.
-            </span>
-          </li>
-        </ul>
-      </section>
-
-      <!-- ══ Self-hosted & private ════════════════════════════════════ -->
-      <section class="section" id="private">
-        <p class="section-eyebrow reveal">Self-hosted &amp; private</p>
-        <h2 class="section-title reveal" style="--d: 0.06s">Nothing leaves the box you run it on</h2>
-        <p class="section-lead reveal" style="--d: 0.12s">
-          Crewmind is one server you operate: the database, the room workspaces and the generated
-          files all live there. The only traffic that leaves is the model call you configured — to
-          the provider you picked, with the key you supplied.
-        </p>
-        <ul class="point-list">
-          <li class="point reveal" style="--d: 0.18s">
-            <span class="point-mark" aria-hidden="true">#</span>
-            <span>Runs on your own machine, VPS or LAN box — no Crewmind cloud in the path.</span>
-          </li>
-          <li class="point reveal" style="--d: 0.24s">
-            <span class="point-mark" aria-hidden="true">*</span>
-            <span>Your provider keys stay in your server's config and are never relayed onward.</span>
-          </li>
-          <li class="point reveal" style="--d: 0.3s">
-            <span class="point-mark" aria-hidden="true">%</span>
-            <span>Reachable over your LAN or a tunnel you control; expose it only as far as you want.</span>
-          </li>
-          <li class="point reveal" style="--d: 0.36s">
-            <span class="point-mark" aria-hidden="true">&lt;</span>
-            <span>Open source, so the whole thing is auditable and forkable.</span>
-          </li>
-        </ul>
-      </section>
-
-      <!-- ══ Get Crewmind ═════════════════════════════════════════════ -->
-      <section class="section" id="download">
-        <p class="section-eyebrow reveal">Get Crewmind</p>
-        <h2 class="section-title reveal" style="--d: 0.06s">Pick a client, keep the same server</h2>
-        <div class="get-grid">
-          <div class="get-card reveal" style="--d: 0.12s">
-            <div class="get-head">
-              <span class="get-name">macOS</span>
-              <span class="get-version" id="dl-version" hidden></span>
+          <li class="feature feature-wide reveal" style="--d: 0.12s">
+            <figure class="media feature-media" data-media>
+              <img
+                src="/landing/art/feature-1.webp"
+                alt=""
+                loading="lazy"
+                decoding="async"
+                onerror="this.parentNode.hidden = true"
+              />
+            </figure>
+            <div class="feature-body">
+              <span class="feature-chip" aria-hidden="true"
+                ><i class="fa-regular fa-comments"></i
+              ></span>
+              <span class="feature-name" data-i18n="feat.f1.name">
+                Delegate in the chat you already use
+              </span>
+              <span class="feature-note" data-i18n="feat.f1.note">
+                @mention an AI coworker in a project room and it picks up the work.
+              </span>
             </div>
-            <a class="get-button" href="/api/download/macos">Download for macOS</a>
-            <p class="get-note">
-              Apple silicon. The build is unsigned — on first launch, right-click the app and choose
-              Open.
+          </li>
+
+          <li class="feature reveal" style="--d: 0.18s">
+            <figure class="media feature-media" data-media>
+              <img
+                src="/landing/art/feature-2.webp"
+                alt=""
+                loading="lazy"
+                decoding="async"
+                onerror="this.parentNode.hidden = true"
+              />
+            </figure>
+            <div class="feature-body">
+              <span class="feature-chip" aria-hidden="true"
+                ><i class="fa-regular fa-file-lines"></i
+              ></span>
+              <span class="feature-name" data-i18n="feat.f2.name">Real files, not just replies</span>
+              <span class="feature-note" data-i18n="feat.f2.note">
+                Agents produce .docx, .xlsx and .pptx you can edit in the browser.
+              </span>
+            </div>
+          </li>
+
+          <li class="feature reveal" style="--d: 0.24s">
+            <figure class="media feature-media" data-media>
+              <img
+                src="/landing/art/feature-3.webp"
+                alt=""
+                loading="lazy"
+                decoding="async"
+                onerror="this.parentNode.hidden = true"
+              />
+            </figure>
+            <div class="feature-body">
+              <!-- fa-regular fa-user-group 是 Pro 专属，Free 版会渲染成豆腐块；
+                   handshake 在 Free 的 regular 集合里。 -->
+              <span class="feature-chip" aria-hidden="true"
+                ><i class="fa-regular fa-handshake"></i
+              ></span>
+              <span class="feature-name" data-i18n="feat.f3.name">Steer one task together</span>
+              <span class="feature-note" data-i18n="feat.f3.note">
+                Several teammates can direct the same running task, live.
+              </span>
+            </div>
+          </li>
+
+          <li class="feature reveal" style="--d: 0.3s">
+            <figure class="media feature-media" data-media>
+              <img
+                src="/landing/art/feature-4.webp"
+                alt=""
+                loading="lazy"
+                decoding="async"
+                onerror="this.parentNode.hidden = true"
+              />
+            </figure>
+            <div class="feature-body">
+              <span class="feature-chip" aria-hidden="true"
+                ><i class="fa-regular fa-chart-bar"></i
+              ></span>
+              <span class="feature-name" data-i18n="feat.f4.name">Usage and budgets in view</span>
+              <span class="feature-note" data-i18n="feat.f4.note">
+                A built-in dashboard tracks model spend per provider and per room.
+              </span>
+            </div>
+          </li>
+
+          <li class="feature reveal" style="--d: 0.36s">
+            <figure class="media feature-media" data-media>
+              <img
+                src="/landing/art/feature-5.webp"
+                alt=""
+                loading="lazy"
+                decoding="async"
+                onerror="this.parentNode.hidden = true"
+              />
+            </figure>
+            <div class="feature-body">
+              <span class="feature-chip" aria-hidden="true"
+                ><i class="fa-regular fa-hard-drive"></i
+              ></span>
+              <span class="feature-name" data-i18n="feat.f5.name">Your server, your data</span>
+              <span class="feature-note" data-i18n="feat.f5.note">
+                Rooms, files and model keys stay on hardware you control.
+              </span>
+            </div>
+          </li>
+        </ul>
+      </section>
+
+      <!-- ══ Self-hosted & private ════════════════════════════════════
+        左文右图。图缺失时 .private-grid 收成单列（:has + JS 兜底的 .no-media）。
+      -->
+      <section class="section" id="private">
+        <div class="private-grid" data-media-host>
+          <div class="private-copy">
+            <p class="section-eyebrow reveal" data-i18n="priv.eyebrow">Self-hosted &amp; private</p>
+            <h2 class="section-title reveal" style="--d: 0.06s" data-i18n="priv.title">
+              Nothing leaves the box you run it on
+            </h2>
+            <p class="section-lead reveal" style="--d: 0.12s" data-i18n="priv.lead">
+              Crewmind is one server you operate: the database, the room workspaces and the generated
+              files all live there. The only traffic that leaves is the model call you configured — to
+              the provider you picked, with the key you supplied.
             </p>
+            <ul class="point-list">
+              <li class="point reveal" style="--d: 0.18s">
+                <span class="point-mark" aria-hidden="true">#</span>
+                <span data-i18n="priv.p1">
+                  Runs on your own machine, VPS or LAN box — no Crewmind cloud in the path.
+                </span>
+              </li>
+              <li class="point reveal" style="--d: 0.24s">
+                <span class="point-mark" aria-hidden="true">*</span>
+                <span data-i18n="priv.p2">
+                  Your provider keys stay in your server's config and are never relayed onward.
+                </span>
+              </li>
+              <li class="point reveal" style="--d: 0.3s">
+                <span class="point-mark" aria-hidden="true">%</span>
+                <span data-i18n="priv.p3">
+                  Reachable over your LAN or a tunnel you control; expose it only as far as you want.
+                </span>
+              </li>
+              <li class="point reveal" style="--d: 0.36s">
+                <span class="point-mark" aria-hidden="true">&lt;</span>
+                <span data-i18n="priv.p4">Open source, so the whole thing is auditable and forkable.</span>
+              </li>
+            </ul>
           </div>
 
-          <div class="get-card reveal" style="--d: 0.18s">
-            <div class="get-head"><span class="get-name">iPhone</span></div>
-            <ol class="get-steps">
-              <li>Open this page in Safari</li>
-              <li>Tap the Share button</li>
-              <li>Choose "Add to Home Screen"</li>
-            </ol>
-          </div>
+          <figure class="media private-figure reveal" style="--d: 0.16s" data-media>
+            <img
+              src="/landing/art/private-hero.webp"
+              alt=""
+              loading="lazy"
+              decoding="async"
+              onerror="this.parentNode.hidden = true"
+            />
+          </figure>
+        </div>
+      </section>
 
-          <div class="get-card reveal" style="--d: 0.24s">
-            <div class="get-head"><span class="get-name">Web</span></div>
-            <a class="get-link" href="/app/">Continue in browser</a>
-            <p class="get-note">Any modern browser. Nothing to install.</p>
+      <!-- ══ Get Crewmind ═════════════════════════════════════════════
+        收尾高潮：整节通栏，背景铺 landing/motion/section-ambient.mp4（由
+        landing.js 在非 reduced-motion 时才插 <source>，滚出视口暂停，与第一屏
+        视频同一纪律）；上下用 scrim 渐隐回黑底，接住页脚。
+        三张深色玻璃药卡，macOS 那张用与 hero CTA 同款柔光的白色主按钮。
+      -->
+      <section class="section section-download" id="download">
+        <div class="section-bg" aria-hidden="true">
+          <video
+            class="ambient-video"
+            autoplay
+            muted
+            loop
+            playsinline
+            preload="none"
+            poster="/landing/motion/section-ambient-poster.jpg"
+            data-src="/landing/motion/section-ambient.mp4"
+          ></video>
+        </div>
+
+        <div class="section-inner">
+          <p class="section-eyebrow reveal" data-i18n="get.eyebrow">Get Crewmind</p>
+          <h2 class="section-title reveal" style="--d: 0.06s" data-i18n="get.title">
+            Pick a client, keep the same server
+          </h2>
+          <div class="get-grid">
+            <div class="get-card get-card-primary reveal" style="--d: 0.12s">
+              <div class="get-head">
+                <span class="get-name" data-i18n="get.mac.name">macOS</span>
+                <span class="get-version" id="dl-version" hidden></span>
+              </div>
+              <a class="get-button" href="/api/download/macos" data-i18n="get.mac.button">
+                Download for macOS
+              </a>
+              <p class="get-note" data-i18n="get.mac.note">
+                Apple silicon. The build is unsigned — on first launch, right-click the app and choose
+                Open.
+              </p>
+            </div>
+
+            <div class="get-card reveal" style="--d: 0.18s">
+              <div class="get-head"><span class="get-name" data-i18n="get.ios.name">iPhone</span></div>
+              <ol class="get-steps">
+                <li><span class="get-step-num" aria-hidden="true">01</span><span data-i18n="get.ios.s1">Open this page in Safari</span></li>
+                <li><span class="get-step-num" aria-hidden="true">02</span><span data-i18n="get.ios.s2">Tap the Share button</span></li>
+                <li><span class="get-step-num" aria-hidden="true">03</span><span data-i18n="get.ios.s3">Choose "Add to Home Screen"</span></li>
+              </ol>
+            </div>
+
+            <div class="get-card reveal" style="--d: 0.24s">
+              <div class="get-head"><span class="get-name" data-i18n="get.web.name">Web</span></div>
+              <a class="get-link" href="/app/" data-i18n="get.web.link">Continue in browser</a>
+              <p class="get-note" data-i18n="get.web.note">Any modern browser. Nothing to install.</p>
+            </div>
           </div>
         </div>
       </section>
     </main>
 
     <footer class="site-footer">
-      <span>&copy; 2026 Crewmind</span>
-      <span class="footer-tag">Self-hosted &middot; Open source</span>
+      <span data-i18n="foot.copy">&copy; 2026 Crewmind</span>
+      <span class="footer-tag" data-i18n="foot.tag">Self-hosted &middot; Open source</span>
+      <span class="footer-by" data-i18n="foot.by">Created by Calvin</span>
     </footer>
 
     <!-- ── Overlay + sheets ────────────────────────────────────────────
@@ -297,17 +494,29 @@
     <div class="overlay" id="overlay" hidden></div>
 
     <div class="sheet sheet-menu" id="mobile-menu" hidden>
-      <a class="menu-link is-active" href="#home" data-section="home" aria-current="page">Home</a>
-      <a class="menu-link" href="#features" data-section="features">Features</a>
-      <a class="menu-link" href="#download" data-section="download">Download</a>
-      <a class="menu-link" href="#contact" data-sheet="contact">Contact</a>
-      <a class="menu-signin" href="/app/">Sign in</a>
+      <a class="menu-link is-active" href="#home" data-section="home" data-i18n="nav.home" aria-current="page">Home</a>
+      <a class="menu-link" href="#features" data-section="features" data-i18n="nav.features">Features</a>
+      <a class="menu-link" href="#download" data-section="download" data-i18n="nav.download">Download</a>
+      <a class="menu-link" href="#contact" data-sheet="contact" data-i18n="nav.contact">Contact</a>
+      <div class="lang-pill" role="group" data-i18n-label="nav.langAria" aria-label="Language">
+        <button class="lang-opt" type="button" data-lang-set="en" aria-pressed="true">EN</button>
+        <button class="lang-opt" type="button" data-lang-set="zh" aria-pressed="false">中文</button>
+      </div>
+      <a class="menu-signin" href="/app/" data-i18n="nav.signIn">Sign in</a>
     </div>
 
-    <div class="sheet sheet-panel" id="sheet-contact" role="dialog" aria-modal="true" aria-label="Contact" hidden>
-      <h2 class="sheet-title">Contact</h2>
+    <div
+      class="sheet sheet-panel"
+      id="sheet-contact"
+      role="dialog"
+      aria-modal="true"
+      data-i18n-label="contact.title"
+      aria-label="Contact"
+      hidden
+    >
+      <h2 class="sheet-title" data-i18n="contact.title">Contact</h2>
       <a class="contact-mail" href="mailto:hello@crewmind.app">hello@crewmind.app</a>
-      <p class="contact-note">
+      <p class="contact-note" data-i18n="contact.note">
         Crewmind is self-hosted: your rooms, files and model keys stay on your own server, so there
         is nothing for us to look up on your behalf.
       </p>
