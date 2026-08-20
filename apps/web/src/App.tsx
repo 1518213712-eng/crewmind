@@ -2,6 +2,7 @@ import React, { useEffect } from 'react'
 import { useApp } from './store/AppContext'
 import JoinPage from './components/JoinPage'
 import MainLayout from './components/MainLayout'
+import ServerDownScreen from './components/ServerDownScreen'
 import AdminConsole from './components/admin/AdminConsole'
 import { isAdminHash, useHash } from './components/admin/adminRoute'
 
@@ -34,6 +35,16 @@ export default function App(): React.ReactElement {
   const { state } = useApp()
   const hash = useHash()
   useGlobalContextMenuGuard()
+
+  // Server unreachable during boot (cached-session restore, or a fresh
+  // client's first request) — see AppContext.tsx's `serverDown`. Checked
+  // before everything else since this can happen while authStatus is either
+  // 'restoring' or 'unauthenticated'; it never fires once authenticated, so
+  // it can never pre-empt an established session (that's the ws reconnect
+  // banner's job instead — untouched here).
+  if (state.serverDown) {
+    return <ServerDownScreen />
+  }
 
   if (state.authStatus === 'unauthenticated') {
     return <JoinPage />

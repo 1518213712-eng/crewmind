@@ -56,6 +56,12 @@ export interface PendingMessage {
 /** 无回执判定失败的等待窗口。 */
 const SEND_TIMEOUT_MS = 10_000
 
+/** How long a boot-phase request (getMe / getBootstrapStatus) waits for a
+ * response before treating the server as unreachable — see ServerDownScreen. */
+const BOOT_TIMEOUT_MS = 8_000
+/** Auto-retry cadence while ServerDownScreen is showing. */
+const SERVER_DOWN_POLL_MS = 5_000
+
 interface AppState {
   token: string | null
   user: User | null
@@ -143,6 +149,28 @@ interface AppState {
    * store 只负责实时帧 —— 横幅把两路合并、按 id 去重后取最新一条展示。
    */
   announcements: Announcement[]
+  /**
+   * True only while the app is still in its BOOT phase (restoring a cached
+   * session, or the fresh-user bootstrap-status probe) and that phase's
+   * request couldn't reach the server at all — see `api.isNetworkFailure`.
+   * App.tsx renders ServerDownScreen instead of JoinPage/MainLayout while
+   * this is true. Deliberately never touched once `authStatus` reaches
+   * 'authenticated': a mid-session disconnect is the ws reconnect banner's
+   * job (RoomList.tsx), not this screen's.
+   */
+  serverDown: boolean
+  /**
+   * Bumped by `retryConnection()` — the manual "重试" button and the 5s
+   * auto-poll both just call it. Included in the boot effects' dependency
+   * arrays purely to force them to re-run; the number itself is never read.
+   */
+  bootRetryTick: number
+  /**
+   * Result of the unauthenticated bootstrap-status probe, now owned by
+   * AppContext (not JoinPage) so both boot paths funnel through the same
+   * serverDown detection. null until the first successful probe.
+   */
+  bootstrapStatus: api.BootstrapStatus | null
 }
 
 type Action =
@@ -185,6 +213,9 @@ type Action =
   | { type: 'REMOVE_FOLDER'; id: string }
   | { type: 'SET_ROOM_FOLDER'; roomId: string; folderId: string | null }
   | { type: 'ANNOUNCEMENT_ADD'; announcement: Announcement }
+  | { type: 'SET_SERVER_DOWN'; down: boolean }
+  | { type: 'SET_BOOTSTRAP_STATUS'; status: api.BootstrapStatus }
+  | { type: 'BOOT_RETRY' }
 
 function emptyRoomData(): RoomData {
   return { messages: [], events: [], presence: [], historyLoaded: false }
@@ -220,6 +251,9 @@ function reducer(state: AppState, action: Action): AppState {
         isAdmin: action.isAdmin ?? state.isAdmin,
         authStatus: 'authenticated',
         lastError: null,
+        // Reaching 'authenticated' proves the server just answered us —
+        // whatever boot-phase down state was showing is stale.
+        serverDown: false,
       }
     case 'LOGOUT':
       return {
@@ -228,6 +262,8 @@ function reducer(state: AppState, action: Action): AppState {
         user: null,
         isAdmin: false,
         authStatus: 'unauthenticated',
+        serverDown: false,
+        bootstrapStatus: null,
         rooms: [],
         roomsLoaded: false,
         currentRoomId: null,
@@ -590,6 +626,12 @@ function reducer(state: AppState, action: Action): AppState {
           : [...state.announcements, action.announcement],
       }
     }
+    case 'SET_SERVER_DOWN':
+      return state.serverDown === action.down ? state : { ...state, serverDown: action.down }
+    case 'SET_BOOTSTRAP_STATUS':
+      return { ...state, bootstrapStatus: action.status, serverDown: false }
+    case 'BOOT_RETRY':
+      return { ...state, bootRetryTick: state.bootRetryTick + 1 }
     default:
       return state
   }
@@ -662,6 +704,9 @@ function initialState(): AppState {
     folderAssignments: {},
     foldersLoaded: false,
     announcements: [],
+    serverDown: false,
+    bootRetryTick: 0,
+    bootstrapStatus: null,
   }
 }
 
@@ -721,6 +766,8 @@ interface AppActions {
   deleteFolder: (id: string) => Promise<void>
   /** `folderId: null` moves the room back to ungrouped. */
   assignRoomFolder: (roomId: string, folderId: string | null) => Promise<void>
+  /** ServerDownScreen's "重试" button — also what the 5s auto-poll calls internally. */
+  retryConnection: () => void
 }
 
 interface AppContextValue {
@@ -954,12 +1001,21 @@ export function AppProvider({ children }: { children: React.ReactNode }): React.
   // expire and can be revoked from another device, so a cached token is only a
   // candidate until /api/auth/me confirms it — and confirming it is also how
   // this device learns whether the account is an admin.
+  //
+  // A REJECTION (401, or any other status the server bothered to answer with)
+  // means the session itself is the problem — bounce to the login page as
+  // before. A request that never got a response at all (server unreachable,
+  // or timed out — see api.isNetworkFailure) means nothing is wrong with the
+  // session; the cached token/user are left untouched and `serverDown` flips
+  // on so App.tsx shows ServerDownScreen instead of guessing. `bootRetryTick`
+  // is in the deps purely so retryConnection()/the auto-poll below can force
+  // this effect to run again without authStatus or token having changed.
   useEffect(() => {
     if (state.authStatus !== 'restoring' || !state.token) return
     const token = state.token
     let cancelled = false
     api
-      .getMe(token)
+      .getMe(token, BOOT_TIMEOUT_MS)
       .then(({ user }) => {
         if (cancelled) return
         // `avatar` rides along: it is part of the protocol User shape and the
@@ -970,16 +1026,63 @@ export function AppProvider({ children }: { children: React.ReactNode }): React.
         persistAuth(token, me, user.isAdmin)
         dispatch({ type: 'SET_AUTH', token, user: me, isAdmin: user.isAdmin })
       })
-      .catch(() => {
-        // Any failure here (401, or a server that isn't reachable) leaves the
-        // stored token unusable for this run; bounce to the login page rather
-        // than render a shell whose every request will fail.
-        if (!cancelled) forceSignOut()
+      .catch((err) => {
+        if (cancelled) return
+        if (api.isNetworkFailure(err)) {
+          dispatch({ type: 'SET_SERVER_DOWN', down: true })
+          return
+        }
+        // A real rejection (401 etc): the stored token is unusable for this
+        // run; bounce to the login page rather than render a shell whose
+        // every request will fail.
+        forceSignOut()
       })
     return () => {
       cancelled = true
     }
-  }, [state.authStatus, state.token, forceSignOut])
+  }, [state.authStatus, state.token, state.bootRetryTick, forceSignOut])
+
+  // Fresh (never-logged-in) clients have no cached token, so they never enter
+  // the effect above — but GET /api/auth/bootstrap-status is still their
+  // FIRST request, and it deserves the same "server unreachable" handling.
+  // Owning the fetch here (rather than in JoinPage) means both boot paths
+  // funnel into the same serverDown flag; JoinPage just reads
+  // state.bootstrapStatus.
+  useEffect(() => {
+    if (state.authStatus !== 'unauthenticated') return
+    let cancelled = false
+    api
+      .getBootstrapStatus(BOOT_TIMEOUT_MS)
+      .then((status) => {
+        if (!cancelled) dispatch({ type: 'SET_BOOTSTRAP_STATUS', status })
+      })
+      .catch((err) => {
+        if (cancelled) return
+        if (api.isNetworkFailure(err)) {
+          dispatch({ type: 'SET_SERVER_DOWN', down: true })
+        }
+        // A real (non-network) rejection here is unexpected for this
+        // endpoint; leave bootstrapStatus null and let JoinPage fall back to
+        // its default flow (login tab, invite code shown) same as before.
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [state.authStatus, state.bootRetryTick])
+
+  // Auto-recovery: while the boot phase is stuck on an unreachable server,
+  // retry every 5s with no user action needed — bumping bootRetryTick just
+  // re-triggers whichever of the two effects above is currently relevant
+  // (only one can be, since serverDown only ever gets set from 'restoring'
+  // or 'unauthenticated', never 'authenticated' — see the AppState comment
+  // on `serverDown`). A success flips serverDown back off via SET_AUTH /
+  // SET_BOOTSTRAP_STATUS, which unmounts this effect along with
+  // ServerDownScreen.
+  useEffect(() => {
+    if (!state.serverDown) return
+    const id = window.setInterval(() => dispatch({ type: 'BOOT_RETRY' }), SERVER_DOWN_POLL_MS)
+    return () => window.clearInterval(id)
+  }, [state.serverDown])
 
   // Load the room list once authenticated.
   useEffect(() => {
@@ -1427,6 +1530,10 @@ export function AppProvider({ children }: { children: React.ReactNode }): React.
     }
   }, [loadFolders])
 
+  const retryConnection = useCallback(() => {
+    dispatch({ type: 'BOOT_RETRY' })
+  }, [])
+
   const actions = useMemo<AppActions>(
     () => ({
       login,
@@ -1464,6 +1571,7 @@ export function AppProvider({ children }: { children: React.ReactNode }): React.
       renameFolder: renameFolderAction,
       deleteFolder: deleteFolderAction,
       assignRoomFolder: assignRoomFolderAction,
+      retryConnection,
     }),
     [
       login,
@@ -1501,6 +1609,7 @@ export function AppProvider({ children }: { children: React.ReactNode }): React.
       renameFolderAction,
       deleteFolderAction,
       assignRoomFolderAction,
+      retryConnection,
     ],
   )
   actionsRef.current = actions

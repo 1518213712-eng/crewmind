@@ -84,6 +84,28 @@ fn read_prod_url(path: &std::path::Path) -> Option<String> {
     cfg.prod_url.filter(|u| !u.is_empty())
 }
 
+/// Injected before every navigation, alongside `TITLE_WATCHER_SCRIPT` — hands
+/// the bundled bootstrap page (`apps/desktop/src/index.html`, loaded via
+/// `WebviewUrl::App` below) the address it should be probing/navigating to.
+/// The window is never pointed at `target_url` directly with
+/// `WebviewUrl::External` any more: doing that used to leave the whole
+/// WKWebView on whatever bare failure page (or blank white view) the OS
+/// produces when the remote host refuses the connection, with no way for
+/// Rust to catch that and show something better — Tauri v2 doesn't expose a
+/// portable "navigation failed" event across platforms. Routing through a
+/// local page that does its own `fetch()` reachability probe and only THEN
+/// navigates (`window.location.href = target_url`) sidesteps that entirely:
+/// the probe's success/failure is ordinary JS control flow, so the same
+/// bundled page can render a real fallback UI (server address, retry button)
+/// instead of a native error page, and can keep auto-retrying in the
+/// background exactly like the web app's own ServerDownScreen does.
+fn target_url_init_script(target_url: &str) -> String {
+    // serde_json::to_string on a &str always succeeds and yields a properly
+    // quoted/escaped JS string literal — safe to splice directly.
+    let encoded = serde_json::to_string(target_url).unwrap_or_else(|_| "\"\"".to_string());
+    format!("window.__CREWMIND_TARGET_URL = {encoded};")
+}
+
 /// Injected into the page on every navigation, before any of the page's own
 /// scripts run (`initialization_script`). Zero changes to the web app's own
 /// title logic (`apps/web/src/utils/favicon.ts` sets `document.title` to
@@ -342,14 +364,16 @@ pub fn run() {
         .setup(|app| {
             let handle = app.handle().clone();
             let target_url = resolve_target_url(&handle);
-            let url = tauri::Url::parse(&target_url)
-                .or_else(|_| tauri::Url::parse(FALLBACK_PROD_URL))
-                .expect("FALLBACK_PROD_URL is a valid URL");
 
-            WebviewWindowBuilder::new(&handle, MAIN_WINDOW_LABEL, WebviewUrl::External(url))
+            // Local bootstrap page, not WebviewUrl::External(target_url) — see
+            // target_url_init_script's doc comment for why. The page reads
+            // window.__CREWMIND_TARGET_URL (set below) and navigates itself
+            // once its own reachability probe succeeds.
+            WebviewWindowBuilder::new(&handle, MAIN_WINDOW_LABEL, WebviewUrl::App("index.html".into()))
                 .title("Crewmind")
                 .inner_size(1280.0, 860.0)
                 .min_inner_size(960.0, 640.0)
+                .initialization_script(target_url_init_script(&target_url))
                 .initialization_script(TITLE_WATCHER_SCRIPT)
                 .build()?;
 
@@ -390,16 +414,16 @@ pub fn run() {
                 } else {
                     // Window was never created (shouldn't happen — setup()
                     // always creates it — but don't leave the app with no
-                    // way back if it somehow was).
+                    // way back if it somehow was). Same local-bootstrap-page
+                    // approach as setup() above, not WebviewUrl::External.
                     let target_url = resolve_target_url(app);
-                    if let Ok(url) = tauri::Url::parse(&target_url) {
-                        let _ = WebviewWindowBuilder::new(app, MAIN_WINDOW_LABEL, WebviewUrl::External(url))
-                            .title("Crewmind")
-                            .inner_size(1280.0, 860.0)
-                            .min_inner_size(960.0, 640.0)
-                            .initialization_script(TITLE_WATCHER_SCRIPT)
-                            .build();
-                    }
+                    let _ = WebviewWindowBuilder::new(app, MAIN_WINDOW_LABEL, WebviewUrl::App("index.html".into()))
+                        .title("Crewmind")
+                        .inner_size(1280.0, 860.0)
+                        .min_inner_size(960.0, 640.0)
+                        .initialization_script(target_url_init_script(&target_url))
+                        .initialization_script(TITLE_WATCHER_SCRIPT)
+                        .build();
                 }
             }
         });

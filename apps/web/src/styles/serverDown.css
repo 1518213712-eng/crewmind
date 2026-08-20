@@ -1,0 +1,88 @@
+/*
+ * 断服提示页（v5，2026-08-20）——ServerDownScreen.tsx。
+ * 布局取自 join.css 的单栏居中卡片：纯色画布背景，卡片不透明，
+ * 断点靠 flex + 相对单位自适应，不单开手机宽度的媒体查询。
+ */
+
+.server-down-page {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-toast);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  background: var(--surface-canvas);
+  overflow-y: auto;
+  padding: var(--space-6) var(--space-5);
+  animation: cm-fade-in var(--dur-normal) var(--ease-out) both;
+}
+
+.server-down-card {
+  width: 100%;
+  max-width: 22rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-8) var(--space-6);
+  text-align: center;
+  background: var(--surface-raised);
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-card);
+  animation: cm-pop-in var(--dur-enter) var(--ease-enter) both;
+}
+
+.server-down-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 4rem;
+  height: 4rem;
+  margin-bottom: var(--space-1);
+  color: var(--action-primary);
+}
+
+.server-down-title {
+  font-family: var(--font-sans);
+  font-size: var(--text-subtitle);
+  font-weight: var(--font-weight-semibold);
+  color: var(--ink-primary);
+}
+
+.server-down-text {
+  font-family: var(--font-sans);
+  font-size: var(--text-body-sm);
+  line-height: var(--line-height-normal);
+  color: var(--ink-secondary);
+}
+
+.server-down-retry {
+  margin-top: var(--space-2);
+  padding: var(--space-2) var(--space-6);
+  border-radius: var(--radius-fill-btn);
+  background: var(--action-primary);
+  color: var(--ink-on-clay);
+  box-shadow: var(--shadow-btn);
+  font-family: var(--font-sans);
+  font-size: var(--ui-lg);
+  letter-spacing: var(--ui-tracking);
+  transition: background var(--transition-crisp), box-shadow var(--transition-crisp);
+}
+
+.server-down-retry:hover {
+  background: var(--action-primary-hover);
+  box-shadow: var(--shadow-raised);
+}
+
+.server-down-retry:active {
+  box-shadow: var(--shadow-hairline);
+  transform: translateY(1px);
+}
+
+.server-down-hint {
+  font-family: var(--font-sans);
+  font-size: var(--ui-sm);
+  color: var(--ink-tertiary);
+}

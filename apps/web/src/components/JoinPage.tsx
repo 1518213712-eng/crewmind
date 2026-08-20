@@ -1,5 +1,4 @@
 import React, { useEffect, useState } from 'react'
-import * as api from '../api'
 import { useApp } from '../store/AppContext'
 import AmbientVideo from './AmbientMedia'
 import { artUrl, motionPosterKey, motionUrl } from '../avatars'
@@ -38,7 +37,7 @@ function playLoginTransition(): void {
 }
 
 export default function JoinPage(): React.ReactElement {
-  const { actions } = useApp()
+  const { state, actions } = useApp()
   const theme = useResolvedTheme()
   const [tab, setTab] = useState<Tab>('login')
   const [name, setName] = useState('')
@@ -47,31 +46,20 @@ export default function JoinPage(): React.ReactElement {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   /**
-   * null while unknown. Drives two things: whether the invite-code field is
-   * shown, and which tab opens first — a server with no accounts has nothing
-   * to log into, so it should land on "register".
+   * The bootstrap-status probe (GET /api/auth/bootstrap-status) now lives in
+   * AppContext, not here — it's this app's first-ever request for a fresh
+   * client, so AppContext needs to see it fail to detect an unreachable
+   * server (App.tsx renders ServerDownScreen instead of this page in that
+   * case; see AppState.serverDown). null while the first request is still in
+   * flight — same "haven't decided yet" meaning it always had.
    */
-  const [bootstrap, setBootstrap] = useState<api.BootstrapStatus | null>(null)
+  const bootstrap = state.bootstrapStatus
 
+  // A server with no accounts has nothing to log into — land on "register"
+  // the moment we learn that, same as the old local-fetch version did.
   useEffect(() => {
-    let cancelled = false
-    api
-      .getBootstrapStatus()
-      .then((status) => {
-        if (cancelled) return
-        setBootstrap(status)
-        if (status.needsBootstrap) setTab('register')
-      })
-      .catch(() => {
-        // An unreachable server shouldn't blank the form: fall back to the
-        // ordinary flow (invite code shown, login first) and let the actual
-        // submit report the real problem.
-        if (!cancelled) setBootstrap({ needsBootstrap: false, claimableAccounts: 0 })
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [])
+    if (bootstrap?.needsBootstrap) setTab('register')
+  }, [bootstrap])
 
   const isFirstUser = bootstrap?.needsBootstrap === true
   const canSubmit = name.trim().length > 0 && password.length > 0 && !busy

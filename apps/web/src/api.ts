@@ -26,28 +26,86 @@ import type {
 
 export class ApiError extends Error {
   status: number
-  constructor(status: number, message: string) {
+  /**
+   * False when the error body couldn't be parsed as JSON. Every response
+   * Crewmind's own Fastify server produces — including its default
+   * unhandled-exception handler — is JSON (see apps/server/src/index.ts;
+   * no custom setErrorHandler, so Fastify's own `{statusCode,error,message}`
+   * default applies). A non-JSON error body therefore means this response
+   * never reached the app server at all: in this project's own deploy
+   * topology the SPA and the API share an origin via a proxy in front of
+   * the API (Vite's dev/preview proxy locally — see vite.config.ts — or an
+   * equivalent reverse proxy in production), so "API process is down" shows
+   * up as *that proxy's own* error page (plain text/HTML, not JSON), not as
+   * a raw fetch rejection. See `isNetworkFailure`.
+   */
+  bodyWasJson: boolean
+  constructor(status: number, message: string, bodyWasJson = true) {
     super(message)
     this.status = status
+    this.bodyWasJson = bodyWasJson
   }
 }
 
-async function request<T>(path: string, options: RequestInit = {}, token?: string | null): Promise<T> {
+/**
+ * True when a bootstrap-phase request effectively got no answer from the
+ * Crewmind server itself — either `fetch` rejected outright (DNS/connection
+ * refused), the `timeoutMs` below fired, or a same-origin proxy answered on
+ * the app server's behalf with a non-JSON 5xx (see `ApiError.bodyWasJson`).
+ * False for anything the app server actually produced, including 401/404/a
+ * genuine application 500 — those are real rejections, not "server down".
+ * Bootstrap-phase callers (AppContext's session restore, the unauthenticated
+ * bootstrap-status probe) use this to tell "server is down" apart from
+ * "session invalid" or "request rejected", which need very different
+ * handling (see ServerDownScreen.tsx / AppContext.tsx).
+ */
+export function isNetworkFailure(err: unknown): boolean {
+  if (!(err instanceof ApiError)) return true
+  return !err.bodyWasJson && err.status >= 500
+}
+
+/**
+ * `timeoutMs` is opt-in and only meant for the small set of bootstrap calls
+ * (getMe / getBootstrapStatus) that need to notice a server that accepts the
+ * TCP connection but never answers — everything else keeps its old
+ * "wait forever, `reportError` handles a real rejection" behavior unchanged.
+ */
+async function request<T>(
+  path: string,
+  options: RequestInit = {},
+  token?: string | null,
+  timeoutMs?: number,
+): Promise<T> {
   const headers = new Headers(options.headers)
   if (token) headers.set('Authorization', `Bearer ${token}`)
   if (options.body && !(options.body instanceof FormData) && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json')
   }
-  const res = await fetch(path, { ...options, headers })
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let signal = options.signal
+  if (timeoutMs !== undefined) {
+    const controller = new AbortController()
+    timer = setTimeout(() => controller.abort(), timeoutMs)
+    signal = controller.signal
+  }
+  let res: Response
+  try {
+    res = await fetch(path, { ...options, headers, signal })
+  } finally {
+    if (timer !== undefined) clearTimeout(timer)
+  }
   if (!res.ok) {
     let message = res.statusText
+    let bodyWasJson = true
     try {
       const data = (await res.json()) as { error?: string }
       if (data?.error) message = data.error
     } catch {
-      // ignore body parse errors, fall back to statusText
+      // Not JSON — see ApiError.bodyWasJson: this is what a proxy's own
+      // error page looks like when the app server behind it never answered.
+      bodyWasJson = false
     }
-    throw new ApiError(res.status, message)
+    throw new ApiError(res.status, message, bodyWasJson)
   }
   if (res.status === 204) return undefined as T
   return (await res.json()) as T
@@ -76,9 +134,14 @@ export interface BootstrapStatus {
   claimableAccounts: number
 }
 
-/** Unauthenticated — the join page needs it to decide which fields to show. */
-export function getBootstrapStatus(): Promise<BootstrapStatus> {
-  return request('/api/auth/bootstrap-status')
+/**
+ * Unauthenticated — also the FIRST request a fresh (never-logged-in) client
+ * makes, so AppContext uses it to detect "server unreachable" the same way
+ * it uses `getMe` for a cached-token restore. `timeoutMs` bounds the wait
+ * for a server that accepts the connection but never answers.
+ */
+export function getBootstrapStatus(timeoutMs?: number): Promise<BootstrapStatus> {
+  return request('/api/auth/bootstrap-status', {}, undefined, timeoutMs)
 }
 
 export function register(name: string, password: string, inviteCode?: string): Promise<AuthResult> {
@@ -96,9 +159,13 @@ export function logout(token: string): Promise<{ ok: true }> {
   return request('/api/auth/logout', { method: 'POST' }, token)
 }
 
-/** Validates a stored token on startup. Throws ApiError(401) when it is dead. */
-export function getMe(token: string): Promise<{ user: AuthUser; activeSessions: number }> {
-  return request('/api/auth/me', {}, token)
+/**
+ * Validates a stored token on startup. Throws ApiError(401) when it is dead,
+ * or a plain (non-ApiError) error — see `isNetworkFailure` — when the server
+ * couldn't be reached at all within `timeoutMs`.
+ */
+export function getMe(token: string, timeoutMs?: number): Promise<{ user: AuthUser; activeSessions: number }> {
+  return request('/api/auth/me', {}, token, timeoutMs)
 }
 
 export interface Invite {

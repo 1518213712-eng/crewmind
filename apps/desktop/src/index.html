@@ -5,23 +5,251 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Crewmind</title>
     <style>
-      html, body { height: 100%; margin: 0; }
+      /*
+       * 桌面壳本地引导页（2026-08-20）——主窗口现在总是先加载这份本地文件
+       * （src-tauri/src/lib.rs 的 WebviewUrl::App("index.html")），再由下面
+       * 的脚本探测 window.__CREWMIND_TARGET_URL（Rust 通过
+       * initialization_script 注入）是否可达：可达就整页跳过去，不可达就
+       * 停在这一页显示服务器地址 + 重试，而不是让 WKWebView 对一个连不上
+       * 的远端地址自己吐一张裸的系统错误页（旧版本白屏/裸报错的根源）。
+       *
+       * 这是一份独立的静态资源，不接入 apps/web 的 tokens.css 变量系统
+       * （那套契约只管 web 应用自己的组件），配色手写但与 web 端 v5「黑+紫」
+       * 定版对齐：画布用同一个近黑 #131118，强调色用同一个紫 #7c3aed /
+       * 深色下 #a78bfa。
+       */
+      :root {
+        color-scheme: light dark;
+        --canvas: #f7f6f9;
+        --card: #ffffff;
+        --ink-primary: #18161d;
+        --ink-secondary: #55515f;
+        --ink-tertiary: #8b8693;
+        --rule: #e4e1ea;
+        --accent: #7c3aed;
+        --accent-hover: #6b2fd6;
+        --accent-ink: #ffffff;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --canvas: #131118;
+          --card: #1c1a22;
+          --ink-primary: #f1efec;
+          --ink-secondary: #b8b3c2;
+          --ink-tertiary: #837e8f;
+          --rule: #322e3b;
+          --accent: #a78bfa;
+          --accent-hover: #c4b0ff;
+          --accent-ink: #18161d;
+        }
+      }
+      html,
       body {
-        display: flex; align-items: center; justify-content: center;
-        background: #131118; color: #f1efec;
-        font-family: -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif;
+        height: 100%;
+        margin: 0;
+      }
+      body {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: var(--canvas);
+        color: var(--ink-primary);
+        font-family:
+          -apple-system,
+          BlinkMacSystemFont,
+          'PingFang SC',
+          'Helvetica Neue',
+          sans-serif;
+        padding: 24px;
+        box-sizing: border-box;
+      }
+      .card {
+        width: 100%;
+        max-width: 360px;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 12px;
+        padding: 40px 28px;
+        text-align: center;
+        background: var(--card);
+        border: 1px solid var(--rule);
+        border-radius: 14px;
+        box-shadow: 0 8px 30px rgba(0, 0, 0, 0.12);
+      }
+      .icon {
+        color: var(--accent);
+        margin-bottom: 4px;
+      }
+      .icon svg {
+        display: block;
+      }
+      h1 {
+        margin: 0;
+        font-size: 17px;
+        font-weight: 600;
+      }
+      p {
+        margin: 0;
+        font-size: 13px;
+        line-height: 1.6;
+        color: var(--ink-secondary);
+      }
+      .addr {
+        font-family: 'SF Mono', Menlo, Consolas, monospace;
+        font-size: 12px;
+        color: var(--ink-tertiary);
+        word-break: break-all;
+      }
+      button {
+        margin-top: 8px;
+        padding: 8px 28px;
+        border: none;
+        border-radius: 999px;
+        background: var(--accent);
+        color: var(--accent-ink);
+        font-size: 14px;
+        font-family: inherit;
+        cursor: pointer;
+      }
+      button:hover {
+        background: var(--accent-hover);
+      }
+      button:disabled {
+        opacity: 0.6;
+        cursor: default;
+      }
+      .hint {
+        font-size: 12px;
+        color: var(--ink-tertiary);
+      }
+      .spinner {
+        width: 40px;
+        height: 40px;
+        border-radius: 50%;
+        border: 3px solid var(--rule);
+        border-top-color: var(--accent);
+        animation: spin 0.8s linear infinite;
+      }
+      @keyframes spin {
+        to {
+          transform: rotate(360deg);
+        }
+      }
+      [hidden] {
+        display: none !important;
       }
     </style>
   </head>
   <body>
-    <!--
-      这个页面不是正常路径会看到的东西：主窗口在 Rust 侧 setup() 里直接用
-      WebviewUrl::External 指向服务器地址（开发 http://localhost:5173，
-      生产读 crewmind.config.json 的 prodUrl），从不加载这份本地文件。
-      留着它只是给 Tauri 的 frontendDist 一个合法目录，以及在服务器地址
-      完全打不开、External URL 解析失败之类的极端情况下有个东西可看，
-      而不是白屏。
-    -->
-    <p>Crewmind desktop shell — this placeholder should not normally be visible.</p>
+    <!-- 加载态：探测远端地址期间显示，通常一闪而过（探测成功就整页跳走）。 -->
+    <div class="card" id="state-loading">
+      <div class="icon"><div class="spinner" aria-hidden="true"></div></div>
+      <h1>正在连接服务器…</h1>
+      <p class="addr" id="server-address-loading"></p>
+    </div>
+
+    <!-- 断服态：探测失败（超时 / 拒绝连接）后显示。 -->
+    <div class="card" id="state-down" hidden>
+      <div class="icon" aria-hidden="true">
+        <svg viewBox="0 0 64 64" width="40" height="40" fill="none">
+          <circle cx="32" cy="32" r="22" stroke="currentColor" stroke-width="3" />
+          <circle cx="32" cy="32" r="6" stroke="currentColor" stroke-width="3" />
+          <path
+            d="M32 10v16M32 38v16M10 32h16M38 32h16M16.7 16.7l11.3 11.3M35.9 35.9l11.3 11.3M47.3 16.7 36 28M28 36 16.7 47.3"
+            stroke="currentColor"
+            stroke-width="3"
+            stroke-linecap="round"
+          />
+        </svg>
+      </div>
+      <h1>未能连接到服务器</h1>
+      <p>连不上下面这个地址，请确认服务器是否已启动：</p>
+      <p class="addr" id="server-address-down"></p>
+      <button type="button" id="retry-btn">重试</button>
+      <p class="hint">服务器恢复后会自动进入，不用一直点这个按钮</p>
+    </div>
+
+    <script>
+      ;(function () {
+        // 由 src-tauri/src/lib.rs 的 target_url_init_script() 在这份页面
+        // 自己的脚本跑之前注入 —— 开发模式固定 5173，生产读部署者配置的
+        // crewmind.config.json（见 resolve_target_url 的注释）。
+        var targetUrl = window.__CREWMIND_TARGET_URL || ''
+
+        var PROBE_TIMEOUT_MS = 6000
+        var POLL_MS = 5000
+
+        var elLoading = document.getElementById('state-loading')
+        var elDown = document.getElementById('state-down')
+        var elAddrLoading = document.getElementById('server-address-loading')
+        var elAddrDown = document.getElementById('server-address-down')
+        var retryBtn = document.getElementById('retry-btn')
+
+        var addrText = targetUrl || '（未配置服务器地址）'
+        if (elAddrLoading) elAddrLoading.textContent = addrText
+        if (elAddrDown) elAddrDown.textContent = addrText
+
+        var pollTimer = null
+
+        function showDown() {
+          if (elLoading) elLoading.hidden = true
+          if (elDown) elDown.hidden = false
+        }
+
+        function showLoading() {
+          if (elDown) elDown.hidden = true
+          if (elLoading) elLoading.hidden = false
+        }
+
+        function schedulePoll() {
+          if (pollTimer !== null) return
+          pollTimer = setTimeout(function () {
+            pollTimer = null
+            probe()
+          }, POLL_MS)
+        }
+
+        // 可达性探测：mode:'no-cors' 让跨源请求本身不因 CORS 被拒绝——只要
+        // TCP 连接得上、对方回了 HTTP（哪怕是 404），fetch 就 resolve（拿到
+        // 一个读不出内容的 opaque response，但这里只关心"连没连上"，不关心
+        // 响应体）；连不上/超时才会 reject。跳转用整页导航
+        // （window.location.href），不是 SPA 路由——这本来就是切到另一个
+        // origin 的完整应用。
+        function probe() {
+          if (!targetUrl) {
+            showDown()
+            return
+          }
+          showLoading()
+          var controller = new AbortController()
+          var timer = setTimeout(function () {
+            controller.abort()
+          }, PROBE_TIMEOUT_MS)
+          fetch(targetUrl, { mode: 'no-cors', cache: 'no-store', signal: controller.signal })
+            .then(function () {
+              clearTimeout(timer)
+              window.location.href = targetUrl
+            })
+            .catch(function () {
+              clearTimeout(timer)
+              showDown()
+              schedulePoll()
+            })
+        }
+
+        if (retryBtn) {
+          retryBtn.addEventListener('click', function () {
+            if (pollTimer !== null) {
+              clearTimeout(pollTimer)
+              pollTimer = null
+            }
+            probe()
+          })
+        }
+
+        probe()
+      })()
+    </script>
   </body>
 </html>
