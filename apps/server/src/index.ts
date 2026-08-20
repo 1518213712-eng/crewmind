@@ -41,13 +41,20 @@ async function main() {
     .map((o) => o.trim())
     .filter(Boolean)
   const localOrigin = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/
+  // 快速隧道域名后缀放行，与 vite.config.ts 的 '.trycloudflare.com' 对应：
+  // 隧道每次重启换子域，逐个列在 .env 里意味着每次都要重启服务端。
+  // 安全面评估：*.trycloudflare.com 只能由 cloudflared 持有者临时申领，
+  // 放行该后缀 ≠ 放行任意网站；正式域名仍需显式进 CREWMIND_ALLOWED_ORIGINS。
+  const quickTunnelOrigin = /^https:\/\/[a-z0-9-]+\.trycloudflare\.com$/
   await app.register(cors, {
     credentials: true,
     origin(origin, cb) {
       // Same-origin and non-browser callers (curl, the document server) send no
       // Origin header at all; those are not CORS requests.
       if (!origin) return cb(null, true)
-      if (localOrigin.test(origin) || extraOrigins.includes(origin)) return cb(null, true)
+      if (localOrigin.test(origin) || quickTunnelOrigin.test(origin) || extraOrigins.includes(origin)) {
+        return cb(null, true)
+      }
       cb(new Error('Origin not allowed'), false)
     },
   })

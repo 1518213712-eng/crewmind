@@ -58,7 +58,10 @@ function allowedHostsFromEnvFile(): string[] {
   }
 }
 
-const allowedHosts = allowedHostsFromEnvFile()
+// 任何 trycloudflare 快速隧道域名一律放行（前缀点=Vite 的后缀通配写法）：
+// 快速隧道每次重启换域名，若只认 .env 里那一个，用户起了新隧道还得再重启
+// Vite 才不 403——真实踩过。正式自有域名仍走 .env 显式列出。
+const allowedHosts = ['.trycloudflare.com', ...allowedHostsFromEnvFile()]
 
 // Same idea as allowedHostsFromEnvFile() above: the API port is configurable
 // via PORT in the root .env, and this config file doesn't get dotenv-loaded
