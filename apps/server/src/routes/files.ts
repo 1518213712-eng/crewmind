@@ -352,10 +352,10 @@ export function registerFileRoutes(app: FastifyInstance, deps: FileRoutesDeps): 
       return { error: `${held.userName} 正在编辑这个文件`, lock: held }
     }
 
-    const result = buildEditorSession({ roomId: id, relPath, user, workspacesDir, ...(theme ? { theme } : {}) })
+    const result = await buildEditorSession({ roomId: id, relPath, user, workspacesDir, ...(theme ? { theme } : {}) })
     if (!result.ok) {
       reply.code(result.status)
-      return { error: result.error }
+      return result.code ? { error: result.error, code: result.code } : { error: result.error }
     }
 
     // Opening the editor takes the lock immediately. Waiting for the client's

@@ -369,6 +369,41 @@ img.ap-profile-avatar {
   display: none;
 }
 
+/* ---- 上传确认卡：选完图、裁完方图之后先停一步 ---- */
+
+.ap-avatar-confirm {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+/* 圆形取景——纯 CSS 遮罩：方图（cropToSquare 已经居中裁切过）+ 圆形裁剪，
+   不需要交互式裁切库。跟 UserAvatar 全站头像的最终呈现（pill/圆）保持一致，
+   所见即所得。 */
+.ap-avatar-confirm-circle {
+  flex-shrink: 0;
+  width: 64px;
+  height: 64px;
+  border-radius: var(--radius-pill);
+  overflow: hidden;
+  background: var(--surface-sunken);
+  border: 1px solid var(--rule-hairline);
+}
+
+.ap-avatar-confirm-circle img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.ap-avatar-confirm-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
 /* ---- 关于与更新 ---- */
 
 .ap-about-row {
@@ -446,5 +481,56 @@ img.ap-profile-avatar {
 @media (max-width: 900px) {
   .ap-preset-grid {
     grid-template-columns: repeat(4, 1fr);
+  }
+}
+
+/*
+ * 手机端（≤640px，账号设置全屏化断点，见上面 §手机断点）：换头像入口的
+ * 触摸目标撑到 ≥44px（Apple HIG 建议值）。桌面保持原来的小 chip 不变——
+ * 这条反馈（"想上传自己的头像找不到入口"）专门是手机端的，桌面鼠标点
+ * 12px 高的 chip 没有困难，手机拇指点就常常落空或需要放大页面。
+ */
+@media (max-width: 640px) {
+  .ap-profile-avatar-actions {
+    width: 100%;
+  }
+
+  .ap-profile-avatar-actions .ap-mini-btn {
+    min-height: 44px;
+    padding: 0 var(--space-4);
+    font-size: var(--ui-md);
+    flex: 1 1 auto;
+    justify-content: center;
+  }
+
+  /* 主操作单独占一整行——三颗等宽小按钮挤在一起还是容易点偏，上传头像
+     是这次要修的那条反馈，值得整行宽度。
+     选择器特意重复 .ap-profile-avatar-actions 前缀，把特异度顶到跟上面
+     `.ap-profile-avatar-actions .ap-mini-btn` 的 `flex: 1 1 auto` 打平——
+     那条简写本身也会设 flex-basis:auto，特异度低了会被吃掉，flex-basis:100%
+     实际上不生效（.ap-avatar-upload-btn 单类选择器测过，确实被吃了）。 */
+  .ap-profile-avatar-actions .ap-avatar-upload-btn {
+    flex-basis: 100%;
+  }
+
+  .ap-avatar-confirm {
+    flex-wrap: wrap;
+  }
+
+  .ap-avatar-confirm-circle {
+    width: 80px;
+    height: 80px;
+  }
+
+  .ap-avatar-confirm-actions {
+    width: 100%;
+  }
+
+  .ap-avatar-confirm-actions .ap-mini-btn {
+    min-height: 44px;
+    padding: 0 var(--space-4);
+    font-size: var(--ui-md);
+    flex: 1 1 auto;
+    justify-content: center;
   }
 }

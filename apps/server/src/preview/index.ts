@@ -87,6 +87,37 @@ interface InternalPreview extends FilePreview {
   /** kind 'pdf' | 'image' only: the actual bytes to serve for the asset endpoint. */
   assetAbsPath?: string
   assetContentType?: string
+  /**
+   * True when `error` reflects the CONVERSION INFRASTRUCTURE being unreachable
+   * (Gotenberg/soffice down — typically because docker/colima was never
+   * started) rather than something wrong with the file itself. Routes use this
+   * to answer 503 with a structured `{ error, code: 'doc_service_down' }`
+   * instead of the normal 200 `{ preview }` — see routes/preview.ts.
+   */
+  serviceDown?: boolean
+}
+
+/**
+ * True when `err` looks like "could not reach the document-conversion
+ * service" rather than "this particular file failed to convert": connection
+ * refused / DNS failure / timeout talking to Gotenberg, or the local soffice
+ * binary not being installed at all. Root cause in production is almost
+ * always docker (colima/Docker Desktop) never having been started — see the
+ * 总控台「文档服务」card, which is the fix path this message points at.
+ *
+ * Deliberately narrow (pattern-matches known failure signatures) rather than
+ * "any error from the converter is service-down" — a genuinely corrupt/
+ * unsupported input file should still surface as a per-file error, not send
+ * the user off to restart infrastructure that was never the problem.
+ */
+function isDocServiceUnavailableError(err: unknown): boolean {
+  if (!(err instanceof Error)) return false
+  const cause = (err as { cause?: unknown }).cause
+  const causeCode =
+    cause && typeof cause === 'object' && 'code' in cause ? String((cause as { code?: unknown }).code) : ''
+  const ownCode = typeof (err as { code?: unknown }).code === 'string' ? String((err as { code?: unknown }).code) : ''
+  const haystack = `${err.message} ${causeCode} ${ownCode}`
+  return /fetch failed|ECONNREFUSED|ECONNRESET|ETIMEDOUT|ENOTFOUND|EHOSTUNREACH|ENOENT/i.test(haystack)
 }
 
 /** `<workspacesDir>/../.preview-cache/<roomId>/` — outside any room's workspace so converted
@@ -172,6 +203,14 @@ async function buildPreview(roomId: string, workspaceDir: string, relPath: strin
       const pdfPath = await convertToPdfCached(roomId, workspaceDir, relPath, sourceAbs, stat)
       return { relPath, kind: 'pdf', url: assetUrl, assetAbsPath: pdfPath, assetContentType: 'application/pdf' }
     } catch (err) {
+      if (isDocServiceUnavailableError(err)) {
+        return {
+          relPath,
+          kind: 'none',
+          error: '文档服务未启动，请在总控台启动文档服务后重试',
+          serviceDown: true,
+        }
+      }
       const message = err instanceof Error ? err.message : String(err)
       return { relPath, kind: 'none', error: `Preview conversion failed: ${message}` }
     }
@@ -195,14 +234,28 @@ async function buildPreview(roomId: string, workspaceDir: string, relPath: strin
   return { relPath, kind: 'none' }
 }
 
-/** Builds the JSON preview payload for a workspace file (see protocol.ts `FilePreview`). Never throws. */
-export async function getPreview(roomId: string, workspaceDir: string, relPath: string): Promise<FilePreview> {
-  const { assetAbsPath: _assetAbsPath, assetContentType: _assetContentType, ...preview } = await buildPreview(
-    roomId,
-    workspaceDir,
-    relPath,
-  )
-  return preview
+/**
+ * Builds the JSON preview payload for a workspace file (see protocol.ts
+ * `FilePreview`). Never throws.
+ *
+ * `serviceDown` is surfaced ALONGSIDE the protocol-shaped `preview` (rather
+ * than folded into it) so routes/preview.ts can decide to answer HTTP 503
+ * with a structured `{ error, code }` instead of the normal 200 `{ preview }`
+ * — see `InternalPreview.serviceDown` for why this is split out from a
+ * per-file conversion failure.
+ */
+export async function getPreview(
+  roomId: string,
+  workspaceDir: string,
+  relPath: string,
+): Promise<{ preview: FilePreview; serviceDown: boolean }> {
+  const {
+    assetAbsPath: _assetAbsPath,
+    assetContentType: _assetContentType,
+    serviceDown,
+    ...preview
+  } = await buildPreview(roomId, workspaceDir, relPath)
+  return { preview, serviceDown: !!serviceDown }
 }
 
 /** Resolves the actual bytes to serve for the preview/asset endpoint (converted PDF, or the original pdf/image). */
@@ -210,10 +263,10 @@ export async function getPreviewAsset(
   roomId: string,
   workspaceDir: string,
   relPath: string,
-): Promise<{ absPath: string; contentType: string } | null> {
+): Promise<{ ok: true; absPath: string; contentType: string } | { ok: false; serviceDown: boolean; error?: string }> {
   const preview = await buildPreview(roomId, workspaceDir, relPath)
   if (preview.assetAbsPath && preview.assetContentType) {
-    return { absPath: preview.assetAbsPath, contentType: preview.assetContentType }
+    return { ok: true, absPath: preview.assetAbsPath, contentType: preview.assetContentType }
   }
-  return null
+  return { ok: false, serviceDown: !!preview.serviceDown, error: preview.error }
 }

@@ -45,7 +45,49 @@ const CONFIG_TOKEN_TTL_SEC = 60 * 60
 
 export type EditorSessionResult =
   | { ok: true; session: EditorSession }
-  | { ok: false; status: number; error: string }
+  | { ok: false; status: number; error: string; code?: string }
+
+/** How long the reachability probe below waits before giving up on the document server. */
+const HEALTHCHECK_TIMEOUT_MS = 2000
+
+/**
+ * True when `err` looks like "could not reach the document server" (connection
+ * refused / DNS failure / timeout) rather than some other failure — mirrors
+ * the same classification in preview/index.ts, kept as a separate copy here
+ * since the two files don't otherwise share a dependency and the pattern is a
+ * few lines either way.
+ */
+function looksLikeUnreachable(err: unknown): boolean {
+  if (!(err instanceof Error)) return true // AbortError from the timeout signal, etc.
+  const cause = (err as { cause?: unknown }).cause
+  const causeCode =
+    cause && typeof cause === 'object' && 'code' in cause ? String((cause as { code?: unknown }).code) : ''
+  const haystack = `${err.name} ${err.message} ${causeCode}`
+  return /fetch failed|ECONNREFUSED|ECONNRESET|ETIMEDOUT|ENOTFOUND|EHOSTUNREACH|AbortError/i.test(haystack)
+}
+
+/**
+ * Pings the document server's `/healthcheck` endpoint (standard on OnlyOffice
+ * Document Server images) so a docker/colima that was simply never started
+ * surfaces as a clear "文档服务未启动" 503 instead of a working-looking editor
+ * config whose `<script src>` then fails to load client-side with an opaque
+ * browser network error — see OfficeEditor.tsx's `loadDocsApiScript`, which is
+ * still the backstop for a document server that goes down AFTER the session
+ * was minted.
+ */
+async function probeOnlyofficeReachable(onlyofficeUrl: string): Promise<boolean> {
+  try {
+    const res = await fetch(`${onlyofficeUrl.replace(/\/+$/, '')}/healthcheck`, {
+      signal: AbortSignal.timeout(HEALTHCHECK_TIMEOUT_MS),
+    })
+    return res.ok
+  } catch (err) {
+    if (looksLikeUnreachable(err)) return false
+    // Some other failure (e.g. a 5xx-producing proxy) — don't block editing on
+    // a probe quirk we don't recognize; let the real editor load attempt speak.
+    return true
+  }
+}
 
 /**
  * `document.key` identifies a document *version* to the document server, which
@@ -103,7 +145,7 @@ function readCallbackToken(token: unknown, secret: string): CallbackTokenClaims 
  * not configured" is a normal state that the file panel renders as a disabled
  * button — not an error the room should see as a crash.
  */
-export function buildEditorSession(input: {
+export async function buildEditorSession(input: {
   roomId: string
   relPath: string
   user: User
@@ -114,7 +156,7 @@ export function buildEditorSession(input: {
    * dark-mode app doesn't flash a white editor. Omitted = light.
    */
   theme?: 'light' | 'dark'
-}): EditorSessionResult {
+}): Promise<EditorSessionResult> {
   const { roomId, relPath, user, workspacesDir, theme } = input
 
   const onlyofficeUrl = config.onlyofficeUrl
@@ -130,11 +172,25 @@ export function buildEditorSession(input: {
       ok: false,
       status: 503,
       error: `在线编辑未配置：缺少 ${missing.join('、')}。请参考 docker-compose.yml 启动 onlyoffice 服务并设置这些环境变量后重启服务端。`,
+      code: 'doc_service_not_configured',
     }
   }
 
   if (!isEditable(relPath)) {
     return { ok: false, status: 400, error: '该文件类型不支持在线编辑（仅 .docx / .xlsx / .pptx）' }
+  }
+
+  // Configured but unreachable (the docker-not-started scenario this whole
+  // check exists for) — catch it here with a clear message rather than
+  // handing back a config whose <script src> then fails client-side with an
+  // opaque browser network error.
+  if (!(await probeOnlyofficeReachable(onlyofficeUrl))) {
+    return {
+      ok: false,
+      status: 503,
+      error: '文档服务未启动，请在总控台启动文档服务后重试',
+      code: 'doc_service_down',
+    }
   }
 
   const workspaceDir = roomWorkspaceDir(workspacesDir, roomId)

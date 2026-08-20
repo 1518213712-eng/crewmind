@@ -2,10 +2,16 @@ import React, { useEffect, useMemo, useState } from 'react'
 import type { FilePreview, FileVersion, WorkspaceFile } from '@shared/protocol'
 import { useApp } from '../store/AppContext'
 import * as api from '../api'
-import { downloadFile } from '../api'
+import { ApiError, downloadFile } from '../api'
 import { formatBytes, formatClock } from '../utils/format'
-import { IconClose, IconDownload } from './Icons'
+import { IconAlert, IconClose, IconDownload } from './Icons'
 import '../styles/filePreview.css'
+
+/** Shared copy for "the doc-conversion infrastructure is down" — mirrors the
+ * same string in OfficeEditor.tsx, one sentence the user can act on (总控台)
+ * instead of the raw `Preview conversion failed: fetch failed` this used to
+ * surface (see apps/server/src/preview/index.ts's `isDocServiceUnavailableError`). */
+const DOC_SERVICE_DOWN_MESSAGE = '文档服务未启动 —— 请在总控台启动文档服务后重试'
 
 /**
  * 全屏切换的一对小图标 —— 展开角标 / 收拢角标。
@@ -61,7 +67,11 @@ export default function FilePreviewPane({
   const [preview, setPreview] = useState<FilePreview | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const [errorCode, setErrorCode] = useState<string | null>(null)
   const [assetUrl, setAssetUrl] = useState<string | null>(null)
+  // Bumped by the "重试" button on a load failure — re-runs the fetch effect
+  // below without needing to close and reopen the preview pane.
+  const [retryTick, setRetryTick] = useState(0)
 
   const [versions, setVersions] = useState<FileVersion[]>([])
   const [selectedVersionId, setSelectedVersionId] = useState<string>('')
@@ -88,6 +98,7 @@ export default function FilePreviewPane({
 
     setLoading(true)
     setError(null)
+    setErrorCode(null)
     setPreview(null)
     setAssetUrl(null)
 
@@ -107,7 +118,16 @@ export default function FilePreviewPane({
         }
       })
       .catch((err: unknown) => {
-        if (!cancelled) setError(err instanceof Error ? err.message : String(err))
+        if (cancelled) return
+        // `doc_service_down` (see preview/index.ts + routes/preview.ts) means
+        // the room's Gotenberg/soffice conversion pipeline is unreachable —
+        // usually docker/colima never started — not that this file is broken.
+        if (err instanceof ApiError && err.code === 'doc_service_down') {
+          setError(DOC_SERVICE_DOWN_MESSAGE)
+          setErrorCode('doc_service_down')
+        } else {
+          setError(err instanceof Error ? err.message : String(err))
+        }
       })
       .finally(() => {
         if (!cancelled) setLoading(false)
@@ -117,7 +137,7 @@ export default function FilePreviewPane({
       cancelled = true
       if (objectUrl) URL.revokeObjectURL(objectUrl)
     }
-  }, [token, roomId, file.relPath])
+  }, [token, roomId, file.relPath, retryTick])
 
   // Load version history independently — it shouldn't block the main preview.
   useEffect(() => {
@@ -196,7 +216,15 @@ export default function FilePreviewPane({
 
       <div className="file-preview-body">
         {loading && <PreviewSkeleton />}
-        {!loading && error && <div className="file-preview-hint file-preview-error">{error}</div>}
+        {!loading && error && (
+          <div className="file-preview-none">
+            {errorCode === 'doc_service_down' && <IconAlert size={20} className="file-preview-error" />}
+            <div className="file-preview-hint file-preview-error">{error}</div>
+            <button className="file-preview-download-btn" onClick={() => setRetryTick((n) => n + 1)}>
+              重试
+            </button>
+          </div>
+        )}
         {!loading && !error && preview && (
           <PreviewContent preview={preview} assetUrl={assetUrl} onDownload={handleDownloadCurrent} />
         )}

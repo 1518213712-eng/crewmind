@@ -61,7 +61,11 @@ export function registerPreviewRoutes(app: FastifyInstance, deps: PreviewRoutesD
     if (!relPath) return
 
     const workspaceDir = roomWorkspaceDir(workspacesDir, id)
-    const preview = await getPreview(id, workspaceDir, relPath)
+    const { preview, serviceDown } = await getPreview(id, workspaceDir, relPath)
+    if (serviceDown) {
+      reply.code(503)
+      return { error: preview.error ?? '文档服务未启动，请在总控台启动文档服务后重试', code: 'doc_service_down' }
+    }
     return { preview }
   })
 
@@ -75,7 +79,11 @@ export function registerPreviewRoutes(app: FastifyInstance, deps: PreviewRoutesD
 
     const workspaceDir = roomWorkspaceDir(workspacesDir, id)
     const asset = await getPreviewAsset(id, workspaceDir, relPath)
-    if (!asset) {
+    if (!asset.ok) {
+      if (asset.serviceDown) {
+        reply.code(503)
+        return { error: asset.error ?? '文档服务未启动，请在总控台启动文档服务后重试', code: 'doc_service_down' }
+      }
       reply.code(404)
       return { error: 'No preview asset available for this file' }
     }

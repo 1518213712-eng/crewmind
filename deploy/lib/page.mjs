@@ -336,8 +336,19 @@ export function renderPage() {
     </div>
   </section>
 
+  <section class="card">
+    <h2>⑥ 文档服务（docx 在线预览 / 编辑）</h2>
+    <p class="desc">Gotenberg（文档预览转换）+ OnlyOffice（在线编辑）两个容器。docx 预览/编辑报错多半是这两个没起来 —— 通常是 docker（colima / Docker Desktop）本身没启动。</p>
+    <div id="docServiceLines"></div>
+    <div class="row" style="margin-top:10px">
+      <button class="primary" id="btnDocServiceStart">启动文档服务</button>
+      <button class="danger" id="btnDocServiceStop">停止文档服务</button>
+    </div>
+    <pre class="log" id="docServiceLog" style="margin-top:12px" hidden></pre>
+  </section>
+
   <section class="card hidden" id="tunnelCard">
-    <h2>⑥ 外部访问（Cloudflare 隧道，可选）</h2>
+    <h2>⑦ 外部访问（Cloudflare 隧道，可选）</h2>
     <p class="desc">通过 scripts/tunnel.sh 起一条公开 HTTPS 隧道，方便异地队友临时访问。地址是公开的 —— 真正的门是邀请码和密码。</p>
     <div class="row">
       <button class="primary" id="btnTunnelStart">启动隧道</button>
@@ -1507,6 +1518,7 @@ async function loadState() {
   document.getElementById('repoRoot').textContent = state.repoRoot;
   renderEnvFields(state.env.values);
   renderStatus(state);
+  renderDocService(state.docService);
   document.getElementById('tunnelCard').classList.toggle('hidden', !state.tunnel.available);
   if (state.tunnel.available) renderTunnel(state.tunnel);
   return state;
@@ -1540,6 +1552,61 @@ function renderStatus(state) {
     if (d.services.length === 0) line('warn', 'Docker 可用，但 gotenberg/onlyoffice 容器还没起 —— 跑一次部署会起它们');
   }
 }
+
+// ---------- 文档服务卡片 ----------
+
+function renderDocService(ds) {
+  const wrap = document.getElementById('docServiceLines');
+  wrap.innerHTML = '';
+  const line = (dotClass, text) => {
+    wrap.appendChild(el('div', { class: 'status-line' }, [
+      el('span', { class: 'dot ' + dotClass }),
+      el('span', { text }),
+    ]));
+  };
+  if (!ds) { line('muted', '状态未知 —— 点「刷新状态」再看看'); return; }
+
+  if (!ds.dockerInstalled) {
+    line('fail', '未检测到 docker 命令 —— 文档预览/在线编辑不可用');
+  } else if (!ds.dockerRunning) {
+    line('warn', ds.colimaInstalled ? 'docker 已安装但未运行 —— 点「启动文档服务」会先跑 colima start' : 'docker 已安装但未运行，且未检测到 colima —— 需要手动启动 Docker Desktop 或安装 colima');
+  } else if (ds.services.length === 0) {
+    line('warn', 'docker 正常运行，但 gotenberg/onlyoffice 容器还没起 —— 点「启动文档服务」');
+  } else {
+    for (const svc of ds.services) {
+      const ok = /running|up/i.test(svc.state || svc.status || '');
+      line(ok ? 'ok' : 'warn', \`容器 \${svc.name}: \${svc.status || svc.state}\`);
+    }
+    const missing = ['gotenberg', 'onlyoffice'].filter((name) => !ds.services.some((s) => s.name === name));
+    for (const name of missing) line('warn', \`容器 \${name}: 未创建 —— 点「启动文档服务」补上\`);
+  }
+}
+
+function runDocServiceStream(url, btnStart, btnStop) {
+  const log = document.getElementById('docServiceLog');
+  log.hidden = false;
+  log.textContent = '';
+  btnStart.disabled = true;
+  btnStop.disabled = true;
+  const es = new EventSource(url);
+  es.addEventListener('log', (ev) => appendLog(log, JSON.parse(ev.data).line));
+  es.addEventListener('done', (ev) => {
+    const d = JSON.parse(ev.data);
+    es.close();
+    btnStart.disabled = false;
+    btnStop.disabled = false;
+    toast(d.ok ? '完成' : '没有完全成功，看上面的日志');
+    loadState();
+  });
+  es.onerror = () => { es.close(); btnStart.disabled = false; btnStop.disabled = false; };
+}
+
+document.getElementById('btnDocServiceStart').addEventListener('click', () => {
+  runDocServiceStream('/api/docservice/start/stream', document.getElementById('btnDocServiceStart'), document.getElementById('btnDocServiceStop'));
+});
+document.getElementById('btnDocServiceStop').addEventListener('click', () => {
+  runDocServiceStream('/api/docservice/stop/stream', document.getElementById('btnDocServiceStart'), document.getElementById('btnDocServiceStop'));
+});
 
 // ---------- env fields ----------
 

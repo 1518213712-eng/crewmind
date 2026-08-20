@@ -11,9 +11,17 @@ import type { ResolvedTheme } from './theme'
 
 export class SharedFolderApiError extends Error {
   status: number
-  constructor(status: number, message: string) {
+  /**
+   * Machine-readable error tag, when the server sent one (e.g.
+   * `doc_service_not_configured` / `doc_service_down` from
+   * `POST /files/editor` — see protocol.ts and sharedfolder/onlyoffice.ts).
+   * Undefined for endpoints that only ever send a human `error` string.
+   */
+  code?: string
+  constructor(status: number, message: string, code?: string) {
     super(message)
     this.status = status
+    this.code = code
   }
 }
 
@@ -26,13 +34,15 @@ async function request<T>(path: string, options: RequestInit = {}, token?: strin
   const res = await fetch(path, { ...options, headers })
   if (!res.ok) {
     let message = res.statusText
+    let code: string | undefined
     try {
-      const data = (await res.json()) as { error?: string }
+      const data = (await res.json()) as { error?: string; code?: string }
       if (data?.error) message = data.error
+      if (typeof data?.code === 'string') code = data.code
     } catch {
       // ignore body parse errors, fall back to statusText
     }
-    throw new SharedFolderApiError(res.status, message)
+    throw new SharedFolderApiError(res.status, message, code)
   }
   if (res.status === 204) return undefined as T
   // DELETE endpoints here return `{ ok: true }`; some callers don't care about

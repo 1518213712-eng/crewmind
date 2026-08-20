@@ -38,6 +38,9 @@ import {
   tunnelLogTail,
   startTunnel,
   stopTunnel,
+  docServiceStatus,
+  startDocServices,
+  stopDocServices,
 } from './lib/runtime.mjs'
 
 fs.mkdirSync(RUN_DIR, { recursive: true })
@@ -152,6 +155,7 @@ async function buildState() {
   const wReach = wPid.alive ? await webReachable(webPort) : false
 
   const docker = await dockerComposeStatus()
+  const docService = await docServiceStatus()
 
   const tPid = tunnelAvailable() ? tunnelPidStatus() : { pid: null, alive: false }
 
@@ -162,6 +166,7 @@ async function buildState() {
     server: { pid: sPid.pid, alive: sPid.alive, healthy: !!sHealth.healthy },
     web: { pid: wPid.pid, alive: wPid.alive, reachable: !!wReach, buildExists: webBuildExists() },
     docker,
+    docService,
     tunnel: {
       available: tunnelAvailable(),
       pid: tPid.pid,
@@ -291,6 +296,32 @@ route('GET', '/api/tunnel/status', async (req, res) => {
     url: t.alive ? tunnelUrl() : null,
     logTail: tunnelLogTail(60),
   })
+})
+
+route('GET', '/api/docservice/start/stream', async (req, res) => {
+  const emit = startSse(res)
+  let result
+  try {
+    result = await startDocServices((e) => emit(e))
+  } catch (err) {
+    emit('log', { line: `[控制台] 启动文档服务时出错: ${err.stack || err.message}` })
+    result = { ok: false, reason: 'internal' }
+  }
+  emit('done', result)
+  res.end()
+})
+
+route('GET', '/api/docservice/stop/stream', async (req, res) => {
+  const emit = startSse(res)
+  let result
+  try {
+    result = await stopDocServices((e) => emit(e))
+  } catch (err) {
+    emit('log', { line: `[控制台] 停止文档服务时出错: ${err.stack || err.message}` })
+    result = { ok: false }
+  }
+  emit('done', result)
+  res.end()
 })
 
 route('GET', '/api/owner-meta', async (req, res) => {

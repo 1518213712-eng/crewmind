@@ -23,7 +23,10 @@ import {
 import { ensureEnvFromExample, readEnvKeys, upsertEnv } from './envfile.mjs'
 import { spawnStream } from './exec.mjs'
 import { startDaemon, stopDaemon, isAlive, readPid, httpGetJson } from './proc.mjs'
-import { dockerRunning, commandExists } from './platform.mjs'
+import { dockerRunning, commandExists, dockerInstallHint, dockerStartHint } from './platform.mjs'
+
+/** The two containers docker-compose.yml defines for 文档服务 (see its own comments for what each does). */
+const DOC_SERVICES = ['gotenberg', 'onlyoffice']
 
 export function ensureEnv() {
   const created = ensureEnvFromExample(ENV_PATH, ENV_EXAMPLE_PATH)
@@ -112,6 +115,102 @@ export async function dockerComposeStatus() {
       resolve({ available: true, services })
     })
   })
+}
+
+// --- 文档服务 (Gotenberg + OnlyOffice) --------------------------------------
+//
+// Separate from the "一键部署" docker step above (dockerComposeUp) so the
+// console can offer a dedicated start/stop for just these two containers —
+// the root cause this exists for is "docker/colima was never started, so
+// docx preview/编辑 fails with an opaque `fetch failed`" (see
+// apps/server/src/preview/index.ts's isDocServiceUnavailableError). Bringing
+// docker itself up only ever runs `colima start` — never anything requiring
+// sudo, and never an attempt to launch Docker Desktop programmatically.
+
+/** Snapshot of just the two 文档服务 containers, plus enough about docker itself to explain a "not running" state. */
+export async function docServiceStatus() {
+  const dockerInstalled = await commandExists('docker')
+  const colima = await commandExists('colima')
+  if (!dockerInstalled) {
+    return { dockerInstalled: false, dockerRunning: false, colimaInstalled: colima, services: [] }
+  }
+  const running = await dockerRunning()
+  if (!running) {
+    return { dockerInstalled: true, dockerRunning: false, colimaInstalled: colima, services: [] }
+  }
+  const status = await dockerComposeStatus()
+  const services = status.services.filter((s) => DOC_SERVICES.includes(s.name))
+  return { dockerInstalled: true, dockerRunning: true, colimaInstalled: colima, services }
+}
+
+/**
+ * Brings docker itself up if needed (via `colima start` — ONLY when colima
+ * is actually installed; otherwise this stops and tells the caller what to
+ * run, it never touches Docker Desktop or anything needing sudo), then
+ * `docker compose up -d gotenberg onlyoffice`.
+ */
+export async function startDocServices(emit) {
+  const dockerInstalled = await commandExists('docker')
+  if (!dockerInstalled) {
+    emit({ type: 'log', line: `未检测到 docker 命令。${dockerInstallHint()}` })
+    return { ok: false, reason: 'docker-not-installed' }
+  }
+
+  let running = await dockerRunning()
+  if (!running) {
+    const hasColima = await commandExists('colima')
+    if (!hasColima) {
+      emit({ type: 'log', line: `docker 已安装但未运行，且未检测到 colima —— ${dockerStartHint()}` })
+      return { ok: false, reason: 'docker-not-running' }
+    }
+    emit({ type: 'log', line: '$ colima start   （首次启动可能要 30~60 秒，请耐心等待…）' })
+    const { code } = await spawnStream('colima', ['start'], { cwd: REPO_ROOT }, (line) => emit({ type: 'log', line }))
+    if (code !== 0) {
+      emit({ type: 'log', line: `colima start 失败（退出码 ${code}）—— 看看上面的输出，或手动跑一次 colima start 排查` })
+      return { ok: false, reason: 'colima-start-failed' }
+    }
+    running = await dockerRunning()
+    if (!running) {
+      emit({ type: 'log', line: 'colima start 报告成功，但 docker 仍未就绪 —— 稍等几秒，点「刷新状态」再试' })
+      return { ok: false, reason: 'docker-still-down' }
+    }
+    emit({ type: 'log', line: 'docker 已就绪' })
+  }
+
+  emit({ type: 'log', line: `$ docker compose up -d ${DOC_SERVICES.join(' ')}` })
+  const { code } = await spawnStream(
+    'docker',
+    ['compose', 'up', '-d', ...DOC_SERVICES],
+    { cwd: REPO_ROOT },
+    (line) => emit({ type: 'log', line }),
+  )
+  if (code !== 0) {
+    emit({ type: 'log', line: `docker compose up 失败（退出码 ${code}）` })
+    return { ok: false, reason: 'compose-up-failed' }
+  }
+  emit({ type: 'log', line: '文档服务容器已启动' })
+  return { ok: true }
+}
+
+export async function stopDocServices(emit) {
+  const dockerInstalled = await commandExists('docker')
+  if (!dockerInstalled || !(await dockerRunning())) {
+    emit({ type: 'log', line: 'docker 未运行，无需停止' })
+    return { ok: true, skipped: true }
+  }
+  emit({ type: 'log', line: `$ docker compose stop ${DOC_SERVICES.join(' ')}` })
+  const { code } = await spawnStream(
+    'docker',
+    ['compose', 'stop', ...DOC_SERVICES],
+    { cwd: REPO_ROOT },
+    (line) => emit({ type: 'log', line }),
+  )
+  if (code !== 0) {
+    emit({ type: 'log', line: `docker compose stop 失败（退出码 ${code}）` })
+    return { ok: false }
+  }
+  emit({ type: 'log', line: '文档服务容器已停止' })
+  return { ok: true }
 }
 
 // --- server (API) -----------------------------------------------------------

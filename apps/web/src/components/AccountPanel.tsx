@@ -297,6 +297,12 @@ async function cropToSquare(file: File): Promise<{ blob: Blob; filename: string 
  * 一句说明，而不是失焦即存。重名由服务端以 409 拒绝，那句中文是服务端写的，
  * 这里原样透出去 —— 前端另编一句只会和服务端的说法对不上。
  */
+/** 裁完等着确认的那一张——`previewUrl` 是给 `<img>` 看的 object URL，卸载/取消/换下一张时必须 revoke。 */
+interface PendingAvatar {
+  blob: Blob
+  previewUrl: string
+}
+
 function ProfileSection(): React.ReactElement {
   const { state, actions } = useApp()
   const me = state.user
@@ -310,6 +316,22 @@ function ProfileSection(): React.ReactElement {
   const [avatarBusy, setAvatarBusy] = useState(false)
   const [avatarError, setAvatarError] = useState<string | null>(null)
   const [presetsOpen, setPresetsOpen] = useState(false)
+  // 选完文件、裁完方图之后先停在这一步——用户看着圆形取景确认了再真的传，
+  // 不是选完就直接上传。取消不留痕迹，保存才调 uploadAvatar。
+  const [pendingAvatar, setPendingAvatar] = useState<PendingAvatar | null>(null)
+
+  // 卸载时兜底 revoke，避免预览没保存也没取消就关掉设置面板导致的 URL 泄漏。
+  useEffect(() => {
+    return () => {
+      if (pendingAvatar) URL.revokeObjectURL(pendingAvatar.previewUrl)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  function discardPendingAvatar(): void {
+    if (pendingAvatar) URL.revokeObjectURL(pendingAvatar.previewUrl)
+    setPendingAvatar(null)
+  }
 
   useEffect(() => {
     setName(me?.name ?? '')
@@ -356,18 +378,41 @@ function ProfileSection(): React.ReactElement {
     e.target.value = ''
     if (!file) return
     setAvatarError(null)
+    discardPendingAvatar()
+    setPresetsOpen(false)
     if (!file.type.startsWith('image/')) {
       setAvatarError('请选择一张图片（PNG / JPEG / WebP）')
       return
     }
-    if (file.size > MAX_AVATAR_BYTES) {
-      setAvatarError('头像文件不能超过 2MB')
+    // 原图大小先只挡一道离谱的量级（手机原图很少破这个数），真正的 2MB
+    // 上限留到裁完压缩之后再判——手机拍的 4~8MB 照片压完往往只有几百 KB，
+    // 传前就按原图大小拒绝是最挫败的那种反馈（见 cropToSquare 的说明）。
+    if (file.size > 30 * 1024 * 1024) {
+      setAvatarError('这张图片太大了，换一张试试')
       return
     }
     setAvatarBusy(true)
     try {
       const { blob } = await cropToSquare(file)
-      await actions.uploadAvatar(blob)
+      if (blob.size > MAX_AVATAR_BYTES) {
+        setAvatarError('压缩后图片仍然超过 2MB，换一张再试试')
+        return
+      }
+      setPendingAvatar({ blob, previewUrl: URL.createObjectURL(blob) })
+    } catch (err) {
+      setAvatarError(err instanceof Error ? err.message : '这张图片处理失败，换一张试试')
+    } finally {
+      setAvatarBusy(false)
+    }
+  }
+
+  async function handleConfirmAvatar(): Promise<void> {
+    if (!pendingAvatar || avatarBusy) return
+    setAvatarBusy(true)
+    setAvatarError(null)
+    try {
+      await actions.uploadAvatar(pendingAvatar.blob)
+      discardPendingAvatar()
       setPresetsOpen(false)
     } catch (err) {
       setAvatarError(err instanceof Error ? err.message : '上传失败，请重试')
@@ -400,36 +445,64 @@ function ProfileSection(): React.ReactElement {
           className="ap-profile-avatar"
           initialClassName="ap-profile-avatar-initial"
         />
-        <div className="ap-profile-avatar-actions">
-          <button
-            type="button"
-            className="ap-mini-btn"
-            onClick={() => fileRef.current?.click()}
-            disabled={avatarBusy}
-          >
-            上传头像
-          </button>
-          <button
-            type="button"
-            className="ap-mini-btn"
-            onClick={() => setPresetsOpen((v) => !v)}
-            disabled={avatarBusy}
-            aria-expanded={presetsOpen}
-          >
-            {presetsOpen ? '收起预置' : '选预置头像'}
-          </button>
-          {me?.avatar && (
-            <button type="button" className="ap-mini-btn" onClick={() => void handleClearAvatar()} disabled={avatarBusy}>
-              用首字牌
+        {!pendingAvatar && (
+          <div className="ap-profile-avatar-actions">
+            {/* 主操作——手机端加大到 ≥44px 触摸目标、实心底色，「想自己传头像」
+                的用户第一眼就该看到这一个，不是三颗等重的小 chip 挤在一起。 */}
+            <button
+              type="button"
+              className="ap-mini-btn ap-mini-btn-solid ap-avatar-upload-btn"
+              onClick={() => fileRef.current?.click()}
+              disabled={avatarBusy}
+            >
+              上传头像
             </button>
-          )}
-          <input ref={fileRef} type="file" accept="image/*" className="ap-file-input" onChange={handleUpload} />
-        </div>
+            <button
+              type="button"
+              className="ap-mini-btn"
+              onClick={() => setPresetsOpen((v) => !v)}
+              disabled={avatarBusy}
+              aria-expanded={presetsOpen}
+            >
+              {presetsOpen ? '收起预置' : '选预置头像'}
+            </button>
+            {me?.avatar && (
+              <button type="button" className="ap-mini-btn" onClick={() => void handleClearAvatar()} disabled={avatarBusy}>
+                用首字牌
+              </button>
+            )}
+          </div>
+        )}
+        <input ref={fileRef} type="file" accept="image/*" className="ap-file-input" onChange={handleUpload} />
       </div>
+
+      {/* 选完图、裁完方图之后的确认步骤——圆形取景纯 CSS 遮罩（居中缩放的
+          方图 + border-radius:50%），不需要交互式裁切库：cropToSquare 已经
+          做完居中裁切+压缩，这里只是让用户在真的传上去之前看一眼、点一下。 */}
+      {pendingAvatar && (
+        <div className="ap-avatar-confirm">
+          <div className="ap-avatar-confirm-circle">
+            <img src={pendingAvatar.previewUrl} alt="新头像预览" />
+          </div>
+          <div className="ap-avatar-confirm-actions">
+            <button
+              type="button"
+              className="ap-mini-btn ap-mini-btn-solid"
+              onClick={() => void handleConfirmAvatar()}
+              disabled={avatarBusy}
+            >
+              {avatarBusy ? '保存中…' : '保存头像'}
+            </button>
+            <button type="button" className="ap-mini-btn" onClick={discardPendingAvatar} disabled={avatarBusy}>
+              取消
+            </button>
+          </div>
+        </div>
+      )}
 
       {avatarError && <p className="ap-hint-error">{avatarError}</p>}
 
-      {presetsOpen && (
+      {presetsOpen && !pendingAvatar && (
         <div className="ap-preset-grid" role="radiogroup" aria-label="预置头像">
           {PRESET_AVATARS.map((id) => {
             const on = me?.avatar === `preset:${id}`
