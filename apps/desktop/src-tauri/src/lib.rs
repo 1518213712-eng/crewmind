@@ -19,7 +19,11 @@ use tauri::{
 use tauri_plugin_notification::NotificationExt;
 
 const MAIN_WINDOW_LABEL: &str = "main";
-const DEV_URL: &str = "http://localhost:5173";
+/// `/app/`, not `/`: since 2026-08-20 the site root is the product landing
+/// page and the chat app lives under `/app/` (see apps/web/vite.config.ts's
+/// two entry points). A desktop shell user already installed the thing — they
+/// should land in the app, never on the marketing page.
+const DEV_URL: &str = "http://localhost:5173/app/";
 /// Only used if release mode AND no config file could be read at all (should
 /// not happen in practice — `crewmind.config.json` ships as a bundled
 /// resource — but a shell that can silently fail to a wrong-but-plausible
@@ -27,7 +31,7 @@ const DEV_URL: &str = "http://localhost:5173";
 /// Same value as the bundled config's own default: this project's own
 /// deploy console (`deploy/lib/runtime.mjs`) also defaults the production
 /// `vite preview` to :5173, the same port the dev server uses.
-const FALLBACK_PROD_URL: &str = "http://localhost:5173";
+const FALLBACK_PROD_URL: &str = "http://localhost:5173/app/";
 
 #[derive(Deserialize)]
 struct CrewmindConfig {

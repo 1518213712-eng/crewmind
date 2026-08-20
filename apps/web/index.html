@@ -1,74 +1,318 @@
 <!doctype html>
-<html lang="zh-CN">
+<!--
+  Crewmind 落地页（2026-08-20）。
+
+  这份 index.html 是**站点根路径 `/`** 的入口，不是聊天应用。聊天应用（React
+  SPA）搬到了 `apps/web/app/index.html`，URL 变成 `/app/`（见 vite.config.ts 的
+  rollupOptions.input 两个入口）。
+
+  落地页刻意是零依赖的静态页：只有 index.html + landing.css + landing.js，
+  不 import 任何 React 代码、**不注册 Service Worker**（SW 的 scope 已收窄到
+  `/app/`，见 src/main.tsx）。这样首屏不背 SPA 的包体，也不会被 SW 的
+  app-shell 缓存策略牵连。
+
+  版式：第一屏（.page）是严格定死的规范——全屏视频 + header / hero / stats
+  三段，高度恰好一屏；其下是可滚动的 How it works / Features / Self-hosted /
+  Get Crewmind 四节，视觉语言与第一屏同源（黑底、Inter 正文、点阵字体只用于
+  编号与符号）。改动前先读 apps/web/LANDING.md。
+-->
+<html lang="en">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <title>Crewmind</title>
-    <!--
-      PWA（2026-08-16）：manifest + 双主题 theme-color + iOS 安装到主屏所需的
-      apple-* 元数据。webmanifest 只吃一个 theme_color，深浅两档靠下面两条
-      media meta（Safari/Chrome 都认）；用户在应用内手动切主题时由 main.tsx
-      的 data-theme 观察器把两条一起改写成解析后的主题色（v5 画布色，
-      见 tokens.css --surface-canvas）。
-      iOS 没有 manifest 图标那条路，认的是 apple-touch-icon；
-      apple-mobile-web-app-capable 让「添加到主屏幕」后全屏运行。
-    -->
-    <link rel="manifest" href="/manifest.webmanifest" />
-    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#fbfafc" />
-    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#131118" />
-    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
-    <meta name="mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
-    <meta name="apple-mobile-web-app-title" content="Crewmind" />
-    <!--
-      favicon：首帧先给一枚中性灰的 C 字标（深浅两种浏览器 chrome 上都读得出），
-      应用启动后由 src/utils/favicon.ts 接管这个 link —— 按浏览器的
-      prefers-color-scheme 重画墨色/纸色两态，有未读时叠一颗红点。
-    -->
-    <link
-      id="crewmind-favicon"
-      rel="icon"
-      type="image/svg+xml"
-      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cpath d='M49 18a21 21 0 1 0 0 28' fill='none' stroke='%238a8880' stroke-width='9' stroke-linecap='round'/%3E%3C/svg%3E"
+    <title>Crewmind — AI Coworkers For Every Project</title>
+    <meta
+      name="description"
+      content="Self-hosted AI teammates that work inside your team's group chats — on your server, under your rules."
     />
+    <meta name="theme-color" content="#000000" />
+    <link rel="icon" href="/landing/logo.webp" type="image/webp" />
+    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
+
+    <!-- UI 字体：Inter 400/500/600。 -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
+
     <!--
-      主题的首帧无闪变（v4「双主题」）。
-
-      这段脚本必须**同步**、必须在 <body> 之前、必须在任何样式表之后不依赖
-      任何模块 —— 它的唯一职责是在浏览器画第一帧之前就把 <html data-theme>
-      写好。少了它，页面会先按默认（浅色）画一帧再被 JS 改成深色，
-      深色用户每次刷新都要被闪一下白光。
-
-      键名 'crewmind:theme' 与 src/theme.ts 的 THEME_STORAGE_KEY 是同一个，
-      改一处要同时改另一处。逻辑也刻意和 theme.ts 的 resolveTheme 保持同构：
-      两边算出同一个结果，theme.ts 启动时的 paint() 才会是个空操作。
+      主显示字体（点阵）：BubbledotICG-FinePos，走 OnlineWebFonts CDN。
+      本地不放 Bubbledot 文件——族名必须精确是 "BubbledotICG-FinePos"。
+      本地只放 fallback：Geist Pixel Circle（见 landing.css 的 @font-face）。
     -->
-    <script>
-      ;(function () {
-        var t = 'light'
-        try {
-          var p = localStorage.getItem('crewmind:theme') || 'system'
-          if (p !== 'light' && p !== 'dark' && p !== 'system') p = 'system'
-          t =
-            p === 'system'
-              ? window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches
-                ? 'dark'
-                : 'light'
-              : p
-          document.documentElement.dataset.themePref = p
-        } catch (e) {
-          /* 存储被禁用：浅色兜底，不该因此白屏 */
-        }
-        document.documentElement.dataset.theme = t
-        /* 让浏览器的滚动条、表单控件、以及首帧的画布底色跟着一起对 */
-        document.documentElement.style.colorScheme = t
-        document.documentElement.style.background = t === 'dark' ? '#0b0b0d' : '#f2f1ed'
-      })()
-    </script>
+    <link href="https://db.onlinewebfonts.com/c/8cb707a9b8a73f8a7403336b861c3074?family=BubbledotICG-FinePos" rel="stylesheet" />
+
+    <!-- 品牌图标（trust row 的三个头像 + 各节的细线图标）。 -->
+    <link
+      rel="stylesheet"
+      href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css"
+      integrity="sha512-SnH5WK+bZxgPHs44uWIX+LLJAJ9/2PkPKZ5QiAj6Ta86w+fsb2TkcmfRyVX3pBnMFcV7oQPJkl9QevSCWr3W6A=="
+      crossorigin="anonymous"
+      referrerpolicy="no-referrer"
+    />
+
+    <link rel="stylesheet" href="./landing.css" />
   </head>
   <body>
-    <div id="root"></div>
-    <script type="module" src="/src/main.tsx"></script>
+    <main>
+      <!-- ══ 第一屏：视频 + header + hero + stats ═══════════════════════ -->
+      <div class="page" id="home">
+        <!-- 全视口 cover 背景视频，压在所有 UI 之下；加载失败只剩黑底，页面照常可读。 -->
+        <div class="bg">
+          <video class="bg-video" autoplay muted loop playsinline>
+            <source
+              src="https://d8j0ntlcm91z4.cloudfront.net/user_38xzZboKViGWJOttwIXH07lWA1P/hf_20260809_012548_ef22562c-c0ae-4816-ad9d-f8922af4e6a7.mp4"
+              type="video/mp4"
+            />
+          </video>
+        </div>
+
+        <!-- ── Header ─────────────────────────────────────────────────── -->
+        <header class="site-header">
+          <a class="logo" href="#home" aria-label="Crewmind home">
+            <img src="/landing/logo.webp" alt="" width="52" height="52" />
+          </a>
+
+          <nav class="nav-pill" aria-label="Main">
+            <a class="nav-link is-active" href="#home" data-section="home" aria-current="page">Home</a>
+            <a class="nav-link" href="#features" data-section="features">Features</a>
+            <a class="nav-link" href="#download" data-section="download">Download</a>
+            <a class="nav-link" href="#contact" data-sheet="contact">Contact</a>
+          </nav>
+
+          <a class="sign-in" href="/app/">Sign in</a>
+
+          <button
+            class="burger"
+            id="burger"
+            type="button"
+            aria-label="Menu"
+            aria-expanded="false"
+            aria-controls="mobile-menu"
+          >
+            <span></span><span></span><span></span>
+          </button>
+        </header>
+
+        <!-- ── Hero ───────────────────────────────────────────────────── -->
+        <div class="hero">
+          <div class="trust anim" style="--d: 0.05s">
+            <span class="avatar a1"
+              ><span class="avatar-inner"><i class="fa-brands fa-docker" aria-hidden="true"></i></span
+            ></span>
+            <span class="avatar a2"
+              ><span class="avatar-inner"><i class="fa-brands fa-apple" aria-hidden="true"></i></span
+            ></span>
+            <span class="avatar a3"
+              ><span class="avatar-inner"><i class="fa-brands fa-github" aria-hidden="true"></i></span
+            ></span>
+            <span class="trust-pill">Self-hosted &middot; Open source</span>
+          </div>
+
+          <h1 class="headline anim">
+            <span class="line line1">AI Coworkers</span>
+            <span class="line line2">For Every Project</span>
+          </h1>
+
+          <p class="subhead anim" style="--d: 0.28s">
+            Self-hosted AI teammates that work inside your team's group chats — on your server, under
+            your rules.
+          </p>
+
+          <a class="cta anim" style="--d: 0.4s" href="/app/">Open Workspace</a>
+        </div>
+
+        <!-- ── Stats ──────────────────────────────────────────────────── -->
+        <div class="stats">
+          <div class="stat anim" style="--d: 0.5s">
+            <span class="stat-icon" aria-hidden="true">#</span>
+            <span class="stat-value" data-target="8" data-suffix="+" data-decimals="0">0</span>
+            <span class="stat-label">Model Providers</span>
+          </div>
+          <div class="stat anim" style="--d: 0.58s">
+            <span class="stat-icon" aria-hidden="true">*</span>
+            <span class="stat-value" data-target="3" data-suffix="" data-decimals="0">0</span>
+            <span class="stat-label">Native Clients</span>
+          </div>
+          <div class="stat anim" style="--d: 0.66s">
+            <span class="stat-icon" aria-hidden="true">%</span>
+            <span class="stat-value" data-target="100" data-suffix="%" data-decimals="0">0</span>
+            <span class="stat-label">On Your Server</span>
+          </div>
+          <div class="stat anim" style="--d: 0.74s">
+            <span class="stat-icon" aria-hidden="true">&lt;</span>
+            <span class="stat-value" data-target="5" data-suffix="min" data-decimals="0">0</span>
+            <span class="stat-label">Setup Time</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- ══ How it works ═════════════════════════════════════════════ -->
+      <section class="section" id="how">
+        <p class="section-eyebrow reveal">How it works</p>
+        <h2 class="section-title reveal" style="--d: 0.06s">Three steps to a working teammate</h2>
+        <ol class="steps">
+          <li class="step reveal" style="--d: 0.12s">
+            <span class="step-num" aria-hidden="true">1</span>
+            <span class="step-name">Invite your team</span>
+            <span class="step-note">
+              Stand up the server, add your teammates, open a room per project.
+            </span>
+          </li>
+          <li class="step reveal" style="--d: 0.2s">
+            <span class="step-num" aria-hidden="true">2</span>
+            <span class="step-name">@ the butler in a project chat</span>
+            <span class="step-note">
+              Describe the job in the room. The agent runs it in that room's workspace.
+            </span>
+          </li>
+          <li class="step reveal" style="--d: 0.28s">
+            <span class="step-num" aria-hidden="true">3</span>
+            <span class="step-name">Get real files back</span>
+            <span class="step-note">
+              Documents, sheets and decks land in the room, ready to open and edit.
+            </span>
+          </li>
+        </ol>
+      </section>
+
+      <!-- ══ Features ═════════════════════════════════════════════════ -->
+      <section class="section" id="features">
+        <p class="section-eyebrow reveal">Features</p>
+        <h2 class="section-title reveal" style="--d: 0.06s">Built for how teams actually work</h2>
+        <ul class="feature-grid">
+          <li class="feature reveal" style="--d: 0.12s">
+            <i class="feature-icon fa-regular fa-comments" aria-hidden="true"></i>
+            <span class="feature-name">Delegate in the chat you already use</span>
+            <span class="feature-note">
+              @mention an AI coworker in a project room and it picks up the work.
+            </span>
+          </li>
+          <li class="feature reveal" style="--d: 0.18s">
+            <i class="feature-icon fa-regular fa-file-lines" aria-hidden="true"></i>
+            <span class="feature-name">Real files, not just replies</span>
+            <span class="feature-note">
+              Agents produce .docx, .xlsx and .pptx you can edit in the browser.
+            </span>
+          </li>
+          <li class="feature reveal" style="--d: 0.24s">
+            <!-- fa-regular fa-user-group 是 Pro 专属，Free 版会渲染成豆腐块；
+                 handshake 在 Free 的 regular 集合里。 -->
+            <i class="feature-icon fa-regular fa-handshake" aria-hidden="true"></i>
+            <span class="feature-name">Steer one task together</span>
+            <span class="feature-note">
+              Several teammates can direct the same running task, live.
+            </span>
+          </li>
+          <li class="feature reveal" style="--d: 0.3s">
+            <i class="feature-icon fa-regular fa-chart-bar" aria-hidden="true"></i>
+            <span class="feature-name">Usage and budgets in view</span>
+            <span class="feature-note">
+              A built-in dashboard tracks model spend per provider and per room.
+            </span>
+          </li>
+          <li class="feature reveal" style="--d: 0.36s">
+            <i class="feature-icon fa-regular fa-hard-drive" aria-hidden="true"></i>
+            <span class="feature-name">Your server, your data</span>
+            <span class="feature-note">
+              Rooms, files and model keys stay on hardware you control.
+            </span>
+          </li>
+        </ul>
+      </section>
+
+      <!-- ══ Self-hosted & private ════════════════════════════════════ -->
+      <section class="section" id="private">
+        <p class="section-eyebrow reveal">Self-hosted &amp; private</p>
+        <h2 class="section-title reveal" style="--d: 0.06s">Nothing leaves the box you run it on</h2>
+        <p class="section-lead reveal" style="--d: 0.12s">
+          Crewmind is one server you operate: the database, the room workspaces and the generated
+          files all live there. The only traffic that leaves is the model call you configured — to
+          the provider you picked, with the key you supplied.
+        </p>
+        <ul class="point-list">
+          <li class="point reveal" style="--d: 0.18s">
+            <span class="point-mark" aria-hidden="true">#</span>
+            <span>Runs on your own machine, VPS or LAN box — no Crewmind cloud in the path.</span>
+          </li>
+          <li class="point reveal" style="--d: 0.24s">
+            <span class="point-mark" aria-hidden="true">*</span>
+            <span>Your provider keys stay in your server's config and are never relayed onward.</span>
+          </li>
+          <li class="point reveal" style="--d: 0.3s">
+            <span class="point-mark" aria-hidden="true">%</span>
+            <span>Reachable over your LAN or a tunnel you control; expose it only as far as you want.</span>
+          </li>
+          <li class="point reveal" style="--d: 0.36s">
+            <span class="point-mark" aria-hidden="true">&lt;</span>
+            <span>Open source, so the whole thing is auditable and forkable.</span>
+          </li>
+        </ul>
+      </section>
+
+      <!-- ══ Get Crewmind ═════════════════════════════════════════════ -->
+      <section class="section" id="download">
+        <p class="section-eyebrow reveal">Get Crewmind</p>
+        <h2 class="section-title reveal" style="--d: 0.06s">Pick a client, keep the same server</h2>
+        <div class="get-grid">
+          <div class="get-card reveal" style="--d: 0.12s">
+            <div class="get-head">
+              <span class="get-name">macOS</span>
+              <span class="get-version" id="dl-version" hidden></span>
+            </div>
+            <a class="get-button" href="/api/download/macos">Download for macOS</a>
+            <p class="get-note">
+              Apple silicon. The build is unsigned — on first launch, right-click the app and choose
+              Open.
+            </p>
+          </div>
+
+          <div class="get-card reveal" style="--d: 0.18s">
+            <div class="get-head"><span class="get-name">iPhone</span></div>
+            <ol class="get-steps">
+              <li>Open this page in Safari</li>
+              <li>Tap the Share button</li>
+              <li>Choose "Add to Home Screen"</li>
+            </ol>
+          </div>
+
+          <div class="get-card reveal" style="--d: 0.24s">
+            <div class="get-head"><span class="get-name">Web</span></div>
+            <a class="get-link" href="/app/">Continue in browser</a>
+            <p class="get-note">Any modern browser. Nothing to install.</p>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <span>&copy; 2026 Crewmind</span>
+      <span class="footer-tag">Self-hosted &middot; Open source</span>
+    </footer>
+
+    <!-- ── Overlay + sheets ────────────────────────────────────────────
+      移动端菜单和 Contact 面板共用同一套视觉：白色 sheet + menuIn 动效 +
+      同一张遮罩。Features / Download 已经是页面里的真实小节，导航直接锚点
+      滚过去，不再开面板。开关逻辑全在 landing.js。
+    -->
+    <div class="overlay" id="overlay" hidden></div>
+
+    <div class="sheet sheet-menu" id="mobile-menu" hidden>
+      <a class="menu-link is-active" href="#home" data-section="home" aria-current="page">Home</a>
+      <a class="menu-link" href="#features" data-section="features">Features</a>
+      <a class="menu-link" href="#download" data-section="download">Download</a>
+      <a class="menu-link" href="#contact" data-sheet="contact">Contact</a>
+      <a class="menu-signin" href="/app/">Sign in</a>
+    </div>
+
+    <div class="sheet sheet-panel" id="sheet-contact" role="dialog" aria-modal="true" aria-label="Contact" hidden>
+      <h2 class="sheet-title">Contact</h2>
+      <a class="contact-mail" href="mailto:hello@crewmind.app">hello@crewmind.app</a>
+      <p class="contact-note">
+        Crewmind is self-hosted: your rooms, files and model keys stay on your own server, so there
+        is nothing for us to look up on your behalf.
+      </p>
+    </div>
+
+    <script type="module" src="./landing.js"></script>
   </body>
 </html>

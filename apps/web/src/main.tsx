@@ -61,10 +61,15 @@ document.addEventListener(
  * 排查起来极其折磨（改了代码页面却在跑旧的）。缓存策略全部在 public/sw.js：
  * app shell 预缓存、静态资源 stale-while-revalidate、/api 与 /ws 一律不拦截。
  * 注册失败静默：SW 是渐进增强，不该拦住应用本体。
+ *
+ * scope 是 '/app/'（2026-08-20 起应用整体搬到 /app/，站点根路径是产品落地页）：
+ * 脚本仍放在 /sw.js（根目录），但把作用域收窄到应用自己的路径，落地页因此
+ * **完全不经过 SW**——它是一份静态页，不该被 app-shell 的导航缓存策略接管。
+ * 收窄是允许的（只有放宽到脚本目录之外才需要 Service-Worker-Allowed 头）。
  */
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('/sw.js').catch(() => {})
+    navigator.serviceWorker.register('/sw.js', { scope: '/app/' }).catch(() => {})
   })
 }
 

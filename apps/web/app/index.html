@@ -1,0 +1,91 @@
+<!doctype html>
+<!--
+  Crewmind 聊天应用（React SPA）的入口，URL 是 **/app/**。
+
+  2026-08-20 之前这份文件在 apps/web/index.html（也就是站点根路径）；根路径
+  现在是产品落地页（apps/web/index.html + landing.css + landing.js），SPA 整体
+  下移到 /app/。两个入口都在 vite.config.ts 的 rollupOptions.input 里列着，
+  dev 与 vite preview 两种模式下都按目录结构解析。
+
+  连带的落点（改这里就要一起改）：
+    · public/manifest.webmanifest 的 start_url / scope / id → /app/
+    · src/main.tsx 的 Service Worker 注册 scope 与 public/sw.js 的 app-shell
+      预缓存路径 → /app/（落地页因此完全不在 SW 的管辖范围内）
+    · 桌面壳的目标地址（apps/desktop/src-tauri/crewmind.config.json 的 prodUrl、
+      src-tauri/src/lib.rs 的 DEV_URL）→ /app/，桌面用户直接进应用不看落地页
+
+  hash 路由不受影响：/app/#/admin 照常。
+-->
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>Crewmind</title>
+    <!--
+      PWA（2026-08-16）：manifest + 双主题 theme-color + iOS 安装到主屏所需的
+      apple-* 元数据。webmanifest 只吃一个 theme_color，深浅两档靠下面两条
+      media meta（Safari/Chrome 都认）；用户在应用内手动切主题时由 main.tsx
+      的 data-theme 观察器把两条一起改写成解析后的主题色（v5 画布色，
+      见 tokens.css --surface-canvas）。
+      iOS 没有 manifest 图标那条路，认的是 apple-touch-icon；
+      apple-mobile-web-app-capable 让「添加到主屏幕」后全屏运行。
+    -->
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#fbfafc" />
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#131118" />
+    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="Crewmind" />
+    <!--
+      favicon：首帧先给一枚中性灰的 C 字标（深浅两种浏览器 chrome 上都读得出），
+      应用启动后由 src/utils/favicon.ts 接管这个 link —— 按浏览器的
+      prefers-color-scheme 重画墨色/纸色两态，有未读时叠一颗红点。
+    -->
+    <link
+      id="crewmind-favicon"
+      rel="icon"
+      type="image/svg+xml"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cpath d='M49 18a21 21 0 1 0 0 28' fill='none' stroke='%238a8880' stroke-width='9' stroke-linecap='round'/%3E%3C/svg%3E"
+    />
+    <!--
+      主题的首帧无闪变（v4「双主题」）。
+
+      这段脚本必须**同步**、必须在 <body> 之前、必须在任何样式表之后不依赖
+      任何模块 —— 它的唯一职责是在浏览器画第一帧之前就把 <html data-theme>
+      写好。少了它，页面会先按默认（浅色）画一帧再被 JS 改成深色，
+      深色用户每次刷新都要被闪一下白光。
+
+      键名 'crewmind:theme' 与 src/theme.ts 的 THEME_STORAGE_KEY 是同一个，
+      改一处要同时改另一处。逻辑也刻意和 theme.ts 的 resolveTheme 保持同构：
+      两边算出同一个结果，theme.ts 启动时的 paint() 才会是个空操作。
+    -->
+    <script>
+      ;(function () {
+        var t = 'light'
+        try {
+          var p = localStorage.getItem('crewmind:theme') || 'system'
+          if (p !== 'light' && p !== 'dark' && p !== 'system') p = 'system'
+          t =
+            p === 'system'
+              ? window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches
+                ? 'dark'
+                : 'light'
+              : p
+          document.documentElement.dataset.themePref = p
+        } catch (e) {
+          /* 存储被禁用：浅色兜底，不该因此白屏 */
+        }
+        document.documentElement.dataset.theme = t
+        /* 让浏览器的滚动条、表单控件、以及首帧的画布底色跟着一起对 */
+        document.documentElement.style.colorScheme = t
+        document.documentElement.style.background = t === 'dark' ? '#0b0b0d' : '#f2f1ed'
+      })()
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

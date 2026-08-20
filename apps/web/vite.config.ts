@@ -85,6 +85,20 @@ export default defineConfig({
   plugins: [react(), stampServiceWorker()],
   define: { __APP_VERSION__: JSON.stringify(appVersion) },
   resolve: { alias: { '@shared': path.resolve(__dirname, '../../packages/shared/src') } },
+  // 双入口（2026-08-20）：
+  //   `/`     → index.html      产品落地页（静态 HTML/CSS/JS，不含 React）
+  //   `/app/` → app/index.html  聊天应用（React SPA，hash 路由 /app/#/admin）
+  // dev 服务器本来就按目录结构解析这两个文件，不需要额外配置；这里的 input
+  // 只对 `vite build` 生效——不列出来的话，构建产物里只会有 index.html，
+  // dist/app/index.html 根本不存在，preview 下 /app/ 直接 404。
+  build: {
+    rollupOptions: {
+      input: {
+        landing: path.resolve(__dirname, 'index.html'),
+        app: path.resolve(__dirname, 'app/index.html'),
+      },
+    },
+  },
   server: {
     // Listen on all interfaces so a tunnel (or a phone on the same LAN) can
     // reach it. The tunnel is the thing that should be locked down, not this.

@@ -12,6 +12,28 @@
 总控 App 首次运行会让你选仓库目录（选 `~/dev/Crewmind`），之后记住。
 服务器没开时，用户端会显示「服务器未在运行」并自动等待恢复，不再白屏。
 
+## 〇、网站结构：`/` 是落地页，`/app/` 才是应用（2026-08-20 起）
+
+| 路径 | 内容 |
+|---|---|
+| `/` | 产品落地页（静态页，`apps/web/index.html` + `landing.css` + `landing.js`，不含 React、不注册 Service Worker） |
+| `/app/` | 聊天应用（React SPA，入口 `apps/web/app/index.html`；hash 路由照旧，管理后台是 `/app/#/admin`） |
+| `/api/download/macos` | macOS 安装包下载（落地页的下载按钮打到这里，流式返回仓库根 `dist-app/Crewmind.dmg`；没构建过就是 404） |
+
+两个入口都由 `apps/web/vite.config.ts` 的 `rollupOptions.input` 列出，`vite dev`
+与 `vite preview` 两种模式下都成立。分发给同事的地址请给 **`/`**（落地页上有
+下载与"直接用浏览器打开"的入口）；已经在用的人可以直接收藏 `/app/`。
+
+升级注意（从 2026-08-20 之前的版本升上来）：
+
+- PWA 的 `start_url`/`scope` 已改成 `/app/`。**已经加到主屏幕的旧图标仍指向 `/`**，
+  打开会看到落地页——点一次 “Open Workspace” 即可，或删掉重新添加一次主屏图标。
+- 桌面壳的目标地址末尾必须带 `/app/`。已经装过的同事，改
+  `~/Library/Application Support/com.crewmind.desktop/crewmind.config.json` 的
+  `prodUrl`（例如 `https://app.你的域名.com/app/`）；新打包的默认值已经带上了。
+- 旧的 Service Worker 注册在 `/`，落地页脚本会自动把它注销掉（应用自己那个
+  `/app/` scope 的不受影响），用户无需手动清缓存。
+
 ## 一、公网地址（现状：临时隧道 → 目标：自有域名）
 
 ### 现在就能用的临时地址
@@ -56,8 +78,12 @@
   只需一次。彻底去掉这个弹窗需要 Apple Developer 账号（$99/年）做签名+公证。
 - 给同事分发前：编辑 App 内配置把服务器地址指向公网域名——
   首次运行后改 `~/Library/Application Support/com.crewmind.desktop/crewmind.config.json`
-  里的 `prodUrl` 为 `https://app.你的域名.com`（或打包前改
-  `apps/desktop/src-tauri/crewmind.config.json` 再构建）。
+  里的 `prodUrl` 为 `https://app.你的域名.com/app/`（或打包前改
+  `apps/desktop/src-tauri/crewmind.config.json` 再构建）。**末尾的 `/app/` 不能丢**，
+  否则桌面壳打开的是落地页而不是聊天应用（见第〇节）。
+- 也可以让同事直接在落地页 `https://app.你的域名.com/` 点 “Download → Download
+  for macOS”，那个按钮走 `/api/download/macos`，直接把这台服务器上的
+  `dist-app/Crewmind.dmg` 发给他们；`dist-app` 里没有这个文件时返回 404。
 
 ## 三、iPhone 安装（PWA，无需 App Store）
 

@@ -24,8 +24,11 @@
 const APP_VERSION = '__APP_VERSION__'
 const CACHE_NAME = `crewmind-static-${APP_VERSION}`
 
+// App shell 是 '/app/'（2026-08-20 起聊天应用搬到 /app/，'/' 是产品落地页）。
+// SW 的 scope 也已收窄到 '/app/'（见 src/main.tsx），所以落地页既不预缓存
+// 也不被导航策略接管。
 const PRECACHE = [
-  '/',
+  '/app/',
   '/manifest.webmanifest',
   '/icons/icon-192.png',
   '/icons/icon-512.png',
@@ -83,18 +86,18 @@ self.addEventListener('fetch', (event) => {
   event.respondWith(staleWhileRevalidate(event, req))
 })
 
-/** 导航 network-first：正常时永远是新 shell，断网时回落预缓存的 '/'。 */
+/** 导航 network-first：正常时永远是新 shell，断网时回落预缓存的 '/app/'。 */
 async function handleNavigate(req) {
   try {
     const res = await fetch(req)
     // 顺手把最新的 shell 存一份，离线兜底永远是最近一次成功加载的版本。
     if (res.ok) {
       const cache = await caches.open(CACHE_NAME)
-      cache.put('/', res.clone())
+      cache.put('/app/', res.clone())
     }
     return res
   } catch {
-    const cached = await caches.match('/')
+    const cached = await caches.match('/app/')
     if (cached) return cached
     throw new Error('offline and no cached shell')
   }

@@ -29,8 +29,11 @@ target and a non-blank fallback if URL resolution ever went wrong.
 ## Which server it loads
 
 - **Dev** (`cargo tauri dev` / `npm run dev:desktop`): always
-  `http://localhost:5173` — the Vite dev server, hardcoded, matching how
-  `apps/web` itself is developed. Start that dev server yourself first
+  `http://localhost:5173/app/` — the Vite dev server, hardcoded, matching how
+  `apps/web` itself is developed. Note the `/app/`: since 2026-08-20 the site
+  root `/` is the product landing page and the chat app lives under `/app/`
+  (see `apps/web/vite.config.ts`'s two entry points). A desktop shell user
+  should land in the app, never on the marketing page. Start that dev server yourself first
   (`npm run dev:web` from the repo root, or `npm run console` for the full
   local stack) — this app does not launch it for you.
 - **Release** (`tauri build` / `npm run build:desktop`): reads `prodUrl` from
@@ -41,15 +44,17 @@ target and a non-blank fallback if URL resolution ever went wrong.
      reach back into the (unsigned, local) `.app` bundle.
   2. The `crewmind.config.json` bundled into the app's `Resources/` if step 1
      didn't exist and couldn't be seeded.
-  3. Hardcoded fallback `http://localhost:5173` if neither file could be read
-     at all (shouldn't happen — the resource ships in every build).
+  3. Hardcoded fallback `http://localhost:5173/app/` if neither file could be
+     read at all (shouldn't happen — the resource ships in every build).
 
-  The shipped default is `http://localhost:5173`, because this repo's own
+  The shipped default is `http://localhost:5173/app/`, because this repo's own
   deploy console (`deploy/lib/runtime.mjs`) also defaults the production
   `vite preview` to that port — i.e. out of the box this points at "the
   Crewmind server running on this same machine". For any other deployment
   (separate host, domain name, `cloudflared` tunnel, etc.), change `prodUrl`
-  to that public address and rebuild.
+  to that public address — **keeping the `/app/` suffix**
+  (`https://crewmind.example.com/app/`) — and rebuild. Drop the suffix and the
+  shell opens the marketing landing page instead of the chat app.
 
 ## Environment setup (this session)
 
@@ -74,7 +79,7 @@ npm run dev:web        # Vite dev server on :5173
 npm run dev:server     # API server on :8787 (needed to actually log in)
 
 # then:
-npm run dev:desktop    # opens the native window pointed at :5173
+npm run dev:desktop    # opens the native window pointed at :5173/app/
 ```
 
 ## Build (unsigned, local)

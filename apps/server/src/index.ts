@@ -11,6 +11,7 @@ import { registerRoutes } from './routes'
 import { registerAccountRoutes } from './routes/account'
 import { registerAgentRoutes } from './routes/agents'
 import { registerBackupRoutes } from './routes/backup'
+import { registerDownloadRoutes } from './routes/download'
 import { registerFileRoutes } from './routes/files'
 import { registerFolderRoutes } from './routes/folders'
 import { registerHabitRoutes } from './routes/habits'
@@ -117,6 +118,7 @@ async function main() {
   registerPurgeRoutes(app, { db, workspacesDir: config.workspacesDir })
   registerSkillRoutes(app, { db, workspacesDir: config.workspacesDir })
   registerRoomCapabilityRoutes(app, { db })
+  registerDownloadRoutes(app) // 落地页的客户端下载（公开，无依赖）
   // Also runs the idempotent workspace partition upgrade on boot.
   registerFileRoutes(app, {
     db,
