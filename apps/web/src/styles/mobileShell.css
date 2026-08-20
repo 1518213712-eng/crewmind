@@ -543,6 +543,21 @@
     opacity: 0.85;
   }
 
+  /*
+   * 长按拖群到这个 chip 上方的接收态——跟 .mk-chip-active（当前筛选）
+   * 是两件事，视觉上也要分得开：不用玻璃，用 --accent-tint 实底 +
+   * --action-primary 描边，跟桌面文件夹标题行的拖拽接收态同一套语义令牌。
+   * 放在 .mk-chip-active 后面，两者同时命中时（正在拖的目标恰好也是当前
+   * 筛选 chip）拖拽态优先。
+   */
+  .mk-chip-drop-active {
+    border-color: var(--action-primary);
+    background: var(--accent-tint);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    color: var(--ink-primary);
+  }
+
   /* ---- 下拉刷新 ---- */
 
   .mk-list-scroll {
@@ -551,6 +566,12 @@
     overflow-y: auto;
     -webkit-overflow-scrolling: touch;
     overscroll-behavior-y: contain;
+  }
+
+  /* 拖群进文件夹时锁住列表滚动——不然手指跟手拖着行走的同时列表还在晃。 */
+  .mk-list-scroll-locked {
+    overflow: hidden;
+    touch-action: none;
   }
 
   .mk-pull-indicator {

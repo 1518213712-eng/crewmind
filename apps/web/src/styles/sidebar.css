@@ -354,6 +354,17 @@
 }
 
 /*
+ * ---- 拖群进文件夹：源行拖拽中的样子 ----
+ * 桌面靠浏览器原生 HTML5 DnD 出那份半透明跟手影子（不用自己画），这里
+ * 只管源行本身在原位置也跟着变淡——两层叠加，"这一行正在被挪走"的
+ * 信号更扎实。手机长按拖拽没有原生影子，这条透明度规则连同下面手机
+ * 断点里的 touch-action 一起撑起"跟手浮层 + 源行半透明"的整套效果。
+ */
+.sidebar-room-row-dragging {
+  opacity: 0.45;
+}
+
+/*
  * 微信式两行行版式（2026-08）：
  *   第一行  群名（可变长，让）+ 时间（定长，右上，绝不折行）
  *   第二行  一行摘要（ellipsis）+ 未读徽章（nowrap + flex-shrink: 0）
@@ -617,6 +628,12 @@ img.sidebar-avatar {
   background: var(--state-hover);
 }
 
+/* 拖群悬停在这个文件夹上方时的接收态——语义令牌，零颜色字面量。 */
+.sidebar-folder-header-drop-active {
+  background: var(--accent-tint);
+  box-shadow: inset 0 0 0 1px var(--action-primary);
+}
+
 .sidebar-folder-toggle {
   flex: 1;
   min-width: 0;
@@ -703,6 +720,64 @@ img.sidebar-avatar {
   display: flex;
   flex-direction: column;
   animation: cm-enter-up var(--dur-normal) var(--ease-out) both;
+}
+
+/*
+ * ---- 「未分组」落点区 ----
+ * 包住文件夹小节之外那批群行，拖一个已在文件夹里的群拖到这儿＝移出。
+ * min-height 保证即便当前一个未分组的群都没有，这块区域也还留着几像素
+ * 可以命中——不然文件夹全占满时，压根没地方能把群"拖出来"。
+ */
+.sidebar-ungrouped-zone {
+  display: flex;
+  flex-direction: column;
+  min-height: 8px;
+  border-radius: var(--radius-outline-btn);
+  transition: background var(--transition-fast), box-shadow var(--transition-fast);
+}
+
+.sidebar-ungrouped-zone-drop-active {
+  background: var(--accent-tint);
+  box-shadow: inset 0 0 0 1px var(--action-primary);
+}
+
+.sidebar-ungrouped-hint {
+  margin: var(--space-1) var(--space-3) var(--space-2);
+  padding: var(--space-3);
+  border: 1px dashed var(--action-primary);
+  border-radius: var(--radius-outline-btn);
+  text-align: center;
+  font-family: var(--font-sans);
+  font-size: var(--ui-sm);
+  color: var(--ink-tertiary);
+}
+
+/* ---- 手机拖拽跟手浮层：createPortal 到 body，position:fixed 钉在指尖上方 ---- */
+
+.sidebar-drag-ghost {
+  position: fixed;
+  z-index: var(--z-toast);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 220px;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-outline-btn);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-overlay);
+  color: var(--ink-primary);
+  font-family: var(--font-sans);
+  font-size: var(--ui-sm);
+  font-weight: var(--font-weight-medium);
+  pointer-events: none;
+  transform: translate(-50%, -130%);
+  transition: transform 60ms linear;
+}
+
+.sidebar-drag-ghost-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* ---- 新建文件夹浮层：一个输入框 + 一个按钮，装在 PortalPanel 里 ---- */
@@ -808,5 +883,28 @@ img.sidebar-avatar {
     content: '';
     position: absolute;
     inset: -10px;
+  }
+
+  /*
+   * ---- 长按拖群进文件夹 ----
+   * "抓起"态（长按 500ms 到点、还没挪窝）：行轻微放大 + 浮起阴影，
+   * 是"可以拖了"的信号；真正开始跟手拖拽后源行退到半透明
+   * （.sidebar-room-row-dragging 的底子在 sidebar.css 顶部，跟桌面共用）。
+   * touch-action: none 拦住原生滚动——武装那一刻手指位移一直 <10px，
+   * 原生滚动手势基本还没起势，这时候锁得住；JS 里 pointermove 的
+   * preventDefault() 是第二道保险。
+   */
+  .sidebar-room-row-armed {
+    position: relative;
+    z-index: 1;
+    border-radius: var(--radius-outline-btn);
+    transform: scale(1.015);
+    box-shadow: var(--shadow-overlay);
+    transition: transform var(--transition-fast), box-shadow var(--transition-fast);
+    touch-action: none;
+  }
+
+  .sidebar-room-row-dragging {
+    touch-action: none;
   }
 }

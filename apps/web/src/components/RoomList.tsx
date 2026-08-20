@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import type { Room, RoomFolder } from '@shared/protocol'
 import { useApp } from '../store/AppContext'
 import * as api from '../api'
@@ -102,6 +103,46 @@ export default function RoomList({ hiddenRoomIds, onManageMembers, onOpenAccount
   const [newFolderBusy, setNewFolderBusy] = useState(false)
   const [newFolderError, setNewFolderError] = useState<string | null>(null)
 
+  /*
+   * ---- 拖群进文件夹：桌面 HTML5 DnD / 手机长按跟手拖拽 ----
+   *
+   * 桌面：draggable 行 + window 级 dragover/drop 命中测试——落点判定不逐个
+   * 目标堆 onDragEnter/onDragLeave（那套冒泡闪烁是经典坑），改成每次
+   * dragover 用 document.elementFromPoint 直接读离指针最近的
+   * `[data-drop-target]`，文件夹容器和「未分组」区各标一个。desktopDragRoomId
+   * 只在 dragstart/dragend 变化，effect 依赖它而不是每次 dragover 都变的
+   * desktopOverTarget，省得监听器一路重绑。
+   *
+   * 手机没有 dragover 这套原生事件，长按（500ms，跟 Timeline.tsx 消息长按
+   * 唤出右键菜单同一套手感）武装后手指一动就转成跟手拖拽——挂一个
+   * createPortal 到 body、position:fixed 跟着指尖走的浮动克隆
+   * （sidebar-drag-ghost），源行本身留在原地半透明。没挪窝就松手＝跟点
+   * 「更多操作」按钮同一条路径，弹底部动作板（PortalMenu 在 ≤640px 自动
+   * 换成 ActionSheet，见 PortalMenu.tsx）。
+   */
+  const [desktopDragRoomId, setDesktopDragRoomId] = useState<string | null>(null)
+  const [desktopOverTarget, setDesktopOverTarget] = useState<string | null>(null)
+  const roomListScrollRef = useRef<HTMLDivElement>(null)
+
+  const [mobileGrabId, setMobileGrabId] = useState<string | null>(null)
+  const [mobileDrag, setMobileDrag] = useState<{ roomId: string; x: number; y: number; overChip: string | null } | null>(
+    null,
+  )
+  /** 单例（不分行）：一次只可能有一根手指在长按一行。armed=计时已到点（已"抓起"）；moved=抓起后挪动过。 */
+  const mobilePress = useRef<{ roomId: string; x: number; y: number; armed: boolean; moved: boolean } | null>(null)
+  const mobilePressTimer = useRef<number | null>(null)
+  /** 长按/拖拽走完这一轮，下一次冒泡上来的 click 要吞掉——不然松手会顺带把这个群点开。 */
+  const suppressNextTapRef = useRef(false)
+
+  function clearMobilePressTimer(): void {
+    if (mobilePressTimer.current !== null) {
+      window.clearTimeout(mobilePressTimer.current)
+      mobilePressTimer.current = null
+    }
+  }
+
+  useEffect(() => clearMobilePressTimer, [])
+
   const [toast, setToast] = useState<string | null>(null)
 
   function showToast(text: string): void {
@@ -188,6 +229,182 @@ export default function RoomList({ hiddenRoomIds, onManageMembers, onOpenAccount
     } catch (err) {
       showToast(friendlyError(err))
     }
+  }
+
+  // ---- 桌面拖拽：命中测试 + 边缘自动滚动 ----
+
+  /** 读离 (x,y) 最近的 `[data-drop-target]`——文件夹容器标自己的 id，「未分组」区标 '__ungrouped__'。 */
+  function dropKeyAt(x: number, y: number): string | null {
+    const el = document.elementFromPoint(x, y)
+    const target = el instanceof Element ? el.closest<HTMLElement>('[data-drop-target]') : null
+    return target?.dataset.dropTarget ?? null
+  }
+
+  function autoScrollRoomList(clientY: number): void {
+    const container = roomListScrollRef.current
+    if (!container) return
+    const rect = container.getBoundingClientRect()
+    if (clientY < rect.top || clientY > rect.bottom) return
+    const EDGE = 56
+    const MAX_SPEED = 16
+    const distTop = clientY - rect.top
+    const distBottom = rect.bottom - clientY
+    if (distTop < EDGE) container.scrollTop -= Math.ceil(MAX_SPEED * (1 - distTop / EDGE))
+    else if (distBottom < EDGE) container.scrollTop += Math.ceil(MAX_SPEED * (1 - distBottom / EDGE))
+  }
+
+  // window 级监听只在真的有一行在拖时才装配。ESC 取消拖拽是浏览器原生行为
+  // （HTML5 DnD 规范：Esc 取消照样会触发 dragend、dataTransfer.dropEffect
+  // 变成 'none'）——这条路径上 onDragEnd 够用，行还在原来的父级里，没被
+  // 挪动过。但成功落地的那条路径不能只指望 onDragEnd：分配成功后这一行
+  // 会从"未分组"那个父级搬到目标文件夹的父级下——两个不同的父节点，
+  // React 没法"移动" DOM 节点，只能在旧父级卸载、新父级下重新挂载一个
+  // 新节点。原生 dragend 钉在最初那个源节点上，可它已经被卸载、不在
+  // 树里了，事件冒泡不到任何地方，onDragEnd 永远等不到——行会卡在半透明
+  // 状态出不来。所以 drop 处理完就地把状态清掉，不等 dragend 兜底。
+  useEffect(() => {
+    if (!desktopDragRoomId) return
+    const roomId = desktopDragRoomId
+    function onDragOver(e: DragEvent): void {
+      e.preventDefault()
+      if (e.dataTransfer) e.dataTransfer.dropEffect = 'move'
+      setDesktopOverTarget(dropKeyAt(e.clientX, e.clientY))
+      autoScrollRoomList(e.clientY)
+    }
+    function onDrop(e: DragEvent): void {
+      e.preventDefault()
+      const key = dropKeyAt(e.clientX, e.clientY)
+      if (key) void handleAssignFolder(roomId, key === '__ungrouped__' ? null : key)
+      setDesktopDragRoomId(null)
+      setDesktopOverTarget(null)
+    }
+    window.addEventListener('dragover', onDragOver)
+    window.addEventListener('drop', onDrop)
+    return () => {
+      window.removeEventListener('dragover', onDragOver)
+      window.removeEventListener('drop', onDrop)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [desktopDragRoomId])
+
+  function handleRoomDragStart(e: React.DragEvent, room: Room): void {
+    // 个人工作台不支持分组；从「群设置」「更多操作」按钮上按下去开始拖，
+    // 那大概率是想点按钮而不是拖行,一律不启动拖拽。
+    if (room.isPersonal || (e.target as HTMLElement).closest('.sidebar-room-members-btn, .sidebar-room-menu-btn')) {
+      e.preventDefault()
+      return
+    }
+    e.dataTransfer.effectAllowed = 'move'
+    e.dataTransfer.setData('text/plain', room.id)
+    setDesktopDragRoomId(room.id)
+    setDesktopOverTarget(null)
+  }
+
+  function handleRoomDragEnd(): void {
+    setDesktopDragRoomId(null)
+    setDesktopOverTarget(null)
+  }
+
+  // ---- 手机长按拖拽 ----
+
+  /** 读离 (x,y) 最近的文件夹 chip；'__all__'（「全部」筛选）不是合法落点。 */
+  function chipKeyAt(x: number, y: number): string | null {
+    const el = document.elementFromPoint(x, y)
+    const chip = el instanceof Element ? el.closest<HTMLElement>('[data-folder-key]') : null
+    const key = chip?.dataset.folderKey ?? null
+    return key && key !== '__all__' ? key : null
+  }
+
+  function handleRoomPointerDown(e: React.PointerEvent<HTMLDivElement>, room: Room): void {
+    if (!isMobile || e.pointerType !== 'touch' || room.isPersonal) return
+    if ((e.target as HTMLElement).closest('.sidebar-room-members-btn, .sidebar-room-menu-btn')) return
+    clearMobilePressTimer()
+    // 拿捕获：手指抬起前，这根手指往后所有 pointer 事件都钉在这一行上，
+    // 不会因为拖到别的行/chip 上方就被那边的 DOM 元素半路劫走。
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId)
+    } catch {
+      // 极少数不支持 Pointer Capture 的环境：退化成"只在原行内跟手"，不阻断功能
+    }
+    mobilePress.current = { roomId: room.id, x: e.clientX, y: e.clientY, armed: false, moved: false }
+    mobilePressTimer.current = window.setTimeout(() => {
+      const press = mobilePress.current
+      if (!press || press.roomId !== room.id) return
+      press.armed = true
+      suppressNextTapRef.current = true
+      setMobileGrabId(room.id)
+      if (typeof navigator !== 'undefined' && navigator.vibrate) navigator.vibrate(12)
+      // 安全网：正常情况下这根手指抬起后浏览器会补一次 click，被点开的那个
+      // <button> 的 onClick 会自己把 suppressNextTapRef 吃掉、复位。但触屏上
+      // "长按超过 500ms 但完全没挪窝"这类边界序列，不同引擎补 click 的时机
+      // 不完全保证——真漏了这一下，这枚标记会一直卡 true，连累下一次跟这次
+      // 毫不相干的正常点击也被吞掉。600ms 后兜底复位，早就晚于任何正常场景下
+      // 该来的那次 click。
+      window.setTimeout(() => {
+        suppressNextTapRef.current = false
+      }, 600)
+    }, 500)
+  }
+
+  function handleRoomPointerMove(e: React.PointerEvent<HTMLDivElement>, room: Room): void {
+    if (!isMobile || e.pointerType !== 'touch') return
+    const press = mobilePress.current
+    if (!press || press.roomId !== room.id) return
+    const dist = Math.hypot(e.clientX - press.x, e.clientY - press.y)
+    if (!press.armed) {
+      // 长按计时还没到点的位移，更可能是在滑列表，不是真长按——直接取消，
+      // 跟 Timeline.tsx 消息长按同一条纪律（10px 阈值）。
+      if (dist > 10) {
+        clearMobilePressTimer()
+        mobilePress.current = null
+      }
+      return
+    }
+    // 已经"抓起"：这之后的位移一律转入跟手拖拽，不再判定为划走。
+    // preventDefault 拦住原生触屏滚动——武装那一刻列表基本还没进入滚动
+    // 手势（前面 500ms 位移一直 <10px），这时拦得住；配合 CSS 的
+    // touch-action: none 双保险（见 sidebar.css 手机断点）。
+    e.preventDefault()
+    if (!press.moved && dist < 4) return
+    press.moved = true
+    setMobileDrag({ roomId: room.id, x: e.clientX, y: e.clientY, overChip: chipKeyAt(e.clientX, e.clientY) })
+  }
+
+  function handleRoomPointerEnd(e: React.PointerEvent<HTMLDivElement>, room: Room): void {
+    if (!isMobile || e.pointerType !== 'touch') return
+    clearMobilePressTimer()
+    try {
+      e.currentTarget.releasePointerCapture(e.pointerId)
+    } catch {
+      // 已经被浏览器自动释放（常见于 pointerup）时会抛，忽略即可
+    }
+    const press = mobilePress.current
+    mobilePress.current = null
+    setMobileGrabId(null)
+    if (!press || press.roomId !== room.id) return
+    if (press.moved) {
+      setMobileDrag(null)
+      const overChip = chipKeyAt(e.clientX, e.clientY)
+      if (overChip) void handleAssignFolder(room.id, overChip === '__ungrouped__' ? null : overChip)
+      return
+    }
+    if (press.armed) {
+      // 抓起了但没挪窝：跟点「更多操作」按钮走同一条路径，弹底部动作板。
+      setMobileDrag(null)
+      openRoomMenu(room.id, { x: e.clientX, y: e.clientY })
+    }
+  }
+
+  function handleRoomPointerCancel(): void {
+    // 系统手势打断（来电/切后台这类）：安静地清干净状态，不弹菜单也不落地分组。
+    clearMobilePressTimer()
+    mobilePress.current = null
+    setMobileGrabId(null)
+    setMobileDrag(null)
+  }
+
+  function findRoomById(id: string): Room | undefined {
+    return visibleRooms.find((r) => r.id === id)
   }
 
   async function handleCreateFolder(e: React.FormEvent): Promise<void> {
@@ -572,11 +789,23 @@ export default function RoomList({ hiddenRoomIds, onManageMembers, onOpenAccount
     const digest = meta?.lastMessage ? roomDigestLabel(meta.lastMessage, state.user?.id ?? null) : null
     const timeLabel = meta?.lastMessage ? formatListTime(meta.lastMessage.createdAt) : null
     const menuOpen = roomMenu?.roomId === room.id
+    const isDesktopDragging = desktopDragRoomId === room.id
+    const isMobileDragging = mobileDrag?.roomId === room.id
+    const isMobileArmed = mobileGrabId === room.id && !isMobileDragging
 
     return (
       <div
         key={room.id}
-        className={`sidebar-room-row${isActive ? ' sidebar-room-row-active' : ''}`}
+        className={`sidebar-room-row${isActive ? ' sidebar-room-row-active' : ''}${
+          isDesktopDragging || isMobileDragging ? ' sidebar-room-row-dragging' : ''
+        }${isMobileArmed ? ' sidebar-room-row-armed' : ''}`}
+        draggable={!isMobile && !room.isPersonal}
+        onDragStart={(e) => handleRoomDragStart(e, room)}
+        onDragEnd={handleRoomDragEnd}
+        onPointerDown={(e) => handleRoomPointerDown(e, room)}
+        onPointerMove={(e) => handleRoomPointerMove(e, room)}
+        onPointerUp={(e) => handleRoomPointerEnd(e, room)}
+        onPointerCancel={handleRoomPointerCancel}
         onContextMenu={(e) => {
           // 个人工作台不支持这些操作 —— 全局的 contextmenu 拦截已经吞掉了原生菜单，
           // 这里不用再做什么，安静地什么都不弹就是正确行为。
@@ -587,7 +816,15 @@ export default function RoomList({ hiddenRoomIds, onManageMembers, onOpenAccount
       >
         <button
           className={`sidebar-room-item${isActive ? ' sidebar-room-item-active' : ''}`}
-          onClick={() => actions.selectRoom(room.id)}
+          onClick={() => {
+            // 长按拖拽/弹动作板走完这一轮，松手冒泡上来的这次 click 要吞掉——
+            // 不然刚拖完/刚弹完动作板，还会顺带把这个群点开。
+            if (suppressNextTapRef.current) {
+              suppressNextTapRef.current = false
+              return
+            }
+            actions.selectRoom(room.id)
+          }}
         >
           <span className="sidebar-room-line1">
             <span className="sidebar-room-name">{room.name}</span>
@@ -708,7 +945,12 @@ export default function RoomList({ hiddenRoomIds, onManageMembers, onOpenAccount
                 type="button"
                 role="tab"
                 aria-selected={mobileFilter === chip.key}
-                className={`mk-chip${mobileFilter === chip.key ? ' mk-chip-active' : ''}`}
+                // data-folder-key 给拖拽命中测试用（chipKeyAt）——跟这里的筛选态是两码事，
+                // 拖到「全部」chip 上不当合法落点（那不是个文件夹）。
+                data-folder-key={chip.key}
+                className={`mk-chip${mobileFilter === chip.key ? ' mk-chip-active' : ''}${
+                  mobileDrag?.overChip === chip.key ? ' mk-chip-drop-active' : ''
+                }`}
                 onClick={() => setMobileFilter(chip.key)}
               >
                 {chip.label}
@@ -718,7 +960,9 @@ export default function RoomList({ hiddenRoomIds, onManageMembers, onOpenAccount
           </div>
 
           <div
-            className="mk-list-scroll"
+            // 拖拽中锁住滚动——不然手指跟手拖着行走的同时列表还在跟着位移
+            // 一起晃，见 DESIGN 任务书「拖动中禁止列表滚动抖动」。
+            className={`mk-list-scroll${mobileDrag ? ' mk-list-scroll-locked' : ''}`}
             ref={mobileScrollRef}
             onScroll={handleMobileListScroll}
             onTouchStart={handlePullTouchStart}
@@ -824,7 +1068,7 @@ export default function RoomList({ hiddenRoomIds, onManageMembers, onOpenAccount
             </form>
           )}
 
-          <div className="sidebar-room-list">
+          <div className="sidebar-room-list" ref={roomListScrollRef}>
             {state.roomsLoaded && visibleRooms.length === 0 && (
               <div className="sidebar-empty">还没有群聊，点上方「新建群聊」创建一个</div>
             )}
@@ -836,9 +1080,11 @@ export default function RoomList({ hiddenRoomIds, onManageMembers, onOpenAccount
               const showAggBadge = collapsed && unreadCount > 0
               const renaming = renamingFolderId === folder.id
               return (
-                <div className="sidebar-folder" key={folder.id}>
+                // data-drop-target：拖群到这个容器任意位置（标题行或展开的行列表）
+                // 都算落进这个文件夹——命中测试见 dropKeyAt，不逐个子区域接 onDrop。
+                <div className="sidebar-folder" key={folder.id} data-drop-target={folder.id}>
                   <div
-                    className="sidebar-folder-header"
+                    className={`sidebar-folder-header${desktopOverTarget === folder.id ? ' sidebar-folder-header-drop-active' : ''}`}
                     onContextMenu={(e) => {
                       e.preventDefault()
                       setFolderMenu({ folderId: folder.id, anchor: anchorFromClick(e) })
@@ -904,7 +1150,17 @@ export default function RoomList({ hiddenRoomIds, onManageMembers, onOpenAccount
               )
             })}
 
-            {ungroupedRooms.map(renderRoomRow)}
+            {/* 「未分组」区：拖一个已在文件夹里的群到这儿＝移出文件夹。文件夹全满时
+                （ungroupedRooms 为空）留个提示条，不然拖拽中根本看不出这里能放。 */}
+            <div
+              className={`sidebar-ungrouped-zone${desktopOverTarget === '__ungrouped__' ? ' sidebar-ungrouped-zone-drop-active' : ''}`}
+              data-drop-target="__ungrouped__"
+            >
+              {desktopDragRoomId && ungroupedRooms.length === 0 && (
+                <div className="sidebar-ungrouped-hint">拖到这里移出文件夹</div>
+              )}
+              {ungroupedRooms.map(renderRoomRow)}
+            </div>
           </div>
         </>
       )}
@@ -1062,6 +1318,20 @@ export default function RoomList({ hiddenRoomIds, onManageMembers, onOpenAccount
       )}
 
       {toast && <PortalToast text={toast} />}
+
+      {/* ---- 手机拖拽跟手浮层：钉在指尖上方，pointer-events:none 不挡命中测试 ---- */}
+      {mobileDrag &&
+        (() => {
+          const draggedRoom = findRoomById(mobileDrag.roomId)
+          if (!draggedRoom) return null
+          return createPortal(
+            <div className="sidebar-drag-ghost" style={{ left: mobileDrag.x, top: mobileDrag.y }}>
+              <IconFolder size={13} />
+              <span className="sidebar-drag-ghost-name">{draggedRoom.name}</span>
+            </div>,
+            document.body,
+          )
+        })()}
 
       {deleteTarget && (
         <div
