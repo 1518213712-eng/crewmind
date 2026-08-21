@@ -27,6 +27,15 @@ interface RoomListProps {
   /** Rooms the current user just left — hidden until the next full reload. */
   hiddenRoomIds: Set<string>
   onManageMembers: (roomId: string) => void
+  /**
+   * 手机端专属：列表页每行的「群设置」齿轮 / 「更多操作」里的「群设置」项
+   * 走这条而不是 onManageMembers——手机上没有"悬浮在列表页上方的
+   * MemberPanel"这种形态（那是桌面的入口，MemberPanel.tsx 顶部注释原话），
+   * 点了应该进那个群、停在群详情页，跟页眉标题点进详情是同一个落点，
+   * 而不是弹一个跟当前群上下文脱节的浮层。宽屏不传，renderRoomRow 内部
+   * 按 isMobile 分叉调用哪一个。
+   */
+  onOpenRoomSettings?: (roomId: string) => void
   /** Opens the account settings overlay — triggered by clicking the sidebar's own avatar/name area. */
   onOpenAccount: () => void
   /** Opens the unified search panel — same target as the global ⌘K shortcut (MainLayout owns the state). */
@@ -70,7 +79,13 @@ function BackIcon({ size = 15 }: { size?: number }): React.ReactElement {
   )
 }
 
-export default function RoomList({ hiddenRoomIds, onManageMembers, onOpenAccount, onOpenSearch }: RoomListProps): React.ReactElement {
+export default function RoomList({
+  hiddenRoomIds,
+  onManageMembers,
+  onOpenRoomSettings,
+  onOpenAccount,
+  onOpenSearch,
+}: RoomListProps): React.ReactElement {
   const { state, actions } = useApp()
   const theme = useResolvedTheme()
   const [creating, setCreating] = useState(false)
@@ -663,9 +678,18 @@ export default function RoomList({ hiddenRoomIds, onManageMembers, onOpenAccount
     setRoomMenu({ roomId, anchor, mode: 'main' })
   }
 
+  /** 「群设置」的落点——手机上进群详情页，宽屏直接弹 MemberPanel（见 onOpenRoomSettings 的注释）。 */
+  function openGroupSettings(roomId: string): void {
+    if (isMobile && onOpenRoomSettings) {
+      onOpenRoomSettings(roomId)
+    } else {
+      onManageMembers(roomId)
+    }
+  }
+
   function roomMenuItems(room: Room): MenuItem[] {
     return [
-      { key: 'settings', label: '群设置', icon: <IconUsers size={15} />, onSelect: () => onManageMembers(room.id) },
+      { key: 'settings', label: '群设置', icon: <IconUsers size={15} />, onSelect: () => openGroupSettings(room.id) },
       {
         key: 'move',
         label: '移动到…',
@@ -854,7 +878,7 @@ export default function RoomList({ hiddenRoomIds, onManageMembers, onOpenAccount
             className="sidebar-room-members-btn"
             onClick={(e) => {
               e.stopPropagation()
-              onManageMembers(room.id)
+              openGroupSettings(room.id)
             }}
             title="群设置"
             aria-label={`${room.name} 的群设置`}
