@@ -1128,6 +1128,14 @@ export interface FileVersion {
 //      重复调用返回既有 dm 房。仅允许对"与调用者至少同处一个房间"的成员
 //      发起（可见性隔离）；对自己、对 agent、对不可见成员一律 400/404。
 // GET  /api/users                                             -> { users: User[] }
+// PATCH /api/rooms/:id                 { name }               -> { room: Room }
+//      重命名（2026-08-21 体验补全）。语义按房型分流：
+//      - 'chat'：任何成员可改（微信语义），落一条 system 消息「X 将群名改为
+//        “Y”」进主流，向全员广播 room_upsert。
+//      - 'workbench'：会话唯一成员可改（给会话起名，如「合同对照表」），
+//        不发 system 消息（一个人的房间不需要通告自己）。
+//      - 'dm'：400——dm 的显示名永远是"对方"，派生而非存储。
+//      校验：name 去空白后 1..60 字符；越权 403。
 // POST /api/rooms/:id/members          { userId }             -> { room: Room }
 // DELETE /api/rooms/:id/members/:userId                       -> { room: Room }
 // GET  /api/rooms/:id/tasks                                   -> { tasks: TaskSummary[] }
