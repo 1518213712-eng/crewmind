@@ -232,71 +232,71 @@
 :root[data-theme='light'] {
   color-scheme: light;
 
-  /* --- 表面色阶（v5.1：黑+紫，中性色带隐约的淡紫灰调） --- */
-  --surface-canvas: #fbfafc;
-  --surface-raised: #ffffff;
-  --surface-feature: #f3f1f6;
-  --surface-sunken: #f8f7fa;
-  --surface-band: #f8f7fa; /* 工具托盘，v5 沿用 inset 值 */
+  /* --- 表面色阶（v6：hero 视频语言，暖象牙 + 玻璃，色源见 design/PALETTE.md） --- */
+  --surface-canvas: #faf7f0; /* v5.1 是冷紫白 #fbfafc；v6 暖象牙，贴浅色背景视频天空锚 #fdf7ee */
+  --surface-raised: #fffdf8; /* 内容层"纸"（消息气泡/列表行）——纯白压在暖底上会发青，改象牙白 */
+  --surface-feature: #f3ecf1; /* 第二档：淡薰衣草，跟沙丘锚 #ecdfec 同族 */
+  --surface-sunken: #f5f1ea; /* 介于 canvas 与 raised 之间的暖中性档（推导值，非稿中逐一定值） */
+  --surface-band: #f5f1ea; /* 工具托盘，跟 sunken 同值（沿用 v5.1 结构） */
   --surface-band-hover: var(--state-hover);
-  --surface-field: #f3f1f5; /* v5.1 新增：表单字段底（输入框/选择器），比卡片面略深一档 */
-  --surface-inverted: #1f1c24; /* 小块反转浮层（错误横幅等） */
+  --surface-field: #f2ece4; /* 表单字段底，暖调推导值 */
+  --surface-inverted: #1c1726; /* 小块反转浮层（错误横幅等），跟 v6-ink-1(dark) 同族 */
 
-  /* --- 线 --- */
-  --rule-hairline: #edeaf2;
-  --rule-strong: #e1dde8;
-  --rule-band: #edeaf2;
+  /* --- 线：色相锚点转暖 #2c1a1a（PALETTE.md 浅色转暖表），alpha 档位不变 --- */
+  --rule-hairline: rgba(44, 32, 26, 0.07);
+  --rule-strong: rgba(44, 32, 26, 0.18);
+  --rule-band: rgba(44, 32, 26, 0.07);
   --rule-inverted: rgba(255, 255, 255, 0.16);
 
   /* --- 文字 --- */
-  --ink-primary: #1f1c24;
-  --ink-secondary: #645f6e;
+  --ink-primary: #1c1726;
+  --ink-secondary: #5f5970;
   /* 三级文字刻意压深过 beautifui 原站的实测值——沿用 v4 立下的纪律：
      时间戳/系统小字是正文，不是装饰，压到 AA 之下就不叫克制了。
-     #6b667a 在 #fbfafc 上约 5.3:1，过 AA。 */
-  --ink-tertiary: #6b667a;
-  --ink-inverted: #fbfafc;
-  --ink-on-clay: var(--ink-inverted); /* 主行动（accent 紫）按钮上的文字 */
+     #6b6579 在 #faf7f0 上实测 5.15:1，过 AA（v6 复测记录见 PALETTE.md）。 */
+  --ink-tertiary: #6b6579;
+  --ink-inverted: #faf7f0;
+  --ink-on-clay: #ffffff; /* 主行动（v6 soft 紫 #665f80）按钮上的文字，实测 5.98:1 */
   --ink-on-band: var(--ink-secondary);
   --ink-on-band-dim: var(--ink-tertiary);
 
-  /* --- 行动 --- */
-  --action-primary: #7c3aed; /* v4 是陶土 #d97757，v5.0 一度是蓝，v5.1 定版黑+紫——紫色强调上位 */
-  --action-primary-hover: #6b2fd6;
-  --action-solid: #1f1c24;
+  /* --- 行动：v6 soft 档，与 v5.1 的高饱和紫拉开——只给主按钮，见 DESIGN.md 色彩章 --- */
+  --action-primary: #665f80; /* v5.1 是 #7c3aed；v6 soft 紫，色源 PALETTE.md 天空锚 #8681a6 的降饱和 */
+  --action-primary-hover: #575070;
+  --action-solid: #1c1726;
   --action-solid-hover: #38343f;
 
-  /* --- 状态：三色系全部换成 tint 双档 --- */
-  --state-running: #7c3aed;
-  --state-running-surface: #f2ecfe;
-  --state-done: #189a4d; /* v4 用中性灰表示"完成"，v5 改用绿色语义色（沿用原站浅色值，不随强调色改变） */
-  --state-done-surface: #e8f5ed;
-  --state-error: #e3474c; /* v4 用加深的陶土，v5 改用独立红色（沿用原站浅色值） */
-  --state-error-surface: #fcecec;
+  /* --- 状态：running 从紫改走 v6-live（粉）——"活着"不再用行动色表达 --- */
+  --state-running: #856070;
+  --state-running-surface: rgba(133, 96, 112, 0.1);
+  --state-done: #3d7554; /* v5.1 #189a4d S73 → v6 S32 折中，AA 5.07（PALETTE.md「语义色饱和度」定版） */
+  --state-done-surface: rgba(61, 117, 84, 0.1);
+  --state-error: #aa5a5d; /* v5.1 #e3474c S74 → v6 S32 折中，AA 4.53 */
+  --state-error-surface: rgba(170, 90, 93, 0.1);
   --state-idle: var(--ink-tertiary);
-  --state-idle-surface: #f8f7fa;
+  --state-idle-surface: #f5f1ea;
 
-  /* v5 新增的三支语义色（beautifui 的 green / orange / red 三件套，沿用原站浅色值，不随强调色改变） */
-  --color-green: #189a4d;
-  --color-green-tint: #e8f5ed;
-  --color-orange: #ef720c;
-  --color-orange-tint: #fdf1e5;
-  --color-red: #e3474c;
-  --color-red-tint: #fcecec;
-  --accent-tint: #f2ecfe;
+  /* v6 三支语义色，AA 优先于饱和度封顶（PALETTE.md 定版，浅色 S≈32 折中） */
+  --color-green: #3d7554;
+  --color-green-tint: rgba(61, 117, 84, 0.1);
+  --color-orange: #8f694a;
+  --color-orange-tint: rgba(143, 105, 74, 0.1);
+  --color-red: #aa5a5d;
+  --color-red-tint: rgba(170, 90, 93, 0.1);
+  --accent-tint: rgba(102, 95, 128, 0.1);
 
   /* v5 新增：hover 台阶（v4 长期用 --surface-sunken 兼职 hover 底，
      "下陷"与"悬停"其实是两种不同强度的底色，这里分开） */
-  --state-hover: #f4f2f7;
-  --state-hover-2: #e9e6ee;
+  --state-hover: #f4efe6;
+  --state-hover-2: #ece4de;
 
   /* v5 新增：tooltip 反色系——全站唯一"永远反色"的浮层，不随主题切换 */
-  --tooltip-surface: #1f1c24;
-  --tooltip-ink: #fbfafc;
+  --tooltip-surface: #1c1726;
+  --tooltip-ink: #faf7f0;
 
-  --surface-mention: #f2ecfe; /* @我 的淡高亮底，v4 用陶土透明度，v5 用 accent-tint */
+  --surface-mention: rgba(102, 95, 128, 0.1); /* @我 的淡高亮底，跟随 v6 --accent-tint 一起换 */
 
-  --scrollbar-thumb: #e1dde8;
+  --scrollbar-thumb: rgba(44, 32, 26, 0.18);
   --scrollbar-thumb-hover: #9791a3;
 
   /* ------------------------------------------------------------------
@@ -316,7 +316,7 @@
   --ring-hairline: 0 0 0 1px var(--rule-hairline);
   --ring: 0 0 0 1px var(--rule-strong);
   --ring-ink: 0 0 0 1px rgba(31, 28, 36, 0.4);
-  --ring-clay: 0 0 0 1px rgba(124, 58, 237, 0.4); /* "clay ring" 概念保留，换算成 accent 紫 */
+  --ring-clay: 0 0 0 1px rgba(102, 95, 128, 0.4); /* "clay ring" 概念保留，v6 换算成 soft 紫 */
 
   --color-overlay: rgba(31, 28, 36, 0.32);
 
@@ -455,64 +455,67 @@
 :root[data-theme='dark'] {
   color-scheme: dark;
 
-  /* v5.1：黑+紫，中性色带隐约的淡紫灰调（不发蓝、不发粉） */
-  --surface-canvas: #131118;
-  --surface-raised: #1e1b24;
-  --surface-feature: #17151c;
-  --surface-sunken: #1a1820;
-  --surface-band: #1a1820;
-  --surface-band-hover: #262230;
-  --surface-field: #262230; /* v5.1 新增：表单字段底 */
-  --surface-inverted: #f2f0f5;
+  /* v6：hero 视频语言，画布压黑贴 hero 沙丘锚 #000000/#100906（PALETTE.md），
+     中性色带隐约的暖黑 + 淡紫调（推导自天空锚 #8681a6，不发蓝） */
+  --surface-canvas: #050506; /* v5.1 是 #131118；v6 更黑，贴 hero，三级字对比度顺带从 4.72→5.73 */
+  --surface-raised: #171420; /* v6-panel-solid-2：第二档，人的气泡 */
+  --surface-feature: #100e15; /* v6-panel-solid：内容层，消息气泡/列表行 */
+  --surface-sunken: #100e15;
+  --surface-band: #100e15;
+  --surface-band-hover: #211d2c; /* 推导值：随 raised 加深比例下移，非稿中逐一定值 */
+  --surface-field: #211d2c; /* 表单字段底，推导值 */
+  --surface-inverted: #f4f2f7;
 
-  --rule-hairline: #2e2a38;
-  --rule-strong: #3b3646;
-  --rule-band: #2e2a38;
+  /* hairline：色相从纯白 alpha 改成带紫的白（锚点：天空灰紫 #8681a6 → 179,163,214），
+     alpha 档位不变，PALETTE.md「深色 hairline」一节 */
+  --rule-hairline: rgba(179, 163, 214, 0.06);
+  --rule-strong: rgba(179, 163, 214, 0.17);
+  --rule-band: rgba(179, 163, 214, 0.06);
   --rule-inverted: rgba(31, 28, 36, 0.24);
 
-  --ink-primary: #f2f0f5;
-  --ink-secondary: #a5a0af;
-  /* #837e92 在 #131118 上约 4.7:1，过 AA——比原站实测的 #7d7889（4.4:1）
-     略微提亮，同一条 v4 立下的"三级字是正文"纪律。 */
-  --ink-tertiary: #837e92;
-  --ink-inverted: #131118;
-  --ink-on-clay: var(--ink-inverted); /* accent 紫在深色下够亮，主行动按钮改用深字 */
+  --ink-primary: #f4f2f7;
+  --ink-secondary: #a8a2b4;
+  /* #8b8598 在 #050506 上实测 5.73:1，过 AA——画布压黑后比 v5.1 的 4.72:1 更宽裕，
+     同一条 v4 立下的"三级字是正文"纪律。 */
+  --ink-tertiary: #8b8598;
+  --ink-inverted: #050506;
+  --ink-on-clay: #16111f; /* v6 soft 紫按钮字用深字（对 #b3a3d6 实测 8.05:1） */
   --ink-on-band: var(--ink-secondary);
   --ink-on-band-dim: var(--ink-tertiary);
 
-  --action-primary: #a78bfa;
-  --action-primary-hover: #c4b0ff;
+  --action-primary: #b3a3d6; /* v5.1 是 #a78bfa；v6 soft 紫，色源 PALETTE.md 天空锚 #8681a6 的提亮 */
+  --action-primary-hover: #c4b7e2;
   /* 深色下"实心"反过来是浅底深字——和 v4 的"墨色实心"方向相反 */
   --action-solid: #f2f0f5;
   --action-solid-hover: #d8d3e0;
 
-  --state-running: #a78bfa;
-  --state-running-surface: rgba(167, 139, 250, 0.16);
-  --state-done: #3dbb72;
-  --state-done-surface: rgba(61, 187, 114, 0.16);
-  --state-error: #ee5c61;
-  --state-error-surface: rgba(238, 92, 97, 0.16);
+  --state-running: #cfa6b6; /* v5.1 走 action-primary（紫），v6 改走 v6-live（粉）——"活着"跟"行动"分开 */
+  --state-running-surface: rgba(207, 166, 182, 0.12);
+  --state-done: #4dab74; /* v5.1 #3dbb72 S50.8 → v6 严格封顶 S≤38，AA 7.17 */
+  --state-done-surface: rgba(77, 171, 116, 0.15);
+  --state-error: #c78385; /* v5.1 #ee5c61 S81.1 → v6 S≤38，AA 6.80 */
+  --state-error-surface: rgba(199, 131, 133, 0.15);
   --state-idle: var(--ink-tertiary);
-  --state-idle-surface: #1a1820;
+  --state-idle-surface: #100e15;
 
-  --color-green: #3dbb72;
-  --color-green-tint: rgba(61, 187, 114, 0.16);
-  --color-orange: #f68f3c;
-  --color-orange-tint: rgba(246, 143, 60, 0.16);
-  --color-red: #ee5c61;
-  --color-red-tint: rgba(238, 92, 97, 0.16);
-  --accent-tint: rgba(167, 139, 250, 0.16);
+  --color-green: #4dab74;
+  --color-green-tint: rgba(77, 171, 116, 0.15);
+  --color-orange: #c09572; /* v5.1 #f68f3c S91.2 → v6 S≤38，AA 7.55 */
+  --color-orange-tint: rgba(192, 149, 114, 0.15);
+  --color-red: #c78385;
+  --color-red-tint: rgba(199, 131, 133, 0.15);
+  --accent-tint: rgba(179, 163, 214, 0.14);
 
-  --state-hover: #262230;
-  --state-hover-2: #2e2939;
+  --state-hover: #211d2c;
+  --state-hover-2: #2a2536;
 
-  --tooltip-surface: #f2f0f5; /* tooltip 永远反色：深色模式下翻成浅底深字 */
-  --tooltip-ink: #131118;
+  --tooltip-surface: #f4f2f7; /* tooltip 永远反色：深色模式下翻成浅底深字 */
+  --tooltip-ink: #050506;
 
-  --surface-mention: rgba(167, 139, 250, 0.16);
+  --surface-mention: rgba(179, 163, 214, 0.14);
 
-  --scrollbar-thumb: #3b3646;
-  --scrollbar-thumb-hover: #837e92;
+  --scrollbar-thumb: rgba(179, 163, 214, 0.17);
+  --scrollbar-thumb-hover: #8b8598;
 
   /* ------------------------------------------------------------------
    * C.1 五级阴影
@@ -527,7 +530,7 @@
   --ring-hairline: 0 0 0 1px var(--rule-hairline);
   --ring: 0 0 0 1px var(--rule-strong);
   --ring-ink: 0 0 0 1px rgba(255, 255, 255, 0.3);
-  --ring-clay: 0 0 0 1px rgba(167, 139, 250, 0.45);
+  --ring-clay: 0 0 0 1px rgba(179, 163, 214, 0.45);
 
   --color-overlay: rgba(0, 0, 0, 0.58);
 
