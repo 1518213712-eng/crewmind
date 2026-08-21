@@ -73,27 +73,45 @@
      （不是 'Inter'）——见 global.css 顶部的 @import。
      CJK 回退：宋体系衬线在前（Songti SC 是 macOS 系统字体，Noto Serif
      CJK SC / Source Han Serif SC 是 Windows/Linux 常见的思源宋体系，
-     都不接 CDN、纯靠"装了就用、没装就往下落"），黑体系（PingFang SC /
-     Hiragino Sans GB / Microsoft YaHei）退到栈尾当"连一款宋体都没装"
-     时的安全网，不让字直接崩成 tofu。零外链纪律不变——这些全是系统
-     字体名，不是 @font-face 引用。
-     2026-08-21 用户手机实测修复：CJK 三款宋体**必须排在 `system-ui` /
-     `-apple-system` 之前**——这两个是"当前系统 UI 字体"的通用关键字，
-     不是"只覆盖拉丁"的具名字体，Chromium/WebKit 在 Apple 平台上对它们
-     做字符级字形匹配时会先经过系统自带的 CJK 伴随字体解析出一个可用
-     字形，栈里排在它们后面的 'Songti SC' 因此永远轮不到——用 canvas
-     `font` 逐字体栅格化比对像素证实：`system-ui, 'Songti SC'` 的渲染
-     结果既不等于单独 `'Songti SC'`、也不等于单独 `system-ui`（被系统
-     UI 字体内部的 CJK 兜底截了胡），而 `'Songti SC', system-ui`（宋体
-     在前）才等于单独 `'Songti SC'`。v6 定版时顺序写反，导致 CJK 回退
-     换宋体那次改动在 tokens.css 里生效、但所有真实设备上从未真正
-     渲染成宋体（引用 --font-sans 的地方栈里"有" Songti SC，但从未被
-     选中）。修法：把三款 CJK 衬线整体挪到 system-ui / -apple-system /
-     Segoe UI 之前，紧跟在 Inter 之后——Inter 本身不含 CJK 字形，不会
-     拦截中文字符，拉丁文本仍然优先用 Inter，不受影响。 */
+     都不接 CDN、纯靠"装了就用、没装就往下落"）。零外链纪律不变——这些
+     全是系统字体名，不是 @font-face 引用。
+     2026-08-21 用户手机实测修复第一轮：CJK 三款宋体**必须排在
+     `system-ui` / `-apple-system` 之前**——这两个是"当前系统 UI 字体"的
+     通用关键字，不是"只覆盖拉丁"的具名字体，Chromium/WebKit 在 Apple
+     平台上对它们做字符级字形匹配时会先经过系统自带的 CJK 伴随字体解析出
+     一个可用字形，栈里排在它们后面的 'Songti SC' 因此永远轮不到——用
+     canvas `font` 逐字体栅格化比对像素证实：`system-ui, 'Songti SC'` 的
+     渲染结果既不等于单独 `'Songti SC'`、也不等于单独 `system-ui`（被
+     系统 UI 字体内部的 CJK 兜底截了胡），而 `'Songti SC', system-ui`
+     （宋体在前）才等于单独 `'Songti SC'`。这一轮把三款 CJK 衬线挪到了
+     system-ui 之前，在 Mac 上验证生效——但用户 iPhone 实拍复查后仍是
+     黑体：iOS 的具名字体登记表跟 macOS 不是一回事，'Songti SC' /
+     'Noto Serif CJK SC' / 'Source Han Serif SC' 这三个具体名字在 iOS
+     上大概率一个都不存在字体登记表条目（部分中文字体在 iOS 是"按需下载"
+     的可选字体，未下载时连名字都查不到，不是"装了但没用上"，是直接
+     miss），三个全 miss 之后落到栈尾的 system-ui/-apple-system，解析成
+     iOS 的系统 UI 字体（黑体）。
+     2026-08-21 第二轮修复（稳健方案，不再赌具名字体在目标系统上存在）：
+     栈尾的 `system-ui, -apple-system, 'Segoe UI', 'PingFang SC',
+     'Hiragino Sans GB', 'Microsoft YaHei', Arial, sans-serif`（黑体安全网
+     + 通用无衬线兜底）整体换成通用族关键字 `serif`。`serif` 不是具名
+     字体，是 CSS 规范定义的"当前系统的默认衬线字体"，每个平台都必然有
+     实现（不像 'Songti SC' 这种具名字体可能整体缺席）——iOS 的 CJK
+     generic serif 语言映射规范级地指向宋体系字形，这条路径不依赖任何
+     一个具名字体是否被登记，三款具名宋体全 miss 时兜底的也是宋体而不是
+     黑体，黑体路径因此被彻底堵死（栈里已经没有任何黑体名字了）。代价：
+     万一某个平台连"具名宋体"和"generic serif 的中文映射"都没有（理论上
+     的极端环境），会落到该平台自己认定的衬线默认，仍然好于黑体污染正文
+     基调，且比"三款具名宋体 + 黑体安全网"更不可能读秒变黑体。拉丁不受
+     影响：'Inter Variable' 是本地打包字体（@fontsource，不依赖系统装没
+     装），所有平台上永远命中，轮不到 serif 兜底拉丁字符。emoji 单独在
+     serif 之前补一道安全网（'Apple Color Emoji'/'Segoe UI Emoji'）——
+     serif 关键字不含 emoji 字形，不接这两个会让 emoji 落到 generic serif
+     的衬线兜底渲染成方框。`--font-sans-dense`（≤12px 中文密集小字例外档，
+     见下方/DESIGN.md §14.5）不受影响，继续保留显式黑体栈——那个档位就是
+     要黑体，不接这次改动。 */
   --font-sans: 'Inter Variable', 'Inter', 'Songti SC', 'Noto Serif CJK SC',
-    'Source Han Serif SC', system-ui, -apple-system, 'Segoe UI',
-    'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', Arial, sans-serif;
+    'Source Han Serif SC', 'Apple Color Emoji', 'Segoe UI Emoji', serif;
   /* v6 新增：中文密集小字例外（DESIGN.md §14.5）——宋体在 12px 上下的
      密集 UI 里容易发虚，≤12px 的 meta/时间戳/系统小字类中文改回黑体，
      正文/标题档不用这个令牌。栈内容跟 --font-sans 的黑体安全网同源，
