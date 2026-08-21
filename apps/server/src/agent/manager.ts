@@ -1621,7 +1621,18 @@ export function createAgentManager(deps: AgentManagerDeps): AgentManager {
     const handoff = agents.takeHandoff(agent.id)
     if (handoff) sections.handoff = handoff
 
-    sections.roomMemory = renderRoomMemory(agents.memoryWindow(roomId))
+    // 路线 1 · S4 workbench 瘦身: 【群公共记忆】存在的理由是"让同事 B 看到同事 A
+    // 刚做完什么"——一个只有一位同事的 workbench 房间里没有"另一位同事"，所以这段
+    // 内容对它而言永远是自己的旧工作摘要，而不是别人的。那份历史要么已经在这个
+    // agent 正在恢复的会话里逐字存在（resumed session），要么已经通过上面的
+    // handoff/记忆整理 用另一种格式交接过一次（fresh session after 压缩/换厂商）
+    // ——两种情况下再叠一份【群公共记忆】都是重复注入，且是"每个任务都重发"的那种
+    // 重复（renderRoomMemory 不受 freshSession 门控），会随房间任务数线性增长。
+    // 群聊房间语义不变：多个同事共享同一份记忆，仍然每个任务都要发。
+    const room = db.getRoomById(roomId)
+    if (room?.kind !== 'workbench') {
+      sections.roomMemory = renderRoomMemory(agents.memoryWindow(roomId))
+    }
 
     let context: ChatMessage[] = []
     if (chatContextMessages > 0) {
