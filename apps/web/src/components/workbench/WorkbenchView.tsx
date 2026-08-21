@@ -9,7 +9,8 @@
  * protocol.ts "turn/steer" 一节）。
  */
 
-import React, { useEffect, useMemo, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import type { AgentMember } from '@shared/protocol'
 import { useApp, useRoomData, useRoomTasks } from '../../store/AppContext'
 import * as agentApi from '../../agentApi'
@@ -19,9 +20,101 @@ import { formatClock, formatDuration } from '../../utils/format'
 import { buildDurationMap } from '../taskPresentation'
 import { buildWorkbenchStream, type WorkbenchStreamEntry } from '../../utils/workbenchStream'
 import ProcessTimeline, { type ProcessAtom } from '../workitems/ProcessTimeline'
-import { IconGauge, IconPaperclip, IconArrowUp, IconRect, IconSliders, IconClose } from '../Icons'
+import { IconGauge, IconPaperclip, IconArrowUp, IconRect, IconSliders, IconClose, IconCopy } from '../Icons'
 import { MobileBackIcon } from '../mobile/MobileKit'
+import { PortalMenu, PortalToast, type MenuAnchor, type MenuItem } from '../PortalMenu'
+import { activityFor } from '../ColleagueRail'
+import ColleagueProfile from '../ColleagueProfile'
 import '../../styles/workbench.css'
+
+/*
+ * 消息气泡的长按/右键菜单外壳——Timeline.tsx 的 SelectableRow 是这一套
+ * 手势的原版（长按判定：pointerType 'touch'、500ms、10px 位移取消），
+ * 工作台的消息轮次原先完全没接这一层（W1 交付时漏了，见 AGENT_BRIEF
+ * 交接）。工作台没有转发/多选/撤回这些群聊语义，菜单先只给「复制」——
+ * 跟桌面右键待遇一致（这里桌面此前也没有菜单，一并补上，而不是只给
+ * 手机端一份手机独有的行为）。
+ */
+function WbSelectableTurn({
+  className,
+  copyText,
+  children,
+}: {
+  className: string
+  copyText: string
+  children: React.ReactNode
+}): React.ReactElement {
+  const [anchor, setAnchor] = useState<MenuAnchor | null>(null)
+  const [copied, setCopied] = useState<string | null>(null)
+
+  const longPressTimer = useRef<number | null>(null)
+  const longPressStart = useRef<{ x: number; y: number } | null>(null)
+  const longPressMoved = useRef(false)
+
+  const clearLongPress = useCallback(() => {
+    if (longPressTimer.current !== null) {
+      window.clearTimeout(longPressTimer.current)
+      longPressTimer.current = null
+    }
+  }, [])
+  useEffect(() => clearLongPress, [clearLongPress])
+
+  useEffect(() => {
+    if (!copied) return
+    const timer = window.setTimeout(() => setCopied(null), 1600)
+    return () => window.clearTimeout(timer)
+  }, [copied])
+
+  async function handleCopy(): Promise<void> {
+    if (!copyText) return
+    try {
+      await navigator.clipboard.writeText(copyText)
+      setCopied('已复制')
+    } catch {
+      setCopied('复制失败，请手动选中')
+    }
+  }
+
+  const items: MenuItem[] = [
+    { key: 'copy', label: '复制', icon: <IconCopy size={14} />, onSelect: () => void handleCopy() },
+  ]
+
+  return (
+    <div
+      className={className}
+      onContextMenu={(e) => {
+        e.preventDefault()
+        setAnchor({ x: e.clientX, y: e.clientY })
+      }}
+      onPointerDown={(e) => {
+        if (e.pointerType !== 'touch') return
+        longPressStart.current = { x: e.clientX, y: e.clientY }
+        longPressMoved.current = false
+        clearLongPress()
+        longPressTimer.current = window.setTimeout(() => {
+          if (!longPressMoved.current && longPressStart.current) {
+            setAnchor({ x: longPressStart.current.x, y: longPressStart.current.y })
+          }
+        }, 500)
+      }}
+      onPointerMove={(e) => {
+        if (!longPressStart.current) return
+        const dx = e.clientX - longPressStart.current.x
+        const dy = e.clientY - longPressStart.current.y
+        if (Math.hypot(dx, dy) > 10) {
+          longPressMoved.current = true
+          clearLongPress()
+        }
+      }}
+      onPointerUp={clearLongPress}
+      onPointerCancel={clearLongPress}
+    >
+      {children}
+      {anchor && <PortalMenu anchor={anchor} items={items} onClose={() => setAnchor(null)} ariaLabel="消息操作" />}
+      {copied && <PortalToast text={copied} />}
+    </div>
+  )
+}
 
 /** 把扁平流按"消息 / 连续的过程原子"分段，方便渲染成一段段视觉块。 */
 function groupForRender(
@@ -74,6 +167,19 @@ export default function WorkbenchView({ roomId, onBack }: { roomId: string; onBa
       cancelled = true
     }
   }, [state.token, roomId, room?.boundAgentMemberId])
+
+  /**
+   * 头像点击 → 同事档案（2026-08-21 手机报障 #4）。群聊那边走的是
+   * ColleagueRail.tsx 的 openColleagueProfile 全局广播 + 那个组件自己
+   * portal 渲染 ColleagueProfile；工作台会话根本不挂载 ColleagueRail
+   * （路线 1 是一对一深度会话，没有那一整条常驻栏），广播了也没人接。
+   * 这里既然已经手头攥着这个会话唯一绑定的 agent，不用绕全局事件那一圈，
+   * 直接开本地状态、自己 portal 到 body（原因同 ColleagueRail 那份注释：
+   * 手机断点不确定这层 DOM 会不会被某个祖先 display:none 掉，portal 出去
+   * 最保险）。hideRetire：工作台会话没有换人/招新/删会话的 UI，退休掉
+   * 这唯一绑定的同事会把会话变成孤儿，这个入口不给这个按钮。
+   */
+  const [profileOpen, setProfileOpen] = useState(false)
 
   const [infoOpen, setInfoOpen] = useState(false)
   const [text, setText] = useState('')
@@ -134,7 +240,14 @@ export default function WorkbenchView({ roomId, onBack }: { roomId: string; onBa
           </button>
         )}
         {agent ? (
-          <img className="wb-header-avatar" src={avatarUrlForId(agent.id, theme)} alt="" draggable={false} />
+          <button
+            type="button"
+            className="wb-header-avatar-btn"
+            onClick={() => setProfileOpen(true)}
+            aria-label={`查看 ${name} 的档案`}
+          >
+            <img className="wb-header-avatar" src={avatarUrlForId(agent.id, theme)} alt="" draggable={false} />
+          </button>
         ) : (
           <span className="wb-header-avatar wb-avatar-fallback">{humanInitial(name)}</span>
         )}
@@ -198,7 +311,11 @@ export default function WorkbenchView({ roomId, onBack }: { roomId: string; onBa
               }
               const isUser = m.kind === 'user'
               return (
-                <div key={block.entry.key} className={`wb-turn${isUser ? ' wb-turn-user' : ''}`}>
+                <WbSelectableTurn
+                  key={block.entry.key}
+                  className={`wb-turn${isUser ? ' wb-turn-user' : ''}`}
+                  copyText={m.text}
+                >
                   {!isUser &&
                     (agent ? (
                       <img className="wb-turn-avatar" src={avatarUrlForId(agent.id, theme)} alt="" draggable={false} />
@@ -216,7 +333,7 @@ export default function WorkbenchView({ roomId, onBack }: { roomId: string; onBa
                       <div className="wb-turn-text">{m.text}</div>
                     )}
                   </div>
-                </div>
+                </WbSelectableTurn>
               )
             }
             return (
@@ -300,6 +417,22 @@ export default function WorkbenchView({ roomId, onBack }: { roomId: string; onBa
           </div>
         </div>
       </div>
+
+      {profileOpen &&
+        agent &&
+        createPortal(
+          <ColleagueProfile
+            roomId={roomId}
+            agent={agent}
+            activity={activityFor(agent.id, roomTasks)}
+            otherActiveAgents={[]}
+            onClose={() => setProfileOpen(false)}
+            onUpdated={(updated) => setAgent(updated)}
+            onArchived={() => setProfileOpen(false)}
+            hideRetire
+          />,
+          document.body,
+        )}
     </div>
   )
 }
