@@ -56,7 +56,7 @@ function ThemeQuickToggle(): React.ReactElement {
 }
 
 export default function MainLayout(): React.ReactElement {
-  const { state } = useApp()
+  const { state, actions } = useApp()
   const theme = useResolvedTheme()
   const isMobile = useIsMobile()
   /*
@@ -78,6 +78,28 @@ export default function MainLayout(): React.ReactElement {
   function openMemberSettings(roomId: string, tab?: TabKey): void {
     setMemberPanelTab(tab)
     setMemberPanelRoomId(roomId)
+  }
+
+  /**
+   * 手机端列表页每行的「群设置」齿轮 / 「更多操作→群设置」的落点——
+   * 不直接弹 MemberPanel（那是脱离群上下文的浮层，关掉就直接回列表页，
+   * 复现过的 bug：齿轮点了跟没点一样，用户根本没进那个群）。这里改成
+   * 选中该群、推进聊天页，再让 RoomView 在挂载时自动展开群详情页
+   * ——跟点页眉标题进详情是同一个落点，只是省了一次手动点击。
+   * pendingRoomDetailId 只消费一次：RoomView 挂载时读到就自己清空
+   * （见 RoomView.tsx openDetailOnMount 的用法），避免以后随便切回
+   * 这个群也被强制弹一次详情页。
+   */
+  const [pendingRoomDetailId, setPendingRoomDetailId] = useState<string | null>(null)
+  function openRoomSettingsMobile(roomId: string): void {
+    void actions.selectRoom(roomId)
+    // 不能只靠下面那条「currentRoomId 变了才推进聊天页」的 effect——
+    // 这个群可能已经是当前选中的群（用户在聊天页点了返回，又回列表页
+    // 点了同一个群的齿轮），这种情况下 currentRoomId 压根不会变，那条
+    // effect 就不会重跑，页面栈会晾在列表页上一动不动。这里直接推一次，
+    // 兜住"选中态没变但视图还停在列表页"这种情况。
+    setMobileScreen('room')
+    setPendingRoomDetailId(roomId)
   }
 
   // Admin sudo gate (protocol.ts "admin sudo gate"): a fresh password check
@@ -223,6 +245,7 @@ export default function MainLayout(): React.ReactElement {
               <RoomList
                 hiddenRoomIds={hiddenRoomIds}
                 onManageMembers={(roomId) => openMemberSettings(roomId)}
+                onOpenRoomSettings={openRoomSettingsMobile}
                 onOpenAccount={() => setAccountOpen(true)}
                 onOpenSearch={() => setSearchOpen(true)}
               />
@@ -258,6 +281,8 @@ export default function MainLayout(): React.ReactElement {
                     onBack={() => setMobileScreen('list')}
                     onOpenMemberSettings={openMemberSettings}
                     onRoomDeleted={handleRoomDeletedOnMobile}
+                    openDetailOnMount={pendingRoomDetailId === state.currentRoomId}
+                    onDetailAutoOpened={() => setPendingRoomDetailId(null)}
                   />
                 </>
               )}

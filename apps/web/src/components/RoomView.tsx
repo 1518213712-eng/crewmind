@@ -6,7 +6,7 @@ import { buildTimeline } from '../utils/timeline'
 import Timeline from './Timeline'
 import Composer from './Composer'
 import FilesPanel from './FilesPanel'
-import ColleagueRail from './ColleagueRail'
+import ColleagueRail, { OPEN_ROOM_COLLEAGUES_EVENT } from './ColleagueRail'
 import TaskProcessPanel, { OPEN_TASK_PROCESS_EVENT } from './TaskProcessPanel'
 import ForwardPicker from './ForwardPicker'
 import type { TimelineSelection } from './Timeline'
@@ -68,9 +68,32 @@ interface RoomViewProps {
   onOpenMemberSettings?: (roomId: string, tab: TabKey) => void
   /** 手机端专属：群详情页「危险区」删除成功后，交给 MainLayout 把这个群从列表隐藏、把页面栈退回列表页。 */
   onRoomDeleted?: (roomId: string) => void
+  /**
+   * 手机端专属：从列表页「群设置」齿轮 / 「更多操作→群设置」选中这个群、
+   * 推进聊天页之后，MainLayout 要求这个 RoomView 自动展开群详情页——
+   * 这两个入口原来是直接弹一个脱离群上下文的 MemberPanel，关掉就回
+   * 列表页（复现过的 bug：齿轮点了跟没点一样）；现在改成推进该群、
+   * 自动落在详情页，跟点页眉标题的落点一致。
+   *
+   * 不能只在挂载时读一次：如果用户点的群本来就是当前选中的群（比如
+   * 从聊天页点返回、又在列表页点了同一个群的齿轮），RoomView 不会
+   * 重挂（key=roomId 没变），只挂载时判断这个 prop 就永远读不到新一轮
+   * 的请求——真吃过这个亏，见 MainLayout.tsx openRoomSettingsMobile
+   * 的注释。所以这里跟着这个 prop 的值走，每次它变 true 都响应一次，
+   * 而不是只认「刚挂载」这一个时间点。
+   */
+  openDetailOnMount?: boolean
+  onDetailAutoOpened?: () => void
 }
 
-export default function RoomView({ roomId, onBack, onOpenMemberSettings, onRoomDeleted }: RoomViewProps): React.ReactElement {
+export default function RoomView({
+  roomId,
+  onBack,
+  onOpenMemberSettings,
+  onRoomDeleted,
+  openDetailOnMount,
+  onDetailAutoOpened,
+}: RoomViewProps): React.ReactElement {
   const { state } = useApp()
   const theme = useResolvedTheme()
   const isMobile = useIsMobile()
@@ -157,9 +180,14 @@ export default function RoomView({ roomId, onBack, onOpenMemberSettings, onRoomD
   /**
    * 手机端「群详情」页的「同事」行要的是**明确展开**，不是 toggleRail 那种
    * 二选一切换——从群详情 push 过来的人从来不是已经开着同事栏又想收起它。
+   *
+   * 不在这里 setDetailOpen(false)：群详情页要留在栈底（同事栏是 push
+   * 上去的全屏浮层，z-index 与它同级但 DOM 顺序更靠后，盖在它上面），
+   * 收起同事栏时群详情页原样露出来。之前这里关掉 detailOpen 会导致
+   * 「群详情 → 同事 → 收起」直接掉回聊天页，详情页从栈里凭空消失——
+   * 跟成员管理面板那处是同一个 bug（RoomView.tsx onOpenMemberTab 同理）。
    */
   const openColleagues = useCallback(() => {
-    setDetailOpen(false)
     if (isNarrow) {
       setRailNarrowExpanded(true)
       try {
@@ -257,6 +285,25 @@ export default function RoomView({ roomId, onBack, onOpenMemberSettings, onRoomD
     setDetailOpen(false)
   }, [roomId])
 
+  /**
+   * 列表页「群设置」齿轮 / 「更多操作→群设置」push 进来的展开请求——
+   * 跟着 openDetailOnMount 的值走（不是只挂载时判断一次，见这个 prop
+   * 上面的长注释），且必须声明在上面那条 `[roomId]` 重置 effect **之后**：
+   * React 按声明顺序跑 effect，若这条排在前面，上面那条的
+   * `setDetailOpen(false)` 会在同一轮 commit 里后发制人，把这里刚设的
+   * true 立刻盖掉——复现过的坑，齿轮点了群详情一闪而过又消失。
+   */
+  useEffect(() => {
+    if (openDetailOnMount) {
+      setDetailOpen(true)
+      onDetailAutoOpened?.()
+    }
+    // onDetailAutoOpened 不入依赖数组：MainLayout 每次渲染都会传一个新的
+    // 内联箭头函数，入了数组这个 effect 就跟着每次渲染重跑，而它的值
+    // 本身不该触发任何事——真正决定"要不要展开"的只有 openDetailOnMount。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openDetailOnMount])
+
   /*
    * 消息旁那枚「过程」章点下来的落点（v3「IM 拟真」）。
    * 主流里已经没有任务卡了，所以"看过程"就地弹出一个独立浮层
@@ -271,6 +318,22 @@ export default function RoomView({ roomId, onBack, onOpenMemberSettings, onRoomD
     window.addEventListener(OPEN_TASK_PROCESS_EVENT, onOpenProcess)
     return () => window.removeEventListener(OPEN_TASK_PROCESS_EVENT, onOpenProcess)
   }, [])
+
+  /*
+   * 手机端成员管理面板「成员」页签的引导链接落点（ColleagueRail.tsx
+   * openRoomColleagues 广播）——面板在 MainLayout 那棵子树，够不着这里
+   * 的 openColleagues()，只能靠事件跨过去。按 roomId 过滤：只响应自己
+   * 这个群的请求，不会被切房后残留的监听器误触发。
+   */
+  useEffect(() => {
+    function onOpenRoomColleagues(e: Event): void {
+      const detail = (e as CustomEvent<{ roomId: string }>).detail
+      if (detail?.roomId !== roomId) return
+      openColleagues()
+    }
+    window.addEventListener(OPEN_ROOM_COLLEAGUES_EVENT, onOpenRoomColleagues)
+    return () => window.removeEventListener(OPEN_ROOM_COLLEAGUES_EVENT, onOpenRoomColleagues)
+  }, [roomId, openColleagues])
 
   const timeline = useMemo(
     () => buildTimeline(roomData.messages, roomData.events),
@@ -388,11 +451,15 @@ export default function RoomView({ roomId, onBack, onOpenMemberSettings, onRoomD
           onBack={() => setDetailOpen(false)}
           onOpenColleagues={openColleagues}
           onOpenFiles={() => {
-            setDetailOpen(false)
+            // 不 setDetailOpen(false)：文件面板是 push 上去的全屏浮层
+            // （同上 openColleagues 的注释），关闭后要露出群详情页而不是聊天页。
             setFilesOpen(true)
           }}
           onOpenMemberTab={(tab) => {
-            setDetailOpen(false)
+            // 同理：成员管理面板由 MainLayout 挂载、关闭时只清自己的状态，
+            // 不知道也不该知道群详情页的存在——所以这里不能替它把
+            // detailOpen 提前关掉，否则 X 关闭后直接掉回聊天页（复现过的
+            // bug：群详情 → 成员管理 → 关闭 → 群详情页消失）。
             onOpenMemberSettings?.(roomId, tab)
           }}
           onDeleted={(deletedId) => onRoomDeleted?.(deletedId)}
