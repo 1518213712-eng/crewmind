@@ -42,6 +42,22 @@ body,
 }
 
 /*
+ * 双击缩放门禁（2026-08-21 手机报障 #2 的第二层）：app/index.html 的
+ * viewport meta 已经补了 maximum-scale=1 + user-scalable=no 锁掉双指缩放，
+ * 但 iOS Safari 的双击缩放是另一条独立通路——非 standalone（还没加主屏时
+ * 用 Safari 直接开）尤其明显，user-scalable=no 不总能拦住。
+ * touch-action: manipulation 明确告诉浏览器"这里只有平移和点按，没有
+ * 双击/双指缩放的余地"，顺带砍掉桌面熟悉的那 300ms 点击延迟。只管默认
+ * 手势，不影响任何 JS 层的 pointerdown/touchstart 监听（长按计时器、
+ * 右滑返回手势都照常收到事件），也只在这个 SPA 的入口生效——落地页
+ * （apps/web/index.html）走独立的 landing.css，不 import 这份 global.css，
+ * 缩放门禁不会连累到那边。
+ */
+html {
+  touch-action: manipulation;
+}
+
+/*
  * 手机断点键盘兜底（MainLayout.tsx 的 visualViewport 监听写的这个变量）：
  * iOS Safari 打开系统键盘时只收窄 visualViewport，不收窄布局视口，
  * `height: 100%` 因此纹丝不动，composer 有可能被键盘整个盖住。这里只在
