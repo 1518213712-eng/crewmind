@@ -16,6 +16,7 @@ import { useIsMobile } from '../utils/useIsMobile'
 import { formatClock } from '../utils/format'
 import { formatListTime, roomDigestLabel } from '../utils/preview'
 import { dmDisplay } from '../utils/dm'
+import { loadDraft, DRAFT_CHANGED_EVENT } from '../utils/drafts'
 import '../styles/sidebar.css'
 import '../styles/roomArchive.css'
 import '../styles/messageSelect.css'
@@ -92,6 +93,22 @@ export default function RoomList({
   const [creating, setCreating] = useState(false)
   const [newName, setNewName] = useState('')
   const [busy, setBusy] = useState(false)
+
+  /*
+   * A5 草稿前缀：草稿住在 localStorage（utils/drafts.ts），不进全局 store——
+   * 会话行要显示它，但纯读 localStorage 不会触发 React 重渲染，所以订阅
+   * Composer 那边写草稿时顺手广播的 DRAFT_CHANGED_EVENT，用一个自增的
+   * tick 强制这一屏跟着重新读一次。不关心具体是哪个房间变了（草稿写入
+   * 本来就不频繁，一次全量重渲染不值得为它多写一层按 roomId 精确失效）。
+   */
+  const [, setDraftTick] = useState(0)
+  useEffect(() => {
+    function onDraftChanged(): void {
+      setDraftTick((n) => n + 1)
+    }
+    window.addEventListener(DRAFT_CHANGED_EVENT, onDraftChanged)
+    return () => window.removeEventListener(DRAFT_CHANGED_EVENT, onDraftChanged)
+  }, [])
 
   // Deleting a room only archives its workspace server-side, but the sidebar
   // still needs to stop showing it immediately. AppContext has no action for
@@ -872,6 +889,18 @@ export default function RoomList({
      * 撤回 / 文件 / 转发的摘要文案由服务端备好，这里只拼发送者前缀。
      */
     const digest = meta?.lastMessage ? roomDigestLabel(meta.lastMessage, state.user?.id ?? null) : null
+    /*
+     * A5 草稿前缀：无未读时才显示——有未读说明这个会话正等着你看新消息，
+     * 摘要该让位给"发生了什么"，不是"我写到一半的话"（微信同款优先级）。
+     *
+     * 刻意不额外用 isActive 再挡一层："正在看这个房间就不用显示"这条直觉
+     * 在桌面端成立（composer 摊在眼前），但在手机端不成立——page-stack
+     * 退回列表页之后 `state.currentRoomId` 并不会被清空（RoomView 只是从
+     * DOM 里卸载，store 没跟着重置），isActive 会一直是 true，草稿前缀就
+     * 永远出不来（实测复现过：手机上退回列表看不到刚打的草稿提示）。
+     * 只认未读这一个条件，两端行为一致，也更贴合规格原文「无未读时显示」。
+     */
+    const draftText = !showBadge ? loadDraft(room.id)?.text : null
     const timeLabel = meta?.lastMessage ? formatListTime(meta.lastMessage.createdAt) : null
     const menuOpen = roomMenu?.roomId === room.id
     const isDesktopDragging = desktopDragRoomId === room.id
@@ -929,10 +958,18 @@ export default function RoomList({
             <span className="sidebar-room-name">{displayName}</span>
             {timeLabel && <span className="sidebar-room-time">{timeLabel}</span>}
           </span>
-          {(digest || showBadge) && (
+          {(digest || draftText || showBadge) && (
             <span className="sidebar-room-line2">
-              <span className="sidebar-room-digest" title={digest ?? undefined}>
-                {digest ?? ''}
+              <span className="sidebar-room-digest" title={draftText ?? digest ?? undefined}>
+                {draftText ? (
+                  <>
+                    {/* 暗红前缀，微信语义："这是你写到一半的话，不是对方发来的" */}
+                    <span style={{ color: 'var(--state-error)' }}>[草稿] </span>
+                    {draftText}
+                  </>
+                ) : (
+                  (digest ?? '')
+                )}
               </span>
               {showBadge && muted && (
                 // 免打扰行：数字降级为一枚灰点，数字语义搬进 tooltip（协议：
