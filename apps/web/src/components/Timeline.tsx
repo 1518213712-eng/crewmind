@@ -164,7 +164,7 @@ type MessageItem = Extract<TimelineItem, { kind: 'message' }>
 
 type Row =
   | { kind: 'day'; key: string; label: string }
-  | { kind: 'item'; key: string; item: MessageItem; startsGroup: boolean }
+  | { kind: 'item'; key: string; item: MessageItem; startsGroup: boolean; resolvedAgentMemberId?: string }
   | { kind: 'fileMsg'; key: string; msg: FileMsgEntry; startsGroup: boolean }
   | { kind: 'sysLine'; key: string; text: string }
   /** 「以下是新消息」分隔线 —— 进群那一刻定格，不随 mark_read 移动。 */
@@ -258,6 +258,27 @@ function buildRows(
     .map((e) => ({ name: e.file.name, createdAt: e.createdAt }))
 
   const entries: Entry[] = []
+
+  /*
+   * taskId → 真正干活的那位同事的 agentMemberId。
+   *
+   * 实锤过的坑：agent 主流消息的 senderId **恒为**服务端的通用占位
+   * AGENT_SENDER_ID（'agent'），不管说话的是哪位具体同事——senderName
+   * 才是"这句话是谁说的"的可信字段（IM 语义快照，ChatMessageBubble.tsx
+   * 顶注同一条纪律）。这意味着光凭消息本身，点头像永远打不开真正的
+   * 档案（openColleagueProfile 传的是那个占位串，查无此 agent）。
+   *
+   * 但派单卡事件（butler_plan）早就记着「这个 taskId 派给了哪个
+   * agentMemberId」——fileMessagesFromTask 一直在用它给任务产出的文件
+   * 署名（见上面）。这里照抄同一份数据源，给主流里的 agent 消息也接上
+   * 真实 id，取代不可用的 message.senderId，头像才能点开真正的档案。
+   */
+  const taskAgentMap = new Map<string, string | undefined>()
+  for (const item of items) {
+    if (item.kind !== 'task') continue
+    const plan = item.task.events.find((e) => e.type === 'butler_plan')
+    taskAgentMap.set(item.task.taskId, plan?.type === 'butler_plan' ? plan.agentMemberId : undefined)
+  }
 
   for (const item of items) {
     if (supersededByUploadEvent(item, uploads)) continue
@@ -414,7 +435,8 @@ function buildRows(
     const senderKey = m.kind === 'system' ? null : `${m.kind}:${m.senderId}`
     const startsGroup =
       senderKey === null || senderKey !== lastSenderKey || entry.sortKey - lastTs > GROUP_GAP_MS
-    rows.push({ kind: 'item', key: entry.item.key, item: entry.item, startsGroup })
+    const resolvedAgentMemberId = m.kind === 'agent' && m.taskId ? taskAgentMap.get(m.taskId) : undefined
+    rows.push({ kind: 'item', key: entry.item.key, item: entry.item, startsGroup, resolvedAgentMemberId })
     lastSenderKey = senderKey
     lastTs = entry.sortKey
   }
@@ -1033,6 +1055,7 @@ export default function Timeline({
                 startsGroup={row.startsGroup}
                 isMentioned={mentionsMe}
                 online={m.kind === 'user' ? roomData.presence.some((u) => u.id === m.senderId) : undefined}
+                resolvedAgentMemberId={row.resolvedAgentMemberId}
               />
             </SelectableRow>
           )

@@ -1,6 +1,6 @@
 import React from 'react'
 import type { ChatMessage } from '@shared/protocol'
-import { AGENT_SENDER_ID } from '@shared/protocol'
+import { AGENT_SENDER_ID, AGENT_SENDER_NAME } from '@shared/protocol'
 import { useApp } from '../store/AppContext'
 import { formatTime } from '../utils/format'
 import { avatarUrlForId, butlerAvatarUrl } from '../avatars'
@@ -35,6 +35,14 @@ interface ChatMessageBubbleProps {
    * 阅一次 context 是不必要的重渲染源）。
    */
   online?: boolean
+  /**
+   * agent 消息头像点开档案的真正落点——不能信 message.senderId（服务端
+   * 主流消息恒用通用占位 AGENT_SENDER_ID，不管具体是哪位同事说的话，
+   * 见下面 isButler 判定旁的长注释）。Timeline.tsx 从这条消息所属任务
+   * 的 butler_plan 事件里查到真实 agentMemberId，从这里递下来；查不到
+   * （没有 taskId、或这条压根不是任务汇报）时是 undefined，退回不可点。
+   */
+  resolvedAgentMemberId?: string
 }
 
 /*
@@ -109,6 +117,7 @@ export default function ChatMessageBubble({
   pending,
   isMentioned,
   online,
+  resolvedAgentMemberId,
 }: ChatMessageBubbleProps): React.ReactElement {
   const { state } = useApp()
   const theme = useResolvedTheme()
@@ -126,8 +135,28 @@ export default function ChatMessageBubble({
 
   // agent 消息：平铺，像 Claude 的回答
   if (isAgent) {
-    const isButler = message.senderId === AGENT_SENDER_ID
-    const avatarSrc = isButler ? butlerAvatarUrl(theme) : avatarUrlForId(message.senderId, theme)
+    /*
+     * 只认 senderId === AGENT_SENDER_ID 不够——实锤过一个脏数据场景：
+     * 某条本该是具体同事（如"小云"）自己汇报的消息，senderId 被服务端
+     * 写成了通用占位 'agent'，但 senderName 老老实实记着"小云"。这时
+     * 光看 senderId 会把一个普通同事的发言错标成"管家"徽章 + 挂管家
+     * 头像（IM 语义：senderName 是发消息那一刻的身份快照，是这里更可信
+     * 的一半，见下面 msg-meta-name 同一条纪律）。真正的管家消息
+     * senderId/senderName 两个占位值应该同时成立，只信 senderId 单独
+     * 一个字段配不上"这条是不是管家说的"这个判断的重量。
+     * （根因在服务端往消息表写 senderId 的那一步，超出 apps/web 范围，
+     * 这里只做展示层的自愈，不掩盖——原始数据没有被这一处判断改写。）
+     */
+    const isButler = message.senderId === AGENT_SENDER_ID && message.senderName === AGENT_SENDER_NAME
+    /*
+     * 头像图 + 点开档案都优先用 resolvedAgentMemberId（Timeline.tsx 从
+     * 这条消息所属任务的 butler_plan 事件查到的真实同事 id）——message.
+     * senderId 在恒为占位符的现状下配不上这两件事。查不到时（没
+     * taskId、老消息没对上任务）退回 message.senderId，跟以前一样，
+     * 大概率还是点了没反应，但至少不撞见一个不存在的 id 报错。
+     */
+    const profileAgentId = resolvedAgentMemberId ?? message.senderId
+    const avatarSrc = isButler ? butlerAvatarUrl(theme) : avatarUrlForId(profileAgentId, theme)
     // ★ 刚到达的任务汇报：名字那行划出一枚对勾
     const justDone = isFreshReport(message.id, message.taskId, message.createdAt)
     return (
@@ -143,7 +172,7 @@ export default function ChatMessageBubble({
               <button
                 type="button"
                 className="msg-avatar-btn"
-                onClick={() => openColleagueProfile(message.senderId)}
+                onClick={() => openColleagueProfile(profileAgentId)}
                 title={`查看 ${message.senderName} 的档案`}
                 aria-label={`查看 ${message.senderName} 的档案`}
               >
