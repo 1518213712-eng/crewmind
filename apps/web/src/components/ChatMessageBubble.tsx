@@ -224,6 +224,7 @@ export default function ChatMessageBubble({
               initialClassName="msg-avatar-initial"
               clickable
               online={online}
+              userId={message.senderId}
             />
           )}
         </div>

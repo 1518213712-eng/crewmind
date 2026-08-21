@@ -132,6 +132,7 @@ export default function FileMessage({
               initialClassName="fm-avatar-human"
               clickable={sender.kind === 'user' && !!sender.userId}
               online={online}
+              userId={sender.userId}
             />
           ))}
       </div>
