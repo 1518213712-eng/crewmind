@@ -1,23 +1,25 @@
-# Crewmind 设计规范 v5「干净的 AI 工作台」
+# Crewmind 设计规范 v6「hero 视频语言 + macOS 玻璃」
 
 > **先读完这份，再动任何 CSS。**
 >
-> v5 不是又一次转向，是把 v4「双主题：精密仪器 / 暗夜引擎」里**光与玻璃**
-> 讲故事的那一层整体拆掉，换成 [beautifui.dev](https://www.beautifului.dev/)
-> 的语言：没有 blur、没有背景动画、没有发光，卡片就是一块不透明的表面 +
-> 1px 描边 + 一点点极轻的投影。深浅两个主题除了颜色反过来之外，
-> **结构上完全同构**——不再有"两个主题各自的光效语言"这回事。
+> v6（`design/app-restyle-hero.html` v3.1 定稿）建立在 v5「干净的 AI
+> 工作台」（beautifui.dev 语言：没有 blur、没有背景动画、没有发光）的
+> 骨架之上，不是又一次转向——语义令牌架构、五级阴影、chip 语言、IM
+> 拟真、中文文本纪律**一个字没动**。v6 换的是三件事：**画布**（从纯色
+> 变成两个主题各自的常驻背景视频，同一张画的两次曝光）、**材质**
+> （macOS 玻璃白名单从 3 处扩到 5 处，外加一整套零成本的假玻璃）、
+> **配色的推导方式**（从设计师直接取值变成"从背景视频采样锚点推导，
+> 唯一色源 `design/PALETTE.md`"）。完整的 v5.1→v6 变更速查见 §0.7。
 >
-> 视觉参照：`design/beautifului-ref/*.tsx`（19 个组件源码，从
-> beautifui.dev 逐个取样，MIT License，落地要点见同目录 `NOTES.md`）。
-> 样板页：`design/style-preview-v5.html`。施工草案（含逐条取值来源标注）：
-> `design/DESIGN-v5-draft.md`、`design/tokens-v5-draft.css`——这份文档
-> 是那两份草案在 Phase 2 施工完成、v5 令牌真正接进 `tokens.css` 之后的
-> **转正版**，草案的历史依据仍然值得回查。
+> 视觉参照：`design/beautifului-ref/*.tsx`（v5 材质语言的原始取样，
+> MIT License）+ `design/app-restyle-hero.html`（v6 v3.1 终稿，四视图
+> ×双主题的最终形态，文件顶部注释与"配方卡"里有全部数值）。唯一色源：
+> `design/PALETTE.md`。样板页：`design/style-preview-v5.html`（v5 材质
+> 底子仍然成立）。
 >
-> **v4 的两条纪律原样继承，一字不改**：IM 拟真（§6.0）、
-> 中文文本纪录（§14）。v4 的其余纪律（双主题令牌架构、Clay 单一强调色、
-> 三档玻璃、原生控件清剿）v5 只改**取值与材质**，架构层的四条双主题契约
+> **v4 起的两条纪律原样继承，一字不改**：IM 拟真（§6.0）、
+> 中文文本纪律（§14）。v5 的材质骨架（双主题令牌架构、五级阴影、
+> 原生控件清剿）v6 同样只改**取值与覆盖面**，架构层的四条双主题契约
 > 不变，见 §2。
 >
 > ---
@@ -103,6 +105,52 @@
 - **中文文本纪律 §14 全文**——与视觉皮肤无关，逐字沿用。
 - **IM 拟真四形态**（§6.0 主流四形态白名单：人的消息/agent 的消息/文件消息/系统小字）——群聊拟真的产品决策不因换皮改变。
 - **性能纪律的骨架**（§12 三条硬规矩的结构），内容因为不再有 blur 而大幅简化。
+
+---
+
+## 0.7 v5.1 → v6 变更速查 + 退役对照表
+
+> v6（`design/app-restyle-hero.html` v3.1 定稿 + `design/PALETTE.md`
+> 唯一色源，2026-08 施工）不是又一次转向——v5.1"实心表面 + 五级阴影
+> + 少数功能层玻璃"的骨架原样保留，v6 换的是**画布本身**（从纯色变成
+> 常驻背景视频）、**玻璃的覆盖面**（白名单从 3 处扩到 5 处，外加一整套
+> 零成本的假玻璃）、**配色的推导方式**（从"设计师取值"变成"从背景视频
+> 采样锚点推导，唯一色源 PALETTE.md"），以及**限定范围的点阵字**。
+> "组件只准引用语义层""没有第二种材质语言""白名单之外为零"这些铁律
+> 一个字没动。
+
+| 项目 | v5.1（before） | v6（after） |
+|---|---|---|
+| 工作画布 | 纯色 `--surface-canvas`（`#131118`/`#fbfafc`），零背景动效 | **双主题常驻视频**（深 `hero.mp4` 应用专用编码 opacity .42、浅 `crewmind-bg-light-v1.mp4` 专属转译 opacity .9）+ 面纱压平正文区，见 §15.7 |
+| 深色画布 | `#131118` | `#050506`（更贴 hero 沙丘锚，三级字 AA 从 4.72:1 提到 5.73:1） |
+| 浅色画布 | `#fbfafc`（冷紫白） | `#faf7f0`（暖象牙，贴浅色背景视频天空锚） |
+| 强调色 | 紫 `#7c3aed`/`#a78bfa` 一支包办 | 拆两支且降饱和（soft 档）：紫 `--action-primary`（`#665f80`/`#b3a3d6`）只给主按钮；粉 `--state-running`（`#856070`/`#cfa6b6`）只给"运行中/活着" |
+| hairline | 纯白/纯黑 alpha 家族（不透明中性色） | 带色相的 alpha（浅 `rgba(44,32,26,·)`、深 `rgba(179,163,214,·)`），alpha 档位数值不变，只换色相 |
+| 语义色（绿/橙/红） | beautifui 原站高饱和取值，不随强调色改变 | 收紧饱和度贴 soft 档（深严格封顶 S≤38，浅 AA 优先取 S≈32 折中），见 §2.2.1 |
+| 玻璃白名单 | 3 处（composer / 页眉滚动态 / 浮层菜单） | **5 处**：新增侧栏（常驻）、页眉从"滚动态"改常驻，composer/浮层菜单不变 |
+| `backdrop-filter` 预算 | 同屏 ≤3 | 同屏 **≤4**（§12.1/§15.1/§15.7） |
+| 玻璃配方 | `blur(20px) saturate(180%)`，1px 描边 | `blur(30px) saturate(190%)`，**.5px** 发丝边（macOS 的边就是半像素）+ 内高光 + 落影，配方值直给不再借用五级阴影表 |
+| 表面材质 | 实心 `--surface-*` + 五级阴影；玻璃只限白名单 | 新增**假玻璃**（`--mfaux-*`/`.mat-faux`）：同事栏/审批卡/终端块/diff 卡/文件卡/工具 chip，半透明底+噪点+边光+内高光，零 blur，不占预算 |
+| 聊天背景板 | `ChatBackdrop.tsx`：per-room 挂载，壁纸视频 + 涂鸦底纹 | `AppBackdrop.tsx`：app 外壳级别常驻挂载，涂鸦底纹**退场**，换成全站视频 + 面纱 |
+| 空态 | 独立氛围视频（`workspaceAmbient`） | 不再单独铺素材——空态就是把外壳背景视频的面纱撤到最薄（`opacity:.28`），直接露原片；`workspaceAmbient` 在 app 内的调用点已删除（避免同屏两段视频） |
+| 字体 | Inter 全包，`--font-serif` 已退役 | Inter 仍是正文/UI 唯一字体；新增**点阵字** `--font-pixel`，限定给数字/英文/固定可枚举标签（§3.2），中文与动态文案不受影响 |
+| 色源 | 设计师直接给十六进制值 | **唯一色源 `design/PALETTE.md`**：所有颜色从背景视频采样锚点推导，两端（web/app）共用同一张表 |
+
+**v6 退役、整段删除或不再调用的**：
+
+| 退役的 | 原来在哪 | 去向 |
+|---|---|---|
+| `ChatBackdrop.tsx` | 组件文件 | 更名重构为 `AppBackdrop.tsx`，挂载点从"per-room"提到"app 外壳级别常驻" |
+| 涂鸦底纹（舵轮/气泡/齿轮/文件四枚简笔 SVG pattern） | `room.css` `.chat-backdrop-doodle`、`tokens.css` `--doodle-*` | 整段删除，v6 稿子里没有对应元素，视频本身就是氛围 |
+| `MOTION_TABLE.chatWallpaper` | `avatars.ts` | 换成 `MOTION_TABLE.appBg`，指向新的 `app-bg-{light,dark}.mp4` |
+| `--chat-wallpaper-opacity` | `tokens.css` §B.5/§C.5 | 删除，壁纸透明度改由 `.app-bg-video` 的 opacity 直给（.42/.9） |
+| 工作台空态的 `workspaceAmbient` 视频调用 | `MainLayout.tsx` 空态分支 | 移除对 `<AmbientVideo>` 的调用，改回静态插画——同屏不能有两段视频，位置让给了全站背景视频 |
+| `.room-header-glass` 的"有没有玻璃"语义 | `room.css` | 玻璃改常驻后，这个 class 只保留"是否叠加落影"的语义，链路代码没变，视觉意义变了 |
+
+**未落地、诚实记录**：设计稿的白名单第 6 处"手机底部标签栏"没有对应
+组件可挂——本仓库的移动导航是页面栈（列表页 ⟷ 聊天页），不是字面意义
+的底部 tab bar，见 §15.1 施工记录。真出现 tab bar 需求时直接复用现成的
+`--mglass-*` 配方即可。
 
 ---
 
@@ -229,48 +277,57 @@ tokens.css 的注释里标着 `[beautifui:实测]` 还是 `[beautifui:近似]`�
   v4 没有这个概念（浅色 tooltip 借用的是 `--surface-inverted`，行为接近
   但没有独立命名）。
 
-### 2.2.1 配色实际取值（黑+紫，定版）
+### 2.2.1 配色实际取值（v6「hero 视频语言」，定版）
+
+> **唯一色源是 [`design/PALETTE.md`](../../../../design/PALETTE.md)。**
+> 两个主题的画布、玻璃、hairline、强调色全部从背景视频（深色
+> `hero.mp4` / 浅色 `crewmind-bg-light-v1.mp4`）的采样锚点推导，不许
+> 各自另行取色。这里的表是 PALETTE.md 推导结果并入 tokens.css 后的
+> **落地值存档**——改配色先改 PALETTE.md 的采样锚点，再回来同步这张表，
+> 顺序反过来就是各端漂移的开始。
+
+v5.1 → v6 的核心变化：画布压黑/转暖、强调色拆成"紫=行动/粉=活着"两支
+且大幅降饱和（soft 档）、hairline 从纯白/纯黑 alpha 换成带色相的 alpha。
 
 | 令牌 | 浅色 | 深色 |
 |---|---|---|
-| `--surface-canvas` | `#fbfafc` | `#131118` |
-| `--surface-feature` | `#f3f1f6` | `#17151c` |
-| `--surface-raised` | `#ffffff` | `#1e1b24` |
-| `--surface-sunken` / `-band` | `#f8f7fa` | `#1a1820` |
-| `--surface-field` | `#f3f1f5` | `#262230` |
-| `--state-hover` | `#f4f2f7` | `#262230` |
-| `--state-hover-2` | `#e9e6ee` | `#2e2939` |
-| `--ink-primary` | `#1f1c24` | `#f2f0f5` |
-| `--ink-secondary` | `#645f6e` | `#a5a0af` |
-| `--ink-tertiary` | `#6b667a` | `#837e92` |
-| `--rule-hairline` | `#edeaf2` | `#2e2a38` |
-| `--rule-strong` | `#e1dde8` | `#3b3646` |
-| `--action-primary` | `#7c3aed` | `#a78bfa` |
-| `--action-primary-hover` | `#6b2fd6` | `#c4b0ff` |
-| `--accent-tint` | `#f2ecfe` | `#a78bfa29`（≈16% 透明度） |
+| `--surface-canvas` | `#faf7f0`（暖象牙，原 `#fbfafc` 冷紫白） | `#050506`（原 `#131118`，更贴 hero 沙丘锚 `#000000`） |
+| `--surface-feature` | `#f3ecf1` | `#100e15` |
+| `--surface-raised` | `#fffdf8` | `#171420` |
+| `--surface-sunken` / `-band` | `#f5f1ea` | `#100e15` |
+| `--surface-field` | `#f2ece4` | `#211d2c` |
+| `--state-hover` | `#f4efe6` | `#211d2c` |
+| `--state-hover-2` | `#ece4de` | `#2a2536` |
+| `--ink-primary` | `#1c1726` | `#f4f2f7` |
+| `--ink-secondary` | `#5f5970` | `#a8a2b4` |
+| `--ink-tertiary` | `#6b6579` | `#8b8598` |
+| `--rule-hairline` | `rgba(44,32,26,.07)` | `rgba(179,163,214,.06)` |
+| `--rule-strong` | `rgba(44,32,26,.18)` | `rgba(179,163,214,.17)` |
+| `--action-primary`（紫＝行动） | `#665f80`（原 `#7c3aed`） | `#b3a3d6`（原 `#a78bfa`） |
+| `--action-primary-hover` | `#575070` | `#c4b7e2` |
+| `--state-running`（粉＝活着，v6 新拆出，不再走 `--action-primary`） | `#856070` | `#cfa6b6` |
+| `--accent-tint` | `rgba(102,95,128,.10)` | `rgba(179,163,214,.14)` |
 
-绿/橙/红三支语义色**沿用 beautifui 原站取值，不随强调色改变**（浅色
-`#189a4d`/`#ef720c`/`#e3474c`，深色 `#3dbb72`/`#f68f3c`/`#ee5c61`，各配
-`-tint` 底）——它们的角色是状态提示，不是品牌强调色，紫色只影响"行动"
-这一层。
+**hairline 从"不透明中性色"改成"半透明带色相"**——v5.1 是纯白/纯黑家族
+的实心 hex，v6 是同一组 alpha 档位（浅 `.07`/`.18`，深 `.06`/`.17`，**数值
+一个没动**）换算成 rgba：浅色锚点是暖黑 `#2c1a1a`（PALETTE.md 转暖表），
+深色锚点是天空灰紫 `#8681a6`（提亮到 `179,163,214`）。纯白/纯黑的线压在
+新画布上会发冷/发青，带色相的线才跟背景视频同族。
 
-**中性色阶的紫味刻意很淡**：`--surface-canvas` `#fbfafc` 与纯白 `#ffffff`
-的 RGB 差距只有 2-4 个色阶，`--surface-canvas` 深色 `#131118` 与纯黑
-`#000000` 的差距也只在个位数——这是"气质"不是"彩色底"，色相要靠近看
-或放大对比才能确认，扫一眼不能让人觉得"这是个紫色系网站"。
+绿/橙/红三支语义色**不从视频推导**，但 v6 收紧了饱和度：深色严格封顶到
+soft 紫的 S≤38（`#4dab74`/`#c09572`/`#c78385`，AA 7.17/7.55/6.80）；浅色
+若同样封顶到 soft 粉的 S≤16 会让橙/红跌破 AA 且三色糊成一坨，所以浅色
+取 S≈32 折中（`#3d7554`/`#8f694a`/`#aa5a5d`，AA 5.07/4.58/4.53）——AA 优先
+于封顶，PALETTE.md 有完整推导记录。
 
 **AA 校验（三级文字，验收硬指标 ≥4.5:1）**：
-`--ink-tertiary` 是全站唯一"承载正文但取值很淡"的令牌（时间戳、系统
-小字），v4 起的纪律是**决不能只抄站点实测值就收工**——beautifui 原站
-的 `--ink-3` 在浅色约 3.1:1、深色约 4.4:1，都不过 AA。这次实际落地值：
 
-- 浅色 `#6b667a` 对 `#fbfafc`：**5.30:1**（过 AA）
-- 深色 `#837e92` 对 `#131118`：**4.72:1**（过 AA，比原站实测值 `#7d7889`
-  的 4.39:1 略微提亮了一档才压线过关）
+- 浅色 `#6b6579` 对 `#faf7f0`：**5.15:1**（过 AA，比 v5.1 的 5.30:1 略降但仍过关）
+- 深色 `#8b8598` 对 `#050506`：**5.73:1**（过 AA，画布压黑后比 v5.1 的
+  4.72:1 更宽裕——这是 v6 把画布从 `#131118` 压到 `#050506` 顺带换来的）
 
 装饰性的三级字（图标、状态点、`--state-idle`）直接复用 `--ink-tertiary`，
-不再像 v4 那样单独留一档更淡的"faint"变体——黑+紫的中性色阶整体比
-v4 的暖褐色阶更克制，没有必要再分两档。
+沿用 v5.1 起的做法不再单独分档。
 
 ### 2.3 ⚠️ 最容易踩的坑：底色换了、字色没跟着换
 
@@ -330,7 +387,7 @@ v4 的 `--glass-1/2/3-bg/-blur/-border/-highlight` 与整套光效层
 
 ---
 
-## 3. 字体 —— Inter 自托管 + JetBrains Mono
+## 3. 字体 —— Inter 自托管 + JetBrains Mono + v6 点阵字
 
 v4 是系统无衬线 `--font-sans`；v5 换成自托管的 Inter（变量字体）+
 JetBrains Mono（等宽），不接 Google Fonts / 任何字体 CDN，铁律不变。
@@ -342,12 +399,45 @@ JetBrains Mono（等宽），不接 Google Fonts / 任何字体 CDN，铁律不�
 | 房间名 | `--font-sans` | `--text-title` 21px |
 | 小节标题 | `--font-sans` | `--text-subtitle` 16px（沿用 v4，站点没有单独对应尺寸） |
 | UI chrome / chip | `--font-sans` | `--ui-lg` 14 / `--ui-md` 13 / `--ui-sm` 12.5 / `--ui-xs` 11 |
-| **代码、命令、路径、大小、耗时** | `--font-mono` | `--ui-sm` |
+| 代码、命令、路径、diff、终端输出 | `--font-mono` | `--ui-sm` |
+| **数字 / 英文 / 固定可枚举标签**（v6 新增，见 §3.2） | `--font-pixel` | 跟随所在场景原字号 |
 
 尺度整体比 v4 又收了一档（正文 15→14），贴近 beautifui 的信息密度。
 
 `--font-serif` 仍定义在 tokens.css 里，**继续零引用**，只作为衬线退场
 的记录保留——v5 更没有理由把它请回来。
+
+### 3.2 v6 点阵字（`--font-pixel`）—— 范围限定，不是全站换字
+
+`--font-pixel: 'BubbledotICG-FinePos', 'Geist Pixel Circle', ui-monospace,
+monospace`（tokens.css §A.1），字体文件复用落地页已经在用的两份
+（`public/landing/fonts/{BubbledotICG-FinePos,GeistPixel-Circle}.woff2`，
+`@font-face` 在 `global.css`，**不复制文件**、直接引用同一个 URL）。
+`BubbledotICG-FinePos` 许可来源不明（见同目录 `LICENSE-PENDING.md`），
+字体栈第二位是 OFL 的 `Geist Pixel Circle`，随时能顶上——这条遗留问题
+沿用自落地页，本轮没有解决，只是没有让它变得更严重（没有新增第三处
+引用不明许可的字体）。
+
+**范围限定**（这是 v6 点阵字唯一的使用纪律）：只给**数字 / 英文 / 固定
+可枚举标签**用——时间戳、计时、计数、用量百分比、CREWMIND 品牌小标。
+**中文与动态文案一律 `--font-sans`，不接点阵字**——房间名、人名、消息
+正文这些内容用户可以改成任何语言/任何长度，点阵字的中文子集（落地页的
+`Crewmind Pixel CN`）**没有**接进 app 侧，接了就会在动态内容命中中文时
+出现"半句点阵半句 Inter"的割裂。落地文件（详见对应 CSS 注释）：
+
+- CREWMIND 小标：`join.css` `.join-mark`（登录页）、`mobileShell.css`
+  `.mk-list-title`（手机列表页大标题）
+- 计时：`colleagueRail.css` `.cr-item-clock`、`message.css`
+  `.timeline-typing-clock`
+- 时间戳：`fileMessage.css` `.fm-time`、`roomArchive.css` `.ra-row-time`、
+  `sidebar.css` `.sidebar-room-time`、`colleagueProfile.css`
+  `.cp-task-time`、`timelineEvents.css` `.fe-time`/`.fe-size`
+- 计数：`sidebar.css` `.sidebar-folder-count`
+- 用量：`usage.css` `.ac-quota-window-pct`/`.ac-quota-balance-amount`
+
+点阵字只有一档字重（400），**所有引用处显式 `font-weight: 400`**——
+合成粗体在点阵字形上会糊成一团，这是唯一容易踩的坑。代码/路径/diff/
+终端输出继续走 `--font-mono`，v6 没有把整个等宽家族批量换成点阵。
 
 ### 3.1 npm 包与实际接线
 
@@ -666,28 +756,35 @@ hover 用新增的 `--surface-band-hover`。
 
 ## 7. 动效清单
 
-### 7.0 背景运动分级（v5 简化版）
+### 7.0 背景运动分级（v5 简化版 → v6 hero 视频语言推翻了第一条结论）
 
 v4 有一张很长的"背景运动强度分级"表，核心矛盾是"浅色的静态网格 + 深色
 的星云光场要不要动、动多少"。v5 直接消灭了这个矛盾——**两个主题的工作
-画布都没有背景动效**，`--ambient-field` 两个主题都是 `none`。
+画布都没有背景动效**。**v6 把这条结论推翻了**：两个主题的画布现在都是
+常驻循环视频（`AppBackdrop.tsx`，§15.7「全站背景视频」），但"正文区不
+被背景运动打扰"这条更底层的诉求**没有变**——只是从"画布干脆不动"改成
+"画布在动，但正文区被面纱/scrim 压平、内容层保持不透明"，读者体感上仍
+然是"文字区域是静的"，只是四周多了一层会呼吸的氛围。
 
-推论：
+推论（v6 更新）：
 
-1. **`prefers-reduced-motion` 需要压制的动效只剩两类**：入场淡入/上移，
-   与 active 缩放/位移的瞬时反馈。不再有循环光效/星云/粒子系统需要额外
-   `display:none` 关掉，降级路径本身也变简单了（见 §12.3）。
+1. **`prefers-reduced-motion` 需要压制的动效**：入场淡入/上移、active
+   缩放/位移的瞬时反馈——这两类不变；新增**背景视频本身**（`reduced-
+   motion` 下 `AppBackdrop.tsx` 根本不渲染 `<video>`，退纯色画布），
+   降级路径见 §15.7。
 2. **状态指示动效**（运行中竖条呼吸、打字三点、重连点、骨架屏）不受这条
    约束——它们是**状态**，不是背景，继续保留（`cm-breathe` / `cm-pulse-dot`
    / `cm-shimmer` 等）。
 3. **事件反馈**（active 缩放、入场淡入、下载完成涟漪）同样不受约束——
    它们是几百毫秒的一次性反馈。
-4. **（2026-08-16 用户钦定的例外）氛围视频三处**：登录页背景、工作台主
-   空态卡、后台概览横幅（`MOTION_TABLE` 的 login / workspaceAmbient）。
-   判据：它们都出现在**没有正文可读**的画面上（空态/登录/题头），不与
-   "盯着聊天读 30 秒"冲突；全部走 `<AmbientVideo>` 纪律（muted/loop/
-   poster、reduced-motion 不渲染 video、同屏最多一段）。除这三处外，
-   工作画布零背景运动的规矩不变。
+4. **背景视频三处退役为一处常驻**：v5.1 的"氛围视频三处"例外（登录页、
+   工作台主空态卡、后台概览横幅）在 v6 里被"画布本身就是视频"取代——
+   工作台空态那处视频（`workspaceAmbient`）已删除，避免跟新的全站背景
+   视频同屏出现两段（§12.1"同屏最多一段"硬规矩）；登录页
+   （`login-ambient`）与后台概览横幅未在本轮改动范围（红线：不动
+   apps/server、不碰后台专属素材），继续走原来的 `<AmbientVideo>` 纪律。
+   "正文区零背景运动"这条判据的**兑现方式**变了（从"没有视频"变成
+   "视频被面纱压平"），但判据本身没有变。
 
 ### 7.0.1 动效表
 
@@ -990,9 +1087,11 @@ v4 的三条硬规矩建立在"玻璃有代价"的前提上（`backdrop-filter` 
    用最低一级"的常识：消息气泡、任务卡、文件行这类几百个实例的场景，
    默认 `--shadow-hairline` 就够，`--shadow-card` 留给真正需要
    "浮起来"的单个卡片。
-2. **`backdrop-filter` 两端各自预算 ≤3 层且仅限 §15 白名单表面。**
-   （v5.1 桌面玻璃化前这里写的是"桌面必须为零"——那条历史铁律已由
-   §15.7 的桌面白名单取代，但**白名单之外仍然为零**的纪律一个字没变。）
+2. **`backdrop-filter` 两端各自预算 ≤4 层且仅限 §15 白名单表面。**
+   （v5.1 是 ≤3；v6 把侧栏、页眉从"不在白名单 / 仅滚动态"改成常驻真
+   玻璃，白名单扩到 5 处，预算跟着从 ≤3 提到 ≤4——实测四个视图都只用到
+   3，打开一个浮层菜单才到 4，≤4 是够用且不留余量的数字。**白名单之外
+   仍然为零**的纪律一个字没变。）
    两端的验收方法、白名单、预算细节全部在 §15，不在这里重复。任何残留的
    `backdrop-filter: var(--glass-N-blur)` 已经因为 `--glass-N-blur`
    退役成 `none` 而自动满足这条，但新代码不许在白名单之外的组件块里
@@ -1019,7 +1118,8 @@ v4 的三条硬规矩建立在"玻璃有代价"的前提上（`backdrop-filter` 
 
 改完材质相关的东西，跑一遍。v5.1 桌面玻璃化后，桌面端的 blur 计数断言
 不再是 0，改用 §15.5 那份"只数视口内可见"的脚本（两端同一份，预算都
-≤3——聊天页页眉滚动态 + composer + 打开的菜单恰好用满）。管理后台
+≤4——v6 侧栏 + 页眉常驻玻璃就用掉 2，加上 composer 是 3，打开的菜单才
+到 4）。管理后台
 （#/admin）与登录页仍然应当是 **0**（白名单三处全在聊天壳里；后台的
 `<Dropdown>` 弹层是唯一例外，展开的那一瞬 = 1）。横向溢出照旧：
 
@@ -1134,15 +1234,51 @@ document.documentElement.scrollWidth === document.documentElement.clientWidth
 
 ---
 
-## 15. Liquid Glass 层（v5.1：移动首发 → 全端）
+## 15. macOS 玻璃层（v5.1 移动首发 → 全端 → v6 hero 视频语言扩容）
 
-> **这是 §1 铁律 4"实心表面 + 五级阴影"的唯一例外**，只限本节两张白名单
-> 里的几处**功能层**表面：移动端（≤640px，§15.1）与桌面端（>640px，
-> §15.7，preview-v5.1-glass.html **变体 A** 定版）。
+> **这是 §1 铁律 4"实心表面 + 五级阴影"的唯一例外**，只限本节白名单里
+> 的几处**功能层**表面：移动端（≤640px，§15.1）与桌面端（>640px，
+> §15.7）。v6（`design/app-restyle-hero.html` v3.1 定稿）把白名单从
+> 3 处扩到 5 处（新增侧栏、页眉从"仅滚动态"改常驻），同时引入**假玻璃**
+> ——一种长得像玻璃但零 `backdrop-filter` 的平价材质，用在大面积次要
+> 表面上，见 §15.1.1。
 > 依据：Apple Human Interface Guidelines · *Materials*（2025-09 修订版）
-> 与 *Adopting Liquid Glass*——iOS 26 起系统级的材质语言，Telegram iOS
-> 新版顶栏"消息滑进玻璃"的观感即取样自此。白名单之外，"没有 blur、
-> 没有发光"这条气质判据（§0）在任何宽度下**一个字节没变**。
+> 与 *Adopting Liquid Glass*——iOS 26 / macOS 系统级的材质语言，
+> Telegram iOS 新版顶栏"消息滑进玻璃"的观感即取样自此。白名单之外，
+> "没有 blur、没有发光"这条气质判据（§0）在任何宽度下**一个字节没变**。
+
+### 15.1.1 真玻璃 / 假玻璃的分界（v6 新纪律，判据先于清单）
+
+> 完整配方与推导见 `design/app-restyle-hero.html` §V6.4；本节只记录
+> 落地后的判据与文件清单。
+
+**真玻璃** = 带 `backdrop-filter`，逐帧取样身后像素，**有成本、要计数**
+（占 §12.1/§15.1 的 `backdrop-filter` 预算）。**假玻璃** = 半透明底 +
+噪点纹理 + 边光 + 内高光，**没有 `backdrop-filter`**，长得像玻璃但不
+占预算。判据一句话：
+
+- 身后**有东西在动**（v6 全站背景视频）→ 用真玻璃（`.mat-glass`，
+  `glass.css`）——糊掉身后的运动，才是玻璃存在的理由。
+- 身后是**静止的内容**（另一块表面、一段固定文字）→ 用假玻璃
+  （`.mat-faux` / `.mat-faux-flat`，同样在 `glass.css`）——糊一张不动的
+  图是白费 GPU。
+
+真玻璃白名单（同屏 ≤4，见 §15.1）：侧栏、页眉、composer、浮层菜单、
+手机标签栏。假玻璃（不计入预算）六类：同事栏、审批卡、终端块、diff 卡、
+文件卡、工具 chip——全部是"漂浮在内容之上但身后是静止表面"的次要
+容器，落地文件见下表：
+
+| 假玻璃表面 | 文件 |
+|---|---|
+| 同事栏 | `colleagueRail.css` `.cr-rail` |
+| 审批卡 | `workitems.css` `.wi-approval`（状态色 tint 打底不变，只加玻璃描边） |
+| 终端块 | `workitems.css` `.wi-term` |
+| diff 卡 | `workitems.css` `.wi-diff` |
+| 文件卡 | `fileMessage.css` `.fm-card` |
+| 工具 chip | `workitems.css` `.wi-chip-wrap` |
+
+内容层禁令不变：消息气泡、列表行仍然是不透明的纸（§15.1），假玻璃只是
+"次要容器"和"内容"之间新增的一档中间材质，不是把内容层也变透明。
 
 ### 15.0 为什么先只有移动端（以及后来为什么扩到桌面）
 
@@ -1169,26 +1305,37 @@ v5 的"实心表面 + 五级阴影"是为**每天开八小时的桌面工具窗*
 | 表面 | 材质 | 触发 | 落点 |
 |---|---|---|---|
 | 会话列表大标题栏（滚动收缩后） | regular 玻璃 | `scrollTop > 24`（跟大标题收缩共用同一个阈值/同一次手势） | `mobileShell.css` `.mk-list-header-collapsed`，类切换见 `RoomList.tsx` |
-| 聊天页顶栏（滚动后） | regular 玻璃 | `scrollTop > 4`（Timeline 滚动容器） | `room.css` `.room-header-glass`，类切换见 `Timeline.tsx` + `RoomView.tsx` |
+| 聊天页顶栏 | regular 玻璃，**v6 常驻**（v5.1 是滚动后才现，见 §15.2 的更新说明） | 挂载即生效；滚过 `scrollTop > 4` 只再叠一层落影 | `room.css` `.room-header-mobile`/`.room-header-glass`，类切换见 `Timeline.tsx` + `RoomView.tsx` |
 | composer 悬浮胶囊 | regular 玻璃，**常驻**（不是滚动边缘效果） | 挂载即生效；聚焦时额外浮起 | `composer.css` `.composer-box`（≤640px 块） |
-| 底部动作板（长按菜单） | regular 玻璃 | 打开即生效 | `actionSheet.css` `.as-sheet/.as-group/.as-cancel`，只在 `PortalMenu.tsx` 的 `isMobile` 分支渲染 |
+| 底部动作板 / 浮层菜单 | regular 玻璃 | 打开即生效 | `actionSheet.css` `.as-sheet/.as-group/.as-cancel`（`PortalMenu.tsx` 的 `isMobile` 分支）；桌面浮层菜单见 §15.7 |
 | 文件夹横滑 chip 选中态 | 小玻璃胶囊 | 选中即生效（同一时刻只有一枚 chip 能是选中态） | `mobileShell.css` `.mk-chip-active` |
+| ~~手机底部标签栏~~（v6 白名单第 6 处，**未落地**） | —— | —— | 本仓库的移动导航是页面栈（列表页 ⟷ 聊天页），不是字面意义的底部 tab bar，没有对应组件可挂——留空，见本节末尾的施工记录 |
 
 **内容层禁令**：列表行（`.sidebar-room-row` 系）、消息气泡
-（`.msg-*`/`.file-msg-*`）、任务卡、文件行——**保持 v5 实心不动**，
-不许因为这次施工被顺手"升级"成玻璃。玻璃只属于*漂浮在内容之上、
-本身不是内容的功能层*；内容本身（你发的话、别人发的话、一份文件）
-永远是不透明的纸。这条禁令不因为白名单存在而松动。
+（`.msg-*`/`.file-msg-*`）——**保持实心不动**，不许因为这次施工被顺手
+"升级"成玻璃。玻璃只属于*漂浮在内容之上、本身不是内容的功能层*；
+内容本身（你发的话、别人发的话）永远是不透明的纸。v6 新增的假玻璃
+（§15.1.1）是玻璃与内容之间的一档中间材质，同样不适用于列表行/消息
+气泡本身。
 
-**预算：同屏（视觉上真正同时可见的） `backdrop-filter` 层数 ≤3。**
-逐个场景数一遍：
+**预算：同屏（视觉上真正同时可见的） `backdrop-filter` 层数 ≤4**（v5.1
+是 ≤3；v6 页眉从"滚动才有"改常驻不新增层数，真正新增的是桌面侧栏，
+详见 §15.7）。移动端逐个场景数一遍：
 
 - 会话列表页：顶栏(1) + 选中 chip(1) + 动作板如果打开(1) = **3**
 - 聊天页：顶栏(1) + composer(1) + 动作板如果打开(1) = **3**
 
-两种场景都卡在预算线上，不留余量——这是刻意的：不要在这两个页面上
-再加第三处**滚动态**玻璃（比如给消息内某个悬浮小组件也开玻璃），
-预算已经用满。
+移动端预算跟 v5.1 一样卡在 3（手机没有侧栏，白名单第 6 处的标签栏又
+没有落地对象），真正吃满 ≤4 的是桌面端，见 §15.7。
+
+> **施工记录（v6 白名单第 6 处未落地）**：设计稿把"手机底部标签栏"列为
+> 第 6 处真玻璃白名单表面，对标 iOS/Telegram 的底部 tab bar。本仓库的
+> 移动导航从 v3（page-stack 改造）起就是"列表页 ⟷ 聊天页"两页切换
+> （`mobileShell.css` `.mstack-page-list/-room`），没有常驻的底部图标
+> 栏——`.mk-list-header` 是顶部大标题栏，不是底部标签栏。如果未来要做
+> 真正的 tab bar（比如把"工作台/群聊"模式切换从顶部分段条挪到底部），
+> 到时候直接引用现成的 `--mglass-*` 配方即可，本轮不强行造一个组件
+> 出来凑白名单数字。
 
 `.as-sheet`（底部动作板）内部注意：它下面摞着 `.as-group` 和
 `.as-cancel` 两张视觉上独立的卡，如果各自开一份 `backdrop-filter`
@@ -1240,14 +1387,29 @@ v5 的"实心表面 + 五级阴影"是为**每天开八小时的桌面工具窗*
 
 | 令牌 | 浅色 | 深色 | 说明 |
 |---|---|---|---|
-| `--mglass-bg` | `rgba(255,255,255,0.72)` | `rgba(19,17,24,0.62)` | regular 玻璃底色；深色是黑紫半透明，不是浅色反相 |
-| `--mglass-blur` | `blur(20px) saturate(180%)` | 同左 | 两个主题共用同一个滤镜表达式 |
-| `--mglass-ring` | `0 0 0 1px rgba(255,255,255,0.6)` | `0 0 0 1px rgba(255,255,255,0.08)` | 发丝光边；深色是"白光膜边"，把轮廓从深画布里提出来 |
-| `--mglass-highlight-inset` | `inset 0 1px 0 rgba(255,255,255,0.85)` | `inset 0 1px 0 rgba(255,255,255,0.12)` | composer / 动作板的内侧顶部高光 |
-| `--mglass-shadow` | `var(--shadow-raised)` | 同左 | 复用五级阴影表，不新造一套 |
+| `--mglass-bg` | `rgba(253,250,244,0.62)` | `rgba(24,21,31,0.55)` | v6：macOS regular material 底色，按 PALETTE.md 转暖/转紫（v5.1 是 `rgba(255,255,255,.72)` / `rgba(19,17,24,.62)`） |
+| `--mglass-blur` | `blur(30px) saturate(190%)` | 同左 | v6 从 `blur(20px) saturate(180%)` 提到 30px/190%——macOS 玻璃的关键是 saturate，不只是 blur |
+| `--mglass-ring` | `0 0 0 .5px rgba(44,32,26,0.11)` | `0 0 0 .5px rgba(179,163,214,0.13)` | v6 从 1px 改 .5px（"macOS 的边就是半像素"），色相跟 hairline 同源转暖/转紫 |
+| `--mglass-highlight-inset` | `inset 0 1px 0 rgba(254,244,236,0.9)` | `inset 0 1px 0 rgba(179,163,214,0.13)` | composer / 浮层的内侧顶部高光，浅色取光带暖粉微光 |
+| `--mglass-shadow` | `0 12px 34px rgba(90,64,48,0.11)` | `0 12px 40px rgba(0,0,0,0.45)` | v6 直给配方值（v5.1 借用 `--shadow-raised`），落影同样转暖 |
 | `--mglass-ink-primary` / `-secondary` | `= --ink-primary` / `= --ink-secondary` | 同左 | vibrancy 主/次两级文字，玻璃不透明度已经保证 AA，直接借现成的 ink 令牌 |
 | `--mglass-press` | `rgba(31,28,36,0.06)` | `rgba(255,255,255,0.08)` | 玻璃控件按压态：半透明墨色薄冲，不是不透明底色切换 |
-| `--mglass-fallback-bg` | `= --surface-raised` | 同左 | 降级路径的实心退路，见 §15.4 |
+| `--mglass-fallback-bg` | `#fdfaf4` | `#17141d` | v6 直给降级实心退路（v5.1 借用 `--surface-raised`），见 §15.4 |
+
+假玻璃令牌（`--mfaux-*`，同样只在 tokens.css §B.4.1/§C.4.1 定义）：
+
+| 令牌 | 浅色 | 深色 | 说明 |
+|---|---|---|---|
+| `--mfaux-bg` | `rgba(253,250,244,0.58)` | `rgba(26,23,33,0.52)` | 半透明底，比真玻璃底色更不透明一点（不需要靠 blur 压住细节） |
+| `--mfaux-ring` | `0 0 0 .5px rgba(44,32,26,0.09)` | `0 0 0 .5px rgba(179,163,214,0.1)` | 边光，同色相家族，alpha 比真玻璃 ring 略低一档 |
+| `--mfaux-highlight-inset` | `inset 0 1px 0 rgba(254,244,236,0.75)` | `inset 0 1px 0 rgba(179,163,214,0.08)` | 内高光 |
+| `--mfaux-shadow` | `0 5px 16px rgba(90,64,48,0.07)` | `0 6px 20px rgba(0,0,0,0.3)` | 落影，比真玻璃更轻一档（假玻璃多用在次要容器，不需要"浮很高"） |
+| `--mfaux-noise`（§A，两主题共用） | 内联 `feTurbulence` data-URI，`opacity:.045` 灰度噪点 | 同左 | 假玻璃"像玻璃"的关键——没有 blur，靠噪点纹理暗示材质颗粒感 |
+
+真玻璃工具类 `.mat-glass`、假玻璃工具类 `.mat-faux`/`.mat-faux-flat`
+集中在 `glass.css` 开头（§〇 段），组件既可以直接引用类名，也可以像
+既有白名单表面那样只引用 `--mglass-*`/`--mfaux-*` 令牌自己拼 3 行
+`background`/`box-shadow`——两种写法效果等价，新表面优先用工具类。
 
 配套两个动效令牌（§A，两主题共用）：`--dur-sheet: 260ms` +
 `--ease-sheet: cubic-bezier(0.32, 0.72, 0, 1)`（iOS 弹性曲线，只给
@@ -1294,7 +1456,7 @@ v5 的"实心表面 + 五级阴影"是为**每天开八小时的桌面工具窗*
 `@supports` 即可。`prefers-reduced-motion` 不在这条纪律里——那条是
 §7 动效清单管的，转场退淡入，跟玻璃退实心是两件独立的事，见 §12.2。
 
-### 15.5 自查（两端同一份脚本，预算都 ≤3）
+### 15.5 自查（两端同一份脚本；移动端预算 ≤3，桌面端 v6 起 ≤4）
 
 v5.1 桌面玻璃化后 §12.4 那条"桌面必须 0"的断言已退役，两端都用
 下面这份——它的关键区别是**只数视口内可见的**，因为 `mstack` 的页面
@@ -1306,9 +1468,10 @@ v5.1 桌面玻璃化后 §12.4 那条"桌面必须 0"的断言已退役，两端
 数字：
 
 ```js
-// 移动端 Liquid Glass 同屏 backdrop-filter 层数 —— 只数当前视口内
-// 有实际像素重叠的元素，预算见 §15.1，必须 ≤3。在 375×812 / 430×932
-// 两档、且分别在列表页/聊天页/动作板打开时各跑一遍。
+// 同屏 backdrop-filter 层数 —— 只数当前视口内有实际像素重叠的元素。
+// 移动端（375×812 / 430×932，列表页/聊天页/动作板打开时各跑一遍）
+// 预算见 §15.1，必须 ≤3；桌面端（1280px+，v6 起侧栏+页眉常驻算 2 层，
+// 加 composer 是 3，打开菜单才到 4）预算见 §15.7，必须 ≤4。
 [...document.querySelectorAll('*')]
   .filter((el) => {
     const v = getComputedStyle(el)
@@ -1343,48 +1506,68 @@ v5.1 桌面玻璃化后 §12.4 那条"桌面必须 0"的断言已退役，两端
   的改动完全是表现层（CSS + 少量组件 `useState`/挂载点调整），
   没有触碰 `store/AppContext.tsx` 或任何网络请求路径。
 
-### 15.7 桌面扩展（v5.1 第二步，preview-v5.1-glass.html 变体 A）
+### 15.7 桌面扩展（v5.1 第二步变体 A → v6 hero 视频语言，同屏 ≤4）
 
-#### 白名单 + 预算（>640px，同屏 ≤3）
+#### 白名单 + 预算（>640px，同屏 ≤4）
 
 | 表面 | 材质 | 触发 | 落点 |
 |---|---|---|---|
-| 聊天页页眉（滚动后） | regular 玻璃 | `scrollTop > 4`——**跟移动端共用**同一条上报链路（`Timeline.onScrollEdgeChange` → `RoomView.chatHeaderGlass` → `.room-header-glass`），不另起状态 | `room.css` `≥641px` 块 |
+| 侧栏（v6 新增） | regular 玻璃，**常驻** | 挂载即生效——身后是全站背景视频，不再是 v5.1 时期"内容层必须实心" | `layout.css` `.sidebar-wrap` |
+| 聊天页页眉 | regular 玻璃，**v6 改常驻**（v5.1 是滚动后才现，见下方"跟 v5.1 的差异"） | 挂载即生效；滚过 `scrollTop > 4` 只再叠一层落影（`Timeline.onScrollEdgeChange` → `RoomView.chatHeaderGlass` → `.room-header-glass`，链路不变） | `room.css` `≥641px` 块 |
 | 下拉 / 右键菜单 | regular 玻璃 | 打开即生效（同一时刻至多一个菜单在屏上） | `messageSelect.css` `.tl-row-menu.tl-menu-glass`（类由 `PortalMenu.tsx` 桌面分支追加）；`dropdown.css` `.cm-dd-menu` |
 | composer 悬浮胶囊 | regular 玻璃，**常驻** | 挂载即生效；聚焦浮起 2px | `composer.css` `≥641px` 块，圆角 `--radius-composer-glass` |
 
-预算数一遍：页眉滚动态(1) + composer(1) + 打开的菜单(1) = **3**，
-跟移动端一样卡在线上不留余量。侧栏、同事栏、消息气泡、卡片、
-`PortalPanel` 的表单形态（「新建文件夹」）、glass.css 浮层分组里其余
-面板——全部保持 v5 实心。管理后台与登录页零玻璃零底纹
-（`<Dropdown>` 弹层是后台唯一会出现的玻璃，展开的一瞬 = 1）。
+预算数一遍：侧栏(1) + 页眉(1) + composer(1) + 打开的菜单(1) = **4**，
+卡在 §12.1 新预算线（≤4）不留余量。同事栏（`.cr-rail`）v6 改**假玻璃**
+（§15.1.1），不占这个预算；消息气泡、`PortalPanel` 的表单形态（「新建
+文件夹」）、glass.css 浮层分组里其余面板——继续保持实心。管理后台与
+登录页零真玻璃（`<Dropdown>` 弹层是后台唯一会出现的玻璃，展开的一瞬
+= 1）。
 
-#### 聊天画布背景层（全断点，不占 blur 预算——它没有 blur）
+**跟 v5.1 的差异**：v5.1 页眉是"滚动边缘效果"——未滚动全透明无玻璃，
+滚过阈值才现玻璃（§15.2 的手法）。v6 页眉进了白名单常驻显示，改法是
+把 `.room-header` 基础态直接给上 `--mglass-*`，`.room-header-glass`
+（滚动态）只再追加 `--mglass-shadow` 一层落影——语义从"有没有玻璃"
+变成"玻璃有没有浮起来"，`RoomView.tsx`/`Timeline.tsx` 的类切换链路
+一个字没改。侧栏是全新表面，没有 v5.1 对应物。
 
-变体 A 的另一半：聊天时间线背后的**背景板**（`ChatBackdrop.tsx`），
-层序自底向上 = 动态壁纸视频 → 涂鸦底纹 → 聊天内容。
+#### 全站背景视频（v6 取代"聊天画布背景层"，全断点，不占 blur 预算）
 
-- **涂鸦底纹**：舵轮/气泡/齿轮/文件四枚简笔的 SVG pattern（tile 200px，
-  形状抄自 preview 页），全断点铺在时间线背后。形状活在组件里，颜色与
-  透明度只活在令牌里：`--doodle-ink`（两主题都是 `--action-primary`：
-  浅色墨紫、深色白紫）、`--doodle-opacity`（浅 0.05 / 深 0.065），
-  `tokens.css` §B.5/§C.5。
-- **动态壁纸**：`MOTION_TABLE.chatWallpaper`
-  （`/art/motion/chat-wallpaper-{light,dark}.mp4`），`object-fit: cover`，
-  透明度走 `--chat-wallpaper-opacity`。三条专属纪律叠在 §7 视频四条
-  规矩之上：**容缺**（文件不存在 onError 一次即整层收起，退纯色+底纹，
-  不重试不刷屏）、visibilitychange 暂停、手机页面栈推出屏幕时暂停
-  （`paused` prop）。`reduced-motion` 下根本不渲染 `<video>`。
-- **挂载纪律**：层挂 **RoomView 外**（桌面 `.app-main` / 手机
-  `.mstack-page-room` 的第一个孩子，MainLayout.tsx）——RoomView 按
-  roomId 重挂，挂里面切房就 remount 壁纸。每屏至多一段视频：聊天页的
-  壁纸与空态的 workspaceAmbient 互斥成立。
-- **连带改动**：同事栏（`.cr-rail`）从透明改为实心 `--surface-canvas`
-  ——内容层不许让底纹透出来，取值即画布色，视觉与从前一致。
+v5.1 的"聊天画布背景层"（`ChatBackdrop.tsx`：per-room 壁纸 + 涂鸦底纹）
+v6 整体换成**app 外壳级别的常驻背景**（`AppBackdrop.tsx`）——不再是
+"进了群聊才有"，侧栏、主区、工作台、群聊、手机列表页共用同一段视频，
+涂鸦底纹退场（v6 稿子里没有这一层，见本节末尾退役对照表）。层序自底
+向上 = 背景视频 → 面纱 → 内容（侧栏/页眉是真玻璃能看见视频透过去，
+消息气泡等内容层仍不透明）。
+
+- **视频本体**：`MOTION_TABLE.appBg`（`/art/motion/app-bg-{light,dark}.mp4`），
+  深色是 `apps/web/public/landing/motion/hero.mp4` 的应用专用压缩编码
+  （1280×720 / CRF24 / 去音轨，13.8MB→964KB），浅色是
+  `design/assets-restyle/crewmind-bg-light-v1.mp4` 去音轨/封面图流
+  （2.9MB→2.6MB）。`object-fit: cover`，深色 `opacity:.42`、浅色
+  `opacity:.9`（PALETTE.md 定版）。
+- **面纱**（`.app-bg-veil`）：压在视频之上、内容之下，"上薄下厚"走向，
+  深色往黑里压 `rgba(0,0,0,.30→.62→.80)`、浅色往白里提
+  `rgba(253,249,242,.08→.48→.76)`。空态（`.app-shell[data-view-pane=
+  "empty"]`）面纱撤到 `opacity:.28`，直接露 hero 原片；同时移除了空态
+  原有的 `workspaceAmbient` 独立视频——两段视频同屏会撞 §12.1"同屏最多
+  一段"的硬规矩。
+- **性能纪律**（§7 视频四条 + v6 三条，`AppBackdrop.tsx` 文件头有完整
+  记录）：muted/loop/playsInline、`reduced-motion` 下根本不渲染
+  `<video>`、容缺 onError 一次即收起、visibilitychange 暂停、它不带
+  blur 不占预算。**同屏最多一段在解码**：桌面一份实例走天下（侧栏+主区
+  共用），手机页面栈两页常驻挂载、各自一份实例，用 `paused` prop 互斥
+  ——这是 P3 施工时踩出来的坑：最初两页共用一份"透明见底"的实例，聊天页
+  的透明缝隙会露出列表页文字（可复现的可见 bug），改成两份独立实例、
+  `paused` 互斥后解决，同屏仍只有一份在解码。
+- **手机顶部"白雾" mask**：`.app-bg-video` 在 ≤640px 顶部 26% 区间有一层
+  几何裁切遮罩（v5.1 遗留），跟 v6 新面纱是两件不同的事——mask 管裁切
+  位置的曝光，面纱管整体曝光——P3 实拍未见重复压暗，两层都留着没合并。
 
 #### 降级与验收
 
 降级路径同 §15.4（断点换成 `min-width: 641px`）；验收同 §15.5
 （1280px 双主题跑计数脚本 + 滚动渐显肉眼过 + reduced-transparency
-模拟），另加：≤640px 回归确认移动白名单五处不受桌面块影响、
-壁纸文件缺失时 console 无报错刷屏。
+模拟），另加：≤640px 回归确认移动白名单不受桌面块影响、视频文件缺失
+时 console 无报错刷屏、`document.querySelectorAll('video')` 同屏只有
+一个 `paused===false`。
