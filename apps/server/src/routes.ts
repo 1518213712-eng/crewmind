@@ -622,6 +622,67 @@ export function registerRoutes(app: FastifyInstance, deps: RouteDeps) {
   })
 
   /**
+   * 成员私聊 (2026-08-21, protocol.ts Room.kind 'dm'). Idempotent: repeat
+   * calls for the same pair return the existing dm room rather than creating
+   * a duplicate. A pure IM room — this path deliberately does NOT call
+   * `ensureRoomWorkspace`'s sibling welcome helper, hire any colleague, or
+   * touch the butler in any way, unlike `POST /api/rooms` above. It DOES
+   * still call `ensureRoomWorkspace` so files/uploads (an "existing room
+   * mechanism" per the dm contract) work the moment the room exists.
+   */
+  app.post('/api/dm', async (request, reply) => {
+    const user = requireAuth(db, request, reply)
+    if (!user) return
+
+    const body = request.body as { userId?: unknown } | undefined
+    const targetId = typeof body?.userId === 'string' ? body.userId.trim() : ''
+    if (!targetId) {
+      reply.code(400)
+      return { error: 'userId is required' }
+    }
+    if (targetId === user.id) {
+      reply.code(400)
+      return { error: '不能与自己私聊' }
+    }
+    // Agent members live in a separate table (agent_members) from human
+    // `users` and share no id space guarantee with them in principle, but in
+    // practice both are nanoid()s from the same alphabet — so this check
+    // must run BEFORE the "not found" 404 below, or an agent id would just
+    // read as an unknown user id and come back 404 instead of the 400 the
+    // contract calls for.
+    if (getAgentMember?.(targetId)) {
+      reply.code(400)
+      return { error: '不能与 agent 私聊' }
+    }
+    const targetUser = db.getUserById(targetId)
+    if (!targetUser) {
+      reply.code(404)
+      return { error: 'User not found' }
+    }
+    // Visibility isolation: only a user who shares at least one live room
+    // with the caller can be DM'd. Failing this looks identical to "no such
+    // user" (404) — never confirm a real-but-invisible id exists.
+    if (!db.usersShareRoom(user.id, targetId)) {
+      reply.code(404)
+      return { error: 'User not found' }
+    }
+
+    const existing = db.findDmRoom(user.id, targetId)
+    if (existing) {
+      return { room: existing }
+    }
+
+    let room = db.createRoom(`${user.name} / ${targetUser.name}`, user.id, false, { kind: 'dm' })
+    db.addRoomMember(room.id, targetId)
+    room = db.getRoomById(room.id) ?? room
+    ensureRoomWorkspace(workspacesDir, room.id)
+    // Mirrors POST /api/rooms/:id/members: the callee's sidebar should gain
+    // the dm right away if they're online, without waiting on a reconnect.
+    sendRoomUpsert?.(targetId, room.id)
+    return { room }
+  })
+
+  /**
    * "Delete the group" — which archives it and destroys nothing.
    *
    * ---------------------------------------------------------------------------
@@ -734,6 +795,13 @@ export function registerRoutes(app: FastifyInstance, deps: RouteDeps) {
       reply.code(400)
       return { error: 'Cannot add members to a workbench session' }
     }
+    // 成员私聊: a dm is exactly its original two members, for the room's
+    // whole life — see Room.kind 'dm' in the protocol. Same shape as the
+    // workbench guard just above.
+    if (room.kind === 'dm') {
+      reply.code(400)
+      return { error: 'Cannot add members to a DM' }
+    }
 
     const body = request.body as { userId?: unknown } | undefined
     const userId = typeof body?.userId === 'string' ? body.userId.trim() : ''
@@ -765,6 +833,10 @@ export function registerRoutes(app: FastifyInstance, deps: RouteDeps) {
     if (room.isPersonal) {
       reply.code(400)
       return { error: 'Cannot remove members from a personal workspace' }
+    }
+    if (room.kind === 'dm') {
+      reply.code(400)
+      return { error: 'Cannot remove members from a DM' }
     }
     if (!db.isRoomMember(id, userId)) {
       reply.code(400)
