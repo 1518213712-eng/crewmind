@@ -1,5 +1,12 @@
 // Responses API  <->  OpenAI-compatible chat/completions translation.
 //
+// ONE OF TWO DIALECTS. This file is the chat/completions one (DeepSeek today,
+// the other OpenAI-compatible vendors when somebody verifies them). The
+// Anthropic Messages dialect lives in ./anthropic.ts and REUSES the
+// `ResponsesEmitter` defined at the bottom of this file — the ordering contract
+// below is the whole reason there is exactly one of those, and a second dialect
+// must never grow a second copy.
+//
 // The Codex harness speaks exactly one model wire: `POST {base_url}/responses`
 // with `WireApi::Responses`. `chat/completions` was removed upstream on
 // purpose, so the way to drive the harness with a DeepSeek-style vendor is to
@@ -434,8 +441,16 @@ export class ResponsesEmitter {
    * Closes anything still open, then ends the response. Called on EVERY exit
    * path: an item left open at `response.completed` is exactly the state that
    * makes the next turn's delta land on a dead item.
+   *
+   * Takes chat/completions-shaped usage and maps it. A dialect that already
+   * speaks the Responses usage shape (anthropic.ts) calls `completeWith`.
    */
   completed(usage: Json | null | undefined, closer?: (itemId: string) => Json) {
+    this.completeWith(mapUsage(usage), closer)
+  }
+
+  /** Same, for a caller that has already produced Responses-shaped usage. */
+  completeWith(usage: Json, closer?: (itemId: string) => Json) {
     for (const id of [...this.open.keys()]) {
       const item = closer?.(id) ?? { type: 'message', id, role: 'assistant', status: 'incomplete', content: [] }
       this.itemDone(item)
@@ -443,7 +458,7 @@ export class ResponsesEmitter {
     this.finished = true
     this.send({
       type: 'response.completed',
-      response: { id: this.responseId, object: 'response', status: 'completed', usage: mapUsage(usage) },
+      response: { id: this.responseId, object: 'response', status: 'completed', usage },
     })
   }
 
