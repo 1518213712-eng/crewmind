@@ -58,23 +58,47 @@
 
 :root {
   /* ------------------------------------------------------------------
-   * A.1 字体 —— Inter 正文 + JetBrains Mono 等宽（自托管，不接 CDN）
+   * A.1 字体 —— Inter 正文 + JetBrains Mono 等宽（自托管，不接 CDN）+
+   *              v6 中文宋体化（拉丁不动，CJK 回退换衬线，全系统字体）
    * ------------------------------------------------------------------
-   * v4 起零引用，只作为衬线退场的记录保留。v5 更没有理由把衬线请回来。
+   * v4 起零引用，只作为衬线退场的记录保留——**除了 CJK 部分**：v6 把
+   * 中文正文/标题/面板/按钮的 CJK 回退从黑体（PingFang SC 等）换成
+   * 宋体系衬线栈，取 Claude（claude.ai）的中文观感，是"文学感"排版，
+   * 不是把 --font-serif 请回来当独立字体用（--font-serif 本身仍然
+   * 零引用）。拉丁与数字维持 Inter 不动。
    */
   --font-serif: 'Source Serif 4', 'Source Serif Pro', Georgia, 'Songti SC', serif;
 
   /* 'Inter Variable' 是 @fontsource-variable/inter 实际注册的字体族名
-     （不是 'Inter'）——见 global.css 顶部的 @import。 */
+     （不是 'Inter'）——见 global.css 顶部的 @import。
+     CJK 回退：宋体系衬线在前（Songti SC 是 macOS 系统字体，Noto Serif
+     CJK SC / Source Han Serif SC 是 Windows/Linux 常见的思源宋体系，
+     都不接 CDN、纯靠"装了就用、没装就往下落"），黑体系（PingFang SC /
+     Hiragino Sans GB / Microsoft YaHei）退到栈尾当"连一款宋体都没装"
+     时的安全网，不让字直接崩成 tofu。零外链纪律不变——这些全是系统
+     字体名，不是 @font-face 引用。 */
   --font-sans: 'Inter Variable', 'Inter', system-ui, -apple-system, 'Segoe UI',
+    'Songti SC', 'Noto Serif CJK SC', 'Source Han Serif SC',
     'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', Arial, sans-serif;
+  /* v6 新增：中文密集小字例外（DESIGN.md §14.5）——宋体在 12px 上下的
+     密集 UI 里容易发虚，≤12px 的 meta/时间戳/系统小字类中文改回黑体，
+     正文/标题档不用这个令牌。栈内容跟 --font-sans 的黑体安全网同源，
+     只是顺序把黑体提到宋体前面。 */
+  --font-sans-dense: 'Inter Variable', 'Inter', system-ui, -apple-system,
+    'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', Arial,
+    sans-serif;
   /* v5：等宽的优先级从 SF Mono 换成自托管的 JetBrains Mono；
      只给代码、命令、以及一切**机器读数**（时间 / 体积 / 计数）。 */
   --font-mono: 'JetBrains Mono', 'SF Mono', Menlo, Consolas, 'Courier New', monospace;
   /* v6 新增：点阵字，限定给数字 / 英文 / 固定可枚举标签（用量%、计时、
      时间戳、CREWMIND 小标）——中文与动态文案一律 Inter，不接这个栈。
-     字体文件复用 public/landing/fonts（@font-face 见 global.css）。 */
-  --font-pixel: 'BubbledotICG-FinePos', 'Geist Pixel Circle', ui-monospace, monospace;
+     字体文件复用 public/landing/fonts（@font-face 见 global.css）。
+     栈尾追加黑体安全网：个别点阵字选择器（如 .sidebar-room-time）会
+     混排中文相对时间（"昨天"/"前天"），点阵字体本身没有 CJK 字形，
+     不接安全网会落到浏览器不受控的默认字体——接 --font-sans-dense
+     同款黑体尾巴，跟中文密集小字例外用同一张安全网。 */
+  --font-pixel: 'BubbledotICG-FinePos', 'Geist Pixel Circle', ui-monospace,
+    'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', monospace;
 
   /* ------------------------------------------------------------------
    * A.2 基准字号 —— 14px 基准（v4 是 15px），整体降一档贴近 beautifui 的密度

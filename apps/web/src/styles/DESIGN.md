@@ -1232,6 +1232,68 @@ document.documentElement.scrollWidth === document.documentElement.clientWidth
 结果不为空，且命中的是徽章 / chip / 短标签而不是本来就允许多行的正文，
 就是本节要防的 bug——按 §14.2 的两条规矩修。
 
+### 14.5 v6 中文排版：CJK 回退从黑体换宋体（用户定版，取代"中文一律 Inter"）
+
+> **这条升级了之前的定版**：v5 起中文一律落到 `--font-sans` 里排在
+> 后面的系统黑体（PingFang SC / Microsoft YaHei）；v6 用户明确要求
+> 参照 Claude（claude.ai）的中文观感——正文中文走**衬线宋体系**，
+> 更有文学感。**拉丁与数字维持 Inter 不动**，只换 CJK 那一截回退字体，
+> 且**不影响** v6 点阵字（§3.2）的适用范围——点阵字本来就不含中文，
+> 这条不改变"数字/英文/固定标签用点阵字，中文用 `--font-sans`"的分工，
+> 只改变"`--font-sans` 命中中文字符时具体落到哪一款字体"。
+
+**字体栈**（`tokens.css` §A.1，零外链——全是系统自带字体，不接
+CDN/`@font-face`）：
+
+```css
+--font-sans: 'Inter Variable', 'Inter', system-ui, -apple-system, 'Segoe UI',
+  'Songti SC', 'Noto Serif CJK SC', 'Source Han Serif SC',
+  'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', Arial, sans-serif;
+```
+
+`Songti SC`（macOS 系统自带）→ `Noto Serif CJK SC` / `Source Han Serif SC`
+（思源宋体系，Windows/Linux 常见但不保证装了）→ 老的黑体三件套殿后当
+"一款宋体都没有"时的安全网，不让字直接崩成系统默认衬线（可能连 CJK
+字形都没有）。**作用域 = 全应用的中文文本**：消息正文、标题、面板、
+按钮——凡是引用 `--font-sans` 的地方全部生效，不需要逐个组件文件去改，
+这也是为什么这条改动只碰了 `tokens.css` 一处令牌定义。
+
+**例外：≤12px 的 meta / 时间戳类中文，保留黑体回退。** 衬线中文在
+13px 上下的密集 UI 里容易发虚（笔画细节在小字号下糊成一团，黑体的
+粗重笔画反而更抗糊）。这类文字改用 `--font-sans-dense`：
+
+```css
+--font-sans-dense: 'Inter Variable', 'Inter', system-ui, -apple-system,
+  'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', Arial,
+  sans-serif;
+```
+
+落地（本轮实际改的，不是穷举）：`sidebar.css` `.sidebar-status`
+（连接状态"已连接/离线"这类 `--ui-xs` 短标签）。**这不是一次对全站
+`--ui-xs` 选择器的穷举扫描**——仓库里引用 `font-size: var(--ui-xs)`
+的选择器有几十处，分布在近 30 个组件文件里，本轮只挑了最高可见度的
+一处做样板；其余 `--ui-xs`/`--ui-sm` 中文短标签仍然继承 `--font-sans`
+（衬线），后续如果实拍发现某处发虚，同样换成 `--font-sans-dense` 即可
+——两个令牌都已经在 tokens.css 里，不需要再新造。
+
+**点阵字的 CJK 安全网**（连带修复）：`--font-pixel` 栈本身不含 CJK
+字形，但个别点阵字选择器会混排中文（例如 `.sidebar-room-time` 在
+"今天"之外的日期显示"昨天"/"前天"这类相对时间词），不接安全网会让
+这几个字落到浏览器不受控的默认字体。栈尾追加了跟 `--font-sans-dense`
+同一组黑体：
+
+```css
+--font-pixel: 'BubbledotICG-FinePos', 'Geist Pixel Circle', ui-monospace,
+  'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', monospace;
+```
+
+**AA 复测**：字体切换不改变颜色，`--ink-primary`/`-secondary`/`-tertiary`
+对画布的对比度数值不受影响，§2.2.1 的 AA 校验数字继续成立。
+
+**未做**：没有对全站中文小字号做一次实拍级别的"发虚"筛查——`.sidebar-
+status` 是本轮唯一验证过的样板，其余 --ui-xs/--ui-sm 中文文本走的是
+"默认宋体，发现问题再个别改黑体"的路径，不是本轮就已经逐屏核对完毕。
+
 ---
 
 ## 15. macOS 玻璃层（v5.1 移动首发 → 全端 → v6 hero 视频语言扩容）

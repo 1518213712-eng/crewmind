@@ -78,7 +78,8 @@
   display: flex;
   align-items: center;
   gap: var(--space-1);
-  font-family: var(--font-sans);
+  /* v6：≤12px 密集小字例外（DESIGN.md §14.5），黑体回退不用宋体 */
+  font-family: var(--font-sans-dense);
   font-size: var(--ui-xs);
   color: var(--ink-tertiary);
 }
