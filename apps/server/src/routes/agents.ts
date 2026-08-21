@@ -49,6 +49,24 @@ export function registerAgentRoutes(app: FastifyInstance, deps: AgentRoutesDeps)
     return id
   }
 
+  /**
+   * `requireMember` plus the 成员私聊 guard: a 'dm' room has no agents for
+   * its whole life (protocol.ts Room.kind 'dm') — no hiring, no model
+   * switching, no compacting, no archiving. Used only on the mutating routes
+   * below; the read-only GET routes stay on plain `requireMember` since a dm
+   * room legitimately answers them with an empty roster.
+   */
+  function requireNonDmMember(request: FastifyRequest, reply: FastifyReply): string | null {
+    const roomId = requireMember(request, reply)
+    if (!roomId) return null
+    if (db.getRoomById(roomId)?.kind === 'dm') {
+      reply.code(400)
+      reply.send({ error: 'DM 房间不支持 agent' })
+      return null
+    }
+    return roomId
+  }
+
   /** The authenticated caller, for attribution on events and system messages. */
   function callerOf(request: FastifyRequest) {
     return userFromAuthHeader(db, request.headers.authorization)
@@ -68,7 +86,7 @@ export function registerAgentRoutes(app: FastifyInstance, deps: AgentRoutesDeps)
 
   // --- POST /api/rooms/:id/agents -----------------------------------------
   app.post('/api/rooms/:id/agents', async (request, reply) => {
-    const roomId = requireMember(request, reply)
+    const roomId = requireNonDmMember(request, reply)
     if (!roomId) return
     const user = callerOf(request)
     const body = (request.body ?? {}) as Record<string, unknown>
@@ -125,7 +143,7 @@ export function registerAgentRoutes(app: FastifyInstance, deps: AgentRoutesDeps)
 
   // --- PATCH /api/rooms/:id/agents/:agentId --------------------------------
   app.patch('/api/rooms/:id/agents/:agentId', async (request, reply) => {
-    const roomId = requireMember(request, reply)
+    const roomId = requireNonDmMember(request, reply)
     if (!roomId) return
     const { agentId } = request.params as { agentId: string }
 
@@ -187,7 +205,7 @@ export function registerAgentRoutes(app: FastifyInstance, deps: AgentRoutesDeps)
 
   // --- POST /api/rooms/:id/agents/:agentId/compact -------------------------
   app.post('/api/rooms/:id/agents/:agentId/compact', async (request, reply) => {
-    const roomId = requireMember(request, reply)
+    const roomId = requireNonDmMember(request, reply)
     if (!roomId) return
     const { agentId } = request.params as { agentId: string }
     const existing = agents.get(agentId)
@@ -210,7 +228,7 @@ export function registerAgentRoutes(app: FastifyInstance, deps: AgentRoutesDeps)
 
   // --- POST /api/rooms/:id/agents/:agentId/archive -------------------------
   app.post('/api/rooms/:id/agents/:agentId/archive', async (request, reply) => {
-    const roomId = requireMember(request, reply)
+    const roomId = requireNonDmMember(request, reply)
     if (!roomId) return
     const { agentId } = request.params as { agentId: string }
     const body = (request.body ?? {}) as Record<string, unknown>

@@ -58,6 +58,14 @@ export function registerRoomCapabilityRoutes(app: FastifyInstance, deps: RoomCap
     if (!ctx) return
     const { user, roomId } = ctx
 
+    // 成员私聊: a dm room has no agent to grant a skill/MCP server to for its
+    // whole life (protocol.ts Room.kind 'dm') — same family of guard as the
+    // hire/model-switch endpoints in routes/agents.ts.
+    if (db.getRoomById(roomId)?.kind === 'dm') {
+      reply.code(400)
+      return { error: 'DM 房间不支持 agent 能力' }
+    }
+
     const body = (request.body ?? {}) as { kind?: unknown; capabilityId?: unknown; enabled?: unknown }
     if (body.kind !== 'skill' && body.kind !== 'mcp') {
       reply.code(400)
