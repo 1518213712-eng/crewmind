@@ -137,15 +137,18 @@ function ActionSheet({
   items,
   onClose,
   ariaLabel = '操作菜单',
+  header,
 }: {
   items: MenuItem[]
   onClose: () => void
   ariaLabel?: string
+  header?: React.ReactNode
 }): React.ReactElement {
   return createPortal(
     <div className="as-overlay" onClick={(e) => e.target === e.currentTarget && onClose()}>
       <div className="as-sheet" role="menu" aria-label={ariaLabel}>
         <div className="as-group">
+          {header}
           {items.map((item) => (
             <button
               key={item.key}
@@ -179,6 +182,7 @@ export function PortalMenu({
   width = 148,
   ariaLabel = '操作菜单',
   className,
+  header,
 }: {
   anchor: MenuAnchor
   items: MenuItem[]
@@ -186,6 +190,13 @@ export function PortalMenu({
   width?: number
   ariaLabel?: string
   className?: string
+  /**
+   * 挂在菜单项列表**之前**的自定义内容（Wave A2 表情回应：一排 emoji 快捷
+   * 反应按钮）。桌面下拉与手机 ActionSheet 共用同一份，调用方不用关心
+   * 呈现分叉——这正是这个口子存在的意义（不然表情回应要在两套材质里各
+   * 实现一遍）。默认不传，对现有所有调用方零影响。
+   */
+  header?: React.ReactNode
 }): React.ReactElement {
   const isMobile = useIsMobile()
   const listRef = useRef<HTMLDivElement>(null)
@@ -222,7 +233,7 @@ export function PortalMenu({
   }
 
   if (isMobile) {
-    return <ActionSheet items={items} onClose={onClose} ariaLabel={ariaLabel} />
+    return <ActionSheet items={items} onClose={onClose} ariaLabel={ariaLabel} header={header} />
   }
 
   /*
@@ -243,6 +254,7 @@ export function PortalMenu({
       className={`${className ?? 'tl-row-menu'} tl-menu-glass`}
     >
       <div ref={listRef}>
+        {header}
         {items.map((item, i) => (
           <button
             key={item.key}
