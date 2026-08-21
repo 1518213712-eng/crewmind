@@ -1,0 +1,4 @@
+# harness 运行时的隔离 CODEX_HOME（会话、rollout、日志）。
+# 它挨着 crewmind.db 放，是运行时数据不是源码；也是「绝不碰 ~/.codex/」这条
+# 隔离约束的落点，见 src/harness/config.ts。
+harness-home/
