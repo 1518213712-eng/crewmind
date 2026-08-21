@@ -107,3 +107,20 @@ npx tsx apps/server/src/e2e/<name>.e2e.ts   # 现成 e2e 套件（能力包/owne
 
 做完事情后，如果你发现了这份 brief 没写、但下一个人一定会踩的坑，**就补进这一页**
 （保持精炼，它的价值在于短）。
+
+> ⚠️ **Browser 工具自验：`npm run build -w apps/web` 之后先清 Service Worker 缓存，
+> 不然会看见一片黑屏 / `net::ERR_FAILED`**。main.tsx 每次打开 `/app/` 都会注册 SW，
+> SW 装的是**上一次**构建时的资源哈希清单；重新构建后哈希变了，SW 还在拿旧清单
+> 拦截 fetch，`/assets/app-<hash>.js` 之类的请求会稳定失败，页面白屏但控制台只有
+> 笼统的 `Failed to load resource`，看不出是 SW 的锅。每次在 Browser pane 里验证前
+> （尤其是接手别人已经构建过的 dist/ 之后）先跑一遍：
+> ```js
+> const regs = await navigator.serviceWorker.getRegistrations()
+> for (const r of regs) await r.unregister()
+> for (const k of await caches.keys()) await caches.delete(k)
+> ```
+> 再 `navigate` 刷新。另外这套沙盒 Browser pane 用 `resize_window` 切到较大视口
+> （比如桌面 1280×800）时，遇到过截图渲染成一个缩在左上角的小方块、但
+> `window.innerWidth/getBoundingClientRect` 读出来都是正确尺寸的情况——是截图
+> 管线本身的问题，不是页面真的没撑满；这种时候别死磕截图，改用 JS 读
+> computed style / DOM 尺寸来验证桌面态样式是否生效。
