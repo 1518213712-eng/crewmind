@@ -29,6 +29,15 @@
 //       repeated here — see the hand-off report)
 //   [8] harness routing switch (B1): CREWMIND_HARNESS off => nothing changes;
 //       on => ONLY a workbench room on a DeepSeek provider moves
+//   [9] S4 · workbench 免 @ 直达 (wsHub.ts send_message): a plain message with
+//       no `@` in a workbench room starts a task addressed to the bound
+//       colleague directly (no butler, no roster guess); the identical `@` +
+//       name spelling routes to the exact same place; a plain message sent
+//       while that colleague is already running steers into the SAME task
+//       (S1 directMerge) instead of forking a second one; an empty/blank
+//       message does nothing at all; a plain message in an ordinary GROUP
+//       room still does nothing (regression, unchanged since before this
+//       change) — real websocket, same discipline as dm.e2e.ts §4.
 
 process.env.CREWMIND_RUNTIME = 'claude'
 
@@ -36,7 +45,14 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import fastify from 'fastify'
-import type { AgentEvent, ApprovalDecision, ChatMessage, User } from '../../../../packages/shared/src/protocol'
+import { WebSocket } from 'ws'
+import type {
+  AgentEvent,
+  ApprovalDecision,
+  ChatMessage,
+  ServerFrame,
+  User,
+} from '../../../../packages/shared/src/protocol'
 import { createAgentManager } from '../agent/manager'
 import type { AgentRuntime, RunTaskParams, RunTaskResult } from '../agent/runtimes/types'
 import { createAgentMemberService } from '../agents'
@@ -44,6 +60,7 @@ import { openDb } from '../db'
 import { resolveTaskTarget } from '../providers/resolve'
 import { registerRoutes } from '../routes'
 import { createItemStreamTracker } from '../tasks/itemStream'
+import { createWsHub, type WsHub } from '../wsHub'
 
 // --- tiny harness ----------------------------------------------------------
 
@@ -604,6 +621,262 @@ async function main() {
       '开关关掉后 workbench × Anthropic 回到既有 claude 运行时',
     )
     db3.sqlite.close()
+  }
+
+  // ===========================================================================
+  // [9] S4 · workbench 免 @ 直达 —— real websocket against wsHub.ts.
+  // ===========================================================================
+  console.log('\n[9] workbench 免 @ 直达（wsHub.ts send_message 分流）')
+  {
+    const db4 = openDb(path.join(tmp, 'ws9.db'))
+    const workspacesDir4 = path.join(tmp, 'workspaces9')
+    fs.mkdirSync(workspacesDir4, { recursive: true })
+
+    const agents4 = createAgentMemberService({
+      db: db4,
+      broadcastEvent: () => {},
+      broadcastMessage: () => {},
+    })
+
+    // Marker-gated fake runtime: a prompt containing 'HOLD' blocks until
+    // released, so the test controls exactly when a task is "still running" —
+    // same trick as HOLD_MARKERS above, scoped to this manager instance.
+    const holdGate: { release: (() => void) | null } = { release: null }
+    const holdPromise = new Promise<void>((resolve) => {
+      holdGate.release = resolve
+    })
+    // Every dispatched prompt is recorded, in order — used below to inspect
+    // the actual composed prompt (tasks/context.ts + manager.ts
+    // composeInitialPrompt) for the room-memory slimming assertions.
+    const capturedPrompts4: string[] = []
+    const fakeRuntime4: AgentRuntime = {
+      name: 'fake',
+      async runTask(params: RunTaskParams): Promise<RunTaskResult> {
+        capturedPrompts4.push(params.prompt)
+        if (params.prompt.includes('HOLD')) await holdPromise
+        if (params.abortSignal.aborted) return { ok: false, resultText: '', costUsd: null, durationMs: 1, error: 'aborted' }
+        return { ok: true, resultText: '好的，收到。', costUsd: null, durationMs: 1 }
+      },
+    }
+
+    // Late-bound closure (same pattern as index.ts): the manager's system
+    // messages (e.g. the merge/steer notice) go out via `broadcastMessage`,
+    // which must reach connected sockets through the hub — a no-op here
+    // would make the steer assertion below unobservable over the wire even
+    // though the merge itself happened correctly server-side.
+    let hub4: WsHub
+    const manager4 = createAgentManager({
+      db: db4,
+      workspacesDir: workspacesDir4,
+      agents: agents4,
+      broadcastEvent: (roomId, event) => hub4.broadcastEvent(roomId, event),
+      broadcastMessage: (roomId, message) => hub4.broadcastMessage(roomId, message),
+      broadcastItemDelta: () => {},
+      maxParallelTasks: 4,
+      conflictTimeoutMs: 800,
+      injectKnowledge: false,
+      chatContextMessages: 0,
+      runtimeOverrides: { claude: fakeRuntime4, codex: fakeRuntime4, openai: fakeRuntime4, harness: fakeRuntime4 },
+    })
+
+    const wsApp4 = fastify({ logger: false })
+    await wsApp4.listen({ port: 0, host: '127.0.0.1' })
+    const address4 = wsApp4.server.address()
+    if (!address4 || typeof address4 === 'string') throw new Error('expected a bound TCP address')
+    const port4 = address4.port
+
+    hub4 = createWsHub(wsApp4.server, {
+      db: db4,
+      onAgentMention: (roomId, prompt, requestedBy, triggerMessageId) =>
+        manager4.startViaButler(roomId, prompt, requestedBy, triggerMessageId),
+      onButlerMention: (roomId, prompt, requestedBy, triggerMessageId) =>
+        manager4.startViaButler(roomId, prompt, requestedBy, triggerMessageId),
+      onAgentMessage: (roomId, agentMemberId, prompt, requestedBy, triggerMessageId) =>
+        manager4.startTaskForAgent(roomId, agentMemberId, prompt, requestedBy, triggerMessageId),
+      listActiveAgents: (roomId) => manager4.listActiveAgents(roomId),
+      onThreadMessage: (roomId, taskId, prompt, requestedBy) =>
+        manager4.sendToThread(roomId, taskId, prompt, requestedBy),
+      onCancelTask: (roomId, taskId, by) => manager4.cancelTask(roomId, taskId, by),
+      listRoomTasks: (roomId) => manager4.listRoomTasks(roomId),
+    })
+
+    const owner4 = db4.createAccount({ name: '丙', passwordHash: 'x', salt: 'x' })
+    const ownerUser4: User = { id: owner4.id, name: owner4.name }
+    const { token: ownerToken4 } = db4.createSession(owner4.id)
+
+    const wbRoom4 = db4.createRoom('免 @ 工作台', owner4.id, false, { kind: 'workbench' })
+    const wbHire4 = agents4.hire(wbRoom4.id, { name: '小云' }, owner4.id)
+    if (!wbHire4.ok) throw new Error('setup: failed to hire workbench agent')
+    db4.setRoomBoundAgent(wbRoom4.id, wbHire4.agent.id)
+
+    const groupRoom4 = db4.createRoom('对照群4', owner4.id)
+
+    function connect4(): Promise<{ ws: WebSocket; frames: ServerFrame[] }> {
+      return new Promise((resolve, reject) => {
+        const ws = new WebSocket(`ws://127.0.0.1:${port4}/ws`)
+        const frames: ServerFrame[] = []
+        ws.on('message', (data) => {
+          try {
+            frames.push(JSON.parse(data.toString('utf8')) as ServerFrame)
+          } catch {
+            // ignore malformed frames — none expected in this test
+          }
+        })
+        ws.on('open', () => resolve({ ws, frames }))
+        ws.on('error', reject)
+      })
+    }
+    function sendFrame4(ws: WebSocket, frame: Record<string, unknown>) {
+      ws.send(JSON.stringify(frame))
+    }
+
+    const owner = await connect4()
+    sendFrame4(owner.ws, { type: 'auth', token: ownerToken4 })
+    await waitFor(() => owner.frames.find((f) => f.type === 'authed'), 'owner authed')
+    sendFrame4(owner.ws, { type: 'join_room', roomId: wbRoom4.id })
+    await waitFor(() => owner.frames.find((f) => f.type === 'room_history'), 'owner joined workbench room')
+
+    // -- 空消息 / 纯空白消息：什么都不发生 -------------------------------------
+    owner.frames.length = 0
+    sendFrame4(owner.ws, { type: 'send_message', roomId: wbRoom4.id, text: '   ' })
+    await sleep(200)
+    assert(
+      !owner.frames.some((f) => f.type === 'message'),
+      '空白消息：不广播任何消息（早退，未落库）',
+    )
+    assert(manager4.listRoomTasks(wbRoom4.id).length === 0, '空白消息：不起任务')
+
+    // -- 无 @ 的普通消息：无任务在跑 -> 直接派给绑定同事（不经过管家）------------
+    owner.frames.length = 0
+    sendFrame4(owner.ws, { type: 'send_message', roomId: wbRoom4.id, text: 'HOLD 你好' })
+    await waitFor(
+      () => (manager4.listRoomTasks(wbRoom4.id).length > 0 ? true : undefined),
+      '无 @ 消息在 workbench 里起了任务',
+    )
+    const tasksAfterFirst = manager4.listRoomTasks(wbRoom4.id)
+    assert(tasksAfterFirst.length === 1, '无 @ 消息：只起了一个任务')
+    assert(
+      tasksAfterFirst[0]!.agentMemberId === wbHire4.agent.id,
+      '无 @ 消息：任务直接指到房间绑定的那位同事',
+    )
+    assert(tasksAfterFirst[0]!.status === 'running', '无 @ 消息：任务已经在跑（fakeRuntime HOLD 住）')
+
+    // -- 任务运行中再发一条（仍不带 @、不带 threadId）：steer 进同一个任务 -------
+    owner.frames.length = 0
+    sendFrame4(owner.ws, { type: 'send_message', roomId: wbRoom4.id, text: '再补充一句' })
+    await waitFor(
+      () =>
+        owner.frames.find(
+          (f) => f.type === 'message' && (f as { message: ChatMessage }).message.text.includes('已将新指令追加进当前任务'),
+        ),
+      'steer：出现了「已将新指令追加进当前任务」的系统消息（S1 directMerge 生效）',
+    )
+    assert(
+      manager4.listRoomTasks(wbRoom4.id).length === 1,
+      'steer：追加指令之后任务数量仍然是 1——没有新开任务，是原地追加',
+    )
+    assert(
+      manager4.listRoomTasks(wbRoom4.id)[0]!.taskId === tasksAfterFirst[0]!.taskId,
+      'steer：还是同一个 taskId',
+    )
+
+    holdGate.release?.()
+    await waitFor(
+      () => (manager4.listRoomTasks(wbRoom4.id)[0]!.status === 'done' ? true : undefined),
+      'HOLD 释放后任务跑完',
+      4000,
+    )
+
+    // -- @ 前缀兼容：同一间工作台，带 @ 的写法落到完全相同的地方 -----------------
+    const wbRoom4b = db4.createRoom('免 @ 工作台 2', owner4.id, false, { kind: 'workbench' })
+    const wbHire4b = agents4.hire(wbRoom4b.id, { name: '小柯二号' }, owner4.id)
+    if (!wbHire4b.ok) throw new Error('setup: failed to hire second workbench agent')
+    db4.setRoomBoundAgent(wbRoom4b.id, wbHire4b.agent.id)
+    sendFrame4(owner.ws, { type: 'join_room', roomId: wbRoom4b.id })
+    await waitFor(
+      () => owner.frames.find((f) => f.type === 'room_history' && (f as { roomId: string }).roomId === wbRoom4b.id),
+      'owner joined second workbench room',
+    )
+    sendFrame4(owner.ws, { type: 'send_message', roomId: wbRoom4b.id, text: '@小柯二号 你好呀' })
+    await waitFor(
+      () => (manager4.listRoomTasks(wbRoom4b.id).length > 0 ? true : undefined),
+      '带 @ 前缀的消息同样在 workbench 里起了任务',
+    )
+    const wb4bTasks = manager4.listRoomTasks(wbRoom4b.id)
+    assert(wb4bTasks.length === 1, '@ 前缀：只起了一个任务')
+    assert(wb4bTasks[0]!.agentMemberId === wbHire4b.agent.id, '@ 前缀：同样直接指到绑定同事')
+    assert(wb4bTasks[0]!.prompt === '你好呀', '@ 前缀：mention 被剥掉，任务 prompt 和不带 @ 时一样干净')
+
+    // -- 群聊房回归：不带 @ 的消息在普通群聊房里什么都不触发（行为零变化）--------
+    sendFrame4(owner.ws, { type: 'join_room', roomId: groupRoom4.id })
+    await waitFor(
+      () => owner.frames.find((f) => f.type === 'room_history' && (f as { roomId: string }).roomId === groupRoom4.id),
+      'owner joined group room',
+    )
+    sendFrame4(owner.ws, { type: 'send_message', roomId: groupRoom4.id, text: '你好，这是普通群聊' })
+    await sleep(300)
+    assert(manager4.listRoomTasks(groupRoom4.id).length === 0, '群聊房：不带 @ 的消息不起任何任务（未受这次改动影响）')
+
+    // -- S4 任务二 · 【群公共记忆】瘦身：workbench 拼装不含它，群聊拼装原样 -------
+    // 一个 workbench 只有一位同事，【群公共记忆】的存在理由（"让同事 B 看到同事
+    // A 刚做完什么"）在这里不成立——那份历史要么已经在这个 agent 正在恢复的会话
+    // 里，要么已经通过 handoff 交接过一次。第一条任务先攒出一条记忆，第二条任务
+    // 检查它有没有被再注入一遍；群聊房同样走两条任务，用来证明群聊拼装零改动。
+    const wbMemRoom = db4.createRoom('记忆瘦身-workbench', owner4.id, false, { kind: 'workbench' })
+    const wbMemHire = agents4.hire(wbMemRoom.id, { name: '记忆瘦身同事' }, owner4.id)
+    if (!wbMemHire.ok) throw new Error('setup: failed to hire memory-test workbench agent')
+    db4.setRoomBoundAgent(wbMemRoom.id, wbMemHire.agent.id)
+
+    const groupMemRoom = db4.createRoom('记忆瘦身-群聊', owner4.id)
+    const groupMemHire = agents4.hire(groupMemRoom.id, { name: '记忆瘦身群同事' }, owner4.id)
+    if (!groupMemHire.ok) throw new Error('setup: failed to hire memory-test group agent')
+
+    const okWbMem1 = manager4.startTaskForAgent(wbMemRoom.id, wbMemHire.agent.id, '第一条任务', ownerUser4)
+    assert(okWbMem1, 'workbench 记忆测试：第一条任务下发成功')
+    await waitFor(
+      () => (manager4.listRoomTasks(wbMemRoom.id)[0]?.status === 'done' ? true : undefined),
+      'workbench 记忆测试：第一条任务跑完',
+    )
+    const okGroupMem1 = manager4.startTaskForAgent(groupMemRoom.id, groupMemHire.agent.id, '第一条任务', ownerUser4)
+    assert(okGroupMem1, '群聊记忆测试：第一条任务下发成功')
+    await waitFor(
+      () => (manager4.listRoomTasks(groupMemRoom.id)[0]?.status === 'done' ? true : undefined),
+      '群聊记忆测试：第一条任务跑完',
+    )
+
+    const promptsBeforeSecond = capturedPrompts4.length
+    const okWbMem2 = manager4.startTaskForAgent(wbMemRoom.id, wbMemHire.agent.id, '第二条任务', ownerUser4)
+    assert(okWbMem2, 'workbench 记忆测试：第二条任务下发成功')
+    await waitFor(
+      () => (manager4.listRoomTasks(wbMemRoom.id).find((t) => t.prompt === '第二条任务')?.status === 'done' ? true : undefined),
+      'workbench 记忆测试：第二条任务跑完',
+    )
+    const okGroupMem2 = manager4.startTaskForAgent(groupMemRoom.id, groupMemHire.agent.id, '第二条任务', ownerUser4)
+    assert(okGroupMem2, '群聊记忆测试：第二条任务下发成功')
+    await waitFor(
+      () => (manager4.listRoomTasks(groupMemRoom.id).find((t) => t.prompt === '第二条任务')?.status === 'done' ? true : undefined),
+      '群聊记忆测试：第二条任务跑完',
+    )
+
+    const newPrompts = capturedPrompts4.slice(promptsBeforeSecond)
+    const wbMem2Prompt = newPrompts.find((p) => p.includes('第二条任务'))
+    if (!wbMem2Prompt) throw new Error('未能从 fakeRuntime4 捕获到 workbench 第二条任务的 prompt')
+    // 群聊那条紧随其后被捕获，两条互不相同（不同房间/不同 prompt 文本）即可区分。
+    const groupMem2Prompt = newPrompts.find((p) => p.includes('第二条任务') && p !== wbMem2Prompt)
+    if (!groupMem2Prompt) throw new Error('未能从 fakeRuntime4 捕获到群聊第二条任务的 prompt')
+
+    assert(
+      !wbMem2Prompt.includes('【群公共记忆】'),
+      'workbench 第二条任务的拼装 prompt 不含【群公共记忆】——瘦身生效',
+    )
+    assert(
+      groupMem2Prompt.includes('【群公共记忆】'),
+      '群聊第二条任务的拼装 prompt 仍含【群公共记忆】——群聊拼装零改动',
+    )
+
+    owner.ws.close()
+    await wsApp4.close()
+    db4.sqlite.close()
   }
 
   console.log(`\n${passed} passed, ${failed} failed`)
