@@ -172,7 +172,7 @@ function CapabilitiesTab({ roomId }: { roomId: string }): React.ReactElement {
           </div>
         )}
 
-        {empty && <div className="mp-empty">服务器上还没有安装任何能力包 —— 让管理员去「管理后台 → 技能与 MCP」里添加。</div>}
+        {empty && <div className="mp-empty">服务器上还没有安装能力包。管理员可在「管理后台 → 技能与 MCP」里添加。</div>}
 
         {loaded && skills.length > 0 && (
           <>

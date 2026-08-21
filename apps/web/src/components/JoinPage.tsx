@@ -146,14 +146,14 @@ export default function JoinPage(): React.ReactElement {
         <h1 className="join-title">{tab === 'login' ? '登录团队工作台' : '创建你的账号'}</h1>
         <p className="join-subtitle">
           {tab === 'login'
-            ? '用同一个账号登录，电脑和手机看到的就是同一份工作台'
+            ? '一个账号，电脑与手机是同一份工作台'
             : isFirstUser
               ? '这台服务器还没有任何账号'
-              : '注册需要管理员发放的邀请码'}
+              : '注册需要一枚管理员签发的邀请码'}
         </p>
 
         {tab === 'register' && isFirstUser && (
-          <div className="join-notice">你将成为该服务器的管理员，可以邀请其他成员加入。</div>
+          <div className="join-notice">第一个账号即本服务器的管理员：可签发邀请码、配置模型、管理成员。</div>
         )}
 
         <input
@@ -198,7 +198,7 @@ export default function JoinPage(): React.ReactElement {
         {/* Self-hosted, no outbound mail: there is no automated "forgot password"
             flow to build, so this just points at the one recovery path that
             actually exists — an admin resetting it by hand. */}
-        {tab === 'login' && <p className="join-forgot">忘记密码？请联系管理员重置</p>}
+        {tab === 'login' && <p className="join-forgot">自建部署没有找回密码邮件，忘记密码请联系管理员重置</p>}
 
         <p className="join-hint">
           {tab === 'login' ? (

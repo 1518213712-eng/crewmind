@@ -69,7 +69,7 @@ const NAV_GROUPS: NavGroup[] = [
   {
     label: '管家行为',
     entries: [
-      { section: 'capabilities', label: '技能与 MCP', blurb: '管家可调用的能力', icon: IconPlug },
+      { section: 'capabilities', label: '技能与 MCP', blurb: '管家可挂载给 AI 同事的能力', icon: IconPlug },
       { section: 'principles', label: '工作准则', blurb: '注入每次任务的全局约定', icon: IconBook },
       { section: 'habits', label: '工作习惯', blurb: '各群积累的派单记忆', icon: IconRepeat },
     ],

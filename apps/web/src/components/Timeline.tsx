@@ -936,9 +936,9 @@ export default function Timeline({
         {rows.length === 0 && (
           <div className="timeline-empty">
             <img {...artProps('emptyNewRoom', theme, 'timeline-empty-plate')} alt="" />
-            <h2 className="timeline-empty-title">还没有人说话</h2>
+            <h2 className="timeline-empty-title">这个群还没有消息</h2>
             <p className="timeline-empty-body">
-              发第一条消息开始吧。需要 agent 干活时，用 <code>@{AGENT_SENDER_NAME}</code> 交给{AGENT_SENDER_NAME}安排。
+              发一条消息开始。需要派活时 <code>@{AGENT_SENDER_NAME}</code>，由它选人选模型。
             </p>
           </div>
         )}

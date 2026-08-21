@@ -237,7 +237,7 @@ export default function UsageView({
         {!heatmapLoading && heatmap && heatmap.rowCount === 0 && (
           <EmptyState
             title="还没有任何用量记录"
-            body="等群里跑过第一个任务，这张日历就会亮起来。"
+            body="群里跑过第一个任务后，这里会出现记录。"
             art='emptySearch'
           />
         )}

@@ -36,9 +36,9 @@ const REDUCED_MOTION = window.matchMedia('(prefers-reduced-motion: reduce)').mat
 
 const I18N = {
   en: {
-    'meta.title': 'Crewmind — AI Coworkers For Every Project',
+    'meta.title': 'Crewmind — AI Coworkers On Your Own Server',
     'meta.desc':
-      "Self-hosted AI teammates that work inside your team's group chats — on your server, under your rules.",
+      'One group chat per project. Brief an AI coworker there; the work runs on your own server and the files stay in the room.',
 
     'nav.home': 'Home',
     'nav.features': 'Features',
@@ -51,53 +51,59 @@ const I18N = {
 
     'hero.trust': 'Self-hosted · Open source',
     'hero.line1': 'AI Coworkers',
-    'hero.line2': 'For Every Project',
+    'hero.line2': 'On Your Own Server',
     'hero.sub':
-      "Self-hosted AI teammates that work inside your team's group chats — on your server, under your rules.",
+      'One group chat per project. Brief an AI coworker there; the work runs on your own server and the files stay in the room.',
     'hero.cta': 'Open Workspace',
 
     'stats.providers': 'Model Providers',
-    'stats.clients': 'Native Clients',
+    'stats.clients': 'Clients',
     'stats.server': 'On Your Server',
     'stats.setup': 'Setup Time',
 
     'how.eyebrow': 'How it works',
-    'how.title': 'Three steps to a working teammate',
-    'how.s1.name': 'Invite your team',
-    'how.s1.note': 'Stand up the server, add your teammates, open a room per project.',
-    'how.s2.name': '@ the butler in a project chat',
-    'how.s2.note': "Describe the job in the room. The agent runs it in that room's workspace.",
-    'how.s3.name': 'Get real files back',
-    'how.s3.note': 'Documents, sheets and decks land in the room, ready to open and edit.',
+    'how.title': 'Three steps to the first deliverable',
+    'how.s1.name': 'Stand up the server',
+    'how.s1.note': 'Install Crewmind on a machine you control, add your teammates, open one room per project.',
+    'how.s2.name': '@ the butler in the project room',
+    'how.s2.note':
+      "Describe the job in plain language. The butler picks the model, attaches the skills and assigns a coworker; the work runs in that room's own workspace.",
+    'how.s3.name': 'Files land in the room',
+    'how.s3.note':
+      "Documents, spreadsheets and decks land in the room's shared folder, versioned, ready to open and edit.",
 
     'feat.eyebrow': 'Features',
-    'feat.title': 'Built for how teams actually work',
-    'feat.f1.name': 'Delegate in the chat you already use',
-    'feat.f1.note': '@mention an AI coworker in a project room and it picks up the work.',
-    'feat.f2.name': 'Real files, not just replies',
-    'feat.f2.note': 'Agents produce .docx, .xlsx and .pptx you can edit in the browser.',
-    'feat.f3.name': 'Steer one task together',
-    'feat.f3.note': 'Several teammates can direct the same running task, live.',
-    'feat.f4.name': 'Usage and budgets in view',
-    'feat.f4.note': 'A built-in dashboard tracks model spend per provider and per room.',
-    'feat.f5.name': 'Your server, your data',
-    'feat.f5.note': 'Rooms, files and model keys stay on hardware you control.',
+    'feat.title': 'Built around delegated work',
+    'feat.f1.name': 'Delegation happens in the chat',
+    'feat.f1.note': '@ an AI coworker in a project room and it takes the job. No ticket queue, no separate console.',
+    'feat.f2.name': 'Deliverables, not replies',
+    'feat.f2.note':
+      'Coworkers produce .docx, .xlsx and .pptx, editable in the browser; every change is kept as a version.',
+    'feat.f3.name': 'Several people, one running task',
+    'feat.f3.note':
+      'Teammates can redirect a task while it runs. Conflicting instructions surface as a prompt instead of being silently merged.',
+    'feat.f4.name': 'Usage and budgets, per room',
+    'feat.f4.note':
+      'A built-in dashboard breaks token spend down by provider, room and member. Spending caps are optional.',
+    'feat.f5.name': 'Data stays on your hardware',
+    'feat.f5.note': 'Rooms, files, transcripts and provider keys exist only on the machine you run.',
 
     'priv.eyebrow': 'Self-hosted & private',
-    'priv.title': 'Nothing leaves the box you run it on',
+    'priv.title': 'The only thing that leaves is the model call',
     'priv.lead':
-      'Crewmind is one server you operate: the database, the room workspaces and the generated files all live there. The only traffic that leaves is the model call you configured — to the provider you picked, with the key you supplied.',
-    'priv.p1': 'Runs on your own machine, VPS or LAN box — no Crewmind cloud in the path.',
-    'priv.p2': "Your provider keys stay in your server's config and are never relayed onward.",
-    'priv.p3': 'Reachable over your LAN or a tunnel you control; expose it only as far as you want.',
-    'priv.p4': 'Open source, so the whole thing is auditable and forkable.',
+      'Crewmind is one server you operate. The database, the room workspaces and every generated file live there. Outbound traffic is limited to a single kind: the model call you configured, to the provider you chose, with the key you supplied. There is no Crewmind account to create.',
+    'priv.p1': 'Runs on your laptop, a VPS, or a box on your LAN. No Crewmind cloud in the path.',
+    'priv.p2':
+      'Provider keys are encrypted at rest (AES-256-GCM); the master key is not in the database or in backups, and no endpoint returns them.',
+    'priv.p3': 'Reachable over your LAN or a tunnel you control. You decide how far it is exposed.',
+    'priv.p4': 'Open source. Read it, audit it, fork it.',
 
     'get.eyebrow': 'Get Crewmind',
     'get.title': 'Pick a client, keep the same server',
     'get.mac.name': 'macOS',
     'get.mac.button': 'Download for macOS',
     'get.mac.note':
-      'Apple silicon. The build is unsigned — on first launch, right-click the app and choose Open.',
+      'Apple silicon only. The build is unsigned: on first launch, right-click the app and choose Open.',
     'get.ios.name': 'iPhone',
     'get.ios.s1': 'Open this page in Safari',
     'get.ios.s2': 'Tap the Share button',
@@ -112,13 +118,13 @@ const I18N = {
 
     'contact.title': 'Contact',
     'contact.note':
-      'Crewmind is self-hosted: your rooms, files and model keys stay on your own server, so there is nothing for us to look up on your behalf.',
+      'Crewmind is self-hosted: your rooms, files and model keys stay on your own server, so there is nothing for us to look up on your behalf. Write for deployment, licensing or security questions.',
   },
 
   zh: {
-    'meta.title': 'Crewmind — 为每个项目而来的 AI 同事',
+    'meta.title': 'Crewmind — 跑在你自己服务器上的 AI 同事',
     'meta.desc':
-      '自托管的 AI 同事，在你团队的群聊里干活——数据在你自己的服务器上，规则由你定。',
+      '一个项目一个群。在群里把任务交给 AI 同事，任务在你自己的服务器上执行，产出的文件留在群里。',
 
     'nav.home': '首页',
     'nav.features': '功能',
@@ -131,67 +137,68 @@ const I18N = {
 
     'hero.trust': '自托管 · 开源',
     'hero.line1': 'AI 同事',
-    'hero.line2': '为每个项目而来',
+    'hero.line2': '在你自己的服务器上',
     'hero.sub':
-      '自托管的 AI 同事，在你团队的群聊里干活——数据在你自己的服务器上，规则由你定。',
+      '一个项目一个群。在群里把任务交给 AI 同事，任务在你自己的服务器上执行，产出的文件留在群里。',
     'hero.cta': '进入工作台',
 
     'stats.providers': '模型厂商',
     'stats.clients': '客户端',
-    'stats.server': '数据在自有服务器',
+    'stats.server': '数据在你的服务器',
     'stats.setup': '部署时间',
 
-    'how.eyebrow': '怎么用',
-    'how.title': '三步，让 AI 同事上岗',
-    'how.s1.name': '把团队请进来',
-    'how.s1.note': '装好服务器，拉上同事，一个项目开一个房间。',
-    'how.s2.name': '在项目群里 @ 管家',
-    'how.s2.note': '把活儿说清楚，agent 就在这个房间的工作区里开工。',
-    'how.s3.name': '拿回真正的文件',
-    'how.s3.note': '文档、表格、幻灯片直接落在房间里，点开就能改。',
+    'how.eyebrow': '运作方式',
+    'how.title': '三步拿到第一份产出',
+    'how.s1.name': '部署服务器，拉进团队',
+    'how.s1.note': '把 Crewmind 装在你掌握的机器上，把同事加进来，一个项目开一个群。',
+    'how.s2.name': '在项目群里 @ 小柯',
+    'how.s2.note':
+      '用日常语言把任务说清楚。管家负责选模型、挂技能、指派 AI 同事，任务在这个群自己的工作区里执行。',
+    'how.s3.name': '文件落在群里',
+    'how.s3.note': '文档、表格、幻灯片进入群的共享文件夹，带版本记录，点开即可编辑。',
 
     'feat.eyebrow': '功能',
-    'feat.title': '照着团队真实的干活方式做',
-    'feat.f1.name': '在你本来就在用的群里派活',
-    'feat.f1.note': '在项目房间里 @ 一位 AI 同事，它就接手了。',
-    'feat.f2.name': '交付的是文件，不只是回复',
-    'feat.f2.note': 'agent 直接产出 .docx、.xlsx、.pptx，浏览器里就能编辑。',
-    'feat.f3.name': '一件任务，多人同时指挥',
-    'feat.f3.note': '几位同事可以一起给正在跑的任务下指令。',
-    'feat.f4.name': '用量和预算摆在眼前',
-    'feat.f4.note': '内置看板按厂商、按房间统计模型花费。',
-    'feat.f5.name': '你的服务器，你的数据',
-    'feat.f5.note': '房间、文件、模型密钥都留在你自己掌握的机器上。',
+    'feat.title': '围绕“把任务派出去”设计',
+    'feat.f1.name': '派活就在群聊里完成',
+    'feat.f1.note': '在项目群里 @ 一位 AI 同事，它就接手这件事。不用开工单，也不用切到另一个控制台。',
+    'feat.f2.name': '交付物是文件，不是回复',
+    'feat.f2.note': '产出 .docx、.xlsx、.pptx，浏览器里直接编辑，每次改动留一份版本快照。',
+    'feat.f3.name': '一件任务，多人同时下指令',
+    'feat.f3.note': '任务运行中可以由多位同事继续下指令；指令冲突时会弹出提示，不会被静默合并。',
+    'feat.f4.name': '用量与预算，按群拆分',
+    'feat.f4.note': '内置看板按厂商、群聊、成员拆分 token 消耗。花费上限可设可不设，不设也能跑。',
+    'feat.f5.name': '数据留在你的机器上',
+    'feat.f5.note': '群聊记录、文件、模型密钥只存在你运行的那台机器上。',
 
     'priv.eyebrow': '自托管 · 隐私',
-    'priv.title': '什么都不会离开你跑它的那台机器',
+    'priv.title': '只有模型调用会出站',
     'priv.lead':
-      'Crewmind 就是你自己运维的一台服务器：数据库、房间工作区、生成的文件全在上面。唯一出站的流量，是你配置的那次模型调用——发往你选的厂商，用你自己的密钥。',
-    'priv.p1': '跑在你自己的电脑、VPS 或局域网机器上，链路里没有 Crewmind 的云。',
-    'priv.p2': '厂商密钥只存在你服务器的配置里，不会被转发到别处。',
-    'priv.p3': '通过局域网或你自己的隧道访问，想开放到多远由你决定。',
-    'priv.p4': '开源，整套东西都可审计、可 fork。',
+      'Crewmind 就是你自己运维的一台服务器。数据库、各群工作区、所有生成的文件都在上面。出站流量只有一种：你配置的那次模型调用，发往你选定的厂商，用你自己的密钥。没有 Crewmind 账号，也没有需要向我们注册的环节。',
+    'priv.p1': '可以跑在你的电脑、一台 VPS 或局域网里的机器上；链路里没有 Crewmind 的云。',
+    'priv.p2': '厂商密钥加密存储在服务器（AES-256-GCM，主密钥不入库、不进备份），任何接口都不回传。',
+    'priv.p3': '通过局域网或你自己的隧道访问；开放到哪一步由你决定。',
+    'priv.p4': '开源。代码可通读、可审计、可自行维护分支。',
 
     'get.eyebrow': '获取 Crewmind',
     'get.title': '换客户端，不换服务器',
     'get.mac.name': 'macOS',
     'get.mac.button': '下载 macOS 版',
-    'get.mac.note': 'Apple 芯片。安装包未签名——首次打开请右键点应用，选「打开」。',
+    'get.mac.note': '仅 Apple 芯片。安装包未签名：首次打开需右键点应用并选「打开」。',
     'get.ios.name': 'iPhone',
     'get.ios.s1': '用 Safari 打开这个页面',
     'get.ios.s2': '点分享按钮',
     'get.ios.s3': '选「添加到主屏幕」',
     'get.web.name': '浏览器',
     'get.web.link': '在浏览器里继续',
-    'get.web.note': '任意现代浏览器，装都不用装。',
+    'get.web.note': '任意现代浏览器，无需安装。',
 
     'foot.copy': '© 2026 Crewmind',
     'foot.tag': '自托管 · 开源',
-    'foot.by': '由 Calvin 打造',
+    'foot.by': '作者 Calvin',
 
     'contact.title': '联系',
     'contact.note':
-      'Crewmind 是自托管的：房间、文件和模型密钥都在你自己的服务器上，我们这边什么都查不到。',
+      'Crewmind 是自托管的：群聊、文件和模型密钥都在你自己的服务器上，我们这边查不到任何东西。部署、授权与安全问题可以写信来。',
   },
 }
 

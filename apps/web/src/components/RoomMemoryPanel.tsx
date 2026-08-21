@@ -71,7 +71,7 @@ export default function RoomMemoryPanel({ roomId }: RoomMemoryPanelProps): React
       )}
 
       {loaded && !unavailable && !error && entries.length === 0 && (
-        <div className="rm-empty">还没有任何记忆条目——agent 完成任务后，摘要会陆续出现在这里。</div>
+        <div className="rm-empty">还没有记忆条目。AI 同事每完成一个任务，会在这里留下一条摘要。</div>
       )}
 
       {entries.length > 0 && (

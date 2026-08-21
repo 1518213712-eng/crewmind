@@ -232,15 +232,15 @@ export default function ColleagueRail({ roomId, collapsed, onToggleCollapsed }: 
           </div>
         )}
 
-        {loaded && unavailable && <div className="cr-note">花名册接口暂未上线</div>}
+        {loaded && unavailable && <div className="cr-note">服务端未提供花名册接口</div>}
         {error && <div className="cr-note cr-note-error">{error}</div>}
 
         {loaded && !unavailable && !error && sorted.length === 0 && (
           <div className="cr-empty">
             <img {...artProps('emptyColleagues', theme, 'cr-empty-plate')} alt="" />
-            <div className="cr-empty-title">还没有同事</div>
+            <div className="cr-empty-title">这个群还没有 AI 同事</div>
             <div className="cr-empty-body">
-              在聊天里 <code>@{AGENT_SENDER_NAME}</code> 派活，{AGENT_SENDER_NAME}会自动招一位；也可以自己招。
+              在群里 <code>@{AGENT_SENDER_NAME}</code> 派活，它会按任务招一位；也可以手动指定。
             </div>
           </div>
         )}
