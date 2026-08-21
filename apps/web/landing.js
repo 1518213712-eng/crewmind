@@ -233,257 +233,281 @@ function detectLang() {
   return /\bzh\b|zh-/i.test(tags) ? 'zh' : 'en'
 }
 
-const descriptionMeta = document.querySelector('meta[name="description"]')
-const langButtons = Array.from(document.querySelectorAll('[data-lang-set]'))
+// 每个初始化块外面单独包一层 try-catch（2026-08-21 加）：这几段互不依赖，
+// 谁也不该因为别人抛异常而陪着不跑——上一次是 CSS 注释 token 引发连锁，
+// 这一次把规矩定下来，往下每个编号块都是同一模式，出错只打日志，不吞、
+// 不重抛、不影响其他块。
+try {
+  const descriptionMeta = document.querySelector('meta[name="description"]')
+  const langButtons = Array.from(document.querySelectorAll('[data-lang-set]'))
 
-function applyLang(lang) {
-  const dict = I18N[lang]
-  if (!dict) return
+  function applyLang(lang) {
+    const dict = I18N[lang]
+    if (!dict) return
 
-  document.querySelectorAll('[data-i18n]').forEach((el) => {
-    const value = dict[el.dataset.i18n]
-    if (typeof value === 'string') el.textContent = value
-  })
+    document.querySelectorAll('[data-i18n]').forEach((el) => {
+      const value = dict[el.dataset.i18n]
+      if (typeof value === 'string') el.textContent = value
+    })
 
-  document.querySelectorAll('[data-i18n-label]').forEach((el) => {
-    const value = dict[el.dataset.i18nLabel]
-    if (typeof value === 'string') el.setAttribute('aria-label', value)
-  })
+    document.querySelectorAll('[data-i18n-label]').forEach((el) => {
+      const value = dict[el.dataset.i18nLabel]
+      if (typeof value === 'string') el.setAttribute('aria-label', value)
+    })
 
-  document.title = dict['meta.title']
-  if (descriptionMeta) descriptionMeta.setAttribute('content', dict['meta.desc'])
+    document.title = dict['meta.title']
+    if (descriptionMeta) descriptionMeta.setAttribute('content', dict['meta.desc'])
 
-  const root = document.documentElement
-  root.lang = HTML_LANG[lang] || lang
-  root.dataset.lang = lang // 中文标题的字体分支是 html[data-lang='zh']
+    const root = document.documentElement
+    root.lang = HTML_LANG[lang] || lang
+    root.dataset.lang = lang // 中文标题的字体分支是 html[data-lang='zh']
+
+    langButtons.forEach((btn) => {
+      btn.setAttribute('aria-pressed', String(btn.dataset.langSet === lang))
+    })
+  }
+
+  const setLang = (lang) => {
+    applyLang(lang)
+    try {
+      localStorage.setItem(LANG_KEY, lang)
+    } catch {
+      // 存不下就算了，只是下次不记得而已。
+    }
+  }
 
   langButtons.forEach((btn) => {
-    btn.setAttribute('aria-pressed', String(btn.dataset.langSet === lang))
+    btn.addEventListener('click', () => setLang(btn.dataset.langSet))
   })
+
+  applyLang(detectLang())
+} catch (err) {
+  console.error('[landing] 0. 中英双语初始化失败，其余小节继续跑', err)
 }
-
-function setLang(lang) {
-  applyLang(lang)
-  try {
-    localStorage.setItem(LANG_KEY, lang)
-  } catch {
-    // 存不下就算了，只是下次不记得而已。
-  }
-}
-
-langButtons.forEach((btn) => {
-  btn.addEventListener('click', () => setLang(btn.dataset.langSet))
-})
-
-applyLang(detectLang())
 
 /* ---------------------------------------------------------------------------
  * 1. Stats count-up
  * ------------------------------------------------------------------------ */
 
-const easeOutCubic = (t) => 1 - Math.pow(1 - t, 3)
+try {
+  const easeOutCubic = (t) => 1 - Math.pow(1 - t, 3)
 
-function runCountUp(el, index) {
-  const target = Number(el.dataset.target || '0')
-  const suffix = el.dataset.suffix || ''
-  const decimals = Number(el.dataset.decimals || '0')
-  const format = (value) => value.toFixed(decimals) + suffix
+  function runCountUp(el, index) {
+    const target = Number(el.dataset.target || '0')
+    const suffix = el.dataset.suffix || ''
+    const decimals = Number(el.dataset.decimals || '0')
+    const format = (value) => value.toFixed(decimals) + suffix
 
-  if (REDUCED_MOTION) {
-    el.textContent = format(target)
-    return
+    if (REDUCED_MOTION) {
+      el.textContent = format(target)
+      return
+    }
+
+    const duration = 1500 + index * 80
+    const startDelay = 480 + index * 90
+
+    window.setTimeout(() => {
+      const t0 = performance.now()
+      const tick = (now) => {
+        const p = Math.min(1, (now - t0) / duration)
+        el.textContent = format(target * easeOutCubic(p))
+        if (p < 1) requestAnimationFrame(tick)
+        else el.textContent = format(target)
+      }
+      requestAnimationFrame(tick)
+    }, startDelay)
   }
 
-  const duration = 1500 + index * 80
-  const startDelay = 480 + index * 90
+  const statValues = Array.from(document.querySelectorAll('.stat-value'))
+  statValues.forEach((el) => {
+    el.textContent = (0).toFixed(Number(el.dataset.decimals || '0')) + (el.dataset.suffix || '')
+  })
 
-  window.setTimeout(() => {
-    const t0 = performance.now()
-    const tick = (now) => {
-      const p = Math.min(1, (now - t0) / duration)
-      el.textContent = format(target * easeOutCubic(p))
-      if (p < 1) requestAnimationFrame(tick)
-      else el.textContent = format(target)
-    }
-    requestAnimationFrame(tick)
-  }, startDelay)
-}
-
-const statValues = Array.from(document.querySelectorAll('.stat-value'))
-statValues.forEach((el) => {
-  el.textContent = (0).toFixed(Number(el.dataset.decimals || '0')) + (el.dataset.suffix || '')
-})
-
-if ('IntersectionObserver' in window) {
-  const statsObserver = new IntersectionObserver(
-    (entries, observer) => {
-      entries.forEach((entry) => {
-        if (!entry.isIntersecting) return
-        // 一次性：跑完就不再观察，滚上滚下不会重播。
-        observer.unobserve(entry.target)
-        runCountUp(entry.target, statValues.indexOf(entry.target))
-      })
-    },
-    { threshold: 0.25 },
-  )
-  statValues.forEach((el) => statsObserver.observe(el))
-} else {
-  statValues.forEach((el, i) => runCountUp(el, i))
+  if ('IntersectionObserver' in window) {
+    const statsObserver = new IntersectionObserver(
+      (entries, observer) => {
+        entries.forEach((entry) => {
+          if (!entry.isIntersecting) return
+          // 一次性：跑完就不再观察，滚上滚下不会重播。
+          observer.unobserve(entry.target)
+          runCountUp(entry.target, statValues.indexOf(entry.target))
+        })
+      },
+      { threshold: 0.25 },
+    )
+    statValues.forEach((el) => statsObserver.observe(el))
+  } else {
+    statValues.forEach((el, i) => runCountUp(el, i))
+  }
+} catch (err) {
+  console.error('[landing] 1. stats count-up 初始化失败，其余小节继续跑', err)
 }
 
 /* ---------------------------------------------------------------------------
  * 2. 小节滚动入场
  * ------------------------------------------------------------------------ */
 
-const revealTargets = Array.from(document.querySelectorAll('.reveal'))
+try {
+  const revealTargets = Array.from(document.querySelectorAll('.reveal'))
 
-if (REDUCED_MOTION || !('IntersectionObserver' in window)) {
-  revealTargets.forEach((el) => el.classList.add('is-in'))
-} else {
-  const revealObserver = new IntersectionObserver(
-    (entries, observer) => {
-      entries.forEach((entry) => {
-        if (!entry.isIntersecting) return
-        entry.target.classList.add('is-in')
-        observer.unobserve(entry.target)
-      })
-    },
-    { threshold: 0.2, rootMargin: '0px 0px -8% 0px' },
-  )
-  revealTargets.forEach((el) => revealObserver.observe(el))
+  if (REDUCED_MOTION || !('IntersectionObserver' in window)) {
+    revealTargets.forEach((el) => el.classList.add('is-in'))
+  } else {
+    const revealObserver = new IntersectionObserver(
+      (entries, observer) => {
+        entries.forEach((entry) => {
+          if (!entry.isIntersecting) return
+          entry.target.classList.add('is-in')
+          observer.unobserve(entry.target)
+        })
+      },
+      { threshold: 0.2, rootMargin: '0px 0px -8% 0px' },
+    )
+    revealTargets.forEach((el) => revealObserver.observe(el))
+  }
+} catch (err) {
+  console.error('[landing] 2. 小节滚动入场初始化失败，其余小节继续跑', err)
 }
 
 /* ---------------------------------------------------------------------------
  * 3. 遮罩 + sheet（移动端菜单 / Contact 面板）
  * ------------------------------------------------------------------------ */
 
-const overlay = document.getElementById('overlay')
-const burger = document.getElementById('burger')
-const mobileMenu = document.getElementById('mobile-menu')
-const sheets = new Map([['contact', document.getElementById('sheet-contact')]])
+try {
+  const overlay = document.getElementById('overlay')
+  const burger = document.getElementById('burger')
+  const mobileMenu = document.getElementById('mobile-menu')
+  const sheets = new Map([['contact', document.getElementById('sheet-contact')]])
 
-let openSheet = null // 'menu' | 'contact' | null
+  let openSheet = null // 'menu' | 'contact' | null
 
-function closeSheet() {
-  if (!openSheet) return
-  if (mobileMenu) mobileMenu.hidden = true
-  sheets.forEach((el) => {
-    if (el) el.hidden = true
-  })
-  if (overlay) overlay.hidden = true
-  if (burger) burger.setAttribute('aria-expanded', 'false')
-  document.body.classList.remove('menu-open')
-  openSheet = null
-}
-
-function showSheet(name) {
-  if (openSheet === name) {
-    closeSheet()
-    return
+  function closeSheet() {
+    if (!openSheet) return
+    if (mobileMenu) mobileMenu.hidden = true
+    sheets.forEach((el) => {
+      if (el) el.hidden = true
+    })
+    if (overlay) overlay.hidden = true
+    if (burger) burger.setAttribute('aria-expanded', 'false')
+    document.body.classList.remove('menu-open')
+    openSheet = null
   }
-  closeSheet()
-  const el = name === 'menu' ? mobileMenu : sheets.get(name)
-  if (!el) return
-  el.hidden = false
-  if (overlay) overlay.hidden = false
-  if (name === 'menu' && burger) burger.setAttribute('aria-expanded', 'true')
-  document.body.classList.add('menu-open')
-  openSheet = name
-}
 
-if (burger) {
-  burger.addEventListener('click', () => showSheet('menu'))
-}
-
-if (overlay) {
-  overlay.addEventListener('click', closeSheet)
-}
-
-document.addEventListener('keydown', (event) => {
-  if (event.key === 'Escape') closeSheet()
-})
-
-// data-sheet 的链接（桌面 nav 的 Contact + 菜单里的 Contact）开面板而不是跳走。
-document.querySelectorAll('[data-sheet]').forEach((link) => {
-  link.addEventListener('click', (event) => {
-    event.preventDefault()
-    showSheet(link.dataset.sheet)
-  })
-})
-
-// 菜单里的锚点链接：先关菜单（body 解锁滚动），再让浏览器平滑滚过去。
-// 语言那两颗是 <button>，不在这个选择器里——切完语言菜单不会关，看得见变化。
-document.querySelectorAll('.sheet-menu a').forEach((link) => {
-  link.addEventListener('click', (event) => {
-    if (link.dataset.sheet) return // 上面那条已经处理
-    const href = link.getAttribute('href') || ''
-    if (!href.startsWith('#')) {
-      closeSheet() // Sign in：整页跳走，顺手把状态清掉
+  function showSheet(name) {
+    if (openSheet === name) {
+      closeSheet()
       return
     }
-    event.preventDefault()
     closeSheet()
-    const target = document.querySelector(href)
-    if (!target) return
-    target.scrollIntoView({ behavior: REDUCED_MOTION ? 'auto' : 'smooth', block: 'start' })
-    history.replaceState(null, '', href)
-  })
-})
+    const el = name === 'menu' ? mobileMenu : sheets.get(name)
+    if (!el) return
+    el.hidden = false
+    if (overlay) overlay.hidden = false
+    if (name === 'menu' && burger) burger.setAttribute('aria-expanded', 'true')
+    document.body.classList.add('menu-open')
+    openSheet = name
+  }
 
-window.addEventListener('resize', () => {
-  if (window.innerWidth > 720 && openSheet === 'menu') closeSheet()
-})
+  if (burger) {
+    burger.addEventListener('click', () => showSheet('menu'))
+  }
+
+  if (overlay) {
+    overlay.addEventListener('click', closeSheet)
+  }
+
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') closeSheet()
+  })
+
+  // data-sheet 的链接（桌面 nav 的 Contact + 菜单里的 Contact）开面板而不是跳走。
+  document.querySelectorAll('[data-sheet]').forEach((link) => {
+    link.addEventListener('click', (event) => {
+      event.preventDefault()
+      showSheet(link.dataset.sheet)
+    })
+  })
+
+  // 菜单里的锚点链接：先关菜单（body 解锁滚动），再让浏览器平滑滚过去。
+  // 语言那两颗是 <button>，不在这个选择器里——切完语言菜单不会关，看得见变化。
+  document.querySelectorAll('.sheet-menu a').forEach((link) => {
+    link.addEventListener('click', (event) => {
+      if (link.dataset.sheet) return // 上面那条已经处理
+      const href = link.getAttribute('href') || ''
+      if (!href.startsWith('#')) {
+        closeSheet() // Sign in：整页跳走，顺手把状态清掉
+        return
+      }
+      event.preventDefault()
+      closeSheet()
+      const target = document.querySelector(href)
+      if (!target) return
+      target.scrollIntoView({ behavior: REDUCED_MOTION ? 'auto' : 'smooth', block: 'start' })
+      history.replaceState(null, '', href)
+    })
+  })
+
+  window.addEventListener('resize', () => {
+    if (window.innerWidth > 720 && openSheet === 'menu') closeSheet()
+  })
+} catch (err) {
+  console.error('[landing] 3. 菜单 / Contact 面板初始化失败，其余小节继续跑', err)
+}
 
 /* ---------------------------------------------------------------------------
  * 4. 导航 active 态跟随当前小节
  * ------------------------------------------------------------------------ */
 
-const navLinks = Array.from(document.querySelectorAll('[data-section]'))
-const sectionIds = ['home', 'how', 'features', 'private', 'download']
-// 'how' 归到 Home 之后没有对应导航项，'private' 归到 Features 之后同理——
-// 把它们映射到最接近的那个导航项，滚动时高亮不会莫名其妙地空掉。
-const sectionToNav = { home: 'home', how: 'home', features: 'features', private: 'features', download: 'download' }
+try {
+  const navLinks = Array.from(document.querySelectorAll('[data-section]'))
+  const sectionIds = ['home', 'how', 'features', 'private', 'download']
+  // 'how' 归到 Home 之后没有对应导航项，'private' 归到 Features 之后同理——
+  // 把它们映射到最接近的那个导航项，滚动时高亮不会莫名其妙地空掉。
+  const sectionToNav = { home: 'home', how: 'home', features: 'features', private: 'features', download: 'download' }
 
-function markActive(navName) {
-  navLinks.forEach((link) => {
-    const on = link.dataset.section === navName
-    link.classList.toggle('is-active', on)
-    if (on) link.setAttribute('aria-current', 'page')
-    else link.removeAttribute('aria-current')
-  })
+  function markActive(navName) {
+    navLinks.forEach((link) => {
+      const on = link.dataset.section === navName
+      link.classList.toggle('is-active', on)
+      if (on) link.setAttribute('aria-current', 'page')
+      else link.removeAttribute('aria-current')
+    })
+  }
+
+  /*
+   * 判定「当前是哪一节」用滚动位置而不是 IntersectionObserver 的可见比例：
+   * 屏幕一高，相邻两节会同时满足任何一个 threshold，可见性判据就会在两者之间
+   * 反复横跳。这里改成"视口上方 40% 那条线落在哪一节里"，任何屏高下都只有
+   * 一个答案。
+   */
+  function updateActiveSection() {
+    const line = window.scrollY + window.innerHeight * 0.4
+    let current = sectionIds[0]
+    sectionIds.forEach((id) => {
+      const el = document.getElementById(id)
+      if (!el) return
+      const top = el.getBoundingClientRect().top + window.scrollY
+      if (top <= line) current = id
+    })
+    markActive(sectionToNav[current])
+  }
+
+  let activeTicking = false
+  function scheduleActiveUpdate() {
+    if (activeTicking) return
+    activeTicking = true
+    requestAnimationFrame(() => {
+      activeTicking = false
+      updateActiveSection()
+    })
+  }
+
+  window.addEventListener('scroll', scheduleActiveUpdate, { passive: true })
+  window.addEventListener('resize', scheduleActiveUpdate)
+  updateActiveSection()
+} catch (err) {
+  console.error('[landing] 4. 导航 active 态初始化失败，其余小节继续跑', err)
 }
-
-/*
- * 判定「当前是哪一节」用滚动位置而不是 IntersectionObserver 的可见比例：
- * 屏幕一高，相邻两节会同时满足任何一个 threshold，可见性判据就会在两者之间
- * 反复横跳。这里改成"视口上方 40% 那条线落在哪一节里"，任何屏高下都只有
- * 一个答案。
- */
-function updateActiveSection() {
-  const line = window.scrollY + window.innerHeight * 0.4
-  let current = sectionIds[0]
-  sectionIds.forEach((id) => {
-    const el = document.getElementById(id)
-    if (!el) return
-    const top = el.getBoundingClientRect().top + window.scrollY
-    if (top <= line) current = id
-  })
-  markActive(sectionToNav[current])
-}
-
-let activeTicking = false
-function scheduleActiveUpdate() {
-  if (activeTicking) return
-  activeTicking = true
-  requestAnimationFrame(() => {
-    activeTicking = false
-    updateActiveSection()
-  })
-}
-
-window.addEventListener('scroll', scheduleActiveUpdate, { passive: true })
-window.addEventListener('resize', scheduleActiveUpdate)
-updateActiveSection()
 
 /* ---------------------------------------------------------------------------
  * 5. 氛围视频：只在自己那一节可见时播放
@@ -530,7 +554,14 @@ function driveAmbientVideo(video, sectionId) {
   })
 }
 
-driveAmbientVideo(document.querySelector('.bg-video'), 'home')
+// hero 自己的氛围视频：这条调度独立包一层——它炸了不该拖累下面 download
+// 那条氛围视频、更不该拖累再往下的 stats/reveal 之后所有初始化（那几段已经
+// 在各自的 try 里跑过了，这里保护的是 5/6/7/8/9 这几段还没跑到的部分）。
+try {
+  driveAmbientVideo(document.querySelector('.bg-video'), 'home')
+} catch (err) {
+  console.error('[landing] 5a. hero 氛围视频调度失败，其余小节继续跑', err)
+}
 
 /*
  * Download 那节的氛围视频：source 是脚本挂上去的，所以 reduced-motion 下它
@@ -538,19 +569,23 @@ driveAmbientVideo(document.querySelector('.bg-video'), 'home')
  * 素材（landing/motion/section-ambient.mp4 与同名 -poster.jpg）还没到位时，
  * 这一节就是纯黑底 + scrim，排版一模一样。
  */
-const ambient = document.querySelector('.ambient-video')
-if (ambient) {
-  if (REDUCED_MOTION) {
-    ambient.removeAttribute('autoplay')
-    ambient.removeAttribute('loop')
-  } else if (ambient.dataset.src) {
-    const source = document.createElement('source')
-    source.type = 'video/mp4'
-    source.src = ambient.dataset.src
-    ambient.appendChild(source)
-    ambient.load()
-    driveAmbientVideo(ambient, 'download')
+try {
+  const ambient = document.querySelector('.ambient-video')
+  if (ambient) {
+    if (REDUCED_MOTION) {
+      ambient.removeAttribute('autoplay')
+      ambient.removeAttribute('loop')
+    } else if (ambient.dataset.src) {
+      const source = document.createElement('source')
+      source.type = 'video/mp4'
+      source.src = ambient.dataset.src
+      ambient.appendChild(source)
+      ambient.load()
+      driveAmbientVideo(ambient, 'download')
+    }
   }
+} catch (err) {
+  console.error('[landing] 5b. download 氛围视频调度失败，其余小节继续跑', err)
 }
 
 /* ---------------------------------------------------------------------------
@@ -614,30 +649,34 @@ function driveSiteBgSchedule(bgVideo, heroSectionId) {
   })
 }
 
-const siteBg = document.querySelector('.site-bg')
-const bgVideo = document.getElementById('bgVideo')
+try {
+  const siteBg = document.querySelector('.site-bg')
+  const bgVideo = document.getElementById('bgVideo')
 
-if (bgVideo) {
-  // 加载不出来时退到静态兜底图，不在控制台刷屏。
-  bgVideo.addEventListener(
-    'error',
-    (event) => {
-      event.stopPropagation()
+  if (bgVideo) {
+    // 加载不出来时退到静态兜底图，不在控制台刷屏。
+    bgVideo.addEventListener(
+      'error',
+      (event) => {
+        event.stopPropagation()
+        if (siteBg) siteBg.dataset.fallback = ''
+      },
+      true,
+    )
+
+    if (REDUCED_MOTION) {
       if (siteBg) siteBg.dataset.fallback = ''
-    },
-    true,
-  )
-
-  if (REDUCED_MOTION) {
-    if (siteBg) siteBg.dataset.fallback = ''
-  } else if (bgVideo.dataset.src) {
-    const source = document.createElement('source')
-    source.type = 'video/mp4'
-    source.src = bgVideo.dataset.src
-    bgVideo.appendChild(source)
-    bgVideo.load()
-    driveSiteBgSchedule(bgVideo, 'home')
+    } else if (bgVideo.dataset.src) {
+      const source = document.createElement('source')
+      source.type = 'video/mp4'
+      source.src = bgVideo.dataset.src
+      bgVideo.appendChild(source)
+      bgVideo.load()
+      driveSiteBgSchedule(bgVideo, 'home')
+    }
   }
+} catch (err) {
+  console.error('[landing] 6. 全页背景视频调度失败，其余小节继续跑', err)
 }
 
 /* ---------------------------------------------------------------------------
@@ -650,36 +689,43 @@ if (bgVideo) {
  * 落地页自己**不注册任何 SW**。
  * ------------------------------------------------------------------------ */
 
-if ('serviceWorker' in navigator && navigator.serviceWorker.getRegistrations) {
-  navigator.serviceWorker
-    .getRegistrations()
-    .then((regs) => {
-      regs.forEach((reg) => {
-        if (reg.scope === new URL('/', location.href).href) reg.unregister().catch(() => {})
+try {
+  if ('serviceWorker' in navigator && navigator.serviceWorker.getRegistrations) {
+    navigator.serviceWorker
+      .getRegistrations()
+      .then((regs) => {
+        regs.forEach((reg) => {
+          if (reg.scope === new URL('/', location.href).href) reg.unregister().catch(() => {})
+        })
       })
-    })
-    .catch(() => {})
+      .catch(() => {})
+  }
+} catch (err) {
+  console.error('[landing] 7. 旧 Service Worker 清理失败，其余小节继续跑', err)
 }
-
 
 /* ---------------------------------------------------------------------------
  * 8. macOS 版本号
  * ------------------------------------------------------------------------ */
 
-const versionEl = document.getElementById('dl-version')
-if (versionEl) {
-  // 这个端点要求登录（服务端 requireAuthedUser），匿名访客会拿到 401 ——
-  // 那就安静地不显示版本号。宁可没有，也不要显示"未知"。
-  fetch('/api/version-policy', { headers: { accept: 'application/json' } })
-    .then((res) => (res.ok ? res.json() : null))
-    .then((data) => {
-      const version = data && data.policy && data.policy.latestVersions && data.policy.latestVersions.macos
-      if (typeof version === 'string' && version.trim() !== '') {
-        versionEl.textContent = `v${version.trim()}`
-        versionEl.hidden = false
-      }
-    })
-    .catch(() => {})
+try {
+  const versionEl = document.getElementById('dl-version')
+  if (versionEl) {
+    // 这个端点要求登录（服务端 requireAuthedUser），匿名访客会拿到 401 ——
+    // 那就安静地不显示版本号。宁可没有，也不要显示"未知"。
+    fetch('/api/version-policy', { headers: { accept: 'application/json' } })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        const version = data && data.policy && data.policy.latestVersions && data.policy.latestVersions.macos
+        if (typeof version === 'string' && version.trim() !== '') {
+          versionEl.textContent = `v${version.trim()}`
+          versionEl.hidden = false
+        }
+      })
+      .catch(() => {})
+  }
+} catch (err) {
+  console.error('[landing] 8. macOS 版本号获取失败，其余小节继续跑', err)
 }
 
 /* ---------------------------------------------------------------------------
@@ -823,4 +869,8 @@ function startRainCanvas() {
   }
 }
 
-startRainCanvas()
+try {
+  startRainCanvas()
+} catch (err) {
+  console.error('[landing] 9. 点阵数字雨初始化失败', err)
+}
