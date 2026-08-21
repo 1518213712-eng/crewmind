@@ -358,6 +358,47 @@ export function removeMessageFromIndex(db: Db, roomId: string, messageId: string
   }
 }
 
+/**
+ * Refreshes one message's indexed text immediately after an edit (Wave B,
+ * wsHub.ts edit_message). Same staleness reasoning as removeMessageFromIndex
+ * right above: the lazy per-room refresh can lag up to REFRESH_INTERVAL_MS,
+ * and during that window a search must not keep matching the pre-edit
+ * wording, nor miss the new one. Implemented as delete-then-reinsert — this
+ * table is written that way everywhere else (indexMessages/reindexRoom), so
+ * there is no separate UPDATE code path to keep in sync with the schema.
+ * Idempotent-ish: a message that was never indexed just gets a fresh insert
+ * with no matching delete (same as a brand new message would).
+ */
+export function updateMessageInIndex(
+  db: Db,
+  roomId: string,
+  messageId: string,
+  senderName: string,
+  text: string,
+  createdAt: number,
+): void {
+  const sqlite = db.sqlite
+  ensureSchema(sqlite)
+  const table = tableName(sqlite)
+  try {
+    sqlite
+      .prepare(`DELETE FROM ${table} WHERE kind = 'message' AND room_id = ? AND ref_id = ?`)
+      .run(roomId, messageId)
+    const { insert } = statementsFor(sqlite)
+    insert.run({
+      kind: 'message',
+      roomId,
+      roomName: roomNameOf(sqlite, roomId),
+      refId: messageId,
+      title: senderName,
+      body: text,
+      createdAt,
+    })
+  } catch (err) {
+    console.error(`[search] failed to refresh edited message ${messageId} in the index:`, err)
+  }
+}
+
 function maybeRefreshRoom(db: Db, workspacesDir: string, roomId: string): void {
   const last = lastIndexedAt.get(roomId) ?? 0
   if (Date.now() - last > REFRESH_INTERVAL_MS) {

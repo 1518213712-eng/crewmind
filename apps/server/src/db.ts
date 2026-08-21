@@ -401,6 +401,16 @@ export function openDb(dbPath: string) {
   // Migration verified against a copy of the real dev db before landing
   // here (see report).
   ensureColumn('messages', 'mentions_json', 'TEXT')
+  // 消息编辑 (Wave B, 2026-08-22, see protocol.ts ChatMessage.editedAt /
+  // EDIT_WINDOW_MS): set by wsHub.ts's edit_message handler alongside the
+  // `text` UPDATE it performs — never written at insert time. NULL means
+  // "never edited", the state of every pre-existing row and every message
+  // going forward until its author edits it. No history of prior text is
+  // kept at the protocol/DB-row level (protocol.ts is explicit: "不保留历史
+  // 版本") — the UPDATE overwrites `text` in place, so the previous wording
+  // is gone the moment this column is set. Migration verified against a
+  // copy of the real dev db before landing here (see report).
+  ensureColumn('messages', 'edited_at', 'INTEGER')
 
   // Real accounts. Added as nullable columns so every pre-existing user row
   // survives the upgrade untouched: a legacy user simply has no credential and
@@ -704,17 +714,17 @@ export function openDb(dbPath: string) {
 
   // --- messages ---
   const insertMessageStmt = sqlite.prepare(
-    `INSERT INTO messages (id, room_id, kind, sender_id, sender_name, text, task_id, thread_id, forward_json, file_json, created_at, agent_member_id, reply_to_message_id, reply_to_sender_name, reply_to_digest, mentions_json)
-     VALUES (@id, @roomId, @kind, @senderId, @senderName, @text, @taskId, @threadId, @forwardJson, @fileJson, @createdAt, @agentMemberId, @replyToMessageId, @replyToSenderName, @replyToDigest, @mentionsJson)`
+    `INSERT INTO messages (id, room_id, kind, sender_id, sender_name, text, task_id, thread_id, forward_json, file_json, created_at, agent_member_id, reply_to_message_id, reply_to_sender_name, reply_to_digest, mentions_json, edited_at)
+     VALUES (@id, @roomId, @kind, @senderId, @senderName, @text, @taskId, @threadId, @forwardJson, @fileJson, @createdAt, @agentMemberId, @replyToMessageId, @replyToSenderName, @replyToDigest, @mentionsJson, @editedAt)`
   )
   const listRecentMessagesStmt = sqlite.prepare(
     `SELECT * FROM (
-       SELECT id, room_id, kind, sender_id, sender_name, text, task_id, thread_id, forward_json, file_json, recalled_at, created_at, agent_member_id, reply_to_message_id, reply_to_sender_name, reply_to_digest, mentions_json
+       SELECT id, room_id, kind, sender_id, sender_name, text, task_id, thread_id, forward_json, file_json, recalled_at, created_at, agent_member_id, reply_to_message_id, reply_to_sender_name, reply_to_digest, mentions_json, edited_at
        FROM messages WHERE room_id = ? ORDER BY created_at DESC LIMIT ?
      ) ORDER BY created_at ASC`
   )
   const getMessageByIdStmt = sqlite.prepare(
-    `SELECT id, room_id, kind, sender_id, sender_name, text, task_id, thread_id, forward_json, file_json, recalled_at, created_at, agent_member_id, reply_to_message_id, reply_to_sender_name, reply_to_digest, mentions_json
+    `SELECT id, room_id, kind, sender_id, sender_name, text, task_id, thread_id, forward_json, file_json, recalled_at, created_at, agent_member_id, reply_to_message_id, reply_to_sender_name, reply_to_digest, mentions_json, edited_at
      FROM messages WHERE room_id = ? AND id = ?`
   )
   // The WHERE clause is the whole recall policy at the storage layer: only a
@@ -723,6 +733,15 @@ export function openDb(dbPath: string) {
   // caller (wsHub) — they need the row anyway to report precise errors.
   const recallMessageStmt = sqlite.prepare(
     `UPDATE messages SET recalled_at = ? WHERE id = ? AND room_id = ? AND recalled_at IS NULL`
+  )
+  // 消息编辑 (Wave B): mirrors recallMessageStmt's storage-layer guard —
+  // `recalled_at IS NULL` means an already-recalled message can never be
+  // edited back to life through this statement, no matter what the caller
+  // checked earlier. Sender identity / edit-window / kind (file, forward)
+  // checks all live in the caller (wsHub.ts), same division of labor as
+  // recall.
+  const editMessageStmt = sqlite.prepare(
+    `UPDATE messages SET text = @text, edited_at = @editedAt WHERE id = @messageId AND room_id = @roomId AND recalled_at IS NULL`
   )
   /**
    * Bulk-fetch by primary key, scoped to a room. Built with a dynamic `IN (...)`
@@ -733,7 +752,7 @@ export function openDb(dbPath: string) {
   function getMessagesByIdsStmt(count: number) {
     const placeholders = Array(count).fill('?').join(', ')
     return sqlite.prepare(
-      `SELECT id, room_id, kind, sender_id, sender_name, text, task_id, thread_id, forward_json, file_json, recalled_at, created_at, agent_member_id, reply_to_message_id, reply_to_sender_name, reply_to_digest, mentions_json
+      `SELECT id, room_id, kind, sender_id, sender_name, text, task_id, thread_id, forward_json, file_json, recalled_at, created_at, agent_member_id, reply_to_message_id, reply_to_sender_name, reply_to_digest, mentions_json, edited_at
        FROM messages WHERE room_id = ? AND id IN (${placeholders})`
     )
   }
@@ -799,7 +818,7 @@ export function openDb(dbPath: string) {
   // asks for `limit + 1` rows so "does another page exist beyond this one"
   // can be read off the result without a second round-trip.
   const listMessagesBeforeStmt = sqlite.prepare(
-    `SELECT id, room_id, kind, sender_id, sender_name, text, task_id, thread_id, forward_json, file_json, recalled_at, created_at, agent_member_id, reply_to_message_id, reply_to_sender_name, reply_to_digest, mentions_json
+    `SELECT id, room_id, kind, sender_id, sender_name, text, task_id, thread_id, forward_json, file_json, recalled_at, created_at, agent_member_id, reply_to_message_id, reply_to_sender_name, reply_to_digest, mentions_json, edited_at
      FROM messages
      WHERE room_id = ? AND (created_at < ? OR (created_at = ? AND rowid < ?))
      ORDER BY created_at DESC, rowid DESC
@@ -1049,6 +1068,7 @@ export function openDb(dbPath: string) {
     reply_to_sender_name: string | null
     reply_to_digest: string | null
     mentions_json: string | null
+    edited_at: number | null
   }
 
   /**
@@ -1107,10 +1127,11 @@ export function openDb(dbPath: string) {
     // return too: a recalled message's own quote-in / reaction aggregation
     // are gone from every serialization exit the same way text/file/forward
     // are (recall_message in wsHub.ts actively clears the reactions rows;
-    // replyTo simply isn't populated below). `mentions` (Wave B) joins that
-    // list for the same reason: it describes the now-hidden text (who it
-    // summoned), so a recalled bubble reads as a clean withdrawal with no
-    // leftover metadata about content nobody can see anymore.
+    // replyTo simply isn't populated below). `mentions`/`editedAt` (Wave B)
+    // join that list for the same reason: both describe the now-hidden text
+    // (who it summoned, whether it was edited), so a recalled bubble reads
+    // as a clean withdrawal with no leftover metadata about content nobody
+    // can see anymore.
     if (row.recalled_at !== null && row.recalled_at !== undefined) {
       message.text = ''
       message.recalledAt = row.recalled_at
@@ -1143,6 +1164,14 @@ export function openDb(dbPath: string) {
       } catch (err) {
         console.error(`[db] failed to parse mentions_json for message ${row.id}:`, err)
       }
+    }
+    // 消息编辑 (Wave B): a plain timestamp, no parsing needed. Also stripped
+    // on the recalled-message early return above, for the same reason
+    // `mentions` is — it describes state of the now-hidden text, and a
+    // recalled bubble should read as a clean withdrawal with no leftover
+    // "was this edited" metadata about content nobody can see anymore.
+    if (row.edited_at !== null && row.edited_at !== undefined) {
+      message.editedAt = row.edited_at
     }
     // 引用回复 (Wave A1): the three columns are the frozen send-time snapshot
     // (see the ensureColumn comment above) — read back verbatim, never
@@ -1689,6 +1718,10 @@ export function openDb(dbPath: string) {
         replyToSenderName: message.replyTo?.senderName ?? null,
         replyToDigest: message.replyTo?.digest ?? null,
         mentionsJson: message.mentions ? JSON.stringify(message.mentions) : null,
+        // Never set on insert — a message starts unedited by definition, and
+        // edit_message()/editMessageStmt below is the only writer of this
+        // column going forward.
+        editedAt: message.editedAt ?? null,
       })
     },
 
@@ -1909,6 +1942,19 @@ export function openDb(dbPath: string) {
      */
     recallMessage(roomId: string, messageId: string, at: number = Date.now()): boolean {
       return recallMessageStmt.run(at, messageId, roomId).changes > 0
+    },
+
+    /**
+     * Overwrites a message's text in place and stamps `editedAt` (Wave B).
+     * Returns false when it does not exist in this room or is recalled —
+     * see editMessageStmt's WHERE clause, the storage-layer half of "已撤回
+     * 不可编辑". Policy checks (own message, edit window, not file/forward,
+     * non-blank text) are the caller's job (wsHub.ts), same division as
+     * recallMessage above. No history of the previous text is kept — this
+     * IS the overwrite, not an append.
+     */
+    editMessage(roomId: string, messageId: string, text: string, editedAt: number = Date.now()): boolean {
+      return editMessageStmt.run({ roomId, messageId, text, editedAt }).changes > 0
     },
 
     // --- message_reactions (Wave A2) ----------------------------------------

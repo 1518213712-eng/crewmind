@@ -6,6 +6,7 @@ import {
   AGENT_SENDER_ID,
   AGENT_SENDER_NAME,
   BUTLER_MENTION,
+  EDIT_WINDOW_MS,
   REACTION_EMOJIS,
   RECALL_WINDOW_MS,
 } from '../../../packages/shared/src/protocol'
@@ -21,7 +22,7 @@ import type {
   User,
 } from '../../../packages/shared/src/protocol'
 import { buildReplyDigest, type Db } from './db'
-import { removeMessageFromIndex } from './search/index'
+import { removeMessageFromIndex, updateMessageInIndex } from './search/index'
 
 interface SocketState {
   user: User | null
@@ -800,6 +801,86 @@ export function createWsHub(server: HttpServer, deps: WsHubDeps): WsHub {
         })
         // The sidebar digest may have been this message; unread mentions may
         // have vanished with it. Recompute per member.
+        pushRoomPreviews(frame.roomId)
+        return
+      }
+
+      case 'edit_message': {
+        if (!state.user) {
+          send(ws, { type: 'error', error: 'Not authenticated' })
+          return
+        }
+        // Same membership-or-404 opacity as join/send/recall.
+        const room = db.getRoomById(frame.roomId)
+        if (!room || !db.isRoomMember(frame.roomId, state.user.id)) {
+          send(ws, { type: 'error', error: 'Room not found' })
+          return
+        }
+        const message = db.getMessageById(frame.roomId, frame.messageId)
+        if (!message) {
+          send(ws, { type: 'error', error: '消息不存在，无法编辑。' })
+          return
+        }
+        if (message.senderId !== state.user.id) {
+          send(ws, { type: 'error', error: '只能编辑自己发送的消息。' })
+          return
+        }
+        // getMessageById() already blanks a recalled message's content, but
+        // the explicit check gives a precise error instead of falling
+        // through to "编辑后的内容不能为空" on the now-empty text.
+        if (message.recalledAt !== undefined) {
+          send(ws, { type: 'error', error: '该消息已经撤回，无法编辑。' })
+          return
+        }
+        // 纯文本消息 only — a file announcement or a forwarded bundle has no
+        // freeform text of its own to replace (protocol.ts ChatMessage.
+        // editedAt: "仅纯文本消息（file/forward/已撤回不可编辑）").
+        if (message.file || message.forward) {
+          send(ws, { type: 'error', error: '文件或转发消息不能编辑文本。' })
+          return
+        }
+        // Server-authoritative clock against the message's own (also
+        // server-stamped) createdAt — same anti-drift reasoning as
+        // recall_message's RECALL_WINDOW_MS check above, just a longer
+        // window (EDIT_WINDOW_MS, see protocol.ts).
+        const editedAt = Date.now()
+        if (editedAt - message.createdAt > EDIT_WINDOW_MS) {
+          send(ws, { type: 'error', error: '超过 15 分钟的消息不能编辑了。' })
+          return
+        }
+        // Same non-blank check as send_message (trim to validate, store the
+        // raw frame text — leading/trailing whitespace inside a message is
+        // content, not padding).
+        const text = frame.text
+        if (!text || !text.trim()) {
+          send(ws, { type: 'error', error: '编辑后的内容不能为空。' })
+          return
+        }
+        if (!db.editMessage(frame.roomId, frame.messageId, text, editedAt)) {
+          // Raced with a recall (or another edit racing the same window
+          // check) between the reads above and this write.
+          send(ws, { type: 'error', error: '编辑失败，请重试。' })
+          return
+        }
+        // Keep the search index from serving the pre-edit wording (or
+        // missing the new one) until its next lazy per-room refresh — same
+        // "close the staleness window immediately" move recall_message makes
+        // via removeMessageFromIndex above. Reactions and this message's OWN
+        // replyTo (its quote of an EARLIER message) are untouched by design:
+        // an edit only ever changes `text`/`edited_at`. Other messages that
+        // quote THIS one keep their frozen replyTo snapshot exactly as
+        // recall already establishes — nothing here re-derives it, so it
+        // simply never sees the new text (protocol.ts: 快照语义与撤回一致).
+        updateMessageInIndex(db, frame.roomId, frame.messageId, message.senderName, text, message.createdAt)
+        broadcastToRoom(frame.roomId, {
+          type: 'message_edited',
+          roomId: frame.roomId,
+          messageId: frame.messageId,
+          text,
+          editedAt,
+        })
+        // The sidebar digest may have been this message (room_preview's
+        // lastMessage) — recompute per member, same as recall_message.
         pushRoomPreviews(frame.roomId)
         return
       }
