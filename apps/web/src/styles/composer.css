@@ -361,6 +361,27 @@
   background: var(--surface-sunken);
 }
 
+/* 人类成员没有头像图时的首字牌（UserAvatar 的 initial 分支，Wave B）——
+   同 message.css .msg-avatar-initial 一个读法，只是缩到候选行的 28px。 */
+.composer-mention-avatar-initial {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-sans);
+  font-size: var(--ui-sm);
+  font-weight: var(--font-weight-semibold);
+  color: var(--ink-secondary);
+}
+
+/* 「所有人」候选项的图标 chip（Wave B）——没有真实头像可用，用强调色的
+   @ 图标代替，一眼看出这项不是某个具体的人。 */
+.composer-mention-avatar-all {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--action-primary);
+}
+
 .composer-mention-text {
   min-width: 0;
   display: flex;

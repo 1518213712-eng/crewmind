@@ -1,11 +1,13 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
-import type { AgentMember } from '@shared/protocol'
+import type { AgentMember, User } from '@shared/protocol'
 import { AGENT_SENDER_NAME } from '@shared/protocol'
 import { useApp } from '../store/AppContext'
 import * as agentApi from '../agentApi'
+import * as api from '../api'
 import ImageAnnotator from './ImageAnnotator'
+import UserAvatar from './UserAvatar'
 import { IconArrowUp, IconAt, IconClose, IconPaperclip } from './Icons'
-import { REPLY_TARGET_EVENT, type ReplyTarget } from './Timeline'
+import { REPLY_TARGET_EVENT, EDIT_TARGET_EVENT, type ReplyTarget, type EditTarget } from './Timeline'
 import { loadDraft, saveDraft, clearDraft } from '../utils/drafts'
 import { avatarUrlForId, butlerAvatarUrl } from '../avatars'
 import { useResolvedTheme } from '../theme'
@@ -26,10 +28,22 @@ const DRAFT_SAVE_DEBOUNCE_MS = 400
 interface MentionCandidate {
   /** Includes the leading '@' — this is exactly what gets inserted into the text. */
   token: string
-  kind: 'special' | 'agent'
+  kind: 'special' | 'agent' | 'human' | 'all'
   desc: string
-  avatarUrl: string
+  /** 'special' / 'agent' 用现成的头像图 URL；'human' 走 UserAvatar（见下方 avatar 字段），'all' 是个图标 chip，两者都不需要这个。 */
+  avatarUrl?: string
+  /** 仅 'human'：这个人的 protocol.ts User.avatar 原始值，喂给 UserAvatar。 */
+  avatar?: string | null
+  /**
+   * 结构化提及绑定的 userId（Wave B）—— 只有 'human'（真实成员）和 'all'
+   * （用 ALL_MENTION_MARKER 占位）会有；'special'/'agent' 是 agent 派单
+   * 地址，不是"提醒某个人"，不参与 mentions 计算。
+   */
+  userId?: string
 }
+
+/** @所有人 在绑定列表里用这个占位 userId 标记（Wave B，仅群聊房出现）。 */
+const ALL_MENTION_MARKER = '__all__'
 
 /**
  * 笑脸图标（A10）—— 内联画，同 Timeline.tsx IconRecallInline 的理由：
@@ -77,13 +91,24 @@ export default function Composer(): React.ReactElement {
    * @——呼叫 agent 的按钮和候选下拉都得连带撤掉，不然点了跟没点一样，
    * 或者更糟：弹出一份候选名单，选了却发现发出去石沉大海。
    */
-  const isDm = state.rooms.find((r) => r.id === roomId)?.kind === 'dm'
+  const room = state.rooms.find((r) => r.id === roomId)
+  const isDm = room?.kind === 'dm'
 
   /* ------------------------------------------------------------------
    * A1 引用回复：本地态住在 Composer 里（发送时只把 messageId 递给
    * actions.sendMessage，展示用的 senderName/digest 留在这儿画引用条）。
    * ------------------------------------------------------------------ */
   const [replyTo, setReplyTo] = useState<ReplyTarget | null>(null)
+
+  /* ------------------------------------------------------------------
+   * Wave B 消息编辑：本地态同样住在 Composer 里，与 replyTo 互斥（进入
+   * 编辑态清掉引用，反之亦然，见下面两处事件监听）。`preEditDraftRef`
+   * 是进入编辑态那一刻的"真实草稿"快照（text + replyTo）——编辑期间
+   * composer 显示的是原消息文本，不是用户自己的草稿；取消/发送完编辑后
+   * 要把这份草稿原样还回来，不能让编辑动作悄悄吞掉用户还没发的话。
+   * ------------------------------------------------------------------ */
+  const [editTarget, setEditTargetState] = useState<EditTarget | null>(null)
+  const preEditDraftRef = useRef<{ text: string; replyTo: ReplyTarget | null } | null>(null)
 
   /*
    * A5 草稿：RoomView 用 `key={roomId}` 挂载 Composer（MainLayout.tsx），
@@ -102,26 +127,64 @@ export default function Composer(): React.ReactElement {
   }, [])
 
   // 输入节流保存：停手 ~400ms 才落一次盘，引用态一并存（drafts.ts 的 Draft 形状）。
+  // 编辑态期间跳过——这时 text 装的是"正在改的原消息"，不是用户的草稿，
+  // 存进去会在下次进这个房间时把编辑中的文字错当草稿回填。
   useEffect(() => {
-    if (!roomId || !draftLoadedRef.current) return
+    if (!roomId || !draftLoadedRef.current || editTarget) return
     const timer = window.setTimeout(() => {
       saveDraft(roomId, { text, replyTo: replyTo ?? undefined })
     }, DRAFT_SAVE_DEBOUNCE_MS)
     return () => window.clearTimeout(timer)
-  }, [roomId, text, replyTo])
+  }, [roomId, text, replyTo, editTarget])
 
-  /* 「回复」菜单项点下去（Timeline.tsx setReplyTarget）—— 只响应自己当前房间的那一份。 */
+  /** 退出编辑态：把 composer 还原成进入编辑前的"真实草稿"（没有就清空），跟取消引用一样不留痕迹。 */
+  function exitEditMode(): void {
+    const snapshot = preEditDraftRef.current
+    preEditDraftRef.current = null
+    setEditTargetState(null)
+    setText(snapshot?.text ?? '')
+    setReplyTo(snapshot?.replyTo ?? null)
+  }
+
+  /* 「回复」菜单项点下去（Timeline.tsx setReplyTarget）—— 只响应自己当前房间的那一份。
+   * 与编辑态互斥：回复来了就先退出编辑态（还草稿），再套用回复。 */
   useEffect(() => {
     function onReplyTarget(e: Event): void {
       const detail = (e as CustomEvent<{ roomId: string; target: ReplyTarget }>).detail
       if (!detail || detail.roomId !== roomId) return
+      if (editTarget) exitEditMode()
       setReplyTo(detail.target)
       setEmojiOpen(false)
       requestAnimationFrame(() => textareaRef.current?.focus())
     }
     window.addEventListener(REPLY_TARGET_EVENT, onReplyTarget)
     return () => window.removeEventListener(REPLY_TARGET_EVENT, onReplyTarget)
-  }, [roomId])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [roomId, editTarget])
+
+  /* 「编辑」菜单项点下去（Timeline.tsx setEditTarget）—— 与引用态互斥：
+   * 先快照当前"真实草稿"（不是已经在编辑就重新快照，避免连续切换编辑
+   * 目标把最初的草稿覆盖掉），清空引用，回填原文，进入编辑态。 */
+  useEffect(() => {
+    function onEditTarget(e: Event): void {
+      const detail = (e as CustomEvent<{ roomId: string; target: EditTarget }>).detail
+      if (!detail || detail.roomId !== roomId) return
+      if (!editTarget) preEditDraftRef.current = { text, replyTo }
+      setReplyTo(null)
+      setEditTargetState(detail.target)
+      setText(detail.target.text)
+      setEmojiOpen(false)
+      closeMention()
+      requestAnimationFrame(() => {
+        const el = textareaRef.current
+        el?.focus()
+        el?.setSelectionRange(detail.target.text.length, detail.target.text.length)
+      })
+    }
+    window.addEventListener(EDIT_TARGET_EVENT, onEditTarget)
+    return () => window.removeEventListener(EDIT_TARGET_EVENT, onEditTarget)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [roomId, editTarget])
 
   /* ------------------------------------------------------------------
    * A10 表情面板：笑脸按钮开一个常用 emoji 网格，点一下插到光标处。
@@ -181,10 +244,53 @@ export default function Composer(): React.ReactElement {
     }
   }, [token, roomId, isDm])
 
+  /*
+   * Wave B 结构化提及：@ 候选里除了 agent/管家，还要有这个群的人类成员
+   * （选中即绑定 {name, userId}，见 insertCandidate）与群聊房专属的
+   * 「所有人」。人类成员名单走全站用户目录 + room.memberIds 交叉（跟
+   * MemberPanel.tsx 拿"群里的人"同一个套路），不是 presence——presence
+   * 只有当下在线的人，离线成员也该能被 @ 到。
+   */
+  const [allUsers, setAllUsers] = useState<User[]>([])
+  useEffect(() => {
+    if (!token) {
+      setAllUsers([])
+      return
+    }
+    let cancelled = false
+    api
+      .listUsers(token)
+      .then(({ users }) => {
+        if (!cancelled) setAllUsers(users)
+      })
+      .catch(() => {
+        if (!cancelled) setAllUsers([])
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [token])
+
+  const humanMembers = useMemo<User[]>(() => {
+    if (!room || isDm) return []
+    const selfId = state.user?.id
+    const byId = new Map(allUsers.map((u) => [u.id, u] as const))
+    return room.memberIds.filter((id) => id !== selfId).map((id) => byId.get(id)).filter((u): u is User => !!u)
+  }, [room, isDm, allUsers, state.user?.id])
+
   const [mentionOpen, setMentionOpen] = useState(false)
   const [mentionQuery, setMentionQuery] = useState('')
   const [mentionIndex, setMentionIndex] = useState(0)
   const [mentionStart, setMentionStart] = useState<number | null>(null)
+
+  /*
+   * Wave B 结构化提及绑定：选中 @ 候选那一刻记下 {token, userId}（'human'
+   * 是真实成员 id，'all' 用 ALL_MENTION_MARKER）。发送时只把**文本里仍然
+   * 存在** token 的那些绑定解析成 mentions 载荷（用户手动删掉名字=不带
+   * 那个 id）——按文本现存性过滤，不做富文本/位置追踪，见 computeMentions
+   * 旁的注释。
+   */
+  const [mentionBindings, setMentionBindings] = useState<{ token: string; userId: string }[]>([])
 
   useEffect(() => {
     const el = textareaRef.current
@@ -212,11 +318,24 @@ export default function Composer(): React.ReactElement {
       desc: '直接找 TA 追加要求',
       avatarUrl: avatarUrlForId(a.id, theme),
     }))
-    const all = [butler, ...agentCandidates]
+    // 「所有人」只在群聊房出现（dm 房整个 @ 系统在 isDm 分支就没打开，
+    // workbench 不用 Composer——见文件顶部说明），排在最前面：广播优先级
+    // 高于"派给某个 agent"。
+    const allCandidate: MentionCandidate[] = isDm
+      ? []
+      : [{ token: '@所有人', kind: 'all', desc: '提醒群里每一位成员', userId: ALL_MENTION_MARKER }]
+    const humanCandidates: MentionCandidate[] = humanMembers.map((u) => ({
+      token: `@${u.name}`,
+      kind: 'human',
+      desc: '提醒 TA 看这条消息',
+      userId: u.id,
+      avatar: u.avatar,
+    }))
+    const all = [...allCandidate, butler, ...agentCandidates, ...humanCandidates]
     const q = mentionQuery.trim().toLowerCase()
     if (!q) return all
     return all.filter((c) => c.token.slice(1).toLowerCase().includes(q) || c.desc.toLowerCase().includes(q))
-  }, [roomAgents, mentionQuery, theme])
+  }, [roomAgents, humanMembers, isDm, mentionQuery, theme])
 
   useEffect(() => {
     setMentionIndex(0)
@@ -261,12 +380,29 @@ export default function Composer(): React.ReactElement {
     const mentionText = `${candidate.token} `
     const newValue = text.slice(0, start) + mentionText + text.slice(caret)
     setText(newValue)
+    // 只有 'human'/'all' 携带 userId——agent/管家是派单地址，不是"提醒某个人"。
+    if (candidate.userId) {
+      setMentionBindings((prev) => [...prev, { token: candidate.token, userId: candidate.userId! }])
+    }
     closeMention()
     const pos = start + mentionText.length
     requestAnimationFrame(() => {
       el?.focus()
       el?.setSelectionRange(pos, pos)
     })
+  }
+
+  /**
+   * 按当前文本过滤出仍然有效的绑定，拼成 `send_message.mentions` 载荷
+   * （协议 `{ userIds?: string[]; all?: boolean }`）。没有命中任何绑定时
+   * 返回 undefined，不发一个空对象上去。
+   */
+  function computeMentionsPayload(finalText: string): { userIds?: string[]; all?: boolean } | undefined {
+    const active = mentionBindings.filter((b) => finalText.includes(b.token))
+    const all = active.some((b) => b.userId === ALL_MENTION_MARKER)
+    const userIds = Array.from(new Set(active.filter((b) => b.userId !== ALL_MENTION_MARKER).map((b) => b.userId)))
+    if (!all && userIds.length === 0) return undefined
+    return { ...(userIds.length ? { userIds } : {}), ...(all ? { all: true as const } : {}) }
   }
 
   // The task card's 「交给…继续」 hands work to the next agent through the
@@ -290,9 +426,20 @@ export default function Composer(): React.ReactElement {
   function handleSend(): void {
     const trimmed = text.trim()
     if (!trimmed) return
-    actions.sendMessage(trimmed, undefined, replyTo ?? undefined)
+    // 编辑态：提交走 edit_message，不是新消息——协议里编辑不带 mentions
+    // （只能改 text），退出编辑态时把进入前的真实草稿还回来。
+    if (editTarget && roomId) {
+      actions.editMessage(roomId, editTarget.messageId, trimmed)
+      exitEditMode()
+      setEmojiOpen(false)
+      closeMention()
+      setSendPulse((n) => n + 1)
+      return
+    }
+    actions.sendMessage(trimmed, undefined, replyTo ?? undefined, computeMentionsPayload(trimmed))
     setText('')
     setReplyTo(null)
+    setMentionBindings([])
     setEmojiOpen(false)
     if (roomId) clearDraft(roomId)
     closeMention()
@@ -419,7 +566,20 @@ export default function Composer(): React.ReactElement {
                 }}
                 onMouseEnter={() => setMentionIndex(i)}
               >
-                <img className="composer-mention-avatar" src={c.avatarUrl} alt="" />
+                {c.kind === 'human' ? (
+                  <UserAvatar
+                    name={c.token.slice(1)}
+                    avatar={c.avatar}
+                    className="composer-mention-avatar"
+                    initialClassName="composer-mention-avatar-initial"
+                  />
+                ) : c.kind === 'all' ? (
+                  <span className="composer-mention-avatar composer-mention-avatar-all" aria-hidden>
+                    <IconAt size={14} />
+                  </span>
+                ) : (
+                  <img className="composer-mention-avatar" src={c.avatarUrl} alt="" />
+                )}
                 <span className="composer-mention-text">
                   <span className="composer-mention-name">{c.token}</span>
                   <span className="composer-mention-desc">{c.desc}</span>
@@ -430,27 +590,51 @@ export default function Composer(): React.ReactElement {
         )}
 
         {/*
-          A1 引用回复：Composer 顶上的引用条——对方名 + 摘要 + × 取消。
-          发送时带 replyTo.messageId（actions.sendMessage 透传），撤回态消息
-          没有 replyTo，不会走到这条路径（Timeline.tsx 只在有 replyTo 时
-          才发起 setReplyTarget）。
+          Wave B 编辑态：Composer 顶上的编辑条——跟引用条同一套材质
+          （复用 .composer-reply-bar 系列 class，语义不同但视觉是同一支
+          "贴在输入框上方的状态条"语言，没必要另造一份 CSS）。与引用态
+          互斥：两个 state 从不同时非空（见上面两处事件监听），所以直接
+          if/else 就够，不用叠加判断。
         */}
-        {replyTo && (
+        {editTarget ? (
           <div className="composer-reply-bar">
             <div className="composer-reply-bar-body">
-              <span className="composer-reply-bar-name">回复 {replyTo.senderName}</span>
-              <span className="composer-reply-bar-digest">{replyTo.digest}</span>
+              <span className="composer-reply-bar-name">编辑消息</span>
             </div>
             <button
               type="button"
               className="composer-reply-bar-close"
-              onClick={() => setReplyTo(null)}
-              title="取消引用"
-              aria-label="取消引用回复"
+              onClick={exitEditMode}
+              title="取消编辑"
+              aria-label="取消编辑"
             >
               <IconClose size={13} />
             </button>
           </div>
+        ) : (
+          replyTo && (
+            /*
+              A1 引用回复：Composer 顶上的引用条——对方名 + 摘要 + × 取消。
+              发送时带 replyTo.messageId（actions.sendMessage 透传），撤回态消息
+              没有 replyTo，不会走到这条路径（Timeline.tsx 只在有 replyTo 时
+              才发起 setReplyTarget）。
+            */
+            <div className="composer-reply-bar">
+              <div className="composer-reply-bar-body">
+                <span className="composer-reply-bar-name">回复 {replyTo.senderName}</span>
+                <span className="composer-reply-bar-digest">{replyTo.digest}</span>
+              </div>
+              <button
+                type="button"
+                className="composer-reply-bar-close"
+                onClick={() => setReplyTo(null)}
+                title="取消引用"
+                aria-label="取消引用回复"
+              >
+                <IconClose size={13} />
+              </button>
+            </div>
+          )
         )}
 
         <div className={`composer-box${focused ? ' composer-box-focused' : ''}`}>
