@@ -3,7 +3,7 @@
 // Run:  npx tsx apps/server/src/e2e/workbench.e2e.ts   (from repo root)
 //
 // Same discipline as capabilityPrompt.e2e.ts / ownerAndCapabilities.e2e.ts:
-// throwaway SQLite databases in a temp dir, ALL THREE runtimes pinned to an
+// throwaway SQLite databases in a temp dir, ALL FOUR runtimes pinned to an
 // in-process fake (routing does not read CREWMIND_RUNTIME, so overriding only
 // one would risk calling a real vendor), no websocket, no model ever
 // contacted, no money spent. `process.env.CREWMIND_RUNTIME` is pinned before
@@ -27,6 +27,8 @@
 //       schema is a clean no-op (the real-db-copy verification for THIS
 //       change was done manually against apps/server/crewmind.db and is not
 //       repeated here — see the hand-off report)
+//   [8] harness routing switch (B1): CREWMIND_HARNESS off => nothing changes;
+//       on => ONLY a workbench room on a DeepSeek provider moves
 
 process.env.CREWMIND_RUNTIME = 'claude'
 
@@ -39,6 +41,7 @@ import { createAgentManager } from '../agent/manager'
 import type { AgentRuntime, RunTaskParams, RunTaskResult } from '../agent/runtimes/types'
 import { createAgentMemberService } from '../agents'
 import { openDb } from '../db'
+import { resolveTaskTarget } from '../providers/resolve'
 import { registerRoutes } from '../routes'
 import { createItemStreamTracker } from '../tasks/itemStream'
 
@@ -188,7 +191,10 @@ async function main() {
     conflictTimeoutMs: 800,
     injectKnowledge: false,
     chatContextMessages: 0,
-    runtimeOverrides: { claude: fakeRuntime, codex: fakeRuntime, openai: fakeRuntime },
+    // ALL FOUR runtimes are faked. Overriding only the one you expect to be
+    // selected is not enough — routing does not read CREWMIND_RUNTIME, and a
+    // real vendor call is a real bill.
+    runtimeOverrides: { claude: fakeRuntime, codex: fakeRuntime, openai: fakeRuntime, harness: fakeRuntime },
   })
 
   const groupRoom = db2.createRoom('普通群', userA.id)
@@ -484,6 +490,59 @@ async function main() {
     const third = openDb(migPath)
     assert(third.getRoomByIdIncludingArchived(room.id)?.kind === 'workbench', '三次打开仍然读回一致')
     third.sqlite.close()
+  }
+
+  // ===========================================================================
+  // [8] harness routing switch (B1)
+  // ===========================================================================
+  //
+  // The point of this block is the DEFAULT: with CREWMIND_HARNESS unset, every
+  // combination must resolve exactly as it did before the harness existed. The
+  // switch is only allowed to move a workbench room on a DeepSeek provider.
+  console.log('\n[8] harness 路由开关（默认关，只挪 workbench × DeepSeek）')
+  {
+    const routePath = path.join(tmp, 'routing.db')
+    const db3 = openDb(routePath)
+    const owner = db3.createAccount({ name: '路由用户', passwordHash: 'x', salt: 'x' })
+    const deepseek = db3.createProvider({
+      name: 'DeepSeek',
+      kind: 'api',
+      wire: 'openai',
+      baseUrl: 'https://api.deepseek.com/v1',
+      apiKey: 'sk-routing-test-key-0000000000',
+      models: ['deepseek-v4-flash'],
+    })
+    const other = db3.createProvider({
+      name: '别家 OpenAI 兼容',
+      kind: 'api',
+      wire: 'openai',
+      baseUrl: 'https://api.moonshot.cn/v1',
+      apiKey: 'sk-routing-test-key-1111111111',
+      models: ['kimi'],
+    })
+    const bench = db3.createRoom('测试工作台路由', owner.id, false, { kind: 'workbench' })
+    const chat = db3.createRoom('普通群路由', owner.id)
+    db3.updateRoomModel(bench.id, deepseek.id, 'deepseek-v4-flash')
+    db3.updateRoomModel(chat.id, deepseek.id, 'deepseek-v4-flash')
+
+    const benchRoom = () => db3.getRoomById(bench.id)!
+    const chatRoom = () => db3.getRoomById(chat.id)!
+
+    delete process.env.CREWMIND_HARNESS
+    assert(resolveTaskTarget(db3, benchRoom()).runtimeName === 'openai', '开关未打开时 workbench × DeepSeek 仍走既有 openai 运行时')
+    assert(resolveTaskTarget(db3, chatRoom()).runtimeName === 'openai', '开关未打开时群聊房不变')
+
+    process.env.CREWMIND_HARNESS = '1'
+    assert(resolveTaskTarget(db3, benchRoom()).runtimeName === 'harness', '开关打开后 workbench × DeepSeek 走 harness')
+    assert(resolveTaskTarget(db3, chatRoom()).runtimeName === 'openai', '开关打开后群聊房一律不变')
+
+    db3.updateRoomModel(bench.id, other.id, 'kimi')
+    assert(
+      resolveTaskTarget(db3, benchRoom()).runtimeName === 'openai',
+      '开关打开但 provider 不是 DeepSeek 时仍走既有运行时',
+    )
+    delete process.env.CREWMIND_HARNESS
+    db3.sqlite.close()
   }
 
   console.log(`\n${passed} passed, ${failed} failed`)

@@ -171,7 +171,10 @@ async function main() {
     capabilityPromptTimeoutMs: CAP_TIMEOUT_MS,
     injectKnowledge: false,
     chatContextMessages: 0,
-    runtimeOverrides: { claude: fakeRuntime, codex: fakeRuntime, openai: fakeRuntime },
+    // ALL FOUR runtimes are faked. Overriding only the one you expect to be
+    // selected is not enough — routing does not read CREWMIND_RUNTIME, and a
+    // real vendor call is a real bill.
+    runtimeOverrides: { claude: fakeRuntime, codex: fakeRuntime, openai: fakeRuntime, harness: fakeRuntime },
   })
 
   const roomCaps = createRoomCapabilityStore(db.sqlite)
