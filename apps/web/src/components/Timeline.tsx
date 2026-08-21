@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { AgentEvent, ChatMessage } from '@shared/protocol'
-import { AGENT_SENDER_ID, AGENT_SENDER_NAME, RECALL_WINDOW_MS } from '@shared/protocol'
+import type { AgentEvent, ChatMessage, MessageReactionGroup, ReactionEmoji } from '@shared/protocol'
+import { AGENT_SENDER_ID, AGENT_SENDER_NAME, RECALL_WINDOW_MS, REACTION_EMOJIS } from '@shared/protocol'
 import type { TimelineItem } from '../utils/timeline'
 import { useApp, useRoomData, useRoomTasks } from '../store/AppContext'
 import ChatMessageBubble from './ChatMessageBubble'
@@ -8,12 +8,12 @@ import ElapsedClock from './ElapsedClock'
 import FileMessage, { type FileMessageSender } from './FileMessage'
 import { type RoomFileEvent } from './FileEventCard'
 import { openTaskProcess } from './TaskProcessPanel'
-import { IconCheckSquare, IconCopy, IconForward, IconTask } from './Icons'
+import { IconCheckSquare, IconCopy, IconDownload, IconForward, IconTask } from './Icons'
 import { PortalMenu, PortalToast, type MenuAnchor, type MenuItem } from './PortalMenu'
 import { artProps, butlerAvatarUrl } from '../avatars'
 import { useResolvedTheme } from '../theme'
 import { roomFileDownloadUrl } from '../api'
-import { recallSysLine } from '../utils/preview'
+import { recallSysLine, messageDigestText } from '../utils/preview'
 import { textMentionsUser } from '../notifications'
 import '../styles/message.css'
 import '../styles/timelineEvents.css'
@@ -39,6 +39,30 @@ function IconRecallInline({ size = 14 }: { size?: number }): React.ReactElement 
     >
       <path d="M9 14 4 9l5-5" />
       <path d="M4 9h10a6 6 0 0 1 0 12h-3" />
+    </svg>
+  )
+}
+
+/**
+ * 回复图标（A1）—— 同 IconRecallInline 的理由内联画：Icons.tsx 归另一条
+ * 施工线，本轮不碰。一枚指向左上的回箭头，是「回复」的通行读法，跟撤回
+ * 那枚「回到左边再往上绕」的箭头刻意区分方向，不会被看串。
+ */
+function IconReplyInline({ size = 14 }: { size?: number }): React.ReactElement {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.8}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden
+    >
+      <path d="M10 8 4 14l6 6" />
+      <path d="M4 14h11a5 5 0 0 0 0-10h-1" />
     </svg>
   )
 }
@@ -116,6 +140,17 @@ function formatDayLabel(ts: number): string {
 function dayKey(ts: number): string {
   const d = new Date(ts)
   return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`
+}
+
+/**
+ * 「回复」菜单项点下去那一刻，客户端本地拼一份摘要给 Composer 的引用条先看
+ * 着（协议注释：服务端收到 replyToMessageId 后会自己重新查一份权威快照，
+ * 这里的本地版本只是"发送前"的展示，不是最终真相）。截断长度跟服务端
+ * 约定的 80 字对齐，避免两处观感差太远。
+ */
+function replyDigest(m: ChatMessage): string {
+  const d = messageDigestText(m)
+  return d.length > 80 ? `${d.slice(0, 80)}…` : d
 }
 
 /**
@@ -555,6 +590,28 @@ export function locateMessage(roomId: string, messageId: string): void {
 
 /*
  * ============================================================================
+ * A1 · 引用回复的发起端（可复用扩展点，与 LOCATE_MESSAGE_EVENT 同一个口味）
+ * ============================================================================
+ *
+ * 「回复」菜单项点下去之后，要把「引用哪一条」这件事告诉 Composer——两者
+ * 隔着好几层组件（消息行在 Timeline 里，输入框在 RoomView 的兄弟节点），
+ * 拿不到彼此的引用，所以跟 locateMessage 一样走全局事件，不是 prop 传递。
+ * Composer 只在事件的 roomId 与自己当前房间一致时才响应。
+ */
+export const REPLY_TARGET_EVENT = 'crewmind:reply-target'
+
+export interface ReplyTarget {
+  messageId: string
+  senderName: string
+  digest: string
+}
+
+export function setReplyTarget(roomId: string, target: ReplyTarget): void {
+  window.dispatchEvent(new CustomEvent(REPLY_TARGET_EVENT, { detail: { roomId, target } }))
+}
+
+/*
+ * ============================================================================
  * 消息的右键菜单
  * ============================================================================
  *
@@ -581,6 +638,10 @@ function SelectableRow({
   copyText,
   taskId,
   recall,
+  reply,
+  reactions,
+  onReact,
+  myUserId,
   selection,
   highlighted,
   children,
@@ -596,6 +657,19 @@ function SelectableRow({
    * RECALL_WINDOW_MS）之前出现；菜单开着跨过期限时那一项就地消失。
    */
   recall?: { until: number; onRecall: () => void }
+  /** A1：菜单里的「回复」——点了把这条设成 Composer 的引用目标（跨组件事件，见 setReplyTarget）。 */
+  reply?: { onReply: () => void }
+  /** A2：这条消息当下的表情回应聚合，喂给菜单顶部的快捷反应行判断"我点过没"。 */
+  reactions?: MessageReactionGroup[]
+  /** A2：菜单顶部快捷反应行点一下 = 发一次 react_message（服务端负责再点=取消/换一个=替换）。 */
+  onReact?: (emoji: ReactionEmoji) => void
+  /**
+   * 「我点过没」的判定要知道自己是谁——不在这里另订阅一次 store
+   * （一条时间线可能几百行，每行各订阅一次 context 是不必要的重渲染源，
+   * 同 ChatMessageBubble.tsx `online` prop 旁的那条理由），由 Timeline 主
+   * 组件算好了一份传下来。
+   */
+  myUserId?: string | null
   selection?: TimelineSelection
   /** A6：这一条刚被 locateMessage() 定位到——1.2s 的到达反馈，见 message.css `.tl-row-locate-hl`。 */
   highlighted?: boolean
@@ -669,6 +743,10 @@ function SelectableRow({
   if (copyText) {
     items.push({ key: 'copy', label: '复制', icon: <IconCopy size={14} />, onSelect: () => void handleCopy() })
   }
+  // 「回复」紧跟在复制后面——引用回复是 IM 第一刚需，排在多选/转发之前。
+  if (reply) {
+    items.push({ key: 'reply', label: '回复', icon: <IconReplyInline size={14} />, onSelect: reply.onReply })
+  }
   items.push(
     { key: 'select', label: '多选', icon: <IconCheckSquare size={14} />, onSelect: () => selection!.onEnter(messageId!) },
     { key: 'forward', label: '转发', icon: <IconForward size={14} />, onSelect: () => selection!.onForwardOne(messageId!) },
@@ -689,6 +767,35 @@ function SelectableRow({
   function closeMenu(): void {
     setAnchor(null)
   }
+
+  /*
+   * A2 快捷反应行——菜单顶部一排 REACTION_EMOJIS，点一下就发 react_message
+   * 并顺手关掉菜单（跟标准菜单项手感一致：选中即关闭）。「我点过的」用
+   * 描边高亮（--ring-ink），跟 MessageReactions.tsx 气泡下方的聚合胶囊
+   * 用同一套视觉语言，两处一起看得出是同一件事。
+   */
+  const menuHeader = onReact ? (
+    <div className="msg-reaction-picker" role="group" aria-label="表情回应">
+      {REACTION_EMOJIS.map((emoji) => {
+        const mine = !!myUserId && (reactions?.some((g) => g.emoji === emoji && g.userIds.includes(myUserId)) ?? false)
+        return (
+          <button
+            key={emoji}
+            type="button"
+            className={`msg-reaction-picker-btn${mine ? ' msg-reaction-picker-btn-mine' : ''}`}
+            aria-pressed={mine}
+            title={emoji}
+            onClick={() => {
+              onReact(emoji)
+              closeMenu()
+            }}
+          >
+            {emoji}
+          </button>
+        )
+      })}
+    </div>
+  ) : undefined
 
   return (
     <div
@@ -736,7 +843,9 @@ function SelectableRow({
         />
       )}
       <div className="tl-row-body">{children}</div>
-      {anchor && <PortalMenu anchor={anchor} items={items} onClose={closeMenu} ariaLabel="消息操作" />}
+      {anchor && (
+        <PortalMenu anchor={anchor} items={items} onClose={closeMenu} ariaLabel="消息操作" header={menuHeader} />
+      )}
       {copied && <PortalToast text={copied} />}
     </div>
   )
@@ -787,6 +896,57 @@ export default function Timeline({
   const roomData = useRoomData(roomId)
   const tasks = useRoomTasks(roomId)
   const me = state.user
+
+  /* ------------------------------------------------------------------
+   * A9：拖文件到聊天区上传 —— 落区高亮，走既有的 actions.uploadFile 管道
+   * （跟 FilesPanel.tsx 的拖拽实现同款：dragCounter 计数应对子元素
+   * dragenter/dragleave 交替触发导致过早关闭高亮的经典坑；drop 后清空计数
+   * 与高亮态；FileList 顺序上传，不并发——多个文件同时对同一个房间发送
+   * multipart POST 互相抢跑没有意义，还会让局部失败的报告更难看懂）。
+   * ------------------------------------------------------------------ */
+  const [dragActive, setDragActive] = useState(false)
+  const dragCounterRef = useRef(0)
+
+  const handleDragOver = useCallback((e: React.DragEvent) => {
+    e.preventDefault()
+  }, [])
+
+  const handleDragEnter = useCallback(
+    (e: React.DragEvent) => {
+      e.preventDefault()
+      if (!roomId) return
+      dragCounterRef.current += 1
+      if (e.dataTransfer.types.includes('Files')) setDragActive(true)
+    },
+    [roomId],
+  )
+
+  const handleDragLeave = useCallback((e: React.DragEvent) => {
+    e.preventDefault()
+    dragCounterRef.current = Math.max(0, dragCounterRef.current - 1)
+    if (dragCounterRef.current === 0) setDragActive(false)
+  }, [])
+
+  const handleDrop = useCallback(
+    (e: React.DragEvent) => {
+      e.preventDefault()
+      dragCounterRef.current = 0
+      setDragActive(false)
+      const files = e.dataTransfer.files
+      if (!roomId || files.length === 0) return
+      void (async () => {
+        for (const file of Array.from(files)) {
+          try {
+            await actions.uploadFile(file)
+          } catch {
+            // 单个文件失败不阻断其余文件——上传失败走全局错误横幅那条路
+            // （Composer.tsx 的文件选择上传是同一个吞法，见那边的注释）。
+          }
+        }
+      })()
+    },
+    [roomId, actions],
+  )
 
   /* ------------------------------------------------------------------
    * 进群定位未读：分隔线锚点在「进群 + 历史到达」那一刻定格（微信语义），
@@ -1137,219 +1297,254 @@ export default function Timeline({
   }, [newestId, maybeReportRead])
 
   return (
-    <div className="timeline" ref={scrollRef} onScroll={handleScroll}>
-      <div className="timeline-column">
-        {rows.length === 0 && (
-          <div className="timeline-empty">
-            <img {...artProps('emptyNewRoom', theme, 'timeline-empty-plate')} alt="" />
-            <h2 className="timeline-empty-title">{isDm ? '还没有聊天记录' : '这个群还没有消息'}</h2>
-            <p className="timeline-empty-body">
-              {isDm ? (
-                '发一条消息开始吧。'
-              ) : (
-                <>
-                  发一条消息开始。需要派活时 <code>@{AGENT_SENDER_NAME}</code>，由它选人选模型。
-                </>
-              )}
-            </p>
-          </div>
-        )}
-
-        {rows.map((row) => {
-          if (row.kind === 'day') {
-            return (
-              <div className="timeline-day" key={row.key}>
-                <span className="timeline-day-label">{row.label}</span>
-              </div>
-            )
-          }
-          if (row.kind === 'sysLine') {
-            // 形态之四：居中一行灰字。不占视觉重量，但事情说清楚了。
-            return (
-              <div className="timeline-sysline" key={row.key}>
-                {row.text}
-              </div>
-            )
-          }
-          if (row.kind === 'unread') {
-            // 「以下是新消息」—— 与日期分隔线区分：不用胶囊，用两侧实线 + 墨色小字
-            return (
-              <div className="timeline-unread" data-unread-divider key={row.key}>
-                <span className="timeline-unread-label">以下是新消息</span>
-              </div>
-            )
-          }
-          if (row.kind === 'fileMsg') {
-            const fmSender = row.msg.sender
-            const fmOwn = !!me && fmSender.kind === 'user' && fmSender.userId === me.id
+    /*
+     * `.timeline-shell` 是 A9 这一轮加的外层非滚动壳（不带 overflow）——
+     * 修一个连带发现的既存 bug：`.timeline` 自己既是滚动容器又是
+     * position:relative 的定位祖先，CSS 规范里"可滚动溢出区域"会把它内部
+     * 定位后代的盒子也算进去（哪怕是 position:absolute），结果 A8 的回到
+     * 底部 FAB、A6 的定位提示、这一轮新加的拖拽落区高亮，全都会在滚动到
+     * 半路时被拖着一起飘走（实测：scrollTop 一旦大于 0，FAB 的
+     * getBoundingClientRect().top 直接飞到视口外）。`.tl-scroll-bottom-fab`
+     * 头顶那句"贴着滚动容器本身，不随内容滚走"是原作者的**意图**，不是
+     * 实际发生的事。修法是把这几个悬浮层挪到滚动容器外面一层——外层壳
+     * 不滚动，它的子孙定位元素就不再被计入内层的可滚动溢出区域。
+     */
+    <div className="timeline-shell">
+      <div
+        className="timeline"
+        ref={scrollRef}
+        onScroll={handleScroll}
+        onDragOver={handleDragOver}
+        onDragEnter={handleDragEnter}
+        onDragLeave={handleDragLeave}
+        onDrop={handleDrop}
+      >
+        <div className="timeline-column">
+          {rows.length === 0 && (
+            <div className="timeline-empty">
+              <img {...artProps('emptyNewRoom', theme, 'timeline-empty-plate')} alt="" />
+              <h2 className="timeline-empty-title">{isDm ? '还没有聊天记录' : '这个群还没有消息'}</h2>
+              <p className="timeline-empty-body">
+                {isDm ? (
+                  '发一条消息开始吧。'
+                ) : (
+                  <>
+                    发一条消息开始。需要派活时 <code>@{AGENT_SENDER_NAME}</code>，由它选人选模型。
+                  </>
+                )}
+              </p>
+            </div>
+          )}
+  
+          {rows.map((row) => {
+            if (row.kind === 'day') {
+              return (
+                <div className="timeline-day" key={row.key}>
+                  <span className="timeline-day-label">{row.label}</span>
+                </div>
+              )
+            }
+            if (row.kind === 'sysLine') {
+              // 形态之四：居中一行灰字。不占视觉重量，但事情说清楚了。
+              return (
+                <div className="timeline-sysline" key={row.key}>
+                  {row.text}
+                </div>
+              )
+            }
+            if (row.kind === 'unread') {
+              // 「以下是新消息」—— 与日期分隔线区分：不用胶囊，用两侧实线 + 墨色小字
+              return (
+                <div className="timeline-unread" data-unread-divider key={row.key}>
+                  <span className="timeline-unread-label">以下是新消息</span>
+                </div>
+              )
+            }
+            if (row.kind === 'fileMsg') {
+              const fmSender = row.msg.sender
+              const fmOwn = !!me && fmSender.kind === 'user' && fmSender.userId === me.id
+              return (
+                <SelectableRow
+                  key={row.key}
+                  messageId={row.msg.messageId}
+                  copyText={row.msg.name}
+                  recall={
+                    fmOwn && row.msg.messageId && roomId
+                      ? {
+                          until: row.msg.sortKey + RECALL_WINDOW_MS,
+                          onRecall: () => actions.recallMessage(roomId, row.msg.messageId!),
+                        }
+                      : undefined
+                  }
+                  selection={selection}
+                  highlighted={!!row.msg.messageId && row.msg.messageId === locateHighlightId}
+                >
+                  <FileMessage
+                    sender={row.msg.sender}
+                    name={row.msg.name}
+                    relPath={row.msg.relPath}
+                    size={row.msg.size}
+                    downloadUrl={row.msg.downloadUrl}
+                    createdAt={row.msg.sortKey}
+                    version={row.msg.version}
+                    startsGroup={row.startsGroup}
+                    // 头像轻量资料卡要的在线状态——算好传下去，不让 FileMessage
+                    // 自己再订阅一次 store（跟下面 ChatMessageBubble 的 online
+                    // 同一条理由）。
+                    online={
+                      fmSender.kind === 'user' && fmSender.userId
+                        ? roomData.presence.some((u) => u.id === fmSender.userId)
+                        : undefined
+                    }
+                  />
+                </SelectableRow>
+              )
+            }
+            // 系统消息不可选（转发别人的"某某加入了群聊"没有意义），
+            // 本地占位消息也不可选（它没有服务端 id，转发接口会 400）。
+            const m = row.item.message
+            const selectableId = m.kind === 'system' || m.id.startsWith('local-') ? undefined : m.id
+            // @我 的消息给一个淡淡的高亮底 —— 提示，不是警报
+            const mentionsMe =
+              !!me && m.kind !== 'system' && m.senderId !== me.id && !m.forward && textMentionsUser(m.text, me.name)
+            const ownRecallable = !!me && m.kind === 'user' && m.senderId === me.id && !!selectableId
             return (
               <SelectableRow
                 key={row.key}
-                messageId={row.msg.messageId}
-                copyText={row.msg.name}
+                messageId={selectableId}
+                // 转发卡没有可复制的"正文"（text 是给老客户端的兜底串），复制它没意义
+                copyText={m.forward ? undefined : m.text}
+                taskId={m.kind === 'agent' ? m.taskId : undefined}
                 recall={
-                  fmOwn && row.msg.messageId && roomId
-                    ? {
-                        until: row.msg.sortKey + RECALL_WINDOW_MS,
-                        onRecall: () => actions.recallMessage(roomId, row.msg.messageId!),
-                      }
+                  ownRecallable && roomId
+                    ? { until: m.createdAt + RECALL_WINDOW_MS, onRecall: () => actions.recallMessage(roomId, m.id) }
                     : undefined
                 }
+                reply={
+                  selectableId && roomId
+                    ? { onReply: () => setReplyTarget(roomId, { messageId: selectableId, senderName: m.senderName, digest: replyDigest(m) }) }
+                    : undefined
+                }
+                reactions={m.kind === 'system' ? undefined : m.reactions}
+                onReact={selectableId && roomId ? (emoji) => actions.reactMessage(roomId, selectableId, emoji) : undefined}
+                myUserId={me?.id ?? null}
                 selection={selection}
-                highlighted={!!row.msg.messageId && row.msg.messageId === locateHighlightId}
+                highlighted={!!selectableId && selectableId === locateHighlightId}
               >
-                <FileMessage
-                  sender={row.msg.sender}
-                  name={row.msg.name}
-                  relPath={row.msg.relPath}
-                  size={row.msg.size}
-                  downloadUrl={row.msg.downloadUrl}
-                  createdAt={row.msg.sortKey}
-                  version={row.msg.version}
+                <ChatMessageBubble
+                  message={m}
                   startsGroup={row.startsGroup}
-                  // 头像轻量资料卡要的在线状态——算好传下去，不让 FileMessage
-                  // 自己再订阅一次 store（跟下面 ChatMessageBubble 的 online
-                  // 同一条理由）。
-                  online={
-                    fmSender.kind === 'user' && fmSender.userId
-                      ? roomData.presence.some((u) => u.id === fmSender.userId)
-                      : undefined
-                  }
+                  isMentioned={mentionsMe}
+                  online={m.kind === 'user' ? roomData.presence.some((u) => u.id === m.senderId) : undefined}
+                  resolvedAgentMemberId={row.resolvedAgentMemberId}
                 />
               </SelectableRow>
             )
-          }
-          // 系统消息不可选（转发别人的"某某加入了群聊"没有意义），
-          // 本地占位消息也不可选（它没有服务端 id，转发接口会 400）。
-          const m = row.item.message
-          const selectableId = m.kind === 'system' || m.id.startsWith('local-') ? undefined : m.id
-          // @我 的消息给一个淡淡的高亮底 —— 提示，不是警报
-          const mentionsMe =
-            !!me && m.kind !== 'system' && m.senderId !== me.id && !m.forward && textMentionsUser(m.text, me.name)
-          const ownRecallable = !!me && m.kind === 'user' && m.senderId === me.id && !!selectableId
-          return (
-            <SelectableRow
-              key={row.key}
-              messageId={selectableId}
-              // 转发卡没有可复制的"正文"（text 是给老客户端的兜底串），复制它没意义
-              copyText={m.forward ? undefined : m.text}
-              taskId={m.kind === 'agent' ? m.taskId : undefined}
-              recall={
-                ownRecallable && roomId
-                  ? { until: m.createdAt + RECALL_WINDOW_MS, onRecall: () => actions.recallMessage(roomId, m.id) }
-                  : undefined
-              }
-              selection={selection}
-              highlighted={!!selectableId && selectableId === locateHighlightId}
-            >
-              <ChatMessageBubble
-                message={m}
-                startsGroup={row.startsGroup}
-                isMentioned={mentionsMe}
-                online={m.kind === 'user' ? roomData.presence.some((u) => u.id === m.senderId) : undefined}
-                resolvedAgentMemberId={row.resolvedAgentMemberId}
-              />
-            </SelectableRow>
-          )
-        })}
-
-        {/*
-          乐观发送的 pending 气泡：刚发出去、还没等到回执的消息。
-          收到带同一 clientMsgId 的 message 帧后从这里出列，绝不显示两条。
-        */}
-        {me &&
-          pendings.map((p) => (
-            <div className="tl-row" key={`pending-${p.clientMsgId}`}>
-              <ChatMessageBubble
-                message={{
-                  id: `pending-${p.clientMsgId}`,
-                  roomId: p.roomId,
-                  kind: 'user',
-                  senderId: me.id,
-                  senderName: me.name,
-                  text: p.text,
-                  createdAt: p.createdAt,
-                }}
-                startsGroup
-                pending={{ status: p.status, onRetry: () => actions.retryPending(p.clientMsgId) }}
-              />
-            </div>
-          ))}
-
-        {/*
-          打字指示 —— 活人感的关键一招。
-          头像位留空 + 一个气泡里三点脉动，和真人打字时一模一样。
-        */}
-        {typing && typing.names.length > 0 && (
-          <div className="timeline-typing-wrap">
-            <div className="timeline-typing" role="status">
-              <span className="timeline-typing-bubble" aria-hidden>
-                <TypingPixelGrid />
-              </span>
-              <span className="timeline-typing-label">{typingLabel(typing.names)}</span>
-              {/* 长任务的时间感：mm:ss 每秒只更新这一个小组件，不牵动整条时间线 */}
-              {runningSince !== null && <ElapsedClock since={runningSince} className="timeline-typing-clock" />}
-              {/* 单任务：直接停；多任务并行：先展开，逐条停——不许一键连坐 */}
-              {runningTasks.length === 1 && (
-                <button
-                  type="button"
-                  className="timeline-typing-stop"
-                  onClick={() => handleCancelRunning(runningTasks[0]!.taskId)}
-                  disabled={cancelingTaskIds.has(runningTasks[0]!.taskId)}
-                  title="终止任务"
-                  aria-label="终止任务"
-                >
-                  <IconStopInline />
-                </button>
-              )}
-              {runningTasks.length > 1 && (
-                <button
-                  type="button"
-                  className={`timeline-typing-stop${typingListOpen ? ' timeline-typing-stop-active' : ''}`}
-                  onClick={() => setTypingListOpen((v) => !v)}
-                  title="查看正在运行的任务并终止"
-                  aria-label="查看正在运行的任务并终止"
-                  aria-expanded={typingListOpen}
-                >
-                  <IconStopInline />
-                </button>
+          })}
+  
+          {/*
+            乐观发送的 pending 气泡：刚发出去、还没等到回执的消息。
+            收到带同一 clientMsgId 的 message 帧后从这里出列，绝不显示两条。
+          */}
+          {me &&
+            pendings.map((p) => (
+              <div className="tl-row" key={`pending-${p.clientMsgId}`}>
+                <ChatMessageBubble
+                  message={{
+                    id: `pending-${p.clientMsgId}`,
+                    roomId: p.roomId,
+                    kind: 'user',
+                    senderId: me.id,
+                    senderName: me.name,
+                    text: p.text,
+                    createdAt: p.createdAt,
+                    // A1：pending 气泡也带一份本地引用条，不等回执才出现——
+                    // 发出去那一刻用户就该看到自己在回什么（PendingMessage.replyTo
+                    // 旁的注释：这是展示用的本地版本，权威快照仍由服务端回执带来）。
+                    replyTo: p.replyTo,
+                  }}
+                  startsGroup
+                  pending={{ status: p.status, onRetry: () => actions.retryPending(p.clientMsgId) }}
+                />
+              </div>
+            ))}
+  
+          {/*
+            打字指示 —— 活人感的关键一招。
+            头像位留空 + 一个气泡里三点脉动，和真人打字时一模一样。
+          */}
+          {typing && typing.names.length > 0 && (
+            <div className="timeline-typing-wrap">
+              <div className="timeline-typing" role="status">
+                <span className="timeline-typing-bubble" aria-hidden>
+                  <TypingPixelGrid />
+                </span>
+                <span className="timeline-typing-label">{typingLabel(typing.names)}</span>
+                {/* 长任务的时间感：mm:ss 每秒只更新这一个小组件，不牵动整条时间线 */}
+                {runningSince !== null && <ElapsedClock since={runningSince} className="timeline-typing-clock" />}
+                {/* 单任务：直接停；多任务并行：先展开，逐条停——不许一键连坐 */}
+                {runningTasks.length === 1 && (
+                  <button
+                    type="button"
+                    className="timeline-typing-stop"
+                    onClick={() => handleCancelRunning(runningTasks[0]!.taskId)}
+                    disabled={cancelingTaskIds.has(runningTasks[0]!.taskId)}
+                    title="终止任务"
+                    aria-label="终止任务"
+                  >
+                    <IconStopInline />
+                  </button>
+                )}
+                {runningTasks.length > 1 && (
+                  <button
+                    type="button"
+                    className={`timeline-typing-stop${typingListOpen ? ' timeline-typing-stop-active' : ''}`}
+                    onClick={() => setTypingListOpen((v) => !v)}
+                    title="查看正在运行的任务并终止"
+                    aria-label="查看正在运行的任务并终止"
+                    aria-expanded={typingListOpen}
+                  >
+                    <IconStopInline />
+                  </button>
+                )}
+              </div>
+              {runningTasks.length > 1 && typingListOpen && (
+                <ul className="timeline-typing-list" aria-label="正在运行的任务">
+                  {runningTasks.map((t) => (
+                    <li className="timeline-typing-list-row" key={t.taskId}>
+                      <span className="timeline-typing-list-name" title={t.agentName ?? undefined}>
+                        {t.agentName ?? AGENT_SENDER_NAME}
+                      </span>
+                      <span className="timeline-typing-list-prompt" title={t.prompt}>
+                        {t.prompt}
+                      </span>
+                      <button
+                        type="button"
+                        className="timeline-typing-stop"
+                        onClick={() => handleCancelRunning(t.taskId)}
+                        disabled={cancelingTaskIds.has(t.taskId)}
+                        title="终止任务"
+                        aria-label={`终止 ${t.agentName ?? AGENT_SENDER_NAME} 的任务`}
+                      >
+                        <IconStopInline />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
               )}
             </div>
-            {runningTasks.length > 1 && typingListOpen && (
-              <ul className="timeline-typing-list" aria-label="正在运行的任务">
-                {runningTasks.map((t) => (
-                  <li className="timeline-typing-list-row" key={t.taskId}>
-                    <span className="timeline-typing-list-name" title={t.agentName ?? undefined}>
-                      {t.agentName ?? AGENT_SENDER_NAME}
-                    </span>
-                    <span className="timeline-typing-list-prompt" title={t.prompt}>
-                      {t.prompt}
-                    </span>
-                    <button
-                      type="button"
-                      className="timeline-typing-stop"
-                      onClick={() => handleCancelRunning(t.taskId)}
-                      disabled={cancelingTaskIds.has(t.taskId)}
-                      title="终止任务"
-                      aria-label={`终止 ${t.agentName ?? AGENT_SENDER_NAME} 的任务`}
-                    >
-                      <IconStopInline />
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
-        )}
-
-        {/* 底部哨兵：它可见 ⇔ 最新消息在视口里 —— 已读上报的判据 */}
-        <div ref={bottomSentinelRef} className="timeline-bottom-sentinel" aria-hidden />
+          )}
+  
+          {/* 底部哨兵：它可见 ⇔ 最新消息在视口里 —— 已读上报的判据 */}
+          <div ref={bottomSentinelRef} className="timeline-bottom-sentinel" aria-hidden />
+        </div>
       </div>
 
       {/*
         A8：回到底部 FAB —— 滚离底部一屏才出现（evaluateBottomState），
-        贴着 `.timeline` 定位而不是 `.timeline-column`：后者随内容滚动，
-        前者是滚动容器本身，按钮才能"浮在"内容之上不跟着滚走。
+        贴着 `.timeline-shell` 这层不滚动的外壳定位（原来贴 `.timeline`
+        本身，会被"可滚动溢出区域"规则拖着一起滚走，见本文件 return 顶部
+        那条长注释）——按钮才真的"浮在"内容之上，不跟着滚走。
       */}
       {awayFromBottom && (
         <button
@@ -1369,6 +1564,21 @@ export default function Timeline({
 
       {/* A6：目标消息不在已加载窗口内时的提示——不静默无视一次定位请求。 */}
       {locateToast && <PortalToast text={locateToast} />}
+
+      {/*
+        A9 拖拽上传落区：拖着文件进入这整片时间线区域时高亮，松手即走
+        actions.uploadFile 管道（跟 FilesPanel.tsx 同款实现，见上面
+        handleDrop 的注释）。挂在 `.timeline-shell` 这层不滚动的外壳里，
+        铺满整个滚动容器而不随内容滚走（同上 FAB 那条注释的理由）。
+      */}
+      {dragActive && (
+        <div className="tl-dropzone-overlay" aria-hidden>
+          <div className="tl-dropzone-badge">
+            <IconDownload size={22} />
+            <span>松开发送到这个{isDm ? '聊天' : '群'}</span>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

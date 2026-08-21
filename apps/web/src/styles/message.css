@@ -5,6 +5,21 @@
  * 两侧留白呼吸。不是铺满宽度的窄卡片流。
  */
 
+/*
+ * 不滚动的外壳（A9 这一轮补的，见 Timeline.tsx return 顶部长注释）——
+ * `.timeline` 自己身兼"滚动容器"与"定位祖先"两职时，CSS 的可滚动溢出
+ * 区域规则会把它内部 position:absolute 的悬浮层（回到底部 FAB、拖拽落区
+ * 高亮…）也拖进可滚动内容里，滚到一半这些悬浮层就飘到视口外了——这层
+ * 壳不滚动，只用来给那些悬浮层一个"不会被卷走"的定位祖先。
+ */
+.timeline-shell {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+}
+
 .timeline {
   flex: 1;
   min-height: 0;
@@ -17,8 +32,6 @@
    * 行内元素（消息卡、文件行）也只用半透明底，不开 blur。
    */
   background: transparent;
-  /* A8 回到底部 FAB 的定位参照——按钮贴着滚动容器本身，不随内容滚走。 */
-  position: relative;
 }
 
 .timeline-column {
@@ -717,6 +730,223 @@
   animation: cm-fade-in var(--dur-normal) var(--ease-out) both;
 }
 
+/* ====================================================================
+ * A1 引用回复：气泡顶部的引用条（QuoteChip.tsx）
+ * --------------------------------------------------------------------
+ * 左侧一条竖线（微信同款读法：这是"贴在原文上"的一小片，不是独立内容），
+ * 名字 + 摘要一行，摘要超宽省略号截断——它只是个路标，点了才去看全文。
+ * ==================================================================== */
+
+.msg-quote-chip {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  width: 100%;
+  min-width: 0;
+  margin-bottom: var(--space-2);
+  padding: var(--space-1) var(--space-2);
+  border-left: 2px solid var(--rule-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface-sunken);
+  font-family: var(--font-sans);
+  font-size: var(--ui-sm);
+  text-align: left;
+  color: var(--ink-secondary);
+  cursor: pointer;
+  transition: background var(--transition-crisp);
+}
+
+.msg-quote-chip:hover,
+.msg-quote-chip:focus-visible {
+  background: var(--state-hover);
+  outline: none;
+}
+
+.msg-quote-chip-name {
+  flex-shrink: 0;
+  font-weight: var(--font-weight-semibold);
+  color: var(--ink-primary);
+}
+
+.msg-quote-chip-digest {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink-tertiary);
+}
+
+/* 自己的消息（灰底胶囊卡）里嵌一张引用条——底色比卡片本身再沉一档，
+   保持"贴在正文上面"的层次，而不是跟卡片背景糊成一片。 */
+.msg-card .msg-quote-chip {
+  background: var(--surface-sunken);
+}
+
+/* ====================================================================
+ * A2 表情回应
+ * ==================================================================== */
+
+/* ---- 右键/长按菜单顶部的快捷反应行（Timeline.tsx SelectableRow 的
+   menuHeader，喂给 PortalMenu 的 header 口子）---- */
+
+.msg-reaction-picker {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2px;
+  padding: var(--space-1) var(--space-1) var(--space-2);
+  border-bottom: 1px solid var(--rule-hairline);
+  margin-bottom: var(--space-1);
+}
+
+.msg-reaction-picker-btn {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: var(--radius-sm);
+  font-size: 17px;
+  line-height: 1;
+  transition:
+    background var(--transition-crisp),
+    box-shadow var(--transition-crisp),
+    transform var(--dur-glass-press) var(--ease-out);
+}
+
+.msg-reaction-picker-btn:hover,
+.msg-reaction-picker-btn:focus-visible {
+  background: var(--surface-sunken);
+  outline: none;
+}
+
+/* 「我点过的」用描边高亮，跟下面聚合胶囊 .msg-reaction-pill-mine 同一套
+   视觉语言——两处看着是同一件事。 */
+.msg-reaction-picker-btn-mine {
+  background: var(--accent-tint);
+  box-shadow: var(--ring-ink);
+}
+
+.msg-reaction-picker-btn:active {
+  transform: scale(var(--press-scale));
+}
+
+/* ---- 气泡下方的聚合胶囊（MessageReactions.tsx）---- */
+
+.msg-reactions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+  margin-top: var(--space-2);
+}
+
+.msg-human-own .msg-reactions {
+  justify-content: flex-end;
+}
+
+.msg-reaction-pill {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 7px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-sunken);
+  box-shadow: var(--shadow-hairline);
+  font-family: var(--font-sans);
+  font-size: var(--ui-xs);
+  color: var(--ink-secondary);
+  transition: background var(--transition-crisp), box-shadow var(--transition-crisp), color var(--transition-crisp);
+}
+
+.msg-reaction-pill:hover {
+  background: var(--state-hover);
+}
+
+/* 自己点过的那个高亮描边——同一枚 --ring-ink，跟菜单里的快捷反应行、
+   跟消息气泡的 @我 高亮不是一个语言，但同一套「这是我」的读法。 */
+.msg-reaction-pill-mine {
+  background: var(--accent-tint);
+  box-shadow: var(--ring-ink);
+  color: var(--ink-primary);
+}
+
+.msg-reaction-emoji {
+  font-size: 13px;
+  line-height: 1;
+}
+
+.msg-reaction-count {
+  font-weight: var(--font-weight-semibold);
+}
+
+/* 长按/hover 看"谁点的"——浮在胶囊正上方的一枚小黑签，跟 .tl-toast 同一套
+   反色材质（深底浅字），但定位是相对胶囊本身，不是钉在视口坐标上。 */
+.msg-reaction-names-pop {
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 6px);
+  transform: translateX(-50%);
+  z-index: var(--z-popover);
+  /*
+   * width: max-content 是必须的，不是装饰：这个绝对定位元素只设了 `left`
+   * 没设 `right`，浏览器算 shrink-to-fit 首选宽度时会拿"containing block
+   * 宽度减去 left 偏移"当可用宽度——而 containing block 是 .msg-reaction-pill
+   * 本身（就几十像素宽的小胶囊），算出来的可用宽度趋近 0，实测复现过
+   * 名字一个字一行竖排的惨状。max-content 让它按内容真实宽度撑开，
+   * 再用 max-width 兜住"名单很长"的情况。
+   */
+  width: max-content;
+  max-width: 220px;
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-sm);
+  background: var(--surface-inverted);
+  color: var(--ink-inverted);
+  font-family: var(--font-sans);
+  font-size: var(--ui-xs);
+  white-space: normal;
+  text-align: center;
+  box-shadow: var(--shadow-overlay);
+  pointer-events: none;
+  animation: cm-fade-in var(--dur-fast) var(--ease-out) both;
+}
+
+/* ====================================================================
+ * A9 拖拽上传落区（Timeline.tsx 的 handleDrop 三兄弟）
+ * --------------------------------------------------------------------
+ * 铺满整个滚动容器（`.timeline` 本身，不是内容列），虚线描边 + 淡淡的
+ * 强调色底——跟 FilesPanel.tsx 的 .files-panel-dropzone-active 同一套
+ * "拖进来会怎样"的读法，但这里是瞬时覆盖层，不是常驻的一块面板。
+ * ==================================================================== */
+
+.tl-dropzone-overlay {
+  position: absolute;
+  inset: var(--space-2);
+  z-index: var(--z-dropdown);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px dashed var(--action-primary);
+  border-radius: var(--radius-card);
+  background: var(--accent-tint);
+  pointer-events: none;
+  animation: cm-fade-in var(--dur-fast) var(--ease-out) both;
+}
+
+.tl-dropzone-badge {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-5);
+  border-radius: var(--radius-pill);
+  background: var(--surface-raised);
+  color: var(--ink-primary);
+  box-shadow: var(--shadow-overlay);
+  font-family: var(--font-sans);
+  font-size: var(--ui-md);
+  font-weight: var(--font-weight-semibold);
+}
+
 /* ---- 窄窗口 ---- */
 
 @media (max-width: 900px) {
@@ -820,5 +1050,18 @@
    */
   .msg-task-stamp {
     padding: var(--space-2) var(--space-3);
+  }
+
+  /* A2 快捷反应行：手指点不准 30px 的格子，垫到 ≥44px 的触控热区。 */
+  .msg-reaction-picker-btn {
+    width: 44px;
+    height: 44px;
+    font-size: 20px;
+  }
+
+  /* A2 聚合胶囊：手机上稍微垫高一点，热区跟视觉不必强行一致，
+     胶囊本来就密集排布，硬垫到 44px 会互相挤在一起。 */
+  .msg-reaction-pill {
+    padding: var(--space-1) var(--space-2);
   }
 }
