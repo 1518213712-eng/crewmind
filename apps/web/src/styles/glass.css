@@ -28,6 +28,52 @@
  */
 
 /* ============================================================================
+ * 〇、v6 材质工具类 —— 真玻璃 / 假玻璃（design/app-restyle-hero.html §V6.4）
+ * ============================================================================
+ * 判据一句话：身后有东西在动（视频画布）就用真玻璃，身后是静止内容就用
+ * 假玻璃——糊一张不动的图是白费 GPU。真玻璃**要计数**，同屏 ≤4
+ * （DESIGN.md §15）；假玻璃零 backdrop-filter，不占预算。
+ * 这两个类是全站唯一的两种"macOS 玻璃"实现，新表面只从这两个里选一个，
+ * 不要在组件文件里另起一套材质配方。
+ * ==========================================================================*/
+
+.mat-glass {
+  background: var(--mglass-bg);
+  -webkit-backdrop-filter: var(--mglass-blur);
+  backdrop-filter: var(--mglass-blur);
+  box-shadow: var(--mglass-ring), var(--mglass-highlight-inset), var(--mglass-shadow);
+}
+
+.mat-faux {
+  background-color: var(--mfaux-bg);
+  background-image: var(--mfaux-noise);
+  box-shadow: var(--mfaux-ring), var(--mfaux-highlight-inset), var(--mfaux-shadow);
+}
+
+/* 假玻璃的最低一档：长列表里的容器，不带落影（同事栏、长列表行用这档） */
+.mat-faux-flat {
+  background-color: var(--mfaux-bg);
+  background-image: var(--mfaux-noise);
+  box-shadow: var(--mfaux-ring), var(--mfaux-highlight-inset);
+}
+
+/* 降级路径（跟 §15.4 同一套纪律）：系统关闭透明效果 / 不支持 backdrop-filter
+   → 真玻璃退实心。假玻璃本来就没有 blur，不需要这条路径。 */
+@media (prefers-reduced-transparency: reduce) {
+  .mat-glass {
+    background: var(--mglass-fallback-bg) !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
+}
+
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .mat-glass {
+    background: var(--mglass-fallback-bg);
+  }
+}
+
+/* ============================================================================
  * 一、浮层 —— 弹窗 / 抽屉 / 面板 / 下拉
  * 同屏一般只有 1-2 个同时存在，用最高一级阴影把它们和内容分开。
  * ==========================================================================*/

@@ -204,6 +204,11 @@
   /* 素材目录（不变） */
   --art-path: '/art';
 
+  /* v6 新增：假玻璃噪点纹理——内联 feTurbulence data-URI，自包含不外链，
+     两个主题共用同一张（灰度噪点，色相由 --mfaux-bg 决定，见 glass.css
+     `.mat-faux`）。抄自 design/app-restyle-hero.html §V6.4。 */
+  --mfaux-noise: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23n)' opacity='.045'/%3E%3C/svg%3E");
+
   /* 内容滚进 composer / 页眉时的渐隐带（功能性遮罩，不变） */
   --scrim-height: 48px;
 
@@ -409,31 +414,47 @@
   --banner-media-opacity: 1;
   --stamp-chip-bg: var(--surface-raised);
   --stamp-chip-ring: var(--shadow-hairline);
-  --heat-mid: #a78bfa; /* 热力图中点，v5 用 accent 的浅档 */
+  --heat-mid: #b3a3d6; /* 热力图中点，v6 用深色 action-primary（跟原逻辑一致，取对侧主题的紫做中点对比） */
 
   --art-variant: 'light'; /* 头像素材目录后缀机制不变 */
 
   /* ------------------------------------------------------------------
-   * B.4 [v5.1] Liquid Glass 层 —— 仅 §15 白名单表面引用（移动 + 桌面）
+   * B.4 [v6] macOS 玻璃层（真玻璃）—— 仅 §15 白名单表面引用（移动 + 桌面）
    * ------------------------------------------------------------------
    * §B.2 退役的 --glass-* 系是"全站玻璃退场"的历史记录，这里**不复用
    * 那批名字**，另起 --mglass-* 前缀，避免跟"内容层 backdrop-filter 必须
    * 为零"的铁律（DESIGN.md §1.4）混在一起、被人误改回全站生效。
-   * --mglass-* 只允许出现在这些文件里：mobileShell.css / actionSheet.css
-   * （≤640px 表面）；room.css / composer.css（≤640px 与 ≥641px 各自的
-   * 白名单块）；dropdown.css / messageSelect.css（≥641px 菜单玻璃块）。
-   * 依据与配方见 DESIGN.md §15（Apple HIG · Materials，2025-09 修订版 ·
-   * Adopting Liquid Glass；桌面扩展 = preview-v5.1-glass.html 变体 A）。
+   * v6 配方来自 design/app-restyle-hero.html §V6.4 .mat-glass（macOS
+   * regular material：blur(30px) saturate(190%) + .5px 发丝边 + 内侧顶部
+   * 高光 + 落影），底色按 PALETTE.md 浅色转暖表换成 rgba(253,250,244,·)。
+   * 真玻璃白名单从 ≤640px 三处扩到全端五处（同屏 ≤4，见 DESIGN.md §15）：
+   * mobileShell.css / actionSheet.css（≤640px 表面 + 手机标签栏）；
+   * sidebar.css（侧栏，v6 新增）；room.css（页眉，v6 由"仅滚动态"改常驻）；
+   * composer.css（composer 悬浮胶囊）；dropdown.css / messageSelect.css
+   * （浮层菜单）。依据见 DESIGN.md §15。
    * ------------------------------------------------------------------ */
-  --mglass-bg: rgba(255, 255, 255, 0.72); /* regular 玻璃：surface-raised(#fff) 基调 + 0.72 透明度 */
-  --mglass-blur: blur(20px) saturate(180%);
-  --mglass-ring: 0 0 0 1px rgba(255, 255, 255, 0.6); /* 发丝光边——浅色下是近白的高光描边，取代普通 hairline */
-  --mglass-highlight-inset: inset 0 1px 0 rgba(255, 255, 255, 0.85); /* composer / 动作板的内侧顶部高光 */
-  --mglass-shadow: var(--shadow-raised); /* 玻璃层的浮起投影，复用五级阴影表，不新造一套 */
+  --mglass-bg: rgba(253, 250, 244, 0.62); /* 原 rgba(255,255,255,.72)，v6 暖象牙底 */
+  --mglass-blur: blur(30px) saturate(190%); /* 原 blur(20px) saturate(180%)，macOS 的关键是 saturate 不只是 blur */
+  --mglass-ring: 0 0 0 0.5px rgba(44, 32, 26, 0.11); /* 原 1px 近白高光描边 → v6 .5px 暖描边，macOS 的边就是半像素 */
+  --mglass-highlight-inset: inset 0 1px 0 rgba(254, 244, 236, 0.9); /* 内侧顶部高光，取光带的暖粉微光 */
+  --mglass-shadow: 0 12px 34px rgba(90, 64, 48, 0.11); /* 原借五级阴影表，v6 落影转暖，直给配方值 */
   --mglass-ink-primary: var(--ink-primary); /* vibrancy 主字：玻璃底不透明度已经保证 AA，直接借 ink-primary 值 */
   --mglass-ink-secondary: var(--ink-secondary); /* vibrancy 次字 */
   --mglass-press: rgba(31, 28, 36, 0.06); /* 玻璃控件按压态：半透明墨色薄冲，不是不透明底色切换 */
-  --mglass-fallback-bg: var(--surface-raised); /* 降级路径：reduced-transparency / 不支持 backdrop-filter 时退实心 */
+  --mglass-fallback-bg: #fdfaf4; /* 降级路径：reduced-transparency / 不支持 backdrop-filter 时退实心 */
+
+  /* ------------------------------------------------------------------
+   * B.4.1 [v6 新增] 假玻璃层 —— 半透明底 + 噪点 + 边光 + 内高光，零 blur
+   * ------------------------------------------------------------------
+   * 判据（DESIGN.md §15 新纪律）：身后有东西在动（视频画布）就用 §B.4
+   * 真玻璃；身后是静止内容（同事栏/审批卡/终端块/diff 卡/文件卡/工具
+   * chip）就用这里——长得像玻璃，但不带 backdrop-filter，不占 §15 预算。
+   * 噪点纹理与工具类见 glass.css `.mat-faux` / `.mat-faux-flat`。
+   * ------------------------------------------------------------------ */
+  --mfaux-bg: rgba(253, 250, 244, 0.58);
+  --mfaux-ring: 0 0 0 0.5px rgba(44, 32, 26, 0.09);
+  --mfaux-highlight-inset: inset 0 1px 0 rgba(254, 244, 236, 0.75);
+  --mfaux-shadow: 0 5px 16px rgba(90, 64, 48, 0.07);
 
   /* ------------------------------------------------------------------
    * B.5 [v5.1 桌面扩展] 聊天画布背景层 —— 涂鸦底纹 + 动态壁纸
@@ -601,26 +622,36 @@
   --banner-media-opacity: 0.85;
   --stamp-chip-bg: var(--surface-raised);
   --stamp-chip-ring: var(--shadow-hairline);
-  --heat-mid: #7c3aed;
+  --heat-mid: #665f80; /* 浅色 action-primary，v6 同前一条逻辑对调取值 */
 
   --art-variant: 'dark';
 
   /* ------------------------------------------------------------------
-   * C.4 [v5.1] Liquid Glass 层，深色配方 —— 同名令牌见 §B.4 注释
+   * C.4 [v6] macOS 玻璃层，深色配方 —— 同名令牌见 §B.4 注释
    * ------------------------------------------------------------------
-   * 黑紫半透明 + 白光膜边，不是浅色配方简单反相：深色玻璃需要一圈微弱的
-   * 白边（ring）自己把轮廓从深色画布里"提"出来，浅色玻璃不需要这一步
-   * （浅色画布本身够亮，白色玻璃底自然浮现）。
+   * 暖黑半透明 + 带紫的白光膜边，不是浅色配方简单反相：深色玻璃需要一圈
+   * 微弱的边自己把轮廓从画布里"提"出来，浅色玻璃不需要这一步（浅色画布
+   * 本身够亮，暖白玻璃底自然浮现）。配方来自 app-restyle-hero.html
+   * §V6.4 .mat-glass；描边/高光色相锚点是 PALETTE.md 的天空灰紫
+   * #8681a6 → 179,163,214（同 hairline 一族，纯白的线在暖黑底上会发冷）。
    * ------------------------------------------------------------------ */
-  --mglass-bg: rgba(19, 17, 24, 0.62); /* 黑紫半透明，比 surface-raised(#1e1b24) 更暗更透 */
-  --mglass-blur: blur(20px) saturate(180%);
-  --mglass-ring: 0 0 0 1px rgba(255, 255, 255, 0.08); /* 白光膜边 */
-  --mglass-highlight-inset: inset 0 1px 0 rgba(255, 255, 255, 0.12); /* 内侧高光，比浅色配方弱一档 */
-  --mglass-shadow: var(--shadow-raised);
+  --mglass-bg: rgba(24, 21, 31, 0.55); /* 原 rgba(19,17,24,.62)，v6 暖黑+微紫，跟沙丘锚 #100906 谐调 */
+  --mglass-blur: blur(30px) saturate(190%); /* 原 blur(20px) saturate(180%) */
+  --mglass-ring: 0 0 0 0.5px rgba(179, 163, 214, 0.13); /* 原 1px 纯白光膜边 → v6 .5px 带紫的白 */
+  --mglass-highlight-inset: inset 0 1px 0 rgba(179, 163, 214, 0.13); /* 内侧顶部高光，同色相 */
+  --mglass-shadow: 0 12px 40px rgba(0, 0, 0, 0.45);
   --mglass-ink-primary: var(--ink-primary);
   --mglass-ink-secondary: var(--ink-secondary);
   --mglass-press: rgba(255, 255, 255, 0.08);
-  --mglass-fallback-bg: var(--surface-raised);
+  --mglass-fallback-bg: #17141d; /* 原 var(--surface-raised)，v6 直给降级实心退路 */
+
+  /* ------------------------------------------------------------------
+   * C.4.1 [v6 新增] 假玻璃层，深色配方 —— 同名令牌见 §B.4.1 注释
+   * ------------------------------------------------------------------ */
+  --mfaux-bg: rgba(26, 23, 33, 0.52);
+  --mfaux-ring: 0 0 0 0.5px rgba(179, 163, 214, 0.1);
+  --mfaux-highlight-inset: inset 0 1px 0 rgba(179, 163, 214, 0.08);
+  --mfaux-shadow: 0 6px 20px rgba(0, 0, 0, 0.3);
 
   /* ------------------------------------------------------------------
    * C.5 [v5.1 桌面扩展] 聊天画布背景层，深色取值 —— 说明见 §B.5

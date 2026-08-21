@@ -306,34 +306,29 @@
     padding: var(--space-2) var(--space-2);
     gap: var(--space-1);
     /*
-     * v5.1 Liquid Glass 滚动边缘效果：跟 .mk-list-header 是同一个手势，
-     * 换了个数据源——这里没有大标题可收缩，纯粹靠 Timeline.tsx 的滚动
-     * 状态（scrollTop > 4）经 RoomView.tsx 转成 .room-header-glass 类。
-     * 未滚动时透明、连底部发丝线都不画，滚动后才现玻璃 + 发丝光边，
-     * 是"消息滑进玻璃"的关键，见 DESIGN.md §15.2。
+     * v6：真玻璃常驻（跟桌面页眉同一条纪律，DESIGN.md §15.7）——身后是
+     * 常驻 app 背景视频，不再是"滚动才现玻璃"。滚动阈值（Timeline.tsx
+     * scrollTop > 4 → RoomView.chatHeaderGlass → .room-header-glass）
+     * 现在只加一层落影，表达"消息滑到玻璃下面"，玻璃本身一直都在。
      */
-    background: transparent;
-    backdrop-filter: none;
-    -webkit-backdrop-filter: none;
-    border-bottom-color: transparent;
-    box-shadow: none;
-    transition: background var(--dur-glass-edge) linear, border-color var(--dur-glass-edge) linear,
-      box-shadow var(--dur-glass-edge) linear;
-  }
-
-  .room-header-glass {
     background: var(--mglass-bg);
-    backdrop-filter: var(--mglass-blur);
     -webkit-backdrop-filter: var(--mglass-blur);
+    backdrop-filter: var(--mglass-blur);
+    border-bottom-color: transparent;
     box-shadow: var(--mglass-ring), var(--mglass-highlight-inset);
+    transition: box-shadow var(--dur-glass-edge) linear;
   }
 
-  .room-header-glass .room-header-name {
+  .room-header-mobile .room-header-name {
     color: var(--mglass-ink-primary);
   }
 
-  .room-header-glass .room-header-meta {
+  .room-header-mobile .room-header-meta {
     color: var(--mglass-ink-secondary);
+  }
+
+  .room-header-glass {
+    box-shadow: var(--mglass-ring), var(--mglass-highlight-inset), var(--mglass-shadow);
   }
 
   .room-header-back {
@@ -372,7 +367,7 @@
 /* v5.1 Liquid Glass 降级路径：聊天页顶栏。同一套道理见 mobileShell.css
    末尾对 .mk-list-header-collapsed / .mk-chip-active 的降级注释。 */
 @media (max-width: 640px) and (prefers-reduced-transparency: reduce) {
-  .room-header-glass {
+  .room-header-mobile {
     background: var(--mglass-fallback-bg);
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
@@ -383,7 +378,7 @@
 
 @media (max-width: 640px) {
   @supports not (backdrop-filter: blur(1px)) {
-    .room-header-glass {
+    .room-header-mobile {
       background: var(--mglass-fallback-bg);
       border-bottom-color: var(--rule-hairline);
       box-shadow: none;
@@ -392,38 +387,39 @@
 }
 
 /*
- * ---- v5.1 桌面玻璃化（>640px，DESIGN.md §15.7，变体 A）----
+ * ---- v6 桌面页眉：真玻璃常驻（>640px，DESIGN.md §15.7）----
  *
- * 桌面页眉拿到跟手机顶栏同一套滚动边缘效果：未滚动时全透明、连发丝线
- * 都不画（内容顶到最上沿、跟画布融为一体），Timeline 滚过 4px 阈值
- * RoomView 就切 .room-header-glass，玻璃 200ms 渐显。类切换链路与
- * 移动端共用（Timeline.onScrollEdgeChange → RoomView.chatHeaderGlass），
- * 不另起状态。桌面 blur 预算：页眉(1) + composer(1) + 打开的菜单(1) = 3，
- * 卡在 §15.1 预算线上，别再往这一屏加第四处。
+ * v5.1 是"滚动边缘效果"——未滚动透明、滚过 4px 阈值才现玻璃。v6 页眉
+ * 进了 §15 真玻璃白名单（跟侧栏一起，白名单从 3 处扩到 5 处），身后常驻
+ * 着 app 背景视频，所以玻璃改成**常驻**：未滚动也是玻璃，只是没有落影
+ * （贴着最上沿，没什么可"浮"的）；Timeline 滚过阈值时 RoomView 仍然切
+ * .room-header-glass，这时才加一层落影，表达"内容正滑到玻璃下面"——
+ * 类切换链路不变（Timeline.onScrollEdgeChange → RoomView.chatHeaderGlass），
+ * 只是视觉上从"有无玻璃"改成"玻璃是否浮起"。
+ * 桌面 blur 预算：侧栏(1) + 页眉(1) + composer(1) + 打开的菜单(1) = 4，
+ * 顶到 §15.1 新预算线（≤4），别再往这一屏加第五处。
  */
 @media (min-width: 641px) {
   .room-header {
-    border-bottom-color: transparent;
-    backdrop-filter: none;
-    -webkit-backdrop-filter: none;
-    box-shadow: none;
-    transition: background var(--dur-glass-edge) linear, border-color var(--dur-glass-edge) linear,
-      box-shadow var(--dur-glass-edge) linear;
-  }
-
-  .room-header-glass {
     background: var(--mglass-bg);
-    backdrop-filter: var(--mglass-blur);
     -webkit-backdrop-filter: var(--mglass-blur);
+    backdrop-filter: var(--mglass-blur);
+    border-bottom-color: transparent;
     box-shadow: var(--mglass-ring), var(--mglass-highlight-inset);
+    transition: box-shadow var(--dur-glass-edge) linear;
   }
 
-  .room-header-glass .room-header-name {
+  .room-header .room-header-name {
     color: var(--mglass-ink-primary);
   }
 
-  .room-header-glass .room-header-meta {
+  .room-header .room-header-meta {
     color: var(--mglass-ink-secondary);
+  }
+
+  .room-header-glass {
+    /* 滚动阈值之后加一层落影——玻璃本身没变，只是"浮"了起来 */
+    box-shadow: var(--mglass-ring), var(--mglass-highlight-inset), var(--mglass-shadow);
   }
 }
 
@@ -431,7 +427,7 @@
    --mglass-fallback-bg 实心 + 发丝线回归，不许出现"半透明无 blur"的
    破相中间态。 */
 @media (min-width: 641px) and (prefers-reduced-transparency: reduce) {
-  .room-header-glass {
+  .room-header {
     background: var(--mglass-fallback-bg);
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
@@ -442,7 +438,7 @@
 
 @media (min-width: 641px) {
   @supports not (backdrop-filter: blur(1px)) {
-    .room-header-glass {
+    .room-header {
       background: var(--mglass-fallback-bg);
       border-bottom-color: var(--rule-hairline);
       box-shadow: none;

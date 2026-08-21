@@ -29,12 +29,15 @@
   display: flex;
   flex-direction: column;
   min-height: 0;
-  border-left: 1px solid var(--rule-hairline);
-  /* 实心画布色（v5.1 桌面玻璃化改）：聊天区背后现在铺着涂鸦底纹/壁纸
-     （ChatBackdrop 铺满 .app-main），而同事栏是内容层、按 §15 白名单
-     必须保持实心——透明会让底纹从头像和名字后面透出来。取值就是画布色，
-     所以视觉上跟从前的"透明"一个样，只是不再透出背景板。 */
-  background: var(--surface-canvas);
+  border-left: 1px solid transparent; /* 描边交给假玻璃的 --mfaux-ring，边线本身透明化 */
+  /* v6 假玻璃（DESIGN.md §15 新纪律）：身后是常驻 app 背景视频（v6 全站
+     画布改动态），同事栏这类静止大面积次要表面不值得开 backdrop-filter
+     ——半透明底 + 噪点 + 边光 + 内高光，零 blur，不占 §15 真玻璃预算。
+     v5.1 时期它是内容层必须实心；v6 画布本身有了运动，实心反而会在
+     背景视频与侧栏之间切出一道生硬的边。 */
+  background-color: var(--mfaux-bg);
+  background-image: var(--mfaux-noise);
+  box-shadow: var(--mfaux-ring), var(--mfaux-highlight-inset);
   transition: flex-basis var(--transition-normal);
 }
 

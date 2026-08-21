@@ -33,6 +33,12 @@
   min-height: 0;
 }
 
+/*
+ * v6 真玻璃（DESIGN.md §15 白名单，跟页眉一起从 v5.1 的"不在白名单"
+ * 扩进来）：身后是常驻 app 背景视频，侧栏用 macOS regular material
+ * 让视频在描边缝隙里透一口气。同屏 blur 预算见 room.css 桌面页眉块的
+ * 注释（侧栏 1 + 页眉 1 + composer 1 + 菜单 1 = 4，卡在 §15.1 新预算线）。
+ */
 .sidebar-wrap {
   flex-shrink: 0;
   width: var(--layout-sidebar-width);
@@ -40,8 +46,29 @@
   display: flex;
   flex-direction: column;
   min-height: 0;
-  border-right: 1px solid var(--rule-hairline);
-  background: transparent;
+  border-right: 1px solid transparent;
+  background: var(--mglass-bg);
+  -webkit-backdrop-filter: var(--mglass-blur);
+  backdrop-filter: var(--mglass-blur);
+  box-shadow: var(--mglass-ring), var(--mglass-highlight-inset);
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .sidebar-wrap {
+    background: var(--mglass-fallback-bg);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    border-right-color: var(--rule-hairline);
+    box-shadow: none;
+  }
+}
+
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .sidebar-wrap {
+    background: var(--mglass-fallback-bg);
+    border-right-color: var(--rule-hairline);
+    box-shadow: none;
+  }
 }
 
 .sidebar-wrap-rooms {

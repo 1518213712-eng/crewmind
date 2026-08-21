@@ -104,8 +104,9 @@
 }
 
 /*
- * 文件卡：2 档玻璃的一小块，限宽 —— 文件卡不该横贯整条阅读列，
- * 那会让它看起来像个区块而不是一条消息。
+ * 文件卡（v6 假玻璃，DESIGN.md §15 六类假玻璃之一）：限宽 —— 文件卡不该
+ * 横贯整条阅读列，那会让它看起来像个区块而不是一条消息。半透明底 + 噪点 +
+ * 边光 + 内高光，零 backdrop-filter。
  */
 .fm-card {
   display: flex;
@@ -115,15 +116,16 @@
   max-width: min(26rem, 100%);
   padding: var(--space-3);
   border-radius: var(--radius-outline-btn);
-  background: var(--glass-2-bg);
-  box-shadow: var(--ring-hairline), var(--glass-highlight-soft);
+  background-color: var(--mfaux-bg);
+  background-image: var(--mfaux-noise);
+  box-shadow: var(--mfaux-ring), var(--mfaux-highlight-inset);
   transition:
     box-shadow var(--transition-crisp),
     transform var(--transition-crisp);
 }
 
 .fm-card:hover {
-  box-shadow: var(--ring), var(--glass-highlight), var(--shadow-ambient-sm);
+  box-shadow: var(--mfaux-ring), var(--mfaux-highlight-inset), var(--mfaux-shadow);
   transform: translateY(-1px);
 }
 
