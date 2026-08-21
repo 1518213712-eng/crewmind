@@ -168,6 +168,14 @@ async function main() {
   const hiredAgent = restAgents.hireDefaultAgent(groupRoom.id, aliceUser.name)
   if (!hiredAgent) throw new Error('setup failed: could not hire a default agent for the group room')
 
+  // 回归（workbench.e2e.ts 加了对称的"workbench 不发这条"断言）：普通群聊
+  // 缺省雇人的路径不受影响，群聊语义的系统消息照常发出。
+  const groupHireMessages = restDb.listRecentMessages(groupRoom.id, 20)
+  assert(
+    groupHireMessages.some((m) => m.text.includes('已自动为你们雇了') && m.text.includes('小柯会安排')),
+    '普通群聊缺省雇人仍然发群聊语义的系统消息（workbench 分流不影响这条路径）',
+  )
+
   // -- self --------------------------------------------------------------
   const selfRes = await app.inject({
     method: 'POST',

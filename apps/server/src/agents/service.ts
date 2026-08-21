@@ -392,12 +392,25 @@ export function createAgentMemberService(deps: AgentMemberServiceDeps): AgentMem
       console.error(`[agents] failed to auto-hire a default agent for room ${roomId}: ${result.error}`)
       return null
     }
-    postSystemMessage(
-      roomId,
-      `这个群还没有雇过 agent，已自动为你们雇了一位「${result.agent.name}」。` +
-        `以后可以直接 @${result.agent.name} 找 TA；不指定人就 @agent，${BUTLER_DISPLAY_NAME}会安排。` +
-        `同时能干几件活，取决于群里有几位同事。`,
-    )
+    // 2026-08-21 用户实拍报障：这条系统消息通篇是群聊语义（"@Ta"/"不指定人
+    // 就 @agent"/`${BUTLER_DISPLAY_NAME}会安排"/"几位同事"），但 workbench
+    // 是一人一同事、没有小柯、没有 @ 语法——routes.ts 的 workbench 建房
+    // 路径调用这个函数缺省雇人时，用户会在工作台里看到一条完全不适用的
+    // 群聊文案。workbench 自己的开场白（routes.ts postWelcomeMessage，
+    // 「这是你和 X 的工作台，就你们两个……」）已经把"雇了谁、怎么用"说
+    // 清楚了，不需要再叠一条群聊味的系统消息——所以这里按房间 kind 分流，
+    // workbench 房间直接跳过，不发精简版也不发别的替代文案，避免开场白
+    // 出现两条语义重复的系统消息。群聊路径（kind 不是 'workbench'，包括
+    // @agent 触发的缺省雇佣）不受影响，文案原样保留。
+    const room = db.getRoomById(roomId)
+    if (room?.kind !== 'workbench') {
+      postSystemMessage(
+        roomId,
+        `这个群还没有雇过 agent，已自动为你们雇了一位「${result.agent.name}」。` +
+          `以后可以直接 @${result.agent.name} 找 TA；不指定人就 @agent，${BUTLER_DISPLAY_NAME}会安排。` +
+          `同时能干几件活，取决于群里有几位同事。`,
+      )
+    }
     return result.agent
   }
 

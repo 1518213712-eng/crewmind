@@ -434,6 +434,23 @@ async function main() {
     const boundAgent = restAgents.get(wbBody.room.boundAgentMemberId!)
     assert(boundAgent !== null && boundAgent.roomId === wbBody.room.id && boundAgent.status === 'active', '绑定的 agent 真实存在、属于这个房间、状态 active')
 
+    // -- 用户实拍报障回归：workbench 缺省雇人不发群聊语义的系统消息 --------
+    // hireDefaultAgent（agents/service.ts）以前无论房间 kind 都发同一条
+    // "已自动为你们雇了…不指定人就 @agent，小柯会安排…几位同事" 的系统
+    // 消息，这条文案全是群聊语义，workbench 是一人一同事、没有 @、没有
+    // 小柯——用户截图实锤在工作台里看到了这条不适用的文案。workbench 房
+    // 自己的开场白（下面单独断言）已经把话说清楚了，这里断言那条群聊系统
+    // 消息没有出现，只有一条开场白。
+    const wbMessages = db1.listRecentMessages(wbBody.room.id, 20)
+    assert(
+      !wbMessages.some((m) => m.text.includes('已自动为你们雇了')),
+      'workbench 房间缺省雇人不发群聊语义的系统消息',
+    )
+    assert(
+      wbMessages.some((m) => m.text.includes('这是你和') && m.text.includes('的工作台')),
+      'workbench 开场白仍然照常发出（唯一说明"雇了谁"的那条消息）',
+    )
+
     // -- adding a second member to a workbench room is refused -------------
     // Registration after bootstrap requires an invite code (accounts/service.ts)
     // — irrelevant to what this test is checking, so the second user is
