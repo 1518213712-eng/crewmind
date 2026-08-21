@@ -1,0 +1,14 @@
+model = "bridge-test-model"
+model_provider = "crewmind-bridge"
+approval_policy = "on-request"
+sandbox_mode = "read-only"
+disable_response_storage = true
+
+[model_providers.crewmind-bridge]
+name = "Crewmind Bridge"
+base_url = "http://127.0.0.1:8791/v1"
+env_key = "CODEX_BRIDGE_KEY"
+wire_api = "responses"
+requires_openai_auth = false
+request_max_retries = 0
+stream_max_retries = 0
