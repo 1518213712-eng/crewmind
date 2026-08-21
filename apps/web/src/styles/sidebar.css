@@ -445,12 +445,13 @@
   font-weight: var(--font-weight-semibold);
 }
 
-/* 时间是机器读数：mono + tabular，小一号、淡一档 */
+/* 时间是机器读数：v6 走点阵字（DESIGN.md §3.2），小一号、淡一档 */
 .sidebar-room-time {
   flex-shrink: 0;
   white-space: nowrap;
   margin-left: auto;
-  font-family: var(--font-mono);
+  font-family: var(--font-pixel);
+  font-weight: 400;
   font-variant-numeric: tabular-nums;
   font-size: var(--ui-xs);
   color: var(--ink-tertiary);
@@ -710,7 +711,9 @@ img.sidebar-avatar {
 
 .sidebar-folder-count {
   flex-shrink: 0;
-  font-family: var(--font-mono);
+  /* v6：计数走点阵字（DESIGN.md §3.2） */
+  font-family: var(--font-pixel);
+  font-weight: 400;
   font-variant-numeric: tabular-nums;
   font-size: var(--ui-xs);
   color: var(--ink-tertiary);

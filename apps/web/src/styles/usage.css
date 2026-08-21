@@ -198,7 +198,9 @@
 }
 
 .ac-quota-window-pct {
-  font-family: var(--font-mono);
+  /* v6：用量百分比走点阵字（DESIGN.md §3.2） */
+  font-family: var(--font-pixel);
+  font-weight: 400;
   font-size: var(--ui-sm);
   color: var(--ink-primary);
 }
@@ -219,9 +221,10 @@
 }
 
 .ac-quota-balance-amount {
-  font-family: var(--font-mono);
+  /* v6：用量数字走点阵字（DESIGN.md §3.2） */
+  font-family: var(--font-pixel);
   font-size: var(--text-subtitle);
-  font-weight: var(--font-weight-normal);
+  font-weight: 400;
   color: var(--ink-primary);
 }
 

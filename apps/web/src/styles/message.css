@@ -533,11 +533,12 @@
   letter-spacing: var(--ui-tracking);
 }
 
-/* 长任务的时间感：mm:ss 是机器读数 —— mono + tabular（DESIGN.md §3） */
+/* 长任务的时间感：mm:ss 是机器读数 —— v6 走点阵字（DESIGN.md §3.2） */
 .timeline-typing-clock {
   flex-shrink: 0;
   white-space: nowrap;
-  font-family: var(--font-mono);
+  font-family: var(--font-pixel);
+  font-weight: 400;
   font-variant-numeric: tabular-nums;
   font-size: var(--ui-xs);
   color: var(--ink-tertiary);

@@ -244,11 +244,12 @@
   min-width: 0;
 }
 
-/* 计时是机器读数：mono + tabular */
+/* 计时是机器读数：v6 走点阵字（DESIGN.md §3.2），固定 400 字重 */
 .cr-item-clock {
   flex-shrink: 0;
   white-space: nowrap;
-  font-family: var(--font-mono);
+  font-family: var(--font-pixel);
+  font-weight: 400;
   font-variant-numeric: tabular-nums;
   font-size: var(--ui-xs);
   color: var(--ink-tertiary);

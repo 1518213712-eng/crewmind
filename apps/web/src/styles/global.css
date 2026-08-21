@@ -17,6 +17,34 @@
 @import '@fontsource/jetbrains-mono/500.css';
 
 /*
+ * v6 点阵字（--font-pixel，tokens.css §A.1）—— 复用落地页已经在用的两个
+ * 字体文件，**不复制多份**，直接引用同一个 /landing/fonts 路径（红线：
+ * 不碰 public/landing/** 本身，这里只是加一份指向它的 @font-face，跟
+ * landing.css 里那份同名同文件，浏览器按 URL 去重，不会重复下载）。
+ * 范围限定（DESIGN.md §3.2）：只给数字 / 英文 / 固定可枚举标签用
+ * （用量百分比、计时、时间戳、CREWMIND 小标），中文与动态文案一律
+ * Inter，不接 Crewmind Pixel CN 中文点阵子集——那是落地页专用的中文
+ * 大标题字重，app 侧没有对应场景。
+ * BubbledotICG-FinePos 许可来源不明（同落地页的 LICENSE-PENDING.md），
+ * 字体栈第二位是 OFL 的 Geist Pixel Circle，随时能顶上。
+ */
+@font-face {
+  font-family: 'BubbledotICG-FinePos';
+  src: url('/landing/fonts/BubbledotICG-FinePos.woff2') format('woff2');
+  font-weight: normal;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Geist Pixel Circle';
+  src: url('/landing/fonts/GeistPixel-Circle.woff2') format('woff2');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+/*
  * 全局基底 + 全站共享的动效库 —— v5「干净的 AI 工作台」
  *
  * v5 退役清单（对照 design/DESIGN-v5-draft.md §0.6）：

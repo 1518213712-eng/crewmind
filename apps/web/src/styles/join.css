@@ -71,9 +71,11 @@
 }
 
 .join-mark {
-  font-family: var(--font-sans);
+  /* v6：CREWMIND 小标——固定品牌字样，走点阵字（DESIGN.md §3.2 范围）。
+     点阵字只有一档字重，强制 400——合成粗体在点阵字上会糊成一团。 */
+  font-family: var(--font-pixel);
   font-size: var(--ui-sm);
-  font-weight: var(--font-weight-semibold);
+  font-weight: 400;
   letter-spacing: var(--ui-tracking-wide);
   text-transform: uppercase;
   color: var(--ink-secondary);

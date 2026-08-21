@@ -98,7 +98,9 @@
 .fm-time {
   flex-shrink: 0;
   white-space: nowrap;
-  font-family: var(--font-mono);
+  /* v6：时间戳走点阵字（DESIGN.md §3.2） */
+  font-family: var(--font-pixel);
+  font-weight: 400;
   font-size: var(--ui-xs);
   color: var(--ink-tertiary);
 }

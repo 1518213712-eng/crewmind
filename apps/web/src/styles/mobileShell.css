@@ -438,9 +438,11 @@
   .mk-list-title {
     flex: 1;
     min-width: 0;
-    font-family: var(--font-sans);
+    /* v6：CREWMIND 小标——固定品牌字样，走点阵字（DESIGN.md §3.2 范围）。
+       点阵字只有一档字重，强制 400——合成粗体在点阵字上会糊成一团。 */
+    font-family: var(--font-pixel);
+    font-weight: 400;
     font-size: var(--text-display);
-    font-weight: var(--font-weight-semibold);
     color: var(--ink-primary);
     transition: font-size var(--transition-fast);
   }
