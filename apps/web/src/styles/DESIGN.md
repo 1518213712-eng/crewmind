@@ -1246,8 +1246,8 @@ document.documentElement.scrollWidth === document.documentElement.clientWidth
 CDN/`@font-face`）：
 
 ```css
---font-sans: 'Inter Variable', 'Inter', system-ui, -apple-system, 'Segoe UI',
-  'Songti SC', 'Noto Serif CJK SC', 'Source Han Serif SC',
+--font-sans: 'Inter Variable', 'Inter', 'Songti SC', 'Noto Serif CJK SC',
+  'Source Han Serif SC', system-ui, -apple-system, 'Segoe UI',
   'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', Arial, sans-serif;
 ```
 
@@ -1258,14 +1258,26 @@ CDN/`@font-face`）：
 按钮——凡是引用 `--font-sans` 的地方全部生效，不需要逐个组件文件去改，
 这也是为什么这条改动只碰了 `tokens.css` 一处令牌定义。
 
+> **2026-08-21 用户手机实测追加修复**：v6 定版时把三款 CJK 宋体排在了
+> `system-ui` / `-apple-system` **之后**，这两个是"当前系统 UI 字体"的
+> 通用关键字而不是具名字体，在 Apple 平台的字符级字形匹配里会先经过
+> 系统自带的 CJK 伴随字体解析出可用字形，排在它们后面的 `'Songti SC'`
+> 因此从未真正被选中——`tokens.css` 里"有"宋体、但没有一台真实设备
+> 上实际渲染成宋体。用 canvas `font` 属性逐字体栅格化"群"字比对像素
+> 证实：`system-ui, 'Songti SC'` 的结果既不等于单独 `'Songti SC'` 也
+> 不等于单独 `system-ui`，`'Songti SC', system-ui`（宋体在前）才等于
+> 单独 `'Songti SC'`。现在把三款宋体整体挪到 `system-ui` 之前，紧跟
+> Inter——Inter 不含 CJK 字形不会拦截中文，拉丁文本不受影响。
+> `--font-sans-dense` 同理把黑体三件套也挪到了 system-ui 之前。
+
 **例外：≤12px 的 meta / 时间戳类中文，保留黑体回退。** 衬线中文在
 13px 上下的密集 UI 里容易发虚（笔画细节在小字号下糊成一团，黑体的
 粗重笔画反而更抗糊）。这类文字改用 `--font-sans-dense`：
 
 ```css
---font-sans-dense: 'Inter Variable', 'Inter', system-ui, -apple-system,
-  'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', Arial,
-  sans-serif;
+--font-sans-dense: 'Inter Variable', 'Inter', 'PingFang SC',
+  'Hiragino Sans GB', 'Microsoft YaHei', system-ui, -apple-system,
+  'Segoe UI', Arial, sans-serif;
 ```
 
 落地（本轮实际改的，不是穷举）：`sidebar.css` `.sidebar-status`

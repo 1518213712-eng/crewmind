@@ -76,17 +76,36 @@
      都不接 CDN、纯靠"装了就用、没装就往下落"），黑体系（PingFang SC /
      Hiragino Sans GB / Microsoft YaHei）退到栈尾当"连一款宋体都没装"
      时的安全网，不让字直接崩成 tofu。零外链纪律不变——这些全是系统
-     字体名，不是 @font-face 引用。 */
-  --font-sans: 'Inter Variable', 'Inter', system-ui, -apple-system, 'Segoe UI',
-    'Songti SC', 'Noto Serif CJK SC', 'Source Han Serif SC',
+     字体名，不是 @font-face 引用。
+     2026-08-21 用户手机实测修复：CJK 三款宋体**必须排在 `system-ui` /
+     `-apple-system` 之前**——这两个是"当前系统 UI 字体"的通用关键字，
+     不是"只覆盖拉丁"的具名字体，Chromium/WebKit 在 Apple 平台上对它们
+     做字符级字形匹配时会先经过系统自带的 CJK 伴随字体解析出一个可用
+     字形，栈里排在它们后面的 'Songti SC' 因此永远轮不到——用 canvas
+     `font` 逐字体栅格化比对像素证实：`system-ui, 'Songti SC'` 的渲染
+     结果既不等于单独 `'Songti SC'`、也不等于单独 `system-ui`（被系统
+     UI 字体内部的 CJK 兜底截了胡），而 `'Songti SC', system-ui`（宋体
+     在前）才等于单独 `'Songti SC'`。v6 定版时顺序写反，导致 CJK 回退
+     换宋体那次改动在 tokens.css 里生效、但所有真实设备上从未真正
+     渲染成宋体（引用 --font-sans 的地方栈里"有" Songti SC，但从未被
+     选中）。修法：把三款 CJK 衬线整体挪到 system-ui / -apple-system /
+     Segoe UI 之前，紧跟在 Inter 之后——Inter 本身不含 CJK 字形，不会
+     拦截中文字符，拉丁文本仍然优先用 Inter，不受影响。 */
+  --font-sans: 'Inter Variable', 'Inter', 'Songti SC', 'Noto Serif CJK SC',
+    'Source Han Serif SC', system-ui, -apple-system, 'Segoe UI',
     'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', Arial, sans-serif;
   /* v6 新增：中文密集小字例外（DESIGN.md §14.5）——宋体在 12px 上下的
      密集 UI 里容易发虚，≤12px 的 meta/时间戳/系统小字类中文改回黑体，
      正文/标题档不用这个令牌。栈内容跟 --font-sans 的黑体安全网同源，
-     只是顺序把黑体提到宋体前面。 */
-  --font-sans-dense: 'Inter Variable', 'Inter', system-ui, -apple-system,
-    'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', Arial,
-    sans-serif;
+     只是顺序把黑体提到宋体前面。
+     同一次 2026-08-21 修复顺带把黑体也提到 system-ui / -apple-system
+     之前——原顺序下 CJK 字符实际落到的是 system-ui 内部兜底的系统 UI
+     字体，不是显式写的 'PingFang SC'，视觉上凑巧接近但不是同一份字形
+     数据，改成显式黑体在前更可控、跟 --font-sans 的改法保持同一套
+     道理。 */
+  --font-sans-dense: 'Inter Variable', 'Inter', 'PingFang SC',
+    'Hiragino Sans GB', 'Microsoft YaHei', system-ui, -apple-system,
+    'Segoe UI', Arial, sans-serif;
   /* v5：等宽的优先级从 SF Mono 换成自托管的 JetBrains Mono；
      只给代码、命令、以及一切**机器读数**（时间 / 体积 / 计数）。 */
   --font-mono: 'JetBrains Mono', 'SF Mono', Menlo, Consolas, 'Courier New', monospace;
