@@ -8,7 +8,9 @@ import type {
   ForwardBundle,
   MessageFile,
   MessageKind,
+  MessageReactionGroup,
   ProviderKind,
+  ReactionEmoji,
   Room,
   RoomLastMessage,
   RoomListMeta,
@@ -289,6 +291,24 @@ export function openDb(dbPath: string) {
       updated_at INTEGER NOT NULL,
       PRIMARY KEY (user_id, room_id)
     );
+
+    -- 表情回应 (Wave A2, 2026-08-21 — see protocol.ts REACTION_EMOJIS /
+    -- MessageReactionGroup for the full contract). One row per (message,
+    -- user): the PRIMARY KEY is what makes "一人一条消息最多一个" true at the
+    -- storage layer, not just in the wsHub handler — re-reacting with the
+    -- same emoji DELETEs the row (toggle off), a different emoji UPDATEs it
+    -- in place (replace), so a user can never accumulate two rows on one
+    -- message. created_at is what orders a group's userIds/userNames
+    -- ("顺序=点的先后") when aggregating for the message_reactions frame /
+    -- inline ChatMessage.reactions — see getReactionsForMessage() below.
+    CREATE TABLE IF NOT EXISTS message_reactions (
+      message_id TEXT NOT NULL,
+      user_id TEXT NOT NULL,
+      emoji TEXT NOT NULL,
+      created_at INTEGER NOT NULL,
+      PRIMARY KEY (message_id, user_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_message_reactions_message ON message_reactions (message_id);
   `)
 
   // --- migrations ---------------------------------------------------------
@@ -702,6 +722,39 @@ export function openDb(dbPath: string) {
     )
   }
 
+  // --- message_reactions (Wave A2) ---
+  const getReactionStmt = sqlite.prepare(
+    `SELECT emoji FROM message_reactions WHERE message_id = ? AND user_id = ?`
+  )
+  // Upsert: a second react_message from the same user on the same message
+  // replaces the row in place (emoji + created_at both move to the new
+  // click) rather than ever holding two rows — the caller (wsHub) decides
+  // whether to call this or removeReaction based on whether the emoji
+  // matches the existing one (see REACTION_EMOJIS toggle semantics in
+  // protocol.ts).
+  const upsertReactionStmt = sqlite.prepare(
+    `INSERT INTO message_reactions (message_id, user_id, emoji, created_at)
+     VALUES (@messageId, @userId, @emoji, @createdAt)
+     ON CONFLICT(message_id, user_id) DO UPDATE SET emoji = excluded.emoji, created_at = excluded.created_at`
+  )
+  const deleteReactionStmt = sqlite.prepare(
+    `DELETE FROM message_reactions WHERE message_id = ? AND user_id = ?`
+  )
+  const deleteReactionsForMessageStmt = sqlite.prepare(
+    `DELETE FROM message_reactions WHERE message_id = ?`
+  )
+  // Ordered by created_at ASC = click order, which is exactly what
+  // "顺序=点的先后" (protocol.ts MessageReactionGroup.userNames) asks for —
+  // reactionRowsToGroups() below preserves that order both within a group
+  // (userIds/userNames) and across groups (the group for the emoji that was
+  // FIRST clicked on this message comes first).
+  const listReactionsForMessageStmt = sqlite.prepare(
+    `SELECT r.emoji AS emoji, r.user_id AS user_id, u.name AS user_name
+     FROM message_reactions r JOIN users u ON u.id = r.user_id
+     WHERE r.message_id = ?
+     ORDER BY r.created_at ASC`
+  )
+
   // --- agent_events ---
   const insertAgentEventStmt = sqlite.prepare(
     `INSERT INTO agent_events (id, task_id, room_id, json, created_at) VALUES (@id, @taskId, @roomId, @json, @createdAt)`
@@ -896,6 +949,41 @@ export function openDb(dbPath: string) {
     reply_to_digest: string | null
   }
 
+  /**
+   * Groups raw (emoji, user_id, user_name) rows — already ordered by
+   * created_at ASC by the caller's SQL — into MessageReactionGroup[]. Both the
+   * within-group order (userIds/userNames) and the across-group order (which
+   * emoji's group comes first) follow first-appearance in `rows`, i.e. click
+   * order end to end — see the doc comment on listReactionsForMessageStmt.
+   */
+  function reactionRowsToGroups(
+    rows: { emoji: ReactionEmoji; user_id: string; user_name: string }[],
+  ): MessageReactionGroup[] {
+    const order: ReactionEmoji[] = []
+    const groups = new Map<ReactionEmoji, MessageReactionGroup>()
+    for (const row of rows) {
+      let group = groups.get(row.emoji)
+      if (!group) {
+        group = { emoji: row.emoji, userIds: [], userNames: [] }
+        groups.set(row.emoji, group)
+        order.push(row.emoji)
+      }
+      group.userIds.push(row.user_id)
+      group.userNames.push(row.user_name)
+    }
+    return order.map((emoji) => groups.get(emoji) as MessageReactionGroup)
+  }
+
+  /** The full reaction aggregation for one message — empty array if none. */
+  function reactionGroupsForMessage(messageId: string): MessageReactionGroup[] {
+    const rows = listReactionsForMessageStmt.all(messageId) as {
+      emoji: ReactionEmoji
+      user_id: string
+      user_name: string
+    }[]
+    return reactionRowsToGroups(rows)
+  }
+
   function messageRowToChatMessage(row: MessageRow): ChatMessage {
     const message: ChatMessage = {
       id: row.id,
@@ -913,9 +1001,11 @@ export function openDb(dbPath: string) {
     // gone from EVERY serialization exit (this function is the single row ->
     // ChatMessage conversion, so history, REST reads, and forward sources are
     // all covered at once). The original stays in the DB for audit only.
-    // `replyTo` is deliberately left unset on this early return too: a
-    // recalled message's own quote-in is gone from every serialization exit
-    // the same way text/file/forward are — it simply isn't populated below.
+    // `replyTo` and `reactions` are deliberately left unset on this early
+    // return too: a recalled message's own quote-in / reaction aggregation
+    // are gone from every serialization exit the same way text/file/forward
+    // are (recall_message in wsHub.ts actively clears the reactions rows;
+    // replyTo simply isn't populated below).
     if (row.recalled_at !== null && row.recalled_at !== undefined) {
       message.text = ''
       message.recalledAt = row.recalled_at
@@ -947,6 +1037,13 @@ export function openDb(dbPath: string) {
         senderName: row.reply_to_sender_name ?? '',
         digest: row.reply_to_digest ?? '',
       }
+    }
+    // 表情回应 (Wave A2): inlined on every serialization exit through this
+    // function (room_history, getMessageById, getMessagesByIds), per
+    // protocol.ts's "empty array === omitted" convention.
+    const reactions = reactionGroupsForMessage(row.id)
+    if (reactions.length > 0) {
+      message.reactions = reactions
     }
     return message
   }
@@ -1633,6 +1730,39 @@ export function openDb(dbPath: string) {
      */
     recallMessage(roomId: string, messageId: string, at: number = Date.now()): boolean {
       return recallMessageStmt.run(at, messageId, roomId).changes > 0
+    },
+
+    // --- message_reactions (Wave A2) ----------------------------------------
+
+    /** The emoji `userId` currently has on `messageId`, or null if none. */
+    getReaction(messageId: string, userId: string): ReactionEmoji | null {
+      const row = getReactionStmt.get(messageId, userId) as { emoji: ReactionEmoji } | undefined
+      return row?.emoji ?? null
+    },
+
+    /** Sets (or replaces) `userId`'s single reaction on `messageId`. */
+    setReaction(messageId: string, userId: string, emoji: ReactionEmoji, createdAt: number = Date.now()): void {
+      upsertReactionStmt.run({ messageId, userId, emoji, createdAt })
+    },
+
+    /** Removes `userId`'s reaction from `messageId`, if any (no-op if absent). */
+    removeReaction(messageId: string, userId: string): void {
+      deleteReactionStmt.run(messageId, userId)
+    },
+
+    /** Full current aggregation for one message — see reactionGroupsForMessage(). */
+    getReactionsForMessage(messageId: string): MessageReactionGroup[] {
+      return reactionGroupsForMessage(messageId)
+    },
+
+    /**
+     * Deletes every reaction on `messageId` — called when a message is
+     * recalled (protocol.ts: "撤回消息时顺带清掉它的 reactions"). Returns
+     * true iff any row existed, so the caller can decide whether the
+     * follow-up empty `message_reactions` broadcast is worth sending.
+     */
+    clearReactionsForMessage(messageId: string): boolean {
+      return deleteReactionsForMessageStmt.run(messageId).changes > 0
     },
 
     /**

@@ -6,6 +6,7 @@ import {
   AGENT_SENDER_ID,
   AGENT_SENDER_NAME,
   BUTLER_MENTION,
+  REACTION_EMOJIS,
   RECALL_WINDOW_MS,
 } from '../../../packages/shared/src/protocol'
 import type {
@@ -750,6 +751,12 @@ export function createWsHub(server: HttpServer, deps: WsHubDeps): WsHub {
         // does NOT touch the file itself — the shared folder is the source of
         // truth for files; only the announcement is withdrawn.)
         removeMessageFromIndex(db, frame.roomId, frame.messageId)
+        // 表情回应 (Wave A2): a recalled message's reactions go with it
+        // (protocol.ts: "撤回消息时顺带清掉它的 reactions"). Broadcast the
+        // empty aggregation unconditionally — cheap, idempotent, and it is
+        // what makes any client that had a stale reaction bubble on screen
+        // converge to "no reactions" the same tick as the recall itself.
+        db.clearReactionsForMessage(frame.messageId)
         // Whole-room broadcast, recaller included — everyone replaces the
         // message in place with the system line.
         broadcastToRoom(frame.roomId, {
@@ -759,6 +766,12 @@ export function createWsHub(server: HttpServer, deps: WsHubDeps): WsHub {
           senderId: message.senderId,
           senderName: message.senderName,
           recalledAt,
+        })
+        broadcastToRoom(frame.roomId, {
+          type: 'message_reactions',
+          roomId: frame.roomId,
+          messageId: frame.messageId,
+          reactions: [],
         })
         // The sidebar digest may have been this message; unread mentions may
         // have vanished with it. Recompute per member.
@@ -782,6 +795,57 @@ export function createWsHub(server: HttpServer, deps: WsHubDeps): WsHub {
         // including the one whose no-op mark_read this was.
         db.advanceReadState(frame.roomId, state.user.id, frame.messageId)
         sendPreviewToUser(frame.roomId, state.user.id)
+        return
+      }
+
+      case 'react_message': {
+        if (!state.user) {
+          send(ws, { type: 'error', error: 'Not authenticated' })
+          return
+        }
+        // Runtime guard: `frame.emoji` is typed ReactionEmoji at compile time,
+        // but this frame came off the wire as parsed JSON — a hostile or
+        // stale client can send any string. REACTION_EMOJIS is the protocol's
+        // exported source of truth (imported, not copied — see AGENT_BRIEF's
+        // "协议不许改" plus the task's explicit "import 它别复制").
+        if (!(REACTION_EMOJIS as readonly string[]).includes(frame.emoji)) {
+          send(ws, { type: 'error', error: '不支持的表情。' })
+          return
+        }
+        // Same membership-or-404 opacity as every other room-scoped frame.
+        const room = db.getRoomById(frame.roomId)
+        if (!room || !db.isRoomMember(frame.roomId, state.user.id)) {
+          send(ws, { type: 'error', error: 'Room not found' })
+          return
+        }
+        const message = db.getMessageById(frame.roomId, frame.messageId)
+        if (!message) {
+          send(ws, { type: 'error', error: '消息不存在，无法回应。' })
+          return
+        }
+        if (message.recalledAt !== undefined) {
+          send(ws, { type: 'error', error: '该消息已经撤回，无法回应。' })
+          return
+        }
+        // Toggle semantics (protocol.ts react_message doc): same emoji again
+        // = cancel (DELETE); a different emoji = replace (UPDATE via the
+        // upsert in setReaction). The PRIMARY KEY (message_id, user_id) on
+        // message_reactions is what guarantees "一人一条消息最多一个" even if
+        // this read-then-write ever raced with itself.
+        const existing = db.getReaction(frame.messageId, state.user.id)
+        if (existing === frame.emoji) {
+          db.removeReaction(frame.messageId, state.user.id)
+        } else {
+          db.setReaction(frame.messageId, state.user.id, frame.emoji)
+        }
+        // Full aggregation, whole room — never an incremental delta (protocol.
+        // ts: "该消息的**全量**聚合，不发增量").
+        broadcastToRoom(frame.roomId, {
+          type: 'message_reactions',
+          roomId: frame.roomId,
+          messageId: frame.messageId,
+          reactions: db.getReactionsForMessage(frame.messageId),
+        })
         return
       }
     }
