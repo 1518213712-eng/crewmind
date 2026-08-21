@@ -754,6 +754,8 @@ interface AppActions {
   logout: () => void
   selectRoom: (roomId: string) => Promise<void>
   createRoom: (name: string, opts?: { kind?: 'workbench' }) => Promise<Room>
+  /** 成员私聊（W2，protocol.ts Room.kind 'dm'）。幂等：见 startDm 实现旁的注释。 */
+  startDm: (userId: string) => Promise<Room>
   /** Re-fetches the room list from the server. Used by the mobile list page's pull-to-refresh. */
   reloadRooms: () => Promise<void>
   /** `threadId` addresses an existing task's agent; omit it to start a new task. */
@@ -1245,6 +1247,20 @@ export function AppProvider({ children }: { children: React.ReactNode }): React.
   }, [])
 
   /**
+   * 成员私聊（W2）—— POST /api/dm 幂等：同一对成员重复调用返回既有 dm 房，
+   * 所以调用方（UserAvatar 资料卡的「发起私聊」按钮、群头像点开）不需要
+   * 自己先判断"是不是已经聊过"。ADD_ROOM 本身也是去重的（见 reducer），
+   * 两层幂等叠在一起，重复点这个按钮永远落进同一间房，不会长出第二间。
+   */
+  const startDm = useCallback(async (userId: string) => {
+    const token = stateRef.current.token
+    if (!token) throw new Error('未登录')
+    const { room } = await api.createDm(token, userId)
+    dispatch({ type: 'ADD_ROOM', room })
+    return room
+  }, [])
+
+  /**
    * 手动重拉整份房间列表——手机端列表页的下拉刷新用这个（RoomList.tsx）。
    * 跟登录时那次自动拉取走的是同一个 SET_ROOMS，语义上就是"当作刚登录
    * 那次重新跑一遍"，不需要额外的 reducer 分支。
@@ -1593,6 +1609,7 @@ export function AppProvider({ children }: { children: React.ReactNode }): React.
       logout,
       selectRoom,
       createRoom,
+      startDm,
       reloadRooms,
       sendMessage,
       retryPending,
@@ -1632,6 +1649,7 @@ export function AppProvider({ children }: { children: React.ReactNode }): React.
       logout,
       selectRoom,
       createRoom,
+      startDm,
       reloadRooms,
       sendMessage,
       retryPending,

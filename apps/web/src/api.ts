@@ -341,6 +341,15 @@ export function createRoom(token: string, name: string, opts?: { kind?: 'workben
   )
 }
 
+/**
+ * 成员私聊（protocol.ts Room.kind 'dm'，POST /api/dm 注释里的完整语义）。
+ * 幂等：同一对成员重复调用返回既有 dm 房而不是新建一间——调用方不需要
+ * 自己先查一遍"是不是已经聊过"，直接调就是"打开/创建这段私聊"这一个动作。
+ */
+export function createDm(token: string, userId: string): Promise<{ room: Room }> {
+  return request('/api/dm', { method: 'POST', body: JSON.stringify({ userId }) }, token)
+}
+
 // --- Archived rooms ---
 //
 // "Deleting" a room only sets `archived_at` server-side: the workspace, the
