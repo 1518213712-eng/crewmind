@@ -264,6 +264,21 @@
   box-shadow: var(--shadow-hairline);
   object-fit: cover;
 }
+
+/*
+ * 头像点开同事档案（2026-08-21 手机报障 #4）——透明包壳按钮，不带自己的
+ * 尺寸，宽高交给内部 .wb-header-avatar 决定，跟 message.css 的
+ * .msg-avatar-btn 同一个手法。
+ */
+.wb-header-avatar-btn {
+  display: inline-flex;
+  padding: 0;
+  border: none;
+  background: transparent;
+  border-radius: var(--radius-pill);
+  cursor: pointer;
+  flex-shrink: 0;
+}
 .wb-header-titles { min-width: 0; }
 .wb-header-top { display: flex; align-items: center; gap: 8px; }
 .wb-header-name { font-size: var(--ui-lg); font-weight: var(--font-weight-semibold); white-space: nowrap; }
@@ -366,7 +381,21 @@
 
 .wb-sys-line { text-align: center; font-size: var(--ui-xs); color: var(--ink-tertiary); margin: 4px 0; }
 
-.wb-turn { display: flex; gap: 10px; }
+.wb-turn { display: flex; gap: 10px; position: relative; }
+
+/*
+ * 手机长按唤出复制菜单（WorkbenchView.tsx 的 WbSelectableTurn）——同一条
+ * messageSelect.css 里 .tl-row 的纪律：关掉 iOS 默认的文字选择/callout，
+ * 交给我们自己的 PortalMenu/ActionSheet 接管，避免长按被系统手势抢先
+ * 打断（提前 pointercancel，计时器读不到 500ms）。
+ */
+@media (max-width: 640px) {
+  .wb-turn {
+    -webkit-touch-callout: none;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+}
 .wb-turn-avatar {
   width: 26px; height: 26px; border-radius: var(--radius-pill); flex-shrink: 0;
   box-shadow: var(--shadow-hairline); object-fit: cover;
@@ -455,7 +484,14 @@
   .wb-avatar { width: 40px; height: 40px; }
   .wb-row-name { font-size: var(--ui-lg); }
 
-  .wb-header { padding: var(--space-2) var(--space-3); position: sticky; top: 0; background: var(--surface-canvas); z-index: 5; }
+  /*
+   * z-index 21 > .wb-info-drawer 的 20：会话信息抽屉展开时（.wb-info-drawer.open，
+   * 手机断点下宽度 100%、top:0 起）之前会整片盖过页眉，页眉左上角的「返回」
+   * 键和右侧的信息开关跟着被盖住、点不到——这正是"抽屉一开、返回键点了
+   * 没反应"这类问题的成因之一。页眉本来就是这一屏的常驻壳层，不该被任何
+   * 内容层盖住，抬到抽屉之上。
+   */
+  .wb-header { padding: var(--space-2) var(--space-3); position: sticky; top: 0; background: var(--surface-canvas); z-index: 21; }
   .wb-header-task { max-width: 60vw; }
   .wb-model-chip { display: none; }
   .wb-ctx-meter-track { width: 30px; }
