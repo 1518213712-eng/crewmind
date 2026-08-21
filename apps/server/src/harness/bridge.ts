@@ -357,9 +357,21 @@ function upstreamTarget(
 }
 
 /**
- * Maps an upstream failure onto one of the three codes the harness actually
- * branches on. Everything else falls through to a neutral code, which makes the
- * harness surface the vendor's own message verbatim.
+ * Maps a DeepSeek/chat-completions failure onto a Responses `error.code`.
+ *
+ * WHICH CODES MATTER: same eight codes documented on `anthropicErrorCode` in
+ * ./anthropic.ts — codex-api/src/sse/responses.rs (`response.failed` handler)
+ * branches on exactly those, and EVERYTHING ELSE falls through to `Retryable`.
+ * That fall-through is why an unrecognised code is not a safe default here: a
+ * bad request or a revoked key would be retried forever.
+ *
+ * FIXED 2026-08 (B2 post-mortem): this function used to return
+ * `invalid_api_key` for 401/403 and `upstream_<status>` for every other
+ * non-2xx status. Neither code is one of the eight codex-rs recognises, so
+ * both fell into the `Retryable` bucket — a 401 with a bad key, or a 400 with
+ * a malformed request, got retried forever instead of failing the turn once.
+ * The Anthropic dialect (anthropic.ts) had already been fixed the same way;
+ * this brings the chat/completions dialect in line with it.
  *
  * WHY THE BODY IS INSPECTED AND NOT JUST THE STATUS: DeepSeek returns HTTP 400
  * for a malformed request AND for an over-long context. An earlier version
@@ -367,18 +379,32 @@ function upstreamTarget(
  * surfaced to the user as 「上下文窗口不够，请开新会话」 — a wrong diagnosis
  * that sends people to clear history instead of reporting a bug.
  */
-function upstreamErrorCode(status: number, body: string): string {
+export function upstreamErrorCode(status: number, body: string): string {
   const text = body.toLowerCase()
   if (status === 429) return 'rate_limit_exceeded'
+  if (
+    status === 503 ||
+    text.includes('server_is_overloaded') ||
+    text.includes('server is overloaded') ||
+    text.includes('slow_down') ||
+    text.includes('overloaded')
+  ) {
+    return 'server_is_overloaded'
+  }
   if (text.includes('context_length_exceeded') || text.includes('context length') || text.includes('maximum context')) {
     return 'context_length_exceeded'
   }
-  if (status === 402 || text.includes('insufficient_quota') || text.includes('insufficient balance')) {
+  if (status === 402 || text.includes('insufficient_quota') || text.includes('insufficient balance') || text.includes('billing')) {
     return 'insufficient_quota'
   }
-  if (status === 401 || status === 403) return 'invalid_api_key'
+  // 400 / 401 / 403 / 404 / 422: all permanent, all pointless to retry — a
+  // bad/revoked key or a malformed request will never succeed no matter how
+  // many times the harness tries it. Deliberately mapped onto `invalid_prompt`
+  // (not left as an unrecognised code) so the harness stops AND surfaces the
+  // vendor's own message verbatim, same as the Anthropic dialect does.
+  if (status >= 400 && status < 500) return 'invalid_prompt'
   if (status >= 500) return 'server_error'
-  return `upstream_${status}`
+  return 'server_error'
 }
 
 function readBody(req: http.IncomingMessage): Promise<string> {

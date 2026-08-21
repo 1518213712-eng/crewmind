@@ -19,7 +19,7 @@ process.env.CREWMIND_RUNTIME = 'claude'
 
 import { createHarnessRuntime } from '../agent/runtimes/harness'
 import type { AppServerClient, NotificationHandler, ServerRequestHandler } from './appServer'
-import { startBridge } from './bridge'
+import { startBridge, upstreamErrorCode } from './bridge'
 import { diffStatOf, mapThreadItem } from './items'
 import { ResponsesEmitter, toChatRequest, type ResponsesEvent } from './translate'
 import type { ApprovalDecision } from '../../../../packages/shared/src/protocol'
@@ -326,7 +326,7 @@ async function testBridge() {
   )
   const failure = errorEvents.find((e) => e.type === 'response.failed')!
   const err = (failure.data.response as Record<string, unknown>).error as Record<string, string>
-  eq(err.code, 'invalid_api_key', '401 映射成 invalid_api_key（harness 据此不重试）')
+  eq(err.code, 'invalid_prompt', '401 映射成不可重试的码（未知码 invalid_api_key 会让 harness 无限重试一个永远不会成功的请求，B2 post-mortem）')
   assert(!JSON.stringify(errorEvents).includes('sk-leaked-abcdefghijklmnop'), '上游回显的密钥被 redact 掉')
 
   // Wrong bearer token: nothing else on the box can post through the bridge.
@@ -337,6 +337,39 @@ async function testBridge() {
   })
   eq(unauthorized.status, 401, 'bridge token 不对的请求被拒绝')
   await leaky.close()
+
+  // --- upstreamErrorCode: status+body -> a code codex-rs actually recognises ---
+  // B2 post-mortem: 401 used to map to `invalid_api_key` and other non-2xx
+  // statuses to `upstream_<status>` — neither code is one of the eight
+  // codex-api/src/sse/responses.rs branches on, so both fell into the
+  // catch-all `Retryable` bucket and a 401/400 that can never succeed got
+  // retried forever. These assertions pin the fix the same way
+  // anthropicErrorCode's are pinned in anthropic.test.ts.
+  eq(upstreamErrorCode(429, '{"error":{"message":"rate limit"}}'), 'rate_limit_exceeded', '429 → 限流（harness 会退避重试）')
+  eq(
+    upstreamErrorCode(401, '{"error":{"message":"Incorrect API key provided"}}'),
+    'invalid_prompt',
+    '401 → 不可重试（未知码 invalid_api_key 会被 harness 无限重试一个永远不会成功的请求）',
+  )
+  eq(upstreamErrorCode(403, '{"error":{"message":"forbidden"}}'), 'invalid_prompt', '403 → 不可重试，同 401')
+  eq(
+    upstreamErrorCode(400, '{"error":{"message":"messages.1: unexpected role"}}'),
+    'invalid_prompt',
+    '普通的 400 请求错误 → 不可重试（B1 的教训：不能把所有 400 都当上下文超限）',
+  )
+  eq(
+    upstreamErrorCode(400, '{"error":{"message":"This model max context length is 65536 tokens"}}'),
+    'context_length_exceeded',
+    '400 但响应体说的是上下文超限 → 走上下文超限分支，不是笼统的不可重试',
+  )
+  eq(
+    upstreamErrorCode(402, '{"error":{"message":"insufficient balance"}}'),
+    'insufficient_quota',
+    '402 余额不足 → 配额耗尽（停下来告诉人类，而不是重试）',
+  )
+  eq(upstreamErrorCode(503, '{"error":{"message":"server is overloaded"}}'), 'server_is_overloaded', '503 过载 → 专门的过载分支，不是限流')
+  eq(upstreamErrorCode(404, '{"error":{"message":"model not found: deepseek-nope"}}'), 'invalid_prompt', '模型名写错（404）→ 不可重试')
+  eq(upstreamErrorCode(500, '{"error":{"message":"internal error"}}'), 'server_error', '500 → 未知码，落到 harness 的可重试分支（真正的瞬时故障值得重试）')
 }
 
 // ===========================================================================
