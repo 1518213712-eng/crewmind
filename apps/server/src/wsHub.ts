@@ -461,6 +461,18 @@ export function createWsHub(server: HttpServer, deps: WsHubDeps): WsHub {
         const isFromAgent = message.senderId === AGENT_SENDER_ID
         if (isFromAgent) return
 
+        // 成员私聊 (protocol.ts Room.kind 'dm'): no agent, no butler, ever.
+        // The plain message above is the entire IM mechanism a dm room gets —
+        // stop here before any dispatch path. This matters beyond the
+        // `frame.agentMemberId` case (which self-defends: the manager refuses
+        // an agent whose `roomId` doesn't match) because the bare `@agent` /
+        // `@butler` mention below does NOT depend on the room having any
+        // roster — in an ordinary group room that is exactly how its FIRST
+        // colleague gets hired. Left unguarded, typing `@agent` into a dm
+        // would silently hire a colleague and start a real (billable) task,
+        // which is the one thing the dm contract promises can never happen.
+        if (room.kind === 'dm') return
+
         const trimmed = text.trim()
 
         // An explicit agentMemberId is the UI saying "send this to THAT
