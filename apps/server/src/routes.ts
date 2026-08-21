@@ -935,12 +935,35 @@ export function registerRoutes(app: FastifyInstance, deps: RouteDeps) {
     const { id } = request.params as { id: string }
     const room = requireRoomMembership(db, user, id, reply)
     if (!room) return
-    const { limit } = request.query as { limit?: string }
+    const { limit, before } = request.query as { limit?: string; before?: string }
     const parsed = limit ? parseInt(limit, 10) : 200
     const safeLimit = Number.isFinite(parsed) && parsed > 0 ? Math.min(parsed, 1000) : 200
+
+    // Wave B1 history pagination (protocol.ts commit 6af9504): `before` is a
+    // messageId to page strictly older than (not including it). Windowed
+    // events + hasMore only apply on this branch — see db.ts's
+    // listMessagesBefore/listAgentEventsInWindow for the cursor semantics.
+    if (before) {
+      const page = db.listMessagesBefore(id, before, safeLimit)
+      if (!page) {
+        reply.code(400)
+        return { error: 'before message not found in this room' }
+      }
+      const oldest = page.messages.at(0)
+      const newest = page.messages.at(-1)
+      const events = oldest && newest ? db.listAgentEventsInWindow(id, oldest.createdAt, newest.createdAt) : []
+      return { messages: page.messages, events, hasMore: page.hasMore }
+    }
+
+    // Default page (no `before`): byte-for-byte the pre-B1 query/behaviour —
+    // only `hasMore` is new, an additive field old clients simply ignore.
+    // Computed without an extra query unless the page came back full (a
+    // partial page already proves "reached the start of history").
     const messages = db.listRecentMessages(id, safeLimit)
     const events = db.listAgentEvents(id)
-    return { messages, events }
+    const oldestOfPage = messages.at(0)
+    const hasMore = messages.length === safeLimit && oldestOfPage !== undefined && db.hasOlderMessages(id, oldestOfPage.id)
+    return { messages, events, hasMore }
   })
 
   /**

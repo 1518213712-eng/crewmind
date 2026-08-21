@@ -763,6 +763,49 @@ export function openDb(dbPath: string) {
     `SELECT json FROM agent_events WHERE room_id = ? ORDER BY created_at ASC`
   )
 
+  // --- Wave B1 history pagination (2026-08-21, see protocol.ts's GET
+  // /api/rooms/:id/messages comment, commit 6af9504) --------------------
+  // `messages.id` is TEXT PRIMARY KEY, not INTEGER PRIMARY KEY, so it is
+  // NOT a rowid alias — the table still carries SQLite's ordinary implicit
+  // `rowid`, monotonically increasing with insertion order. Used as the
+  // tiebreaker for messages sharing the same `created_at` millisecond, so
+  // keyset pagination stays stable/gapless/dupe-free under same-millisecond
+  // bursts (e.g. several agent events landing in the same tick).
+  //
+  // Cursor lookup: resolve a messageId (scoped to room, so a foreign/stale
+  // id never resolves) to its (created_at, rowid) tuple.
+  const getMessageCursorStmt = sqlite.prepare(
+    `SELECT created_at AS createdAt, rowid AS rowSeq FROM messages WHERE room_id = ? AND id = ?`
+  )
+  // One page strictly older than a (createdAt, rowSeq) cursor tuple,
+  // closest-to-cursor first (DESC) — reversed to oldest-first in JS by the
+  // caller, same convention as listRecentMessagesStmt above. The caller
+  // asks for `limit + 1` rows so "does another page exist beyond this one"
+  // can be read off the result without a second round-trip.
+  const listMessagesBeforeStmt = sqlite.prepare(
+    `SELECT id, room_id, kind, sender_id, sender_name, text, task_id, thread_id, forward_json, file_json, recalled_at, created_at, agent_member_id, reply_to_message_id, reply_to_sender_name, reply_to_digest
+     FROM messages
+     WHERE room_id = ? AND (created_at < ? OR (created_at = ? AND rowid < ?))
+     ORDER BY created_at DESC, rowid DESC
+     LIMIT ?`
+  )
+  // hasMore for the *default* (no `before`) page only — the before-cursor
+  // page above gets hasMore for free from the limit+1 trick, no separate
+  // query needed. This one is only worth calling when the default page came
+  // back exactly `limit` rows long (fewer rows already proves "reached the
+  // start of history", no query needed either).
+  const hasOlderMessagesStmt = sqlite.prepare(
+    `SELECT 1 FROM messages WHERE room_id = ? AND (created_at < ? OR (created_at = ? AND rowid < ?)) LIMIT 1`
+  )
+  // Task events windowed to a page's own [oldest, newest] createdAt span,
+  // inclusive of both ends ("含边界" per the protocol comment) — used only
+  // on the `before` path. The default/no-before path keeps calling
+  // listAgentEvents() (ALL events, unwindowed) unchanged, per the "existing
+  // behaviour untouched when before is absent" rule.
+  const listAgentEventsInWindowStmt = sqlite.prepare(
+    `SELECT json FROM agent_events WHERE room_id = ? AND created_at BETWEEN ? AND ? ORDER BY created_at ASC`
+  )
+
   // --- approvals (路线 1 · 工作台) ---
   const insertApprovalStmt = sqlite.prepare(
     `INSERT INTO approvals (id, task_id, room_id, asked_of_id, action, summary, detail, decision, resolved_by, created_at, resolved_at)
@@ -1606,6 +1649,68 @@ export function openDb(dbPath: string) {
 
     listAgentEvents(roomId: string): AgentEvent[] {
       const rows = listAgentEventsStmt.all(roomId) as { json: string }[]
+      return rows.map((r) => JSON.parse(r.json) as AgentEvent)
+    },
+
+    // --- Wave B1 history pagination ----------------------------------------
+
+    /**
+     * One page strictly older than `beforeMessageId` (not including it),
+     * oldest -> newest — same ordering convention as listRecentMessages().
+     * Returns null when `beforeMessageId` doesn't resolve to a message in
+     * this room (foreign/stale id); routes.ts turns that into a 400 rather
+     * than silently degrading to some other page.
+     */
+    listMessagesBefore(
+      roomId: string,
+      beforeMessageId: string,
+      limit: number
+    ): { messages: ChatMessage[]; hasMore: boolean } | null {
+      const cursor = getMessageCursorStmt.get(roomId, beforeMessageId) as
+        | { createdAt: number; rowSeq: number }
+        | undefined
+      if (!cursor) return null
+      // Ask for one extra row to detect "more remain" without a second query.
+      const rows = listMessagesBeforeStmt.all(
+        roomId,
+        cursor.createdAt,
+        cursor.createdAt,
+        cursor.rowSeq,
+        limit + 1
+      ) as MessageRow[]
+      const hasMore = rows.length > limit
+      const page = hasMore ? rows.slice(0, limit) : rows
+      // DESC (closest-to-cursor-first) -> ASC (oldest-first).
+      page.reverse()
+      return { messages: page.map(messageRowToChatMessage), hasMore }
+    },
+
+    /**
+     * hasMore for the default (no `before`) page: true when at least one
+     * message exists older than `oldestMessageId`. Only worth calling when
+     * that page came back full (== limit rows) — routes.ts skips the call
+     * otherwise (a partial page already means "reached the start of
+     * history").
+     */
+    hasOlderMessages(roomId: string, oldestMessageId: string): boolean {
+      const cursor = getMessageCursorStmt.get(roomId, oldestMessageId) as
+        | { createdAt: number; rowSeq: number }
+        | undefined
+      if (!cursor) return false
+      return (
+        hasOlderMessagesStmt.get(roomId, cursor.createdAt, cursor.createdAt, cursor.rowSeq) !== undefined
+      )
+    },
+
+    /**
+     * Task events whose createdAt falls within [fromCreatedAt, toCreatedAt],
+     * inclusive of both ends — the `before`-page event window (see
+     * protocol.ts's GET /api/rooms/:id/messages comment).
+     */
+    listAgentEventsInWindow(roomId: string, fromCreatedAt: number, toCreatedAt: number): AgentEvent[] {
+      const rows = listAgentEventsInWindowStmt.all(roomId, fromCreatedAt, toCreatedAt) as {
+        json: string
+      }[]
       return rows.map((r) => JSON.parse(r.json) as AgentEvent)
     },
 
