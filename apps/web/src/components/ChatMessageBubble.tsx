@@ -188,6 +188,11 @@ export default function ChatMessageBubble({
               <span className="msg-meta-name">{message.senderName}</span>
               <span className="msg-meta-role">{isButler ? '管家' : 'AGENT'}</span>
               <span className="msg-meta-time">{formatTime(message.createdAt)}</span>
+              {message.editedAt && (
+                <span className="msg-edited-tag" title={`编辑于 ${formatTime(message.editedAt)}`}>
+                  已编辑
+                </span>
+              )}
               {/*
                 这条发言是某个任务的产物 —— 盖一枚小小的「任务」章，点开对应的
                 任务卡看过程。章是元信息（无衬线小字），不是按钮，所以放在
@@ -239,6 +244,11 @@ export default function ChatMessageBubble({
             <div className="msg-meta">
               <span className="msg-meta-name">{message.senderName}</span>
               <span className="msg-meta-time">{formatTime(message.createdAt)}</span>
+              {message.editedAt && (
+                <span className="msg-edited-tag" title={`编辑于 ${formatTime(message.editedAt)}`}>
+                  已编辑
+                </span>
+              )}
             </div>
           )}
           {message.replyTo && <QuoteChip roomId={message.roomId} replyTo={message.replyTo} />}
@@ -262,6 +272,11 @@ export default function ChatMessageBubble({
         {startsGroup && (
           <div className="msg-meta">
             <span className="msg-meta-time">{formatTime(message.createdAt)}</span>
+            {message.editedAt && (
+              <span className="msg-edited-tag" title={`编辑于 ${formatTime(message.editedAt)}`}>
+                已编辑
+              </span>
+            )}
           </div>
         )}
         {/*

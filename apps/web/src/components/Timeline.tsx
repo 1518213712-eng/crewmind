@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { AgentEvent, ChatMessage, MessageReactionGroup, ReactionEmoji } from '@shared/protocol'
-import { AGENT_SENDER_ID, AGENT_SENDER_NAME, RECALL_WINDOW_MS, REACTION_EMOJIS } from '@shared/protocol'
+import { AGENT_SENDER_ID, AGENT_SENDER_NAME, RECALL_WINDOW_MS, EDIT_WINDOW_MS, REACTION_EMOJIS } from '@shared/protocol'
 import type { TimelineItem } from '../utils/timeline'
 import { useApp, useRoomData, useRoomTasks } from '../store/AppContext'
 import ChatMessageBubble from './ChatMessageBubble'
@@ -14,7 +14,7 @@ import { artProps, butlerAvatarUrl } from '../avatars'
 import { useResolvedTheme } from '../theme'
 import { roomFileDownloadUrl } from '../api'
 import { recallSysLine, messageDigestText } from '../utils/preview'
-import { textMentionsUser } from '../notifications'
+import { messageMentionsUser } from '../notifications'
 import '../styles/message.css'
 import '../styles/timelineEvents.css'
 import '../styles/messageSelect.css'
@@ -63,6 +63,30 @@ function IconReplyInline({ size = 14 }: { size?: number }): React.ReactElement {
     >
       <path d="M10 8 4 14l6 6" />
       <path d="M4 14h11a5 5 0 0 0 0-10h-1" />
+    </svg>
+  )
+}
+
+/**
+ * 编辑图标（Wave B）—— 同 IconRecallInline 的理由内联画。一支笔的通行读法
+ * （笔身 + 笔尖），跟撤回/回复两枚箭头形族刻意区分形状语言，一眼认得出
+ * 这一项不是"往回走"而是"改一下"。
+ */
+function IconEditInline({ size = 14 }: { size?: number }): React.ReactElement {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.8}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden
+    >
+      <path d="M14.5 5.5 18.5 9.5" />
+      <path d="M4 20l1.1-4.4 9.9-9.9a2 2 0 0 1 2.83 0l1.47 1.47a2 2 0 0 1 0 2.83l-9.9 9.9L4 20Z" />
     </svg>
   )
 }
@@ -614,6 +638,25 @@ export function setReplyTarget(roomId: string, target: ReplyTarget): void {
 
 /*
  * ============================================================================
+ * Wave B · 编辑消息的发起端（跟上面 REPLY_TARGET_EVENT 一个模子）
+ * ============================================================================
+ * 「编辑」菜单项点下去之后，把「编辑哪一条、原文是什么」告诉 Composer——
+ * 同样隔着组件树，同样走全局事件。Composer 收到后回填原文并进入编辑态，
+ * 与引用态互斥（Composer 那边收到这个事件时会先清掉 replyTo，反之亦然）。
+ */
+export const EDIT_TARGET_EVENT = 'crewmind:edit-target'
+
+export interface EditTarget {
+  messageId: string
+  text: string
+}
+
+export function setEditTarget(roomId: string, target: EditTarget): void {
+  window.dispatchEvent(new CustomEvent(EDIT_TARGET_EVENT, { detail: { roomId, target } }))
+}
+
+/*
+ * ============================================================================
  * 消息的右键菜单
  * ============================================================================
  *
@@ -641,6 +684,7 @@ function SelectableRow({
   taskId,
   recall,
   reply,
+  edit,
   reactions,
   onReact,
   myUserId,
@@ -661,6 +705,13 @@ function SelectableRow({
   recall?: { until: number; onRecall: () => void }
   /** A1：菜单里的「回复」——点了把这条设成 Composer 的引用目标（跨组件事件，见 setReplyTarget）。 */
   reply?: { onReply: () => void }
+  /**
+   * Wave B：自己的纯文本消息才有 —— 菜单里多一项「编辑」，且只在 `until`
+   * （发出后 EDIT_WINDOW_MS）之前出现，窗口过期即从打开着的菜单里消失
+   * （跟 recall 同一套 tick 机制）。点了把这条设成 Composer 的编辑目标
+   * （跨组件事件，见 setEditTarget）。
+   */
+  edit?: { until: number; onEdit: () => void }
   /** A2：这条消息当下的表情回应聚合，喂给菜单顶部的快捷反应行判断"我点过没"。 */
   reactions?: MessageReactionGroup[]
   /** A2：菜单顶部快捷反应行点一下 = 发一次 react_message（服务端负责再点=取消/换一个=替换）。 */
@@ -681,6 +732,8 @@ function SelectableRow({
   const [copied, setCopied] = useState<string | null>(null)
   // 让「撤回」在窗口过期的那一秒从打开着的菜单里消失
   const [, setRecallTick] = useState(0)
+  // 同上，给「编辑」的 EDIT_WINDOW_MS 窗口用（Wave B）
+  const [, setEditTick] = useState(0)
 
   /*
    * 长按唤出（触屏）—— DESIGN.md 移动适配纪律：hover-only 的右键菜单在
@@ -717,6 +770,14 @@ function SelectableRow({
     return () => window.clearTimeout(timer)
   }, [anchor, recall])
 
+  useEffect(() => {
+    if (!anchor || !edit) return
+    const remain = edit.until - Date.now()
+    if (remain <= 0) return
+    const timer = window.setTimeout(() => setEditTick((n) => n + 1), remain + 50)
+    return () => window.clearTimeout(timer)
+  }, [anchor, edit])
+
   if (!selection || !messageId) {
     return (
       <div className={`tl-row${highlighted ? ' tl-row-locate-hl' : ''}`} data-msg-id={messageId}>
@@ -748,6 +809,10 @@ function SelectableRow({
   // 「回复」紧跟在复制后面——引用回复是 IM 第一刚需，排在多选/转发之前。
   if (reply) {
     items.push({ key: 'reply', label: '回复', icon: <IconReplyInline size={14} />, onSelect: reply.onReply })
+  }
+  // 「编辑」跟在回复后面——同属"针对这条消息本身"的操作；只在 EDIT_WINDOW_MS 内出现，过期即消失。
+  if (edit && Date.now() < edit.until) {
+    items.push({ key: 'edit', label: '编辑', icon: <IconEditInline size={14} />, onSelect: edit.onEdit })
   }
   items.push(
     { key: 'select', label: '多选', icon: <IconCheckSquare size={14} />, onSelect: () => selection!.onEnter(messageId!) },
@@ -1607,10 +1672,15 @@ export default function Timeline({
             // 本地占位消息也不可选（它没有服务端 id，转发接口会 400）。
             const m = row.item.message
             const selectableId = m.kind === 'system' || m.id.startsWith('local-') ? undefined : m.id
-            // @我 的消息给一个淡淡的高亮底 —— 提示，不是警报
+            // @我 的消息给一个淡淡的高亮底 —— 提示，不是警报（Wave B 双轨判定，
+            // 见 notifications.ts messageMentionsUser：新消息信 message.mentions，
+            // 老消息退回子串匹配）
             const mentionsMe =
-              !!me && m.kind !== 'system' && m.senderId !== me.id && !m.forward && textMentionsUser(m.text, me.name)
+              !!me && m.kind !== 'system' && m.senderId !== me.id && !m.forward && messageMentionsUser(m, me.id, me.name)
             const ownRecallable = !!me && m.kind === 'user' && m.senderId === me.id && !!selectableId
+            // Wave B：编辑只给自己的纯文本消息（非转发；文件消息在 fileMsg
+            // 分支已经分流出去，走不到这里），且要在 EDIT_WINDOW_MS 内。
+            const ownEditable = !!me && m.kind === 'user' && m.senderId === me.id && !m.forward && !!selectableId
             return (
               <SelectableRow
                 key={row.key}
@@ -1626,6 +1696,11 @@ export default function Timeline({
                 reply={
                   selectableId && roomId
                     ? { onReply: () => setReplyTarget(roomId, { messageId: selectableId, senderName: m.senderName, digest: replyDigest(m) }) }
+                    : undefined
+                }
+                edit={
+                  ownEditable && roomId
+                    ? { until: m.createdAt + EDIT_WINDOW_MS, onEdit: () => setEditTarget(roomId, { messageId: m.id, text: m.text }) }
                     : undefined
                 }
                 reactions={m.kind === 'system' ? undefined : m.reactions}

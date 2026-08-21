@@ -410,6 +410,18 @@
 }
 
 /*
+ * 「已编辑」小标（Wave B）—— 贴在时间戳旁边，同一档小字重量，不抢注意力。
+ * 只在编辑窗口内改过的消息上出现，双主题都吃 --ink-tertiary，不新造色号。
+ */
+.msg-edited-tag {
+  flex-shrink: 0;
+  white-space: nowrap;
+  color: var(--ink-tertiary);
+  font-size: var(--ui-xs);
+  font-style: italic;
+}
+
+/*
  * 「任务」章 —— agent 汇报旁边那枚链接印（见 utils/timeline.ts 任务四）。
  * 一小片 1 档玻璃 + 直角徽标圆角，像盖在纸上的一枚印，不是一个按钮。
  * 静止时几乎隐形，hover 才浮起来。
