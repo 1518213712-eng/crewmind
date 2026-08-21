@@ -21,13 +21,14 @@ import { buildDurationMap } from '../taskPresentation'
 import { buildWorkbenchStream, type WorkbenchStreamEntry } from '../../utils/workbenchStream'
 import ProcessTimeline, { type ProcessAtom } from '../workitems/ProcessTimeline'
 import ContextWarningBar from '../workitems/ContextWarningBar'
-import { IconGauge, IconPaperclip, IconArrowUp, IconRect, IconSliders, IconClose, IconCopy, IconFolder } from '../Icons'
+import { IconGauge, IconRect, IconSliders, IconClose, IconCopy, IconFolder } from '../Icons'
 import { IconPencil } from '../CollabIcons'
 import { MobileBackIcon } from '../mobile/MobileKit'
 import { PortalMenu, PortalToast, type MenuAnchor, type MenuItem } from '../PortalMenu'
 import { activityFor } from '../ColleagueRail'
 import ColleagueProfile from '../ColleagueProfile'
 import FilesPanel from '../FilesPanel'
+import WorkbenchComposer from './WorkbenchComposer'
 import { workbenchDisplayName } from '../../utils/workbenchName'
 import '../../styles/workbench.css'
 // 2026-08-21 用户实拍报障：人类消息气泡要和群聊同款（右对齐卡片气泡，不是
@@ -226,7 +227,6 @@ export default function WorkbenchView({ roomId, onBack }: { roomId: string; onBa
   // （GAP-WORKBENCH.md A5：「工作台没有工作区任何入口」）。跟信息抽屉
   // 互斥——两个都是从右边滑入的覆盖层，同时开会叠在一起。
   const [filesOpen, setFilesOpen] = useState(false)
-  const [text, setText] = useState('')
   const streamEndRef = useRef<HTMLDivElement>(null)
 
   const runningTask = roomTasks.find((t) => t.status === 'running')
@@ -279,22 +279,6 @@ export default function WorkbenchView({ roomId, onBack }: { roomId: string; onBa
       setTitleBusy(false)
     }
   }
-
-  function handleSend(): void {
-    const trimmed = text.trim()
-    if (!trimmed) return
-    actions.sendMessage(trimmed, activeTask?.taskId)
-    setText('')
-  }
-
-  function handleKeyDown(e: React.KeyboardEvent<HTMLTextAreaElement>): void {
-    if (e.key === 'Enter' && !e.shiftKey) {
-      e.preventDefault()
-      handleSend()
-    }
-  }
-
-  const fileInputRef = useRef<HTMLInputElement>(null)
 
   /*
    * A2 · 状态药丸补 error/done 两态。此前只认 running/queued，其余一律
@@ -518,41 +502,7 @@ export default function WorkbenchView({ roomId, onBack }: { roomId: string; onBa
         </div>
       </div>
 
-      <div className="wb-composer">
-        <div className="wb-composer-col">
-          <div className="wb-composer-box">
-            <button type="button" className="wb-composer-icon-btn" onClick={() => fileInputRef.current?.click()}>
-              <IconPaperclip size={16} />
-            </button>
-            <input
-              ref={fileInputRef}
-              type="file"
-              style={{ display: 'none' }}
-              onChange={(e) => {
-                const file = e.target.files?.[0]
-                if (file) void actions.uploadFile(file)
-                e.target.value = ''
-              }}
-            />
-            <textarea
-              className="wb-composer-input"
-              rows={1}
-              placeholder={`给${name}发消息、或者插一句纠偏…`}
-              value={text}
-              onChange={(e) => setText(e.target.value)}
-              onKeyDown={handleKeyDown}
-            />
-            <button type="button" className="wb-composer-send" onClick={handleSend} disabled={!text.trim()}>
-              <IconArrowUp size={15} />
-            </button>
-          </div>
-          <div className="wb-composer-hint">
-            {activeTask
-              ? `Enter 发送，Shift+Enter 换行——发送时会追加进${name}正在跑的这一轮，不会打断当前步骤`
-              : 'Enter 发送，Shift+Enter 换行'}
-          </div>
-        </div>
-      </div>
+      <WorkbenchComposer agentName={name} activeTask={activeTask} />
 
       <div className={`wb-info-drawer${infoOpen ? ' open' : ''}`}>
         <div className="wb-info-drawer-head">
