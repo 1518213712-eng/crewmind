@@ -124,6 +124,41 @@
   border-color: var(--ink-primary);
 }
 
+/* ---- W2「私聊」分组：跟「群聊」共用小标题样式，多一枚对方头像 ---- */
+
+.sidebar-dm-section {
+  flex-shrink: 0;
+}
+
+.sidebar-dm-list {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 0 var(--space-2);
+}
+
+.sidebar-room-avatar,
+.sidebar-room-avatar-initial {
+  flex-shrink: 0;
+  margin-left: var(--space-2);
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-pill);
+  object-fit: cover;
+  border: 1px solid var(--rule-hairline);
+  background: var(--surface-sunken);
+}
+
+.sidebar-room-avatar-initial {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-sans);
+  font-size: var(--ui-md);
+  font-weight: var(--font-weight-semibold);
+  color: var(--ink-secondary);
+}
+
 /* ---- 「群聊」小标题 ---- */
 
 .sidebar-rooms-header {
@@ -883,6 +918,17 @@ img.sidebar-avatar {
     -webkit-touch-callout: none;
     -webkit-user-select: none;
     user-select: none;
+  }
+
+  /* 手机端列表是全出血的（.mk-list-scroll 本身零内边距，靠每行自己内部
+     的 padding 撑出留白），桌面那份 .sidebar-dm-list 的左右内边距在这里
+     要清掉，不然私聊分组会跟下面的群聊行错位缩进一截。 */
+  .sidebar-dm-list {
+    padding: 0;
+  }
+
+  .sidebar-dm-mobile-label {
+    padding: var(--space-4) var(--space-3) var(--space-2);
   }
 
   /* 视觉尺寸不变（24px），::after 把可点区域垫大到 ≥44px */

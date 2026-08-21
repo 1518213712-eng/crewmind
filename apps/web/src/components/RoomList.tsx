@@ -15,6 +15,7 @@ import { useResolvedTheme } from '../theme'
 import { useIsMobile } from '../utils/useIsMobile'
 import { formatClock } from '../utils/format'
 import { formatListTime, roomDigestLabel } from '../utils/preview'
+import { dmDisplay } from '../utils/dm'
 import '../styles/sidebar.css'
 import '../styles/roomArchive.css'
 import '../styles/messageSelect.css'
@@ -624,9 +625,17 @@ export default function RoomList({
   const knownIds = new Set(state.rooms.map((r) => r.id))
   // 路线 1 · 模式切换：工作台会话（kind:'workbench'）单独在 WorkbenchList
   // 里列，这份群聊列表永远不显示它们——两份列表互斥，见 MainLayout.tsx。
-  const visibleRooms = [...state.rooms, ...restoredRooms.filter((r) => !knownIds.has(r.id))].filter(
+  const allVisible = [...state.rooms, ...restoredRooms.filter((r) => !knownIds.has(r.id))].filter(
     (room) => room.kind !== 'workbench' && !hiddenRoomIds.has(room.id) && !locallyDeletedIds.has(room.id),
   )
+  /*
+   * W2 · dm 房单独一个「私聊」分组，排在文件夹体系之外——它们不能被拖进
+   * 文件夹（folderAssignments 那套是"群聊怎么归类"的偏好，dm 是另一种
+   * 房间语义，不该跟群聊混着拖拽），所以在这里就从 visibleRooms 里摘出去，
+   * 下面整段文件夹/mobile chips 逻辑完全不用改，天然不会碰到 dm 房。
+   */
+  const dmRooms = allVisible.filter((room) => room.kind === 'dm')
+  const visibleRooms = allVisible.filter((room) => room.kind !== 'dm')
 
   // ---- 按文件夹分组：纯展示层，不影响 visibleRooms 本身的顺序 ----
   const sortedFolders = [...state.folders].sort((a, b) => a.order - b.order)
@@ -688,26 +697,37 @@ export default function RoomList({
   }
 
   function roomMenuItems(room: Room): MenuItem[] {
-    return [
-      { key: 'settings', label: '群设置', icon: <IconUsers size={15} />, onSelect: () => openGroupSettings(room.id) },
+    const isDmRoom = room.kind === 'dm'
+    const items: MenuItem[] = [
       {
+        key: 'settings',
+        label: isDmRoom ? '私聊详情' : '群设置',
+        icon: <IconUsers size={15} />,
+        onSelect: () => openGroupSettings(room.id),
+      },
+    ]
+    // dm 房不进文件夹体系（见 visibleRooms/dmRooms 拆分旁的注释）——
+    // 「移动到…」对它没有落点，不给这个选项，免得选了却什么都不发生。
+    if (!isDmRoom) {
+      items.push({
         key: 'move',
         label: '移动到…',
         icon: <IconFolder size={15} />,
         keepOpen: true,
         onSelect: () => setRoomMenu((m) => (m ? { ...m, mode: 'move' } : m)),
+      })
+    }
+    items.push({
+      key: 'delete',
+      label: isDmRoom ? '退出私聊' : '删除群聊',
+      icon: <IconTrash size={15} />,
+      danger: true,
+      onSelect: () => {
+        setDeleteError(null)
+        setDeleteTarget(room)
       },
-      {
-        key: 'delete',
-        label: '删除群聊',
-        icon: <IconTrash size={15} />,
-        danger: true,
-        onSelect: () => {
-          setDeleteError(null)
-          setDeleteTarget(room)
-        },
-      },
-    ]
+    })
+    return items
   }
 
   function moveMenuItems(room: Room): MenuItem[] {
@@ -818,6 +838,11 @@ export default function RoomList({
     const isDesktopDragging = desktopDragRoomId === room.id
     const isMobileDragging = mobileDrag?.roomId === room.id
     const isMobileArmed = mobileGrabId === room.id && !isMobileDragging
+    // W2：dm 房这一行显示"对方"的名字/头像，不是 room.name 那份两人拼接
+    // 兜底名（protocol.ts Room.kind 'dm' 注释）。
+    const isDmRoom = room.kind === 'dm'
+    const dm = isDmRoom ? dmDisplay(room, state.user?.id ?? null, state.users) : null
+    const displayName = dm?.name ?? room.name
 
     return (
       <div
@@ -840,6 +865,14 @@ export default function RoomList({
           openRoomMenu(room.id, anchorFromClick(e))
         }}
       >
+        {isDmRoom && (
+          <UserAvatar
+            name={displayName}
+            avatar={dm?.avatar}
+            className="sidebar-room-avatar"
+            initialClassName="sidebar-room-avatar-initial"
+          />
+        )}
         <button
           className={`sidebar-room-item${isActive ? ' sidebar-room-item-active' : ''}`}
           onClick={() => {
@@ -853,7 +886,7 @@ export default function RoomList({
           }}
         >
           <span className="sidebar-room-line1">
-            <span className="sidebar-room-name">{room.name}</span>
+            <span className="sidebar-room-name">{displayName}</span>
             {timeLabel && <span className="sidebar-room-time">{timeLabel}</span>}
           </span>
           {(digest || showBadge) && (
@@ -880,8 +913,8 @@ export default function RoomList({
               e.stopPropagation()
               openGroupSettings(room.id)
             }}
-            title="群设置"
-            aria-label={`${room.name} 的群设置`}
+            title={isDmRoom ? '私聊详情' : '群设置'}
+            aria-label={`${displayName} 的${isDmRoom ? '私聊详情' : '群设置'}`}
           >
             <IconUsers size={15} />
           </button>
@@ -899,7 +932,7 @@ export default function RoomList({
               openRoomMenu(room.id, anchorFromRect(e.currentTarget.getBoundingClientRect()))
             }}
             title="更多操作"
-            aria-label={`${room.name} 更多操作`}
+            aria-label={`${displayName} 更多操作`}
           >
             <IconMore size={15} />
           </button>
@@ -908,7 +941,9 @@ export default function RoomList({
     )
   }
 
-  const menuRoom = roomMenu ? visibleRooms.find((r) => r.id === roomMenu.roomId) : null
+  const menuRoom = roomMenu
+    ? (visibleRooms.find((r) => r.id === roomMenu.roomId) ?? dmRooms.find((r) => r.id === roomMenu.roomId))
+    : null
   const menuArchivedRoom = archiveMenu ? archivedRooms.find((r) => r.id === archiveMenu.roomId) : null
 
   return (
@@ -1002,6 +1037,15 @@ export default function RoomList({
               <span className="mk-pull-spinner" />
             </div>
 
+            {/* W2「私聊」分组——不参与文件夹 chips 筛选（dm 房不进文件夹体系），
+                常驻列表最上方，跟手机端「群详情/成员管理」四段式一致的分区手法。 */}
+            {dmRooms.length > 0 && (
+              <div className="sidebar-dm-section">
+                <div className="mk-group-label sidebar-dm-mobile-label">私聊</div>
+                <div className="sidebar-dm-list">{dmRooms.map(renderRoomRow)}</div>
+              </div>
+            )}
+
             {state.roomsLoaded && mobileFilteredRooms.length === 0 && (
               <div className="sidebar-empty">
                 {mobileFilter === '__all__' ? '还没有群聊，点右上角「+」创建一个' : '这个筛选下还没有群聊'}
@@ -1036,6 +1080,18 @@ export default function RoomList({
               退出
             </button>
           </div>
+
+          {/* W2「私聊」分组——排在「群聊」上方，跟群聊列表分开：dm 房不进
+              文件夹体系，也不参与拖拽（见 dmRooms/visibleRooms 拆分旁的注释）。
+              只在真的有私聊时才占地方。 */}
+          {dmRooms.length > 0 && (
+            <div className="sidebar-dm-section">
+              <div className="sidebar-rooms-header">
+                <span>私聊</span>
+              </div>
+              <div className="sidebar-dm-list">{dmRooms.map(renderRoomRow)}</div>
+            </div>
+          )}
 
           <div className="sidebar-rooms-header">
             <span>群聊</span>
@@ -1366,29 +1422,37 @@ export default function RoomList({
             if (e.target === e.currentTarget && !deleteBusy) setDeleteTarget(null)
           }}
         >
-          <div className="ra-modal" role="dialog" aria-modal="true" aria-label="删除群聊确认">
-            <h3 className="ra-modal-title">删除「{deleteTarget.name}」？</h3>
-            <p className="ra-modal-body">
-              这个群会从列表里消失，正在跑的任务会被终止、定时任务会停掉。
-              <strong className="ra-modal-strong">但什么都不会丢</strong>
-              ：聊天记录、工作区文件和版本历史都留在服务器上，之后可以从侧栏底部的「已归档」里一键恢复。
-            </p>
-            {deleteError && <div className="ra-error">{deleteError}</div>}
-            <div className="ra-modal-actions">
-              <button
-                className="ra-btn ra-btn-outline"
-                onClick={() => {
-                  setDeleteTarget(null)
-                  setDeleteError(null)
-                }}
-                disabled={deleteBusy}
-              >
-                取消
-              </button>
-              <button className="ra-btn ra-btn-solid" onClick={handleConfirmDelete} disabled={deleteBusy}>
-                {deleteBusy ? '删除中…' : '删除并归档'}
-              </button>
-            </div>
+          <div className="ra-modal" role="dialog" aria-modal="true" aria-label={deleteTarget.kind === 'dm' ? '退出私聊确认' : '删除群聊确认'}>
+            {(() => {
+              const isDmTarget = deleteTarget.kind === 'dm'
+              const targetName = isDmTarget ? dmDisplay(deleteTarget, state.user?.id ?? null, state.users).name : deleteTarget.name
+              return (
+                <>
+                  <h3 className="ra-modal-title">{isDmTarget ? `退出与「${targetName}」的私聊？` : `删除「${targetName}」？`}</h3>
+                  <p className="ra-modal-body">
+                    {isDmTarget ? '这段私聊会从列表里消失。' : '这个群会从列表里消失，正在跑的任务会被终止、定时任务会停掉。'}
+                    <strong className="ra-modal-strong">但什么都不会丢</strong>
+                    ：聊天记录、工作区文件和版本历史都留在服务器上，之后可以从侧栏底部的「已归档」里一键恢复。
+                  </p>
+                  {deleteError && <div className="ra-error">{deleteError}</div>}
+                  <div className="ra-modal-actions">
+                    <button
+                      className="ra-btn ra-btn-outline"
+                      onClick={() => {
+                        setDeleteTarget(null)
+                        setDeleteError(null)
+                      }}
+                      disabled={deleteBusy}
+                    >
+                      取消
+                    </button>
+                    <button className="ra-btn ra-btn-solid" onClick={handleConfirmDelete} disabled={deleteBusy}>
+                      {deleteBusy ? '处理中…' : isDmTarget ? '退出并归档' : '删除并归档'}
+                    </button>
+                  </div>
+                </>
+              )
+            })()}
           </div>
         </div>
       )}
