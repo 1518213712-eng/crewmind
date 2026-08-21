@@ -59,8 +59,9 @@ import { recordTaskUsage } from '../usage/store'
 import { planTask, signatureFor, targetForProvider } from './butler'
 import { createClaudeRuntime } from './runtimes/claude'
 import { createCodexRuntime } from './runtimes/codex'
+import { createHarnessRuntime } from './runtimes/harness'
 import { createOpenAiRuntime } from './runtimes/openai'
-import type { AgentRuntime, RunTaskParams } from './runtimes/types'
+import type { AgentRuntime, RunTaskParams, RuntimeWorkItem } from './runtimes/types'
 
 const TASK_TIMEOUT_MS = 10 * 60 * 1000
 
@@ -272,6 +273,9 @@ const runtimes: Record<RuntimeName, AgentRuntime> = {
   claude: createClaudeRuntime(),
   codex: createCodexRuntime(),
   openai: createOpenAiRuntime(),
+  // Only ever selected when CREWMIND_HARNESS is on (providers/resolve.ts).
+  // Constructing it is free — it spawns nothing until a task actually runs.
+  harness: createHarnessRuntime(),
 }
 
 export interface AgentManagerDeps {
@@ -523,6 +527,29 @@ export function createAgentManager(deps: AgentManagerDeps): AgentManager {
   // is the whole point of `itemStream` (see tasks/itemStream.ts for why this
   // matters even though nothing streaming exists yet).
   const itemStream = createItemStreamTracker()
+
+  /**
+   * Runtimes that can inject into a RUNNING turn, keyed by task. Registered at
+   * the start of a turn and dropped when it settles, so presence here means
+   * "this task is running on something that can steer natively right now".
+   * Only the harness runtime ever registers (see runtimes/types.ts).
+   */
+  const nativeSteer = new Map<string, (text: string) => boolean>()
+
+  /**
+   * Tasks whose runtime reports its OWN items. For those, `onToolUse` must not
+   * ALSO synthesize a `kind: 'tool'` item — the harness already emitted a
+   * `command`/`patch` item for the same action, and two rows for one command is
+   * exactly the kind of duplicate the workbench timeline cannot explain to a
+   * human. The `tool_use` EVENT still fires either way: group-room task cards
+   * and file-contention detection are built on it.
+   */
+  const runtimeReportsItems = new Set<string>()
+
+  /** Adds the ids a runtime is not allowed to know to a reported item. */
+  function stampItem(ctx: TurnContext, item: RuntimeWorkItem): WorkItem {
+    return { ...item, taskId: ctx.taskId, roomId: ctx.roomId }
+  }
 
   function emitItemStarted(roomId: string, taskId: string, item: WorkItem) {
     itemStream.open(taskId, item.itemId)
@@ -928,21 +955,23 @@ export function createAgentManager(deps: AgentManagerDeps): AgentManager {
         // populated: command/patch/reasoning granularity is what a real
         // harness bridge would add (see runtimes/types.ts onApprovalRequest
         // for the matching note on approvals), not something to fake here.
-        const itemId = nanoid()
-        const itemAt = Date.now()
-        const item: WorkItem = {
-          itemId,
-          taskId: ctx.taskId,
-          roomId: ctx.roomId,
-          kind: 'tool',
-          summary,
-          toolName: tool,
-          createdAt: itemAt,
-          completedAt: itemAt,
-          ok: true,
+        if (!runtimeReportsItems.has(ctx.taskId)) {
+          const itemId = nanoid()
+          const itemAt = Date.now()
+          const item: WorkItem = {
+            itemId,
+            taskId: ctx.taskId,
+            roomId: ctx.roomId,
+            kind: 'tool',
+            summary,
+            toolName: tool,
+            createdAt: itemAt,
+            completedAt: itemAt,
+            ok: true,
+          }
+          emitItemStarted(ctx.roomId, ctx.taskId, item)
+          emitItemCompleted(ctx.roomId, ctx.taskId, item)
         }
-        emitItemStarted(ctx.roomId, ctx.taskId, item)
-        emitItemCompleted(ctx.roomId, ctx.taskId, item)
         if (meta?.filePath) {
           const relPath = normalizeRelPath(meta.filePath, workspaceDir)
           scheduler.noteFileTouch(ctx.roomId, ctx.taskId, relPath)
@@ -957,6 +986,24 @@ export function createAgentManager(deps: AgentManagerDeps): AgentManager {
       },
       onApprovalRequest: (action, summary, detail) =>
         requestApproval(ctx.roomId, ctx.taskId, ctx.requestedBy, action, summary, detail),
+      // 路线 1 · item 流, harness 线 (B1, 2026-08-21): a runtime that can see
+      // real granularity reports it here instead of through onToolUse. The
+      // manager stamps the ids it owns and puts the item through the SAME
+      // ordering guard everything else goes through (tasks/itemStream.ts), so
+      // a runtime that violates started->delta->completed loses its deltas
+      // rather than corrupting the room's timeline.
+      onItemStarted: (item) => {
+        runtimeReportsItems.add(ctx.taskId)
+        emitItemStarted(ctx.roomId, ctx.taskId, stampItem(ctx, item))
+      },
+      onItemCompleted: (item) =>
+        emitItemCompleted(ctx.roomId, ctx.taskId, stampItem(ctx, item)),
+      onItemDelta: (itemId, delta) => emitItemDelta(ctx.roomId, ctx.taskId, itemId, delta),
+      // Native mid-turn steering, when the runtime has it. Held only for as
+      // long as this turn runs — see `nativeSteer`.
+      registerSteer: (steer) => {
+        nativeSteer.set(ctx.taskId, steer)
+      },
     }
     if (plan) {
       // The runtimes take resolved objects (a skill's on-disk path, an MCP
@@ -996,6 +1043,8 @@ export function createAgentManager(deps: AgentManagerDeps): AgentManager {
       clearTimeout(timeoutHandle)
       clearTimeout(ackFallback)
       ctx.signal.removeEventListener('abort', forwardAbort)
+      nativeSteer.delete(ctx.taskId)
+      runtimeReportsItems.delete(ctx.taskId)
     }
   }
 
@@ -1629,7 +1678,7 @@ export function createAgentManager(deps: AgentManagerDeps): AgentManager {
    */
   function targetForAgent(room: { id: string }, agent: AgentMemberRow): TaskTarget {
     if (agent.providerId) {
-      const pinned = targetForProvider(db, agent.providerId, agent.model)
+      const pinned = targetForProvider(db, agent.providerId, agent.model, db.getRoomById(room.id))
       if (pinned) return pinned
       console.warn(
         `[agent] provider ${agent.providerId} for agent ${agent.name} is missing or disabled; ` +
@@ -1960,7 +2009,7 @@ export function createAgentManager(deps: AgentManagerDeps): AgentManager {
     // say so — the plan and the run disagree here, and hiding that is how a
     // butler_plan starts lying about what a task ran on.
     if (!plan.providerId) return { ...unchanged, blocked: true }
-    const nextTarget = targetForProvider(db, plan.providerId, plan.model)
+    const nextTarget = targetForProvider(db, plan.providerId, plan.model, db.getRoomById(roomId))
     if (!nextTarget) {
       console.warn(
         `[butler] planned provider ${plan.providerId} is missing or disabled; ` +
@@ -2219,6 +2268,22 @@ export function createAgentManager(deps: AgentManagerDeps): AgentManager {
     // Group rooms (kind unset/'chat') keep the existing conflict_prompt path.
     const room = db.getRoomById(roomId)
     const directMerge = room?.kind === 'workbench'
+    // …and when the runtime running that task can take the new instruction
+    // WITHOUT being restarted (harness `turn/steer`), take that path instead.
+    // The scheduler's merge works by aborting the turn and re-running it with a
+    // combined prompt — correct, but it throws away everything the agent had
+    // already done. Steering appends to the live turn, which is what the person
+    // typing into their own workbench actually meant.
+    if (directMerge) {
+      const steer = nativeSteer.get(taskId)
+      if (steer) {
+        try {
+          if (steer(prompt)) return true
+        } catch (err) {
+          console.error(`[agent] native steer failed for task ${taskId}; falling back to merge:`, err)
+        }
+      }
+    }
     const result = scheduler.sendToThread({
       roomId,
       taskId,
