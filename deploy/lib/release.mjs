@@ -68,6 +68,12 @@ export async function gitInfo() {
     git(['log', '-1', '--format=%s']),
     git(['status', '--porcelain']),
   ])
+  // Raw porcelain lines (status code + path), trimmed, capped at 20 — enough
+  // to tell a human "go find whoever touched these" without the candidate
+  // record growing unbounded on a very messy tree.
+  const dirtyFiles = status.ok
+    ? status.out.split('\n').map((l) => l.trim()).filter(Boolean).slice(0, 20)
+    : []
   return {
     available: hash.ok,
     commit: hash.ok ? hash.out : null,
@@ -76,7 +82,57 @@ export async function gitInfo() {
     // worth showing, because the 回滚指引 (git checkout <hash>) would not
     // reproduce these bytes.
     dirty: status.ok ? status.out.length > 0 : false,
+    dirtyFiles,
   }
+}
+
+// ---------------------------------------------------------------------------
+// 发布管线自留的脏源 #1：写了版本号却从不提交，每次发布后工作树必脏一次。
+// 让发布原子化——版本号写入 + 构建成功后自动提交这一个文件。
+// 用 `git commit -- package.json` 的 pathspec 限定提交内容：即便这次发布
+// 发生时索引里还留着别人正在暂存的其它文件，这条提交也只会打包 package.json
+// 的改动，不会把别人的暂存区一起卷进来——绝不 add / commit 别的路径。
+// ---------------------------------------------------------------------------
+
+function gitVersionDirty() {
+  return new Promise((resolve) => {
+    execFile('git', ['status', '--porcelain', '--', 'package.json'], { cwd: REPO_ROOT, timeout: 8000 }, (err, stdout) => {
+      resolve(!err && String(stdout || '').trim().length > 0)
+    })
+  })
+}
+
+function gitRun(args) {
+  return new Promise((resolve) => {
+    execFile('git', args, { cwd: REPO_ROOT, timeout: 8000 }, (err, stdout, stderr) => {
+      resolve({ ok: !err, out: String(stdout || '').trim(), err: String(stderr || err || '').trim() })
+    })
+  })
+}
+
+/**
+ * 只提交 package.json 这一个文件。非致命——提交失败不该拦住真正的发布
+ * （version-policy 才是用户端真正在意的那一步），只把原因打进日志。
+ */
+async function commitVersionBump(emit, version) {
+  const dirty = await gitVersionDirty()
+  if (!dirty) {
+    emit({ type: 'log', line: 'package.json 相对 git 没有改动（版本号跟上次提交一致）—— 跳过自动提交。' })
+    return { ok: true, skipped: true }
+  }
+  const add = await gitRun(['add', '--', 'package.json'])
+  if (!add.ok) {
+    emit({ type: 'log', line: `git add package.json 失败：${add.err}（工作树会带着这次版本号脏下去，回头手动提交）` })
+    return { ok: false }
+  }
+  const message = `release: v${version} 版本号入库（发布管线自动提交）`
+  const commit = await gitRun(['commit', '-m', message, '--', 'package.json'])
+  if (!commit.ok) {
+    emit({ type: 'log', line: `git commit package.json 失败：${commit.err}（工作树会带着这次版本号脏下去，回头手动提交）` })
+    return { ok: false }
+  }
+  emit({ type: 'log', line: `已自动提交：${message}` })
+  return { ok: true }
 }
 
 // ---------------------------------------------------------------------------
@@ -177,6 +233,9 @@ function writeCandidates(list) {
  *   gitCommit: 'e1ae032',        构建时 HEAD 的短 hash
  *   gitSubject: 'feat: …',       该 commit 的标题
  *   dirty: true,                 构建时工作树是否有未提交改动
+ *   dirtyFiles: ['M package.json', '?? foo.tmp'],  dirty 时 git status
+ *                                 --porcelain 的原始行，最多 20 条 —— 不自动
+ *                                 处理未知脏源，但至少让人一眼看出该找谁收拾。
  *   builtDesktop: false,         有没有一并 build:desktop
  *   baseVersion: '0.0.1',        构建时根 package.json 的版本
  *   published: false,            发布后置 true
@@ -200,6 +259,7 @@ export async function registerCandidate({ builtDesktop }) {
     gitCommit: info.commit,
     gitSubject: info.subject,
     dirty: info.dirty,
+    dirtyFiles: info.dirtyFiles || [],
     builtDesktop: !!builtDesktop,
     baseVersion: currentVersion(),
     published: false,
@@ -473,6 +533,13 @@ export async function publish(emit, { candidateId, version, notes, announce, res
     return { ok: false, failedAt: 'build' }
   }
   emit({ type: 'step', id: 'build', status: 'ok' })
+
+  // 让发布原子化：版本号写入 + 构建都成功之后，立刻把 package.json 的版本号
+  // 改动提交掉，不要再留到下一次发布才发现工作树是脏的。只 add/commit 这一
+  // 个文件；提交失败不拦发布（详见 commitVersionBump 的注释）。
+  emit({ type: 'step', id: 'commit', status: 'running' })
+  const committed = await commitVersionBump(emit, version)
+  emit({ type: 'step', id: 'commit', status: committed.ok ? 'ok' : 'fail' })
 
   emit({ type: 'step', id: 'restart', status: 'running' })
   const ports = getPorts()

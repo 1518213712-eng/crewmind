@@ -706,6 +706,21 @@ export function renderPage() {
 
     <section class="card">
       <h2>
+        <svg class="ic" width="16" height="16" viewBox="0 0 256 256" aria-hidden="true" focusable="false"><path fill="currentColor" d="M128,24A104,104,0,1,0,232,128,104.11,104.11,0,0,0,128,24Zm0,192a88,88,0,1,1,88-88A88.1,88.1,0,0,1,128,216Zm8-80a8,8,0,0,1-8,8,16,16,0,0,1-16-16V96a8,8,0,0,1,16,0v32A8,8,0,0,1,136,136ZM112,80a8,8,0,1,1,8,8A8,8,0,0,1,112,80Z"/></svg>
+        工作树状态
+      </h2>
+      <p class="desc">
+        改代码、构建、发布都会碰它，脏了不代表出事——但你该知道现在脏不脏、脏在哪。
+        <b>这里只读，不做任何自动 commit / checkout</b>：并行 agent 半成品被自动清掉是真出过事故的教训。
+      </p>
+      <div id="worktreeStatus"></div>
+      <div class="row" style="margin-top:10px">
+        <button id="btnRefreshWorktree">刷新</button>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>
         <svg class="ic" width="16" height="16" viewBox="0 0 256 256" aria-hidden="true" focusable="false"><path fill="currentColor" opacity=".2" d="M224,56V200a8,8,0,0,1-8,8H40a8,8,0,0,1-8-8V56a8,8,0,0,1,8-8H216A8,8,0,0,1,224,56Z"/><path fill="currentColor" d="M128,128a8,8,0,0,1-3,6.25l-40,32a8,8,0,1,1-10-12.5L107.19,128,75,102.25a8,8,0,1,1,10-12.5l40,32A8,8,0,0,1,128,128Zm48,24H136a8,8,0,0,0,0,16h40a8,8,0,0,0,0-16Zm56-96V200a16,16,0,0,1-16,16H40a16,16,0,0,1-16-16V56A16,16,0,0,1,40,40H216A16,16,0,0,1,232,56ZM216,200V56H40V200H216Z"/></svg>
         ① 交给 AI 改
       </h2>
@@ -2084,6 +2099,36 @@ function renderRunMode(state) {
   }
 }
 
+// --- 工作树状态（只读：clean / 脏文件清单，不做任何自动 commit / checkout） ---
+
+function renderWorktreeStatus(state) {
+  const wrap = document.getElementById('worktreeStatus');
+  if (!wrap) return;
+  wrap.innerHTML = '';
+  const git = state.git || {};
+  if (!git.available) {
+    wrap.appendChild(el('div', { class: 'desc', text: '这里不是 git 仓库，或者 git 不可用。' }));
+    return;
+  }
+  if (!git.dirty) {
+    const line = el('div', { class: 'statrow' });
+    line.appendChild(el('span', { class: 'dot ok' }));
+    line.appendChild(document.createTextNode('干净 —— 工作树和 HEAD（' + (git.commit || '—') + '）一致。'));
+    wrap.appendChild(line);
+    return;
+  }
+  const line = el('div', { class: 'statrow' });
+  line.appendChild(el('span', { class: 'dot warn' }));
+  const files = Array.isArray(git.dirtyFiles) ? git.dirtyFiles : [];
+  line.appendChild(document.createTextNode('有未提交改动（' + files.length + (files.length >= 20 ? '+' : '') + ' 个文件）：'));
+  wrap.appendChild(line);
+  const list = el('pre', { class: 'log', style: 'margin-top:8px' });
+  list.textContent = files.length ? files.join('\\n') : '（git status --porcelain 没有返回具体文件，只知道 dirty）';
+  wrap.appendChild(list);
+}
+
+document.getElementById('btnRefreshWorktree').addEventListener('click', () => loadReleaseState());
+
 // --- ②：构建测试版本 + 候选列表 ---
 
 function setBuildStep(id, status) {
@@ -2123,7 +2168,15 @@ function candidateLabel(c) {
   const span = el('span');
   span.appendChild(el('b', { class: 'mono', text: c.id.replace('cand-', '') }));
   if (c.published) span.appendChild(el('span', { class: 'badge ok', text: '已发布 v' + c.publishedVersion, style: 'margin-left:6px' }));
-  if (c.dirty) span.appendChild(el('span', { class: 'badge warn', text: '工作树脏', style: 'margin-left:6px' }));
+  if (c.dirty) {
+    // 未知脏源（并行 agent 的半成品等）不自动处理，但要可见：hover 这个
+    // 徽章就能看到构建那一刻 git status --porcelain 的原始清单，用户一眼
+    // 知道该找谁收拾，而不是只看到一个 dirty:true。
+    const files = Array.isArray(c.dirtyFiles) && c.dirtyFiles.length
+      ? c.dirtyFiles.join('\\n')
+      : '这条候选版本记录里没有存文件清单（旧版本控制台构建的）';
+    span.appendChild(el('span', { class: 'badge warn', text: '工作树脏', title: files, style: 'margin-left:6px; cursor: help' }));
+  }
   if (c.builtDesktop) span.appendChild(el('span', { class: 'badge muted', text: '.app', style: 'margin-left:6px' }));
   return span;
 }
@@ -2176,19 +2229,49 @@ function renderCandidates(state) {
 
 async function startPreviewInstance(c, btn) {
   btn.disabled = true;
+  // 先同步开一个空白页占住这次点击的"用户手势"，等下面的 await 拿到端口号
+  // 后再改它的地址。启动测试版实例最长可能要等 15 秒 reachable 轮询
+  // （见 release.mjs startPreview）—— 如果等 fetch 回来才第一次调用
+  // window.open，手势早过期了，浏览器的弹窗拦截器会把这次 open 直接吞掉，
+  // 界面上什么反应都没有，用户体感就是"点了没反应"（问题一的根因）。
+  const placeholder = window.open('about:blank', '_blank');
+  let blockedByPopupGuard = false;
   try {
     const r = await api('/api/release/preview/start', {
       method: 'POST', headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ candidateId: c.id }),
     });
-    if (!r.ok) { toast(r.error || '启动测试版失败'); return; }
-    toast(r.reachable === false ? '测试版已启动，但还没响应 —— 看 deploy/run/preview-web.log' : '测试版已启动：127.0.0.1:' + r.port);
-    if (r.reachable !== false) window.open('http://127.0.0.1:' + r.port + '/', '_blank');
+    if (!r.ok) {
+      if (placeholder) placeholder.close();
+      toast(r.error || '启动测试版失败');
+      return;
+    }
+    if (r.reachable === false) {
+      if (placeholder) placeholder.close();
+      toast('测试版已启动，但还没响应 —— 看 deploy/run/preview-web.log');
+      return;
+    }
+    const url = 'http://127.0.0.1:' + r.port + '/';
+    if (placeholder) {
+      placeholder.location.href = url;
+      toast('测试版已启动：127.0.0.1:' + r.port);
+    } else {
+      // 连提前占位的空白页都没开出来 —— 浏览器把弹窗整个挡死了，不是时序
+      // 问题。下面「候选版本」区块刷新后会出现一条真的 <a> 链接，真实点击
+      // 不受这条限制，指给用户去点那个，顺便把它滚动进视野。
+      blockedByPopupGuard = true;
+      toast('浏览器拦截了新标签页 —— 下面「测试版运行中」那行有条真链接，点它打开。');
+    }
   } catch (e) {
+    if (placeholder) placeholder.close();
     toast('启动测试版失败：' + e.message);
   } finally {
     btn.disabled = false;
-    loadReleaseState();
+    await loadReleaseState();
+    if (blockedByPopupGuard) {
+      const link = document.querySelector('#candidatesBody .link');
+      if (link) link.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
   }
 }
 
@@ -2476,6 +2559,7 @@ function loadReleaseState() {
       document.getElementById('buildDesktop').checked = state.prefs.buildDesktop;
     }
     renderRunMode(state);
+    renderWorktreeStatus(state);
     renderCandidates(state);
     renderPublishState(state);
     renderPublished(state);
@@ -2822,15 +2906,26 @@ document.getElementById('btnGuideDeploy').addEventListener('click', () => scroll
 document.getElementById('btnGuideStart').addEventListener('click', () => scrollAndRun('btnStart', runStart));
 
 // ---------- 打开 ----------
-
-document.getElementById('btnOpenWeb').addEventListener('click', () => {
-  if (!lastState) return;
-  window.open('http://' + location.hostname + ':' + lastState.ports.webPort + '/', '_blank');
-});
-document.getElementById('btnOpenAdmin').addEventListener('click', () => {
-  if (!lastState) return;
-  window.open('http://' + location.hostname + ':' + lastState.ports.webPort + '/#/admin', '_blank');
-});
+//
+// 这两个按钮的点击处理器本身是同步的（没有 await），所以 window.open 仍在
+// 用户手势的有效期内，不会被弹窗拦截器挡下 —— 这不是这里的坑。真正的坑是
+// Web 其实没在跑（还没部署 / 已停止）时照样弹一个连不上的地址，用户看到的
+// 是"点了跳过去但打不开"，体感等同死链接。开之前先看 lastState.web 的
+// alive/reachable，没准备好就给人话提示，不开。
+function openWorkbenchUrl(hash) {
+  if (!lastState) { toast('状态还没加载完，刷新一下再试'); return; }
+  if (!lastState.web || !lastState.web.alive) {
+    toast('Web 还没启动 —— 先点上面「④ 运行状态」里的「启动」');
+    return;
+  }
+  if (!lastState.web.reachable) {
+    toast('Web 进程在跑但还没就绪，看 deploy/run/web.log；也可能刚启动，稍等几秒再点');
+    return;
+  }
+  window.open('http://' + location.hostname + ':' + lastState.ports.webPort + '/' + (hash || ''), '_blank');
+}
+document.getElementById('btnOpenWeb').addEventListener('click', () => openWorkbenchUrl(''));
+document.getElementById('btnOpenAdmin').addEventListener('click', () => openWorkbenchUrl('#/admin'));
 
 // ---------- 隧道 ----------
 
