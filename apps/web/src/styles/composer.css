@@ -198,6 +198,122 @@
   transform: none;
 }
 
+/* ====================================================================
+ * A1 引用回复：Composer 顶上的引用条
+ * --------------------------------------------------------------------
+ * 跟 message.css 的 .msg-quote-chip 同一套读法（左侧竖线 + 名字 + 摘要），
+ * 但这里多一个 × 取消——气泡里的引用条是既成事实，这里的是"还没发出去，
+ * 随时能反悔"。
+ * ==================================================================== */
+
+.composer-reply-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-left: 2px solid var(--action-primary);
+  border-radius: var(--radius-sm);
+  background: var(--surface-sunken);
+  animation: cm-fade-in var(--dur-fast) var(--ease-out) both;
+}
+
+.composer-reply-bar-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+}
+
+.composer-reply-bar-name {
+  flex-shrink: 0;
+  font-family: var(--font-sans);
+  font-size: var(--ui-sm);
+  font-weight: var(--font-weight-semibold);
+  color: var(--ink-primary);
+}
+
+.composer-reply-bar-digest {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-sans);
+  font-size: var(--ui-sm);
+  color: var(--ink-tertiary);
+}
+
+.composer-reply-bar-close {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: var(--radius-outline-btn);
+  color: var(--ink-tertiary);
+  transition: background var(--transition-crisp), color var(--transition-crisp);
+}
+
+.composer-reply-bar-close:hover {
+  background: var(--state-hover);
+  color: var(--ink-primary);
+}
+
+/* ====================================================================
+ * A10 表情面板
+ * ==================================================================== */
+
+.composer-emoji-anchor {
+  position: relative;
+  display: flex;
+}
+
+/* 打开时的按钮态——跟 room-header-btn-active 同一种"已激活"读法：
+   浅底 + 墨色，不是描边圈。 */
+.composer-icon-btn-active {
+  background: var(--state-hover);
+  color: var(--ink-primary);
+}
+
+.composer-emoji-panel {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + var(--space-2));
+  z-index: var(--z-dropdown);
+  display: grid;
+  grid-template-columns: repeat(10, 1fr);
+  gap: 2px;
+  width: max-content;
+  max-width: min(92vw, 340px);
+  padding: var(--space-2);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-overlay);
+  border-radius: var(--radius-card);
+  animation: cm-pop-in var(--dur-fast) var(--ease-out) both;
+  transform-origin: bottom left;
+}
+
+.composer-emoji-item {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: var(--radius-sm);
+  font-size: 18px;
+  line-height: 1;
+  transition: background var(--transition-crisp), transform var(--transition-crisp);
+}
+
+.composer-emoji-item:hover {
+  background: var(--state-hover);
+}
+
+.composer-emoji-item:active {
+  transform: scale(var(--press-scale));
+}
+
 /* ---- @ 提及候选列表 ---- */
 
 .composer-mention-menu {
@@ -334,6 +450,20 @@
   .composer-send-btn {
     width: 44px;
     height: 44px;
+  }
+
+  /* A10 表情面板：手指点不准 30px 的格子，换成 ≥44px 的触控热区——
+     10 列铺不下就收成 5 列，多出的行数在手机上是合理的取舍（"两排以内"
+     是给桌面鼠标精度定的，不是死数字）。 */
+  .composer-emoji-panel {
+    grid-template-columns: repeat(5, 1fr);
+    max-width: min(92vw, 260px);
+  }
+
+  .composer-emoji-item {
+    width: 44px;
+    height: 44px;
+    font-size: 22px;
   }
 
   .composer-textarea {
