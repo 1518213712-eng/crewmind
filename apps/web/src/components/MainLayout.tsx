@@ -236,7 +236,7 @@ export default function MainLayout(): React.ReactElement {
                 const target = e.target as HTMLElement
                 // 这几个 class 都是 RoomView 内部会全屏铺开的子浮层——
                 // 触摸从它们身上开始时，这次手势不属于"返回列表"。
-                if (target.closest('.mk-page, .files-panel, .cr-rail:not(.cr-rail-collapsed)')) return
+                if (target.closest('.mk-page, .files-panel, .cr-rail:not(.cr-rail-collapsed), .wb-info-drawer.open')) return
                 swipe.handlers.onTouchStart(e)
               }}
               onTouchMove={swipe.handlers.onTouchMove}
