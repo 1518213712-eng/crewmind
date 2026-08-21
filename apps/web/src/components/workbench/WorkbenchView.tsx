@@ -20,12 +20,14 @@ import { formatClock, formatDuration } from '../../utils/format'
 import { buildDurationMap } from '../taskPresentation'
 import { buildWorkbenchStream, type WorkbenchStreamEntry } from '../../utils/workbenchStream'
 import ProcessTimeline, { type ProcessAtom } from '../workitems/ProcessTimeline'
-import { IconGauge, IconPaperclip, IconArrowUp, IconRect, IconSliders, IconClose, IconCopy } from '../Icons'
+import ContextWarningBar from '../workitems/ContextWarningBar'
+import { IconGauge, IconPaperclip, IconArrowUp, IconRect, IconSliders, IconClose, IconCopy, IconFolder } from '../Icons'
 import { IconPencil } from '../CollabIcons'
 import { MobileBackIcon } from '../mobile/MobileKit'
 import { PortalMenu, PortalToast, type MenuAnchor, type MenuItem } from '../PortalMenu'
 import { activityFor } from '../ColleagueRail'
 import ColleagueProfile from '../ColleagueProfile'
+import FilesPanel from '../FilesPanel'
 import { workbenchDisplayName } from '../../utils/workbenchName'
 import '../../styles/workbench.css'
 // 2026-08-21 用户实拍报障：人类消息气泡要和群聊同款（右对齐卡片气泡，不是
@@ -124,11 +126,20 @@ function WbSelectableTurn({
   )
 }
 
-/** 把扁平流按"消息 / 连续的过程原子"分段，方便渲染成一段段视觉块。 */
-function groupForRender(
-  stream: WorkbenchStreamEntry[],
-): Array<{ kind: 'message'; entry: Extract<WorkbenchStreamEntry, { kind: 'message' }> } | { kind: 'process'; atoms: ProcessAtom[] }> {
-  const out: Array<{ kind: 'message'; entry: Extract<WorkbenchStreamEntry, { kind: 'message' }> } | { kind: 'process'; atoms: ProcessAtom[] }> = []
+type RenderBlock =
+  | { kind: 'message'; entry: Extract<WorkbenchStreamEntry, { kind: 'message' }> }
+  | { kind: 'context_warning'; entry: Extract<WorkbenchStreamEntry, { kind: 'context_warning' }> }
+  | { kind: 'process'; atoms: ProcessAtom[] }
+
+/**
+ * 把扁平流按"消息 / 房间级告警 / 连续的过程原子"分段，方便渲染成一段段
+ * 视觉块。process 原子直接透传 stream 里的条目本身（ProcessAtom 现在就是
+ * ProcessStreamEntry 的别名，见 ProcessTimeline.tsx），不用照着 kind
+ * 逐个重新搭一份——2026-08-21 事件种类从 2 种扩到 7 种之后，那样写迟早漏掉
+ * 新 kind。
+ */
+function groupForRender(stream: WorkbenchStreamEntry[]): RenderBlock[] {
+  const out: RenderBlock[] = []
   let buf: ProcessAtom[] = []
   function flush(): void {
     if (buf.length > 0) {
@@ -140,10 +151,11 @@ function groupForRender(
     if (entry.kind === 'message') {
       flush()
       out.push({ kind: 'message', entry })
-    } else if (entry.kind === 'items') {
-      buf.push({ kind: 'items', key: entry.key, items: entry.items })
+    } else if (entry.kind === 'context_warning') {
+      flush()
+      out.push({ kind: 'context_warning', entry })
     } else {
-      buf.push({ kind: 'approval', key: entry.key, entry: entry.entry })
+      buf.push(entry)
     }
   }
   flush()
@@ -177,6 +189,25 @@ export default function WorkbenchView({ roomId, onBack }: { roomId: string; onBa
   }, [state.token, roomId, room?.boundAgentMemberId])
 
   /**
+   * agent_context_warning 带着新的 contextUsage 广播过来，但 `agent` 是拉
+   * 花名册那一刻的快照——同 ColleagueRail.tsx 的同名 effect，把它就地贴回
+   * 去，头部的容量条才不会跟流里刚出现的告警条读数对不上（一个说 82%，
+   * 一个还停在拉取那一刻的 40%）。
+   */
+  useEffect(() => {
+    const warnings = roomData.events.filter(
+      (e): e is Extract<typeof e, { type: 'agent_context_warning' }> => e.type === 'agent_context_warning',
+    )
+    if (warnings.length === 0) return
+    setAgent((prev) => {
+      if (!prev) return prev
+      const latest = warnings.filter((w) => w.agentMemberId === prev.id).pop()
+      if (!latest || latest.contextUsage === prev.contextUsage) return prev
+      return { ...prev, contextUsage: latest.contextUsage }
+    })
+  }, [roomData.events])
+
+  /**
    * 头像点击 → 同事档案（2026-08-21 手机报障 #4）。群聊那边走的是
    * ColleagueRail.tsx 的 openColleagueProfile 全局广播 + 那个组件自己
    * portal 渲染 ColleagueProfile；工作台会话根本不挂载 ColleagueRail
@@ -190,6 +221,11 @@ export default function WorkbenchView({ roomId, onBack }: { roomId: string; onBa
   const [profileOpen, setProfileOpen] = useState(false)
 
   const [infoOpen, setInfoOpen] = useState(false)
+  // A5 · 工作区文件入口：顶栏挂群聊侧现成的 FilesPanel（含预览/版本/
+  // OnlyOffice 编辑），本次会话产出的文件此前在工作台完全没地方看
+  // （GAP-WORKBENCH.md A5：「工作台没有工作区任何入口」）。跟信息抽屉
+  // 互斥——两个都是从右边滑入的覆盖层，同时开会叠在一起。
+  const [filesOpen, setFilesOpen] = useState(false)
   const [text, setText] = useState('')
   const streamEndRef = useRef<HTMLDivElement>(null)
 
@@ -260,11 +296,27 @@ export default function WorkbenchView({ roomId, onBack }: { roomId: string; onBa
 
   const fileInputRef = useRef<HTMLInputElement>(null)
 
-  const statusPill = runningTask
-    ? { cls: 'running', label: '运行中' }
-    : queuedTask
-      ? { cls: 'wait', label: '排队中' }
-      : { cls: 'idle', label: '空闲' }
+  /*
+   * A2 · 状态药丸补 error/done 两态。此前只认 running/queued，其余一律
+   * 「空闲」——一个任务刚失败，顶栏却说"空闲"，是 GAP-WORKBENCH.md 里
+   * "任务失败完全无声"的另一半（流里没有卡是一半，顶栏说了假话是另一半）。
+   * 没有正在跑/排队的任务时，跟着最近一个任务的终态走；`cancelled` 沿用
+   * WorkbenchList.tsx 已经定的映射（视觉上归为中性 idle 而非危险色——终止
+   * 是人主动叫停，不是失败），只是这里把文案从"空闲"换成"已终止"，不
+   * 让两种截然不同的情况读成同一句话。
+   */
+  const statusPill =
+    runningTask
+      ? { cls: 'running', label: '运行中' }
+      : queuedTask
+        ? { cls: 'wait', label: '排队中' }
+        : latestTask?.status === 'error'
+          ? { cls: 'error', label: '出错了' }
+          : latestTask?.status === 'done'
+            ? { cls: 'done', label: '已完成' }
+            : latestTask?.status === 'cancelled'
+              ? { cls: 'idle', label: '已终止' }
+              : { cls: 'idle', label: '空闲' }
 
   const elapsed = runningTask
     ? formatDuration(Date.now() - runningTask.createdAt)
@@ -360,8 +412,26 @@ export default function WorkbenchView({ roomId, onBack }: { roomId: string; onBa
           </button>
           <button
             type="button"
+            className={`wb-btn-icon${filesOpen ? ' active' : ''}`}
+            onClick={() =>
+              setFilesOpen((v) => {
+                if (!v) setInfoOpen(false)
+                return !v
+              })
+            }
+            title="本次会话产出的文件"
+          >
+            <IconFolder size={16} />
+          </button>
+          <button
+            type="button"
             className={`wb-btn-icon${infoOpen ? ' active' : ''}`}
-            onClick={() => setInfoOpen((v) => !v)}
+            onClick={() =>
+              setInfoOpen((v) => {
+                if (!v) setFilesOpen(false)
+                return !v
+              })
+            }
             title="本次会话信息"
           >
             <IconSliders size={16} />
@@ -426,6 +496,9 @@ export default function WorkbenchView({ roomId, onBack }: { roomId: string; onBa
                 </WbSelectableTurn>
               )
             }
+            if (block.kind === 'context_warning') {
+              return <ContextWarningBar key={block.entry.key} entry={block.entry} />
+            }
             return (
               <ProcessTimeline
                 key={`process-${i}`}
@@ -434,6 +507,10 @@ export default function WorkbenchView({ roomId, onBack }: { roomId: string; onBa
                 currentUserId={state.user?.id ?? null}
                 resolveAskedOfName={(userId) => state.users[userId]?.name}
                 onResolveApproval={actions.resolveApproval}
+                onRetryTask={actions.retryTask}
+                agentName={name}
+                agentAvatarUrl={agent ? avatarUrlForId(agent.id, theme) : undefined}
+                agentMemberId={agent?.id}
               />
             )
           })}
@@ -507,6 +584,23 @@ export default function WorkbenchView({ roomId, onBack }: { roomId: string; onBa
           </div>
         </div>
       </div>
+
+      {/*
+        A5 · 工作区文件抽屉——同一份群聊 FilesPanel（上传/产出/归档三分区，
+        含预览、版本历史、OnlyOffice 在线编辑），组件本体不改一行，只是挂
+        进这个贴右侧的容器。条件挂载而不是常驻 + transform 切换（跟
+        wb-info-drawer 那种不一样）：FilesPanel 自己在 ≤640px 断点会切成
+        `position:fixed; inset:0` 整屏浮层（filesPanel.css），如果外面套一层
+        带 transform 的抽屉容器，会把这层 fixed 意外钉在抽屉的包含块上而不是
+        视口——转成条件挂载 + 无 transform 的容器就不会撞上这个坑，FilesPanel
+        自己的 cm-pop-in 入场动效已经够用，不需要再叠一层滑入。关闭时整个
+        卸载，FilesPanel 内部的轮询定时器（REFRESH_INTERVAL_MS）跟着清掉。
+      */}
+      {filesOpen && (
+        <div className="wb-files-drawer">
+          <FilesPanel roomId={roomId} onClose={() => setFilesOpen(false)} />
+        </div>
+      )}
 
       {profileOpen &&
         agent &&

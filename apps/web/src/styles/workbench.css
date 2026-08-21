@@ -413,6 +413,10 @@
 .wb-status-pill-running { background: var(--state-running-surface); color: var(--state-running); }
 .wb-status-pill-wait { background: var(--color-orange-tint); color: var(--color-orange); }
 .wb-status-pill-idle { background: var(--state-idle-surface); color: var(--state-idle); }
+/* A2：此前只有 running/wait/idle 三态，出错/完成一律显示"空闲"——见
+   WorkbenchView.tsx statusPill 注释。 */
+.wb-status-pill-error { background: var(--state-error-surface); color: var(--state-error); }
+.wb-status-pill-done { background: var(--state-done-surface); color: var(--state-done); }
 .wb-status-pill .wb-status-dot { background: currentColor; }
 
 .wb-header-task {
@@ -591,6 +595,21 @@
 .wb-info-stat { display: flex; align-items: center; justify-content: space-between; font-size: var(--ui-sm); }
 .wb-info-stat-label { color: var(--ink-tertiary); }
 .wb-info-stat-value { color: var(--ink-primary); font-family: var(--font-mono); font-weight: var(--font-weight-medium); }
+
+/*
+ * ---- A5 · 工作区文件抽屉 ----
+ * 条件挂载（不常驻 + 无 transform），理由见 WorkbenchView.tsx 挂载点的
+ * 注释——FilesPanel 自己在手机断点切 fixed 整屏，套一层 transform 容器会
+ * 把它的包含块钉死在这层而不是视口。宽度不在这里定：.files-panel 自己
+ * 用 --layout-files-panel-width，这层只负责贴住右侧、撑满高度。
+ */
+.wb-files-drawer {
+  position: absolute;
+  top: 0; right: 0; bottom: 0;
+  z-index: 20;
+  display: flex;
+  overflow: hidden;
+}
 
 /* ============================================================
  * 手机端

@@ -227,3 +227,118 @@
   font-size: var(--ui-sm);
   color: var(--ink-secondary);
 }
+
+/* ====================================================================
+ * 2026-08-21 补齐被丢弃的事件（GAP-WORKBENCH.md §1.1(b)）：
+ * 失败/终止块、产出文件卡、同事提醒卡、上下文告警条、能力询问卡、
+ * 文件锁行内提示。取值延续本文件已有的语义色判据（error 用 state-error，
+ * warning 用同一个红系，info/中性用 ink-secondary + surface-sunken），
+ * 卡片壳沿用 v6 假玻璃（mfaux-*），跟 chip/diff/审批同一套材质语言。
+ * ==================================================================== */
+
+/* ---------- 失败 / 终止块 ---------- */
+.wi-outcome {
+  border-radius: var(--radius-card);
+  background-color: var(--mfaux-bg);
+  background-image: var(--mfaux-noise);
+  box-shadow: var(--mfaux-ring), var(--mfaux-highlight-inset);
+  padding: var(--space-3) var(--space-4);
+}
+.wi-outcome-error { background-color: var(--state-error-surface); }
+
+.wi-outcome-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: var(--ui-sm);
+  font-weight: var(--font-weight-semibold);
+  color: var(--ink-secondary);
+}
+.wi-outcome-error .wi-outcome-head { color: var(--state-error); }
+.wi-outcome-icon { flex-shrink: 0; }
+.wi-outcome-time { margin-left: auto; flex-shrink: 0; font-family: var(--font-mono); font-size: 11px; font-weight: var(--font-weight-normal); color: var(--ink-tertiary); }
+
+.wi-outcome-detail {
+  margin-top: 6px;
+  font-family: var(--font-mono);
+  font-size: var(--ui-sm);
+  line-height: 1.55;
+  color: var(--ink-secondary);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.wi-outcome-error .wi-outcome-detail { color: var(--state-error); }
+
+.wi-outcome-retry {
+  margin-top: 10px;
+  border: 1px solid var(--rule-strong);
+  background: transparent;
+  border-radius: var(--radius-outline-btn);
+  padding: 5px var(--space-3);
+  font-family: var(--font-sans);
+  font-size: var(--ui-sm);
+  color: var(--ink-secondary);
+  cursor: pointer;
+  transition: background var(--transition-fast), color var(--transition-fast), border-color var(--transition-fast);
+}
+.wi-outcome-retry:hover:not(:disabled) { background: var(--surface-sunken); color: var(--ink-primary); border-color: var(--ink-primary); }
+.wi-outcome-retry:active:not(:disabled) { transform: translateY(1px); }
+.wi-outcome-retry:disabled { opacity: 0.6; cursor: default; }
+
+/* ---------- 产出文件卡 ---------- */
+/* FileMessage 自带外观（fm-row/fm-card），这层只负责在过程流里跟别的原子
+   对齐间距，不重复定义视觉。 */
+.wi-file { min-width: 0; }
+
+/* ---------- 同事主动提醒卡 ---------- */
+.wi-alert {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  border-radius: var(--radius-outline-btn);
+  border: 1px solid var(--rule-hairline);
+  padding: var(--space-2) var(--space-3);
+  font-family: var(--font-sans);
+  font-size: var(--ui-md);
+  line-height: 1.5;
+}
+.wi-alert-warning { background: var(--state-error-surface); border-color: var(--state-error); color: var(--state-error); }
+.wi-alert-info { background: var(--surface-sunken); color: var(--ink-secondary); }
+.wi-alert-icon { flex-shrink: 0; margin-top: 2px; }
+.wi-alert-body { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.wi-alert-agent { font-weight: var(--font-weight-semibold); color: var(--ink-primary); }
+
+/* ---------- 上下文告警条 ---------- */
+.wi-ctxwarn {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  border-radius: var(--radius-outline-btn);
+  border: 1px solid var(--color-orange);
+  background: var(--color-orange-tint);
+  color: var(--color-orange);
+  padding: var(--space-2) var(--space-3);
+  font-family: var(--font-sans);
+  font-size: var(--ui-sm);
+}
+.wi-ctxwarn-icon { flex-shrink: 0; }
+.wi-ctxwarn b { font-weight: var(--font-weight-semibold); }
+
+/* ---------- 能力询问卡（已裁决后的永久记录行；待批时的弹窗见 CapabilityDialog） ---------- */
+.wi-capability {
+  border-radius: var(--radius-outline-btn);
+  border: 1px solid var(--rule-hairline);
+  background: var(--surface-sunken);
+  padding: var(--space-2) var(--space-3);
+  font-family: var(--font-sans);
+  font-size: var(--ui-sm);
+  color: var(--ink-secondary);
+}
+
+/* ---------- 文件锁行内提示（低频） ---------- */
+.wi-lock-hint {
+  font-family: var(--font-sans);
+  font-size: var(--ui-xs);
+  color: var(--ink-tertiary);
+  padding: 2px 2px;
+}
