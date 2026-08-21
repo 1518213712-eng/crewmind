@@ -18,6 +18,8 @@ import { useIsMobile } from '../utils/useIsMobile'
 import type { TabKey } from './MemberPanel'
 import RoomDetailPage from './mobile/RoomDetailPage'
 import { MobileBackIcon } from './mobile/MobileKit'
+import UserAvatar from './UserAvatar'
+import { dmCounterpartId } from '../utils/dm'
 import '../styles/room.css'
 import '../styles/modelPicker.css'
 import '../styles/messageSelect.css'
@@ -108,6 +110,20 @@ export default function RoomView({
   const [fetchedRoom, setFetchedRoom] = useState<Room | null>(null)
   const room = knownRoom ?? (fetchedRoom?.id === roomId ? fetchedRoom : undefined)
 
+  /*
+   * dm 房页眉（W2）—— protocol.ts Room.kind 'dm' 注释："客户端 SHOULD 显示
+   * 对方的名字和头像（对每个观看者各自不同）"，且不显示"N 人在线"这种群
+   * 语义，换成对方本人的在线状态。`state.users` 是登录即拉取的全量账号
+   * 目录（见 AppContext 的 MERGE_USERS 注释），比 room.name 那份两人拼接
+   * 的兜底名更准；presence 是这个房间当前的实时在场名单，同一份数据源
+   * 页眉/成员列表/消息头像全站统一。
+   */
+  const isDm = room?.kind === 'dm'
+  const dmCounterpartUserId = room ? dmCounterpartId(room, state.user?.id ?? null) : null
+  const dmCounterpart = dmCounterpartUserId ? state.users[dmCounterpartUserId] : undefined
+  const dmDisplayName = dmCounterpart?.name ?? room?.name ?? '私聊'
+  const dmOnline = dmCounterpartUserId ? roomData.presence.some((u) => u.id === dmCounterpartUserId) : undefined
+
   useEffect(() => {
     if (knownRoom || !state.token) return
     let cancelled = false
@@ -151,7 +167,14 @@ export default function RoomView({
   }, [])
 
   /* 窄屏默认收起，除非用户在窄屏下手动展开过；宽屏走原来那份偏好。见上面的注释。 */
-  const effectiveRailCollapsed = isNarrow ? !railNarrowExpanded : railCollapsed
+  /*
+   * dm 房强制收起同事栏，不管之前在别的群里存过什么偏好：dm 房没有
+   * agent（见上面 isDm 旁的长注释），栏里除了永远空的"这个群还没有 AI
+   * 同事"就是一枚一点就 400 的「添加成员」——两者都不该露出来，而不是
+   * 只摘掉页眉那颗开关按钮（栏本身还挂在 DOM 里，光摘按钮堵不住已经
+   * 展开过的偏好状态）。
+   */
+  const effectiveRailCollapsed = isDm ? true : isNarrow ? !railNarrowExpanded : railCollapsed
 
   const toggleRail = useCallback(() => {
     if (isNarrow) {
@@ -390,10 +413,26 @@ export default function RoomView({
           <button type="button" className="room-header-back" onClick={onBack} aria-label="返回群聊列表">
             <MobileBackIcon size={20} />
           </button>
-          <button type="button" className="room-header-title room-header-title-btn" onClick={() => setDetailOpen(true)}>
-            <h2 className="room-header-name">{room?.name ?? '群聊'}</h2>
+          <button
+            type="button"
+            className={`room-header-title room-header-title-btn${isDm ? ' room-header-title-dm' : ''}`}
+            onClick={() => setDetailOpen(true)}
+          >
+            {isDm && (
+              <UserAvatar
+                name={dmDisplayName}
+                avatar={dmCounterpart?.avatar}
+                className="room-header-avatar"
+                initialClassName="room-header-avatar-initial"
+              />
+            )}
+            <h2 className="room-header-name">{isDm ? dmDisplayName : (room?.name ?? '群聊')}</h2>
             <span className="room-header-meta">
-              <span>{roomData.presence.length} 人在线</span>
+              {isDm ? (
+                <span className={dmOnline ? 'room-header-dm-online' : undefined}>{dmOnline ? '在线' : '离线'}</span>
+              ) : (
+                <span>{roomData.presence.length} 人在线</span>
+              )}
               {running.length > 0 && (
                 <>
                   <span className="room-header-dot" />
@@ -405,10 +444,25 @@ export default function RoomView({
         </header>
       ) : (
         <header className={`room-header${chatHeaderGlass ? ' room-header-glass' : ''}`}>
-          <div className="room-header-title">
-            <h2 className="room-header-name">{room?.name ?? '群聊'}</h2>
+          <div className={`room-header-title${isDm ? ' room-header-title-dm' : ''}`}>
+            {isDm && (
+              <UserAvatar
+                name={dmDisplayName}
+                avatar={dmCounterpart?.avatar}
+                className="room-header-avatar"
+                initialClassName="room-header-avatar-initial"
+                clickable
+                userId={dmCounterpartUserId ?? undefined}
+                online={dmOnline}
+              />
+            )}
+            <h2 className="room-header-name">{isDm ? dmDisplayName : (room?.name ?? '群聊')}</h2>
             <span className="room-header-meta">
-              <span>{roomData.presence.length} 人在线</span>
+              {isDm ? (
+                <span className={dmOnline ? 'room-header-dm-online' : undefined}>{dmOnline ? '在线' : '离线'}</span>
+              ) : (
+                <span>{roomData.presence.length} 人在线</span>
+              )}
               {running.length > 0 && (
                 <>
                   <span className="room-header-dot" />
@@ -424,15 +478,20 @@ export default function RoomView({
             </span>
           </div>
           <div className="room-header-actions">
-            <button
-              type="button"
-              className={`room-header-btn room-header-colleagues-btn${!effectiveRailCollapsed ? ' room-header-btn-active' : ''}`}
-              onClick={toggleRail}
-              aria-expanded={!effectiveRailCollapsed}
-            >
-              <IconUsers size={15} />
-              同事
-            </button>
+            {/* dm 房没有 agent（protocol.ts Room.kind 'dm'：无 agent、无小柯、
+                不可雇人），同事栏对它没有意义——直接不给这个入口，免得点开
+                看到一个永远空的招募态。 */}
+            {!isDm && (
+              <button
+                type="button"
+                className={`room-header-btn room-header-colleagues-btn${!effectiveRailCollapsed ? ' room-header-btn-active' : ''}`}
+                onClick={toggleRail}
+                aria-expanded={!effectiveRailCollapsed}
+              >
+                <IconUsers size={15} />
+                同事
+              </button>
+            )}
             <button
               className={`room-header-btn${filesOpen ? ' room-header-btn-active' : ''}`}
               onClick={() => setFilesOpen((v) => !v)}
@@ -493,6 +552,7 @@ export default function RoomView({
             roomId={roomId}
             selection={selection}
             onScrollEdgeChange={setChatHeaderGlass}
+            isDm={isDm}
           />
           {/*
             多选时操作条**顶掉** composer：这两件事互斥 —— 正在挑要转发哪些
@@ -531,6 +591,8 @@ export default function RoomView({
             count={selectedIds.size}
             busy={forwarding}
             error={forwardError}
+            currentUserId={state.user?.id}
+            usersById={state.users}
             onPick={(target) => void handleForward(target)}
             onClose={() => setPickerOpen(false)}
           />

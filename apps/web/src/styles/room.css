@@ -130,6 +130,41 @@
   background: var(--ink-tertiary);
 }
 
+/*
+ * dm 房页眉（W2）：对方头像 + 在线状态。`.room-header-title` 默认
+ * `align-items: baseline`（衬线标题跟无衬线元信息对齐的排版选择），
+ * 加一枚头像进去要改回 center，只在 dm 分支追加这个修饰类，群聊页眉
+ * 一个像素不受影响。
+ */
+.room-header-title-dm {
+  align-items: center;
+}
+
+.room-header-avatar,
+.room-header-avatar-initial {
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-pill);
+  object-fit: cover;
+  border: 1px solid var(--rule-hairline);
+  background: var(--surface-sunken);
+}
+
+.room-header-avatar-initial {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-sans);
+  font-size: var(--ui-md);
+  font-weight: var(--font-weight-semibold);
+  color: var(--ink-secondary);
+}
+
+.room-header-dm-online {
+  color: var(--color-green);
+}
+
 /* 运行中是唯一需要盯着的状态，但也只用墨色加粗，不动用 Clay */
 .room-header-running {
   color: var(--ink-secondary);
