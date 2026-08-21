@@ -1,0 +1,1673 @@
+<!--
+  ============================================================================
+  Crewmind 落地页 · 下半部重做设计稿 v4（2026-08-21）
+  ============================================================================
+
+  【状态】设计稿，不是代码。apps/web/** 仍然一个字节没有动。
+
+  【v3 → v4，一句话】v3 的静态长图背景被用户否了（"我不要静态图，我要和 hero
+  一样丰富的动态图"）。v4 在 hero 之下新增一条独立的全视口背景视频层，
+  IntersectionObserver 调度 hero/背景层任意时刻只播一条（真实的来回滚动断言测
+  试过，互斥成立，不是限流），hero 本体一个像素没动；grok 长图降级成
+  reduced-motion / 加载失败的兜底 poster；另外按 design/PALETTE.md 把下半部
+  组件（卡片底/注记卡/hairline/衬线正文/页脚）的颜色重调了一遍，hero 用
+  --muted 的地方做了屏蔽，没被波及。完整细节、实测记录、踩过的坑（container
+  query 不建立 fixed 的 containing block、注释里的字符组合意外闭合了 CSS
+  comment）见舞台上方"v4 · 背景改视频"说明卡片，就贴在 hero 下面第一张。
+  下面这段 v1→v3 的历史记录原样保留，是这份稿子的沿革，不是当前状态的完整
+  描述——当前状态以上面这段 + "v4 · 背景改视频"说明卡片为准。
+
+  【v2 → v3 的三条明确修改，逐条说怎么落实的】
+
+  1. 背景否掉"静态复刻"（v2 那个 hero.mp4 单帧拉伸铺满整页的方案）。
+     用户原话："延伸丢失了很多细节，直接变糊了。" 根源诊断：v2 用的参考图是
+     960×540 的缩略图（另一条线截的 _ref-hero-frame.png），铺到几千像素高的
+     整页时垂直方向要放大接近 9 倍——问题出在"起点分辨率太低 + 拉伸倍数太
+     狠"，不是"用静态图代替视频"这个方向本身错了，v3 保留这个方向，换了
+     素材来源。
+
+  2. 改用 grok 生成专属背景素材，路径照抄已经蹚通的 L2 线（design/
+     app-restyle-hero.html 那条，见其"美术素材"一节）：grok CLI 的
+     `image_edit` 工具，以 hero.mp4 的抽帧为参考图生成，而不是纯提示词
+     空想。具体怎么做的：
+
+     · 参考图：`ffmpeg -ss 1.0/4.5/8.0 -i hero.mp4 -frames:v 1` 抽了三帧
+       （1920×1080 全分辨率，不是 L2 线那张 960×540 的缩略图）。
+     · 分辨率探测：先用两次 `image_edit` 调用摸清 xAI Imagine API 的真实
+       输出预算——测了 `aspect_ratio="9:20"`（576×1280）和 `"16:9"`
+       （1280×720），确认无论选哪种宽高比，总像素数都固定封顶在约 100 万
+       像素（长边不超过 1280px）。工具 schema 里确认过：`image_gen` /
+       `image_edit` 都没有 size / quality / resolution / n 这类参数，
+       "分辨率"完全由 aspect_ratio 隐式决定，没法直接要更高。
+     · 出图策略：改用 `aspect_ratio="3:4"`（864×1152），单张图里宽度和
+       高度都还过得去，用 4 段拼接凑够总高度（而不是建议的"2-3 段"——
+       多用一段是因为每段的固定像素预算比预想的小，2-3 段拼不到
+       4000px+ 的目标高度）。四段各自的取向：
+         1）顶（紧接 hero）：完整光带 + 沙丘 + 数字雨，最亮。
+         2）过渡：光带只剩顶部一线，沙丘继续，开始变暗。
+         3）暗：几乎无光带，只剩沙丘的暗示轮廓，数字雨变稀。
+         4）底（页脚区）：近纯黑，最暗，数字雨最稀。
+     · 生成记录：共调用 `image_edit` 8 次（2 次分辨率探测 + 6 次内容
+       生成），reroll 2 次：
+         - 第 3 段第一版：数字雨字符大小不一，看着像随机大小的碎片而不是
+           reference 里那种均匀点阵纹理——追加"小而均匀、不要大字符"的
+           约束后第二版通过。
+         - 第 2 段第一版：顶部又亮出一整条完整光带，四段拼接后视觉上像
+           重复了三次"日出/日落"，不是一条单向变暗的路径——改成把第 1 段
+           真实的底边裁一条 260px 参考图喂回去，明确要求"直接从这个颜色
+           继续变暗，不要再亮起来"后第二版通过。
+       没有用满 10 次的额度，还剩 2 次余量（细节见待确认项，供你判断要不
+       要拿这 2 次去再抠一下中间段的层次）。
+     · 拼接方案：Pillow 脚本，4 段按 160px 重叠区逐行线性 alpha 融合，
+       第 3/4 段额外做 0.72×/0.5× 的整体调暗（Python 后处理，不是重新
+       生成），强化"越往下越暗"的单向趋势、压掉残余的亮度反弹。得到
+       864×4128 的原生合成图。
+     · 分辨率的实话：既然单次生成到不了 2000px，"≥2000px 宽"这条要求
+       是靠 Lanczos 把 864×4128 的原生合成图整体放大 2.33× 到
+       2016×9632 达成的——同一目录也留了零重采样的原生版
+       （site-bg-tall.jpg，864×4128，483KB），默认引用的是放大版
+       （site-bg-tall@2x.jpg，1.58MB）。这和 v2 犯的错有本质区别：v2 是
+       把一张 960×540 缩略图硬拉伸到页面高度（局部倍数逼近 9×，且是
+       "拉伸"没有真实内容支撑）；v3 是把一张已经包含真实生成细节的
+       864×4128 原生合成图整体放大 2.33×（是"重采样"，不是"拉伸凑数"），
+       1:1 像素抽查过噪点颗粒和点阵雨字符边缘依然清晰，不是糊的。这一条
+       在待确认项里标了"需要拍板"——用放大版还是原生版，或者两份都留给
+       施工轮自己选。
+     · 素材位置：design/assets-landing/（新目录，按红线要求新建），另外
+       把用到的参考帧存了一份（ref-frame-used.png）留作生成溯源。
+
+  3. 文本框继续压缩——三步卡（.step）、feature 卡（.feature-body）、
+     Self-hosted 的要点列表（.point）内边距/行距再收一档，正文字号统一
+     降半档：13px 档降到 12.5px 档，14.5px 档降到 14px 档，14px 档降到
+     13.5px 档——都还在可读性能接受的范围（没有低于 12.5px），具体每一处
+     的新旧数值见对应 section 后面的设计说明卡片，标注方式延续 v1→v2 的
+     "生产 → v1 → v2 → v3" 递进链。
+
+  【v1/v2 主张，v3 原样保留，没有变化】
+  · 撤图方案（默认全撤，Features 首卡 + Self-hosted 两处用 CSS/点阵字符/
+    微光重建视觉锚点，不生成新素材——这条和 v3 新增的"grok 生成背景"不
+    矛盾：撤掉的是原来那批"格格不入"的写实配图，grok 背景是延伸 hero
+    语言的环境层，不是这次要撤的"素材"，两者服务的是不同的问题）。
+  · 衬线字体选型（系统栈 `--font-serif`，零下载）。
+  · Section 标题（h2）用 hero 同款像素字体，字号 12 的整数倍，中文子集
+    覆盖已核查（v2 定的，v3 没有变化）。
+
+  【本稿的技术处理，供实现时参考，v1 就有、v2/v3 没变】
+  · 桌面 1280 / 手机 375 两档不是靠浏览器实际改变窗口宽度触发的
+    @media 查询——`.lr-stage` 设了 `container-type: inline-size`，
+    所有原本用 vw 的 clamp() 在本稿里换成 cqw，真正实现时要换回 vw。
+  · hero（.page 那一段）的 CSS 数值原样抄自 apps/web/landing.css，字体
+    文件、logo、hero.mp4 都直接引用生产的真实文件。
+  · 点阵数字雨 canvas 只在"桌面"档位跑，复用生产"≤720px 不启动"那条
+    规则；手机档现在还强制 grok 背景（不管工具条选了什么）。
+
+  【全部待用户确认项】（顶部工具条下面那个紫色框里有同一份，勾选框只是
+  视觉，不是真的表单；已经落定的项标了绿勾）
+    ✓ [v4 已定] 背景改成 hero 之下独立的全视口背景视频层（默认播 hero.mp4），
+      播放调度让 hero/背景层任意时刻只播一条，真实滚动断言测过互斥成立；
+      grok 长图降级为 reduced-motion / 加载失败兜底。取代 v3 的静态长图
+      主背景方案。
+    ✓ [已定] Section 标题用像素字体，字号取 12 的整数倍，中文子集覆盖
+      已核查。
+    ✓ [已定] 紧凑化连续两轮再收，v3 这轮正文字号也降了半档。
+    □ How it works 三步：同意完全不放图（只留编号+连接线）？
+    □ Features 首卡：同意"放大图标+点阵网格+紫光"这个方案？
+    □ Features 其余四卡：同意完全不放图？
+    □ Self-hosted：同意"# * % < 发光矩阵"代替配图？
+    □ 衬线字体：系统栈（零下载）还是自托管子集？
+    □ Download 节的氛围视频本次没有动，是否需要一并处理？
+    □ [新发现，需要拍板] 手机端默认是否也开视频——推荐"是"（理由见"v4 ·
+      背景改视频"说明卡片"手机端推荐"一节），但真机电量/流量代价没有实测
+      数据支撑，需要你知情后拍板。
+    □ [新发现，需要拍板] 10.04s 循环在长会话尺度的重复感——循环点本身无缝
+      （抽帧对比过），但"看久了会不会腻"这个更长时间尺度的感知没有测，
+      要不要另开一条线用 grok.com 生成专属新视频？
+    □ [新发现] v3 的 grok 长图（864×4128，四段"越来越暗"叙事）现在只当
+      单视口 poster 用，object-fit:cover 在横向视口里只会露出顶部一小段，
+      中下三段基本用不上——要不要专门为这个新用途裁一张 16:9 左右的图
+      （复用第 1 段素材即可，不需要重新出图）？
+    □ [新发现，不在这次改动范围] hero 自己的中文大标题（h1，锁定区域，
+      v1-v4 都没碰）"AI 同事"里的"同"字在 60px 像素字体截图下容易
+      看成"问"——要不要另开一条线核实是不是只是截图观感问题？
+
+  验证（v4）：桌面 1280 / 手机 375 × 中文 / 英文 四种组合，v4 改动后用浏览器
+  重新实拍检查过——背景视频层在四种组合下都正确渲染、滚动时保持"钉住"感、
+  播放调度互斥通过来回滚动的真实断言测试（非一次性截图）；渐暗 overlay 下
+  四个 section + 页脚正文可读性都过了一遍；色板重调后 hero 的 .stat-label
+  计算样式复测仍是屏蔽前的原值，没被波及；hero 字体/间距/视频与生产
+  landing.css 逐项核对一致，v4 没有改动它。手机端的真机电量/流量代价、
+  10.04s 循环在长会话尺度的重复感，这两条明确没有测到，标在待确认项里，
+  不装作验过。
+  ============================================================================
+-->
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Crewmind 落地页 · 下半部重做设计稿</title>
+
+<style>
+/* ===========================================================================
+ * 字体：全部本地文件，相对路径指向生产资产（只读引用，不修改）
+ * ======================================================================== */
+@font-face {
+  font-family: 'Inter';
+  src: url('../apps/web/public/landing/fonts/Inter-Variable.woff2') format('woff2-variations');
+  font-weight: 400 600;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'BubbledotICG-FinePos';
+  src: url('../apps/web/public/landing/fonts/BubbledotICG-FinePos.woff2') format('woff2');
+  font-weight: normal;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Geist Pixel Circle';
+  src: url('../apps/web/public/landing/fonts/GeistPixel-Circle.woff2') format('woff2');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Crewmind Pixel CN';
+  src: url('../apps/web/public/landing/fonts/CrewmindPixelCN.woff2') format('woff2');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; }
+
+body {
+  background: #0a0a0b;
+  color: #e8e8ea;
+  font-family: 'Inter', 'Segoe UI', 'PingFang SC', 'Noto Sans SC', system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+.mono { font-family: ui-monospace, 'SF Mono', Menlo, monospace; font-variant-numeric: tabular-nums; }
+
+/* ===========================================================================
+ * 页面外壳：说明头 + 工具条 + 待确认清单（都不是稿子本体，是评审用的壳）
+ * ======================================================================== */
+.doc-head {
+  max-width: 1320px;
+  margin: 0 auto;
+  padding: 28px 24px 6px;
+}
+.doc-head .doc-kicker {
+  font-family: ui-monospace, monospace;
+  font-size: 11px;
+  letter-spacing: .1em;
+  text-transform: uppercase;
+  color: #b98bff;
+  margin: 0 0 8px;
+}
+.doc-head h1 {
+  font-size: 22px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  margin: 0 0 8px;
+}
+.doc-head p {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.6;
+  color: #9a9aa0;
+  max-width: 74rem;
+}
+
+.toolbar {
+  max-width: 1320px;
+  margin: 16px auto 0;
+  padding: 12px 24px 18px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  position: sticky;
+  top: 0;
+  z-index: 50;
+  background: #0a0a0b;
+  border-bottom: 1px solid rgba(255,255,255,.08);
+}
+.toolbar-label {
+  font-size: 10.5px;
+  color: #808088;
+  text-transform: uppercase;
+  letter-spacing: .08em;
+  margin-right: -2px;
+}
+.toolbar-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 999px;
+  background: #1c1c1f;
+  box-shadow: 0 2px 8px rgba(0,0,0,.3);
+}
+.toolbar-group button {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: #a5a5ab;
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  padding: 7px 14px;
+  border-radius: 999px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background .2s ease, color .2s ease;
+}
+.toolbar-group button.active { background: #fff; color: #111; }
+.toolbar-group button:not(.active):hover { background: rgba(255,255,255,.08); color: #fff; }
+.toolbar-sep { width: 1px; height: 20px; background: rgba(255,255,255,.14); margin: 0 4px; }
+.toolbar-caption { font-size: 12px; color: #6f6f76; margin-left: auto; }
+
+.confirm-box {
+  max-width: 1320px;
+  margin: 18px auto 0;
+  padding: 16px 20px;
+  border: 1px solid rgba(190,90,255,.28);
+  border-radius: 14px;
+  background: rgba(190,90,255,.06);
+}
+.confirm-box .confirm-title {
+  font-size: 12px;
+  font-weight: 650;
+  letter-spacing: .04em;
+  color: #d7b6ff;
+  text-transform: uppercase;
+  margin: 0 0 10px;
+}
+.confirm-box ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; }
+.confirm-box li { font-size: 13px; line-height: 1.55; color: #cfcfd4; display: flex; gap: 8px; }
+.confirm-box li::before {
+  content: '';
+  flex: 0 0 auto;
+  width: 14px; height: 14px;
+  margin-top: 2px;
+  border-radius: 4px;
+  border: 1.5px solid rgba(190,90,255,.5);
+}
+/* v2 已定项：勾上 + 变绿，和还敞开的问题拉开视觉差 */
+.confirm-box li.resolved { color: #b9e8c9; }
+.confirm-box li > b:first-child { white-space: nowrap; }
+.confirm-box li.resolved::before {
+  content: '\2713';
+  display: flex; align-items: center; justify-content: center;
+  border-color: rgba(110,220,150,.7);
+  background: rgba(110,220,150,.18);
+  color: #7be0a0;
+  font-size: 10px;
+  line-height: 1;
+}
+
+.legend {
+  max-width: 1320px;
+  margin: 14px auto 0;
+  padding: 0 24px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  font-size: 11.5px;
+  color: #808088;
+}
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.legend i { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
+.legend .sw-locked { background: #444; }
+.legend .sw-new { background: #b98bff; }
+.legend .sw-removed { background: #c66; }
+
+/* ===========================================================================
+ * 舞台：桌面 1280 / 手机 375，容器查询驱动内部排版
+ * ======================================================================== */
+.stage-wrap {
+  padding: 28px 0 80px;
+  display: flex;
+  justify-content: center;
+}
+/*
+ * v4 新增：.lr-stage 从"随内容长高、靠外层文档滚动"改成自带内部滚动的
+ * 定高视口——这是让"背景视频层滚动时钉在原地"这个效果能在稿子里被真实
+ * 验证的前提，不是纯装饰。
+ *
+ * 踩过的两个坑，如实记录（都是拿 getBoundingClientRect + getComputedStyle
+ * 在浏览器里量出来的，不是看文档猜的）：
+ *   1. 最初以为 container-type:inline-size 隐含的 layout containment 就够
+ *      让本元素成为内部 fixed 后代的 containing block——实测
+ *      getComputedStyle(stage).contain 读出来是 "none"，.site-bg 的
+ *      fixed 层直接贴到了真实浏览器视口（rect 和 window.innerWidth/
+ *      innerHeight 完全对上），糊到了工具条上面那一段（doc-head/待确认
+ *      清单区域）。
+ *   2. 换成给 .lr-stage 加 transform（任意非 none 的 transform 值，规范
+ *      里明确会让本元素成为 fixed/absolute 后代的 containing block）之后，
+ *      范围是收回来了，但滚动 .lr-stage 时背景层却跟着内容一起滚走了——
+ *      查了规范才确认：CSS Transforms 规范原文是"当祖先有 transform 时，
+ *      fixed 元素的表现*如同它是 absolute*"，而 absolute 定位元素的
+ *      containing block 一旦是"会自己内部滚动"的那个祖先，它就是祖先
+ *      可滚动内容的一部分，会跟着滚——这和"贴在真实浏览器视口上、不随
+ *      任何祖先滚动"的 fixed 语义是两回事。也就是说：只要背景层还留在
+ *      .lr-stage 内部滚动的这条内容流里（不管 position 是 fixed 还是
+ *      absolute），CSS 原生就做不到"贴在 .lr-stage 这个模拟视口上、
+ *      不随 .lr-stage 自己的滚动条移动"——这个效果只有两条路：整个
+ *      "设备帧"用 iframe 做真隔离视口（这次工期内没有做这一步重构），
+ *      或者退回用 JS 实时抵消滚动量（见下面 .site-bg 规则和脚本区
+ *      pinBackgroundToStagePort 的注释）。这条经验对真实实现没有任何
+ *      影响——生产里 .site-bg 相对真实 <body> fixed，从来不存在"模拟
+ *      视口"这层问题，这里记录只是给这份稿子自己的技术方案留证据。
+ */
+.lr-stage {
+  container-type: inline-size;
+  container-name: lrstage;
+  width: 1280px;
+  max-width: calc(100vw - 32px);
+  height: min(760px, 82vh);
+  overflow-y: auto;
+  overflow-x: hidden;
+  scroll-behavior: smooth;
+  background: #000;
+  border-radius: 8px;
+  box-shadow: 0 30px 90px rgba(0,0,0,.55);
+  transition: width .3s ease;
+}
+.lr-stage[data-device="mobile"] {
+  width: 375px;
+  height: min(720px, 82vh);
+  border-radius: 34px;
+  border: 6px solid #1c1c1f;
+  box-shadow: 0 30px 90px rgba(0,0,0,.6), 0 0 0 1px rgba(255,255,255,.06);
+}
+
+/* ===========================================================================
+ * 令牌（照抄 apps/web/landing.css 的 :root；hero 专用的那些——--bg/--text/
+ * --nav-text/--pill-dark/--sign-in-text/--nav-shadow/--trust-(bg|border|text)/--seg-on/
+ * --glow/--glow-hover/--headline-scrim——逐字未改，一个值都没碰。
+ *
+ * v4 新增：--muted/--rule/--hair/--card-bg/--card-bg-hover/--card-glass/
+ * --glass-ring/--glass-ring-hover/--glass-glow/--media-bg 这十个只在
+ * hero 之下的组件（卡片底/hairline/衬线正文/注记卡）里用到，按
+ * design/PALETTE.md 的深色列重调了——用户定版"根据背景视频配色协调其他
+ * 组件颜色"，色源是 hero.mp4 逐帧采样的沙丘/光带/天空三个锚点，不是凭感
+ * 觉调的。具体改了什么、旧→新数值，见舞台上方"v4 · 背景改视频"说明卡片
+ * 的"色板重调"一节。--muted 比较特殊：hero 自己的 .stat-label 也读这个
+ * 变量，为了不让色板改动渗透进"此区不动"的 hero，在下面 .page 规则里把
+ * --muted 摁回了原值——hero 看到的还是旧的 #8e8e8e，下面组件看到的是新值，
+ * CSS 变量的"最近声明"处理会保证两边互不干扰。只在这里新增了 --font-serif
+ * 一个变量——生产文件里目前没有这个变量。
+ * ======================================================================== */
+.lr-stage {
+  --bg: #000000;
+  --text: #ffffff;
+  --muted: #9d97ad; /* 改：#8e8e8e（生产/hero，见下面 .page 里摁回原值）→ #9d97ad（v4，色板天空锚点冷紫倾向，AA 对比未破线，见说明卡片） */
+  --nav-text: #2e2e2e;
+  --pill-dark: #28282a;
+  --sign-in-text: #c8c8c8;
+  --nav-shadow: 0 4px 14px rgba(0, 0, 0, 0.16);
+  --trust-bg: #28282a;
+  --trust-border: rgba(255, 255, 255, 0.4);
+  --trust-text: #c4c2c3;
+  --font-sans: 'Inter', 'Segoe UI', 'PingFang SC', 'Noto Sans SC', system-ui, sans-serif;
+  --font-display: 'BubbledotICG-FinePos', 'Geist Pixel Circle', monospace;
+  --font-display-cjk: 'BubbledotICG-FinePos', 'Geist Pixel Circle', 'Crewmind Pixel CN',
+    'PingFang SC', 'Noto Sans SC', monospace;
+  /* ── 本稿新增：正文衬线栈，零下载，系统字体 ─────────────────────────── */
+  --font-serif: Georgia, 'Times New Roman', 'Songti SC', 'STSong', 'SimSun',
+    'Noto Serif CJK SC', 'Noto Serif SC', serif;
+
+  --page-pad-y: clamp(16px, 2.4vh, 28px);
+  --page-pad-x: clamp(14px, 3cqw, 32px);
+  --header-h: clamp(44px, 5.2cqw, 48px);
+
+  --ring: var(--trust-border);
+  --rule: rgba(179, 163, 214, 0.14); /* 改：rgba(255,255,255,.14) → 色板 hairline 紫白（v4，数值档位沿用，只换色相） */
+  --hair: rgba(179, 163, 214, 0.12); /* 改：rgba(255,255,255,.12) → 同上 */
+  --card-bg: rgba(24, 21, 31, 0.55); /* 改：rgba(40,40,42,.55) 冷灰 → rgba(24,21,31,.55)（v4，色板玻璃底"暖黑+微紫"定版值，直接抄） */
+  --card-bg-hover: rgba(36, 33, 44, 0.68); /* 改：rgba(52,52,55,.68) → 按同样的暖黑+微紫方向重推，相对 --card-bg 的提亮幅度不变 */
+  --card-glass: var(--card-bg);
+  --glass-ring: rgba(179, 163, 214, 0.1); /* 改：rgba(255,255,255,.1) → 色板 hairline 紫白 */
+  --glass-ring-hover: rgba(179, 163, 214, 0.22); /* 改：rgba(255,255,255,.22) → 同上 */
+  --glass-blur: blur(8px) saturate(120%);
+  --glass-glow: 0 0 30px rgba(179, 163, 214, 0.12); /* 改：rgba(190,90,255,.12) 饱和紫罗兰（板外字面色）→ 色板强调紫 #b3a3d6 */
+  --seg-on: rgba(255, 255, 255, 0.1);
+  --media-bg: #100d15; /* 改：#0c0c0e 冷灰黑 → #100d15（v4，画布 #050506 同族的暖黑+微紫，用于卡片内媒体占位） */
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --radius-card: clamp(18px, 2cqw, 26px);
+  --radius-media: clamp(14px, 1.6cqw, 20px);
+  --steps-gap: clamp(14px, 2.2cqw, 26px); /* 改：clamp(20px,3vw,40px) → clamp(14px,2.2cqw,26px)（v2 新收，v1 未动这处） */
+  --step-num-size: clamp(20px, 2.6cqw, 30px);
+  --glow: 0 0 0 1px rgba(255, 255, 255, 0.15), 0 0 22px rgba(255, 255, 255, 0.32),
+    0 0 44px rgba(255, 255, 255, 0.12);
+  --glow-hover: 0 0 0 1px rgba(255, 255, 255, 0.28), 0 0 30px rgba(255, 255, 255, 0.5),
+    0 0 64px rgba(255, 255, 255, 0.2);
+  --headline-scrim: rgba(0, 0, 0, 0.62);
+
+  position: relative;
+  font-family: var(--font-sans);
+  color: var(--text);
+}
+
+.lr-stage img { max-width: 100%; display: block; }
+
+/* ===========================================================================
+ * 全页背景层——v4 改版：用户否掉了 v3 的静态长图当主背景（"我不要静态图，
+ * 我要和 hero 一样丰富的动态图"）。v4 的第一版方案是撤掉 hero 自己的视频、
+ * 全页只留一个 <video> 元素——施工中途用户改口：**hero 本体（含它自己的
+ * <video class="bg-video">）一个像素不许动**，双视频的解码代价改用"播放
+ * 调度"解决，不是删元素。现在的结构：
+ *
+ *   · hero 里仍然是它自己的 <video id="heroVideo">（原样未动，见 .page 里
+ *     的 <div class="bg">）。
+ *   · 这里的 .site-bg 是*另一条*、独立的全视口视频层，生产实现里是
+ *     position:fixed（相对真实浏览器视口），铺在 hero 之下所有 section
+ *     背后——只在滚过 hero 之后才看得见（hero 的 .page 本身不透明，滚动
+ *     时在它还盖住这块视口的那段时间，本层就算在播也被完全遮住）。这份
+ *     稿子里因为 .lr-stage 是"模拟视口"而不是真实浏览器视口，
+ *     position:fixed 做不到"贴在 .lr-stage 上、不随它自己的滚动条移动"
+ *     （原因见 .lr-stage 规则注释里踩过的坑），改用 position:absolute +
+ *     JS 实时抵消滚动量（pinBackgroundToStagePort，脚本区）模拟出同样的
+ *     视觉效果——这是稿子专属的变通，不是生产要抄的写法。
+ *   · 播放调度脚本（页面底部 <script>，函数名 setupPlaybackScheduler）用
+ *     IntersectionObserver 盯着 hero（#home），root 设成 .lr-stage 本身
+ *     （因为这份稿子的"滚动"发生在 .lr-stage 内部，不是真实浏览器视口）：
+ *     hero 在视口内 → heroVideo 播、bgVideo 暂停；hero 滚出视口 → bgVideo
+ *     播、heroVideo 暂停。目标是任意时刻最多一条在解码，用真实的
+ *     play()/pause() 调度做到，而不是隐藏其中一个元素。这套调度在浏览器
+ *     里做了真实的来回滚动断言测试（两段 video 的 .paused 状态互斥），
+ *     记录见舞台上方"v4 · 背景改视频"说明卡片。
+ *   · 背景层素材暂时也是 hero.mp4 本体（下面 <source src> 那一行）——
+ *     主对话正在另开一条线用 grok.com 生成专属的背景视频，生成好之后只
+ *     需要换这一行 src，布局/overlay/调度这三样已经用 hero.mp4 验完，
+ *     换素材不需要动其余任何东西。替换点标了 BG_VIDEO_SRC 注释，见下面
+ *     HTML。
+ *
+ * v3 的 grok 长图（design/assets-landing/site-bg-tall@2x.jpg）没有被扔
+ * 掉，降级成两种场景的兜底：prefers-reduced-motion 和视频加载失败时的
+ * poster。
+ *
+ * 工具条"背景"那一组现在切的是：
+ *   · data-bg="video" ——（默认）滚过 hero 之后是 bgVideo，滚动时视觉上
+ *     钉在原地，内容从上面滑过。
+ *   · data-bg="art" —— 静态兜底，design/assets-landing/site-bg-tall@2x.jpg，
+ *     object-position 锚定在顶部（原因见下面 .site-bg-art 规则的注释）。
+ *
+ * .lr-stage 现在是定高 + overflow-y:auto 的内部滚动视口（改动见上面
+ * .lr-stage 规则的新注释）——这是让背景钉住效果和播放调度在这份稿子里
+ * 能被真实验证、而不是空写一段 CSS/JS 的前提。
+ * ======================================================================== */
+/* position 是 absolute 不是 fixed——见上面 .lr-stage 注释里踩过的坑。
+   "钉在原地不随 .lr-stage 内部滚动"这个效果由脚本区的
+   pinBackgroundToStagePort() 用 scroll 事件实时抵消滚动量做出来
+   （transform: translateY(stage.scrollTop)），absolute 只负责让它正常
+   参与 .lr-stage 的 overflow:hidden 裁剪（圆角/设备边框能正常挡住它）。
+   真实实现时这一条不适用：生产里直接用 position:fixed 相对真实浏览器
+   视口，不需要这段 JS 补偿。 */
+.site-bg {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+  background: #000;
+}
+.site-bg-video, .site-bg-art {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+/* 长图是 864×4128 的竖长条（专为 v3 那种"贴满整个可滚动长页"的用法生成
+   的），现在只用作单视口 poster：object-fit:cover 在横向视口里会先按宽
+   撑满，再从顶部往下裁——顶部正是四段里最亮、光带最完整的一段，锚定 top
+   刚好用上这段素材最好看的部分；中间/底部三段"越往下越暗"的叙事在这个
+   新用法里已经派不上用场了（poster 只露一屏），这一点在下面说明卡片里
+   如实写了，不是这份稿子应该悄悄吞掉的细节。 */
+.site-bg-art { object-position: top center; }
+/* 曾经短暂加过 data-bg="video-family" 这第二档候选素材（主对话用 grok 生成
+   的 crewmind-bg-herofamily-v1.mp4）——主对话逐帧测过亮度后否了它：只有
+   开头 2s 深色，第 3s 起漂白成浅粉并保持到结尾，循环时会在深色背景上
+   闪变、压不住白字。这个候选被撤销，全页 fixed 背景层只保留 hero.mp4
+   本体一个来源，data-bg 回到两档：video / art。 */
+.lr-stage[data-bg="art"] .site-bg-video { display: none; }
+.lr-stage[data-bg="video"] .site-bg-art { display: none; }
+
+/* reduced-motion 硬性覆盖：不管工具条切成什么，一律落到静态兜底、视频
+   一字节不加载。真实实现时 <video><source> 要由 JS 按 matchMedia 结果
+   惰性挂载（reduced-motion 下压根不写 src），这份稿子里 <video> 标签本身
+   已经在文档里、用 !important 只做视觉降级演示。 */
+@media (prefers-reduced-motion: reduce) {
+  .site-bg-video { display: none !important; }
+  .site-bg-art { display: block !important; }
+}
+
+.site-bg-scrim {
+  position: absolute;
+  inset: 0;
+  /* v4 改：v3 是不分层次的一块平 rgba(0,0,0,.66)，配的是"贴满整页的静态
+     长图"——现在背景钉死在视口，整页任何滚动位置看到的都是同一帧，所以
+     换成纵向渐暗：视口顶部接近透明（让视频最亮的光带细节露出来，呼应
+     hero 头部同样通透的观感），往下线性压暗到接近纯黑，保证不管滚到哪个
+     section，视口下半部分（正文最密集的地方）对比度都够。四档实拍后调的
+     断点，见下方说明卡片"overlay 配方"一节的实测记录。 */
+  background: linear-gradient(
+    180deg,
+    rgba(0, 0, 0, 0.22) 0%,
+    rgba(0, 0, 0, 0.48) 32%,
+    rgba(0, 0, 0, 0.7) 62%,
+    rgba(0, 0, 0, 0.82) 100%
+  );
+}
+
+.site-bg-dots {
+  position: absolute; inset: 0;
+  background-image: radial-gradient(circle, rgba(255, 255, 255, 0.055) 1px, transparent 1.4px);
+  background-size: 22px 22px;
+  mask-image: linear-gradient(to bottom, transparent, #000 12%, #000 88%, transparent);
+}
+.site-bg-rain { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0.5; }
+.lr-stage[data-device="mobile"] .site-bg-rain { display: none; }
+
+main.lr-main, .lr-footer { position: relative; z-index: 1; }
+
+/* ===========================================================================
+ * 第一屏（hero）—— 数值原样照抄 landing.css，只做 vw→cqw 的机械替换。
+ * 这一段"一个像素不许动"，稿子里放出来是给改动做参照系，不是待评审对象。
+ * ======================================================================== */
+.lr-locked-badge {
+  position: absolute; top: 14px; right: 14px; z-index: 5;
+  padding: 5px 11px;
+  border-radius: 999px;
+  background: rgba(0,0,0,.55);
+  border: 1px solid rgba(255,255,255,.25);
+  font-family: ui-monospace, monospace;
+  font-size: 10.5px;
+  letter-spacing: .04em;
+  color: #d8d8dc;
+  backdrop-filter: blur(6px);
+}
+
+.page {
+  position: relative;
+  display: flex; flex-direction: column; align-items: center;
+  height: 640px; /* 稿子里是节选高度，不是真实 100vh，见页头说明 */
+  overflow: hidden;
+  padding: var(--page-pad-y) var(--page-pad-x);
+  --muted: #8e8e8e; /* v4：把色板改动挡在 hero 外面——.stat-label 读的是这个
+    变量，摁回生产原值，不让上面 .lr-stage 的新 --muted 渗透进"此区不动"
+    的 hero，见上面令牌区块的说明。 */
+}
+.bg { position: absolute; inset: 0; overflow: hidden; background: #000; z-index: 0; }
+.bg-video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; z-index: 0; }
+.site-header, .hero, .stats { position: relative; z-index: 1; width: 100%; }
+
+.site-header {
+  position: relative; flex: 0 0 auto; max-width: 880px;
+  display: flex; align-items: center; justify-content: center;
+  gap: clamp(18px, 2.8cqw, 28px);
+}
+.logo {
+  flex: 0 0 auto; width: clamp(40px, 4.4cqw, 46px); height: clamp(40px, 4.4cqw, 46px);
+  border-radius: 50%; background: #fff; box-shadow: var(--nav-shadow);
+  display: grid; place-items: center;
+}
+.logo img { width: 72%; height: 72%; object-fit: contain; }
+.nav-pill {
+  flex: 1 1 auto; max-width: 430px; height: var(--header-h);
+  padding: 4px 8px; background: #fff; border-radius: 999px; box-shadow: var(--nav-shadow);
+  display: flex; align-items: center; justify-content: space-around;
+}
+.nav-link {
+  position: relative; padding: 10px 6px; color: var(--nav-text);
+  font-weight: 500; font-size: clamp(13px, 1.4cqw, 15px); letter-spacing: -0.01em;
+  line-height: 1; text-decoration: none; opacity: 0.5;
+}
+.nav-link.is-active { opacity: 1; }
+.nav-link.is-active::after {
+  content: ''; position: absolute; left: 50%; bottom: 5px; width: 3px; height: 3px;
+  margin-left: -1.5px; border-radius: 50%; background: #000;
+  box-shadow: -5px 0 0 #000, 5px 0 0 #000;
+}
+.sign-in {
+  flex: 0 0 auto; height: var(--header-h); padding: 0 clamp(16px, 2.2cqw, 22px);
+  display: inline-flex; align-items: center; background: var(--pill-dark);
+  color: var(--sign-in-text); border-radius: 999px; box-shadow: var(--nav-shadow);
+  font-weight: 500; font-size: clamp(13px, 1.4cqw, 15px); letter-spacing: -0.01em; text-decoration: none;
+}
+.lang-pill {
+  flex: 0 0 auto; height: var(--header-h); padding: 4px; display: inline-flex; align-items: center;
+  gap: 2px; background: var(--pill-dark); border-radius: 999px; box-shadow: var(--nav-shadow);
+}
+.lang-opt {
+  appearance: none; border: 0; height: 100%; padding: 0 clamp(9px, 1.1cqw, 12px);
+  border-radius: 999px; background: transparent; color: var(--sign-in-text);
+  font-weight: 500; font-size: clamp(12px, 1.3cqw, 13.5px); opacity: .5;
+}
+.lang-opt[aria-pressed="true"] { opacity: 1; color: #fff; background: var(--seg-on); }
+.burger {
+  display: none; place-content: center; gap: 5px; width: 48px; height: 48px; padding: 0;
+  border: none; border-radius: 50%; background: var(--pill-dark); box-shadow: var(--nav-shadow);
+}
+.burger span { display: block; width: 18px; height: 1.5px; background: #fff; border-radius: 2px; }
+
+.hero {
+  flex: 1 1 auto; max-width: 900px;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center;
+}
+.trust { --trust-size: clamp(36px, 4.5cqw, 42px); display: inline-flex; align-items: center; margin-bottom: clamp(16px, 2.5vh, 26px); }
+.avatar {
+  width: var(--trust-size); height: var(--trust-size); padding: 5px; border-radius: 50%;
+  background: var(--trust-bg); border: 1px solid var(--trust-border); display: grid; place-items: center;
+}
+.avatar-inner {
+  width: 100%; height: 100%; border-radius: 50%; background: #fff; color: #111;
+  display: grid; place-items: center; font-size: calc(var(--trust-size) * 0.34); line-height: 1;
+}
+.avatar-inner svg, .feature-chip svg, .feature-visual-chip svg { width: 1em; height: 1em; display: block; }
+.a1 { z-index: 1; }
+.a2 { z-index: 2; margin-left: calc(var(--trust-size) * -0.42); }
+.a3 { z-index: 4; margin-left: calc(var(--trust-size) * -0.42); }
+.trust-pill {
+  z-index: 3; height: var(--trust-size); margin-left: calc(var(--trust-size) * -0.42);
+  padding-left: calc(var(--trust-size) * 0.58); padding-right: calc(var(--trust-size) * 0.42);
+  display: inline-flex; align-items: center; background: var(--trust-bg);
+  border: 1px solid var(--trust-border); border-radius: 999px; color: var(--trust-text);
+  font-weight: 500; font-size: clamp(12px, 1.4cqw, 13.5px); white-space: nowrap;
+}
+.headline {
+  position: relative; isolation: isolate; margin: 0; font-family: var(--font-display);
+  font-weight: 400; color: #fff; font-size: clamp(28px, 6.2cqw, 80px);
+  letter-spacing: -0.04em; line-height: 1.12;
+}
+.headline::before {
+  content: ''; position: absolute; inset: -60% -35%; z-index: -1;
+  background: radial-gradient(ellipse closest-side at 50% 50%, var(--headline-scrim) 0%, var(--headline-scrim) 20%, transparent 100%);
+}
+.headline .line { display: block; white-space: nowrap; }
+.subhead {
+  margin: clamp(12px, 2vh, 18px) 0 0; max-width: min(500px, 92%);
+  font-size: clamp(calc(13.5px + 2pt), calc(1.55cqw + 2pt), calc(16.5px + 2pt));
+  line-height: 1.55; color: #d0d0d0; opacity: 0.8;
+}
+.cta {
+  margin-top: clamp(18px, 2.6vh, 28px); padding: clamp(11px, 1.6vh, 13px) clamp(22px, 3cqw, 28px);
+  display: inline-flex; align-items: center; justify-content: center; background: #fff; color: #000;
+  border-radius: 999px; font-weight: 600; font-size: clamp(13.5px, 1.5cqw, 14.5px); text-decoration: none;
+  box-shadow: var(--glow);
+}
+.stats { flex: 0 0 auto; max-width: 920px; display: grid; grid-template-columns: repeat(4, 1fr); gap: clamp(10px, 2cqw, 24px); }
+.stat { display: flex; flex-direction: column; align-items: center; gap: clamp(2px, .6vh, 6px); }
+.stat-icon { font-family: var(--font-display); color: #fff; font-size: clamp(22px, 3cqw, 33px); line-height: 1; }
+.stat-value { font-weight: 600; color: #fff; font-size: clamp(18px, 2.2cqw, 26px); letter-spacing: -0.025em; }
+.stat-label { color: var(--muted); font-size: clamp(11px, 1.2cqw, 12.5px); text-align: center; }
+
+.lr-stage[data-device="mobile"] .nav-pill,
+.lr-stage[data-device="mobile"] .sign-in,
+.lr-stage[data-device="mobile"] .site-header .lang-pill { display: none; }
+.lr-stage[data-device="mobile"] .site-header { max-width: none; justify-content: space-between; }
+.lr-stage[data-device="mobile"] .burger { display: grid; }
+.lr-stage[data-device="mobile"] .stats { grid-template-columns: repeat(2, 1fr); }
+.lr-stage[data-device="mobile"] .headline { letter-spacing: -0.08em; line-height: 1.05; }
+
+/* 中文态：hero 大标题吃像素 CJK（离散档位，照抄生产数值） */
+.lr-stage[data-lang="zh"] .headline {
+  font-family: var(--font-display-cjk); font-weight: 400;
+  font-size: 36px; letter-spacing: 2px; word-spacing: -0.25em; line-height: 1.3;
+}
+@container lrstage (min-width: 900px) {
+  .lr-stage[data-lang="zh"] .headline { font-size: 60px; letter-spacing: 4px; }
+}
+
+/* ===========================================================================
+ * 第一屏之下——本稿的战场。class 名沿用生产（.section / .step / .feature /
+ * .private-grid / .get-card…），方便将来直接对照 diff。
+ * ======================================================================== */
+.lr-main { display: block; }
+
+.section {
+  position: relative; max-width: 1040px; margin: 0 auto;
+  /* 改：clamp(56px,11vh,120px)（生产）→ clamp(40px,7vh,84px)（v1）→ clamp(28px,5vh,56px)（v2 再收一档） */
+  padding: clamp(28px, 5vh, 56px) var(--page-pad-x);
+}
+.section + .section::before {
+  content: ''; position: absolute; z-index: 1; top: 0; left: 0; right: 0; height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(255,255,255,.1), transparent);
+}
+.section-eyebrow {
+  margin: 0 0 clamp(6px, 1vh, 10px); /* 改：clamp(8px,1.4vh,14px) → clamp(6px,1vh,10px)（v2） */
+  font-family: var(--font-serif); /* 改：Inter → 衬线 */
+  font-weight: 500; font-size: clamp(11px, 1.2cqw, 12.5px);
+  letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted);
+}
+.section-title {
+  /* 改：clamp(24px,4vh,44px)（生产）→ clamp(16px,2.5vh,26px)（v1）→ clamp(12px,1.8vh,18px)（v2 再收一档） */
+  margin: 0 0 clamp(12px, 1.8vh, 18px);
+  /* 改：v1"h2 不在用户列的五类里，留 Inter"的判断被否——h2 现在用 hero 同款
+     像素栈，字号取 12 的整数倍（24/36），字重固定 400（像素字体只有一个
+     字重，600 会触发浏览器合成加粗糊掉，这是 v1 的一个疏漏）。 */
+  font-family: var(--font-display);
+  font-weight: 400;
+  font-size: 24px; letter-spacing: 1px; line-height: 1.3; color: #fff;
+}
+@container lrstage (min-width: 720px) {
+  .section-title { font-size: 36px; letter-spacing: 2px; }
+}
+.section-lead {
+  margin: 0 0 clamp(12px, 1.8vh, 18px);
+  max-width: 640px;
+  font-family: var(--font-serif);
+  /* 改：字号 clamp(14px,1.5vw,16.5px)（v1/v2）→ clamp(13.5px,1.45cqw,16px)（v3 再收半档）；
+     行距 1.65 → 1.55（v3） */
+  font-size: clamp(13.5px, 1.45cqw, 16px); line-height: 1.55; color: #d4cee0; opacity: 0.8; /* 改：#d0d0d0（板外字面色）→ #d4cee0（v4 色板，衬线正文色，AA 未破线） */
+}
+
+/* ── How it works：三步完全不放图，只留编号 + 连接线 ─────────────────── */
+.steps { margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--steps-gap); }
+.step { position: relative; display: flex; flex-direction: column; gap: clamp(6px, 0.9vh, 9px); } /* 改：clamp(10px,1.4vh,14px)（v1）→ clamp(8px,1.1vh,11px)（v2）→ clamp(6px,0.9vh,9px)（v3） */
+.step-head { display: flex; align-items: center; gap: 12px; height: var(--step-num-size); }
+.step-head::after { content: ''; flex: 1 1 auto; height: 1px; background: var(--hair); }
+.step:not(:last-child)::after {
+  content: ''; position: absolute; top: calc(var(--step-num-size) / 2); left: 100%;
+  width: var(--steps-gap); height: 1px; background: var(--hair);
+}
+.step-num { font-family: var(--font-display); font-size: var(--step-num-size); line-height: 1; color: #fff; text-shadow: 0 0 18px rgba(255,255,255,.25); }
+.step-name, .feature-name {
+  font-family: var(--font-serif); /* 改 */
+  font-weight: 600; font-size: clamp(14.5px, 1.6cqw, 17px); letter-spacing: 0; /* 改：-0.02em → 0（衬线不吃负字距） */
+  line-height: 1.3; color: #fff;
+}
+.step-note, .feature-note {
+  font-family: var(--font-serif);
+  /* 改：字号 clamp(13px,1.4vw,14.5px)（v1/v2）→ clamp(12.5px,1.35cqw,14px)（v3）；
+     行距 1.6 → 1.5（v3） */
+  font-size: clamp(12.5px, 1.35cqw, 14px); line-height: 1.5; color: var(--muted);
+}
+.lr-stage[data-device="mobile"] .steps { grid-template-columns: 1fr; }
+.lr-stage[data-device="mobile"] .step:not(:last-child)::after { display: none; }
+
+/* ── Features：不规则栅格，首卡放大图标代替配图，其余四卡不放图 ────────── */
+.feature-grid { margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: clamp(10px, 1.4cqw, 15px); } /* 改：clamp(16px,2vw,24px)（v1）→ clamp(12px,1.6cqw,18px)（v2）→ clamp(10px,1.4cqw,15px)（v3） */
+.feature {
+  position: relative; display: flex; flex-direction: column; overflow: hidden;
+  background: var(--card-bg); border: 1px solid var(--glass-ring); border-radius: var(--radius-card);
+  backdrop-filter: var(--glass-blur); -webkit-backdrop-filter: var(--glass-blur);
+}
+.feature-wide { grid-column: 1 / -1; flex-direction: row-reverse; align-items: stretch; }
+.feature-body {
+  flex: 1 1 auto; display: flex; flex-direction: column; align-items: flex-start; gap: 6px;
+  /* 改：clamp(16px,2vw,24px)（生产）→ clamp(14px,1.8cqw,20px)（v1）→ clamp(12px,1.5cqw,16px)（v2）
+     → clamp(10px,1.3cqw,14px)（v3） */
+  padding: clamp(10px, 1.3cqw, 14px);
+}
+.feature-wide .feature-body {
+  flex: 1 1 52%; justify-content: center;
+  /* 改：clamp(20px,3vw,40px)（生产）→ clamp(18px,2.4cqw,30px)（v1）→ clamp(14px,2cqw,22px)（v2）
+     → clamp(12px,1.7cqw,18px)（v3） */
+  padding: clamp(12px, 1.7cqw, 18px);
+}
+.feature-chip {
+  width: 30px; height: 30px; border-radius: 50%; background: #fff; color: #111;
+  display: grid; place-items: center; font-size: 13px; line-height: 1;
+}
+.feature-name, .get-name { }
+.lr-stage[data-device="mobile"] .feature-grid { grid-template-columns: 1fr; }
+.lr-stage[data-device="mobile"] .feature-wide { flex-direction: column; }
+.lr-stage[data-device="mobile"] .feature-wide .feature-visual { min-height: 0; aspect-ratio: 16/10; }
+
+/* 首卡视觉锚点：放大版图标片 + 点阵网格 + 紫光，取代原来的 feature-1.webp。
+   图标是这张卡已有的 SVG，不是新画的素材。 */
+.feature-visual {
+  position: relative; flex: 1 1 48%; align-self: stretch;
+  min-height: clamp(180px, 24cqw, 260px);
+  background: var(--media-bg); display: grid; place-items: center; overflow: hidden;
+}
+.feature-visual::before {
+  content: ''; position: absolute; inset: 0;
+  background-image: radial-gradient(circle, rgba(255,255,255,.07) 1px, transparent 1.4px);
+  background-size: 24px 24px;
+  mask-image: radial-gradient(circle at 50% 50%, #000 45%, transparent 78%);
+}
+.feature-visual::after {
+  content: ''; position: absolute; inset: -20%;
+  /* 改：rgba(190,90,255,.24)（板外字面色，饱和紫罗兰）→ 色板强调紫 #b3a3d6（v4） */
+  background: radial-gradient(circle at 50% 45%, rgba(179,163,214,.24), transparent 60%);
+}
+.feature-visual-chip {
+  position: relative; z-index: 1;
+  width: clamp(64px, 10cqw, 96px); height: clamp(64px, 10cqw, 96px); border-radius: 50%;
+  background: #fff; color: #111; display: grid; place-items: center;
+  font-size: clamp(28px, 4.4cqw, 42px);
+  box-shadow: 0 0 40px rgba(255,255,255,.22), 0 0 70px rgba(179,163,214,.2); /* 改：rgba(190,90,255,.2) → 色板强调紫（v4） */
+}
+
+/* ── Self-hosted：右侧配图换成 # * % < 发光矩阵 ───────────────────────── */
+.private-grid { display: grid; grid-template-columns: minmax(0,1.05fr) minmax(0,.95fr); gap: clamp(18px, 3cqw, 40px); align-items: center; } /* 改：clamp(24px,4vw,56px) → clamp(18px,3cqw,40px)（v2 新收） */
+.private-copy > .section-title { margin-bottom: clamp(6px, 0.9vh, 10px); } /* 改：clamp(14px,2vh,20px)（生产覆写）→ clamp(10px,1.6vh,16px)（v1）→ clamp(8px,1.2vh,12px)（v2）→ clamp(6px,0.9vh,10px)（v3） */
+.point-list { margin: 0; padding: 0; list-style: none; display: grid; gap: clamp(6px, 0.9vh, 9px); /* 改：clamp(12px,1.8vh,18px)（生产）→ clamp(10px,1.4vh,14px)（v1）→ clamp(8px,1.1vh,11px)（v2）→ clamp(6px,0.9vh,9px)（v3） */ }
+.point {
+  display: flex; align-items: baseline; gap: 10px;
+  /* 改：padding-top clamp(10px,1.4vh,14px)（v1）→ clamp(8px,1.1vh,11px)（v2）→ clamp(6px,0.9vh,9px)（v3） */
+  padding-top: clamp(6px, 0.9vh, 9px);
+  border-top: 1px solid var(--hair);
+  font-family: var(--font-serif);
+  /* 改：字号 clamp(13px,1.4vw,15px)（v1/v2）→ clamp(12.5px,1.35cqw,14.5px)（v3）；
+     行距 1.6 → 1.5（v3） */
+  font-size: clamp(12.5px, 1.35cqw, 14.5px); line-height: 1.5; color: #d4cee0; /* 改：#d0d0d0 → #d4cee0（v4 色板） */
+}
+.point-mark { flex: 0 0 auto; font-family: var(--font-display); font-size: clamp(14px, 1.6cqw, 18px); color: #fff; opacity: .9; }
+.lr-stage[data-device="mobile"] .private-grid { grid-template-columns: 1fr; }
+
+.private-visual {
+  position: relative; aspect-ratio: 4/5; border: 1px solid var(--glass-ring); border-radius: var(--radius-media);
+  background: var(--media-bg); overflow: hidden; display: grid; place-items: center;
+}
+.private-visual::before {
+  content: ''; position: absolute; inset: 0;
+  background-image: radial-gradient(circle, rgba(255,255,255,.08) 1px, transparent 1.4px);
+  background-size: 26px 26px;
+}
+.private-visual::after {
+  content: ''; position: absolute; inset: -20%;
+  /* 改：rgba(190,90,255,.22)（板外字面色）→ 色板强调紫（v4） */
+  background: radial-gradient(circle at 50% 45%, rgba(179,163,214,.22), transparent 60%);
+}
+.private-visual-marks { position: relative; z-index: 1; display: grid; grid-template-columns: repeat(2, auto); gap: clamp(28px, 6cqw, 56px); }
+.private-visual-marks span {
+  font-family: var(--font-display); font-size: clamp(32px, 7cqw, 56px); color: #fff; line-height: 1; opacity: .92;
+  text-shadow: 0 0 24px rgba(179,163,214,.5), 0 0 44px rgba(255,255,255,.15); /* 改：rgba(190,90,255,.5) → 色板强调紫（v4） */
+}
+
+/* ── Get Crewmind：本来就没有配图，只做衬线 + 收紧 padding ────────────── */
+.section-download {
+  max-width: none; overflow: hidden;
+  padding-top: clamp(32px, 6vh, 64px); padding-bottom: clamp(32px, 6vh, 64px); /* 改：clamp(72px,14vh,150px)（生产）→ clamp(48px,9vh,96px)（v1）→ clamp(32px,6vh,64px)（v2） */
+  padding-left: 0; padding-right: 0;
+}
+.section-download .section-inner { position: relative; z-index: 1; max-width: 1040px; margin: 0 auto; padding: 0 var(--page-pad-x); }
+.section-bg { position: absolute; inset: 0; z-index: 0; overflow: hidden; background: transparent; }
+.ambient-video {
+  position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: .35;
+  mask-image: linear-gradient(180deg, transparent, #000 18%, #000 82%, transparent);
+}
+.get-grid { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: clamp(12px, 1.6cqw, 18px); } /* 改：clamp(16px,2vw,24px) → clamp(12px,1.6cqw,18px)（v2 新收） */
+.get-card {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 10px;
+  padding: clamp(14px, 1.8cqw, 20px); /* 改：clamp(18px,2.2vw,26px)（v1 未动）→ clamp(14px,1.8cqw,20px)（v2） */
+  background: var(--card-glass); border: 1px solid var(--glass-ring);
+  border-radius: var(--radius-card); backdrop-filter: var(--glass-blur); -webkit-backdrop-filter: var(--glass-blur);
+}
+.get-head { display: flex; align-items: baseline; gap: 10px; }
+.get-name { font-family: var(--font-serif); font-weight: 600; font-size: clamp(14.5px, 1.6cqw, 17px); letter-spacing: 0; color: #fff; } /* 改：Inter -0.02em → 衬线 0 */
+.get-version { font-family: var(--font-display); font-size: clamp(11.5px, 1.2cqw, 13px); color: var(--muted); }
+.get-button {
+  padding: 11px 22px; background: #fff; color: #000; border-radius: 999px;
+  font-family: var(--font-serif); /* 改 */
+  font-weight: 600; font-size: clamp(13px, 1.4cqw, 14.5px); text-decoration: none; box-shadow: var(--glow);
+}
+.get-link {
+  color: #fff; font-family: var(--font-serif); /* 改 */ font-weight: 500;
+  font-size: clamp(13px, 1.4cqw, 14.5px); text-decoration: none; border-bottom: 1px solid var(--ring); padding-bottom: 2px;
+}
+.get-note { margin: 0; font-family: var(--font-serif); /* 改 */ font-size: clamp(12px, 1.3cqw, 13.5px); line-height: 1.6; color: var(--muted); }
+.get-steps { margin: 0; padding: 0; list-style: none; display: grid; gap: 10px; font-family: var(--font-serif); /* 改 */ font-size: clamp(13px, 1.4cqw, 14.5px); line-height: 1.5; color: #d4cee0; /* 改：#d0d0d0 → #d4cee0（v4 色板） */ }
+.get-steps li { display: flex; align-items: baseline; gap: 10px; }
+.get-step-num { flex: 0 0 auto; font-family: var(--font-display); font-size: clamp(12px, 1.3cqw, 14px); color: #fff; opacity: .75; }
+.lr-stage[data-device="mobile"] .get-grid { grid-template-columns: 1fr; }
+
+/* ── Footer：衬线 ──────────────────────────────────────────────────────── */
+.lr-footer {
+  max-width: 1040px; margin: 0 auto;
+  /* 改：clamp(20/28px,3-4vh,32/44px)（生产，v1 未动）→ clamp(14/18px,2-2.6vh,20/26px)（v2） */
+  padding: clamp(14px, 2vh, 20px) var(--page-pad-x) clamp(18px, 2.6vh, 26px);
+  border-top: 1px solid var(--hair); display: flex; align-items: center; justify-content: space-between;
+  gap: 12px; flex-wrap: wrap; font-family: var(--font-serif); /* 改 */ font-size: clamp(11.5px, 1.2cqw, 13px); color: var(--muted);
+}
+.lr-footer .footer-by { color: #beb8cc; } /* 改：#b9b9b9（板外字面色）→ #beb8cc（v4 色板，冷紫倾向，AA 未破线） */
+
+/* 中文态：卡片标题字距回 0（衬线 CJK 不吃负字距），其余沿用生产规则 */
+.lr-stage[data-lang="zh"] .step-name,
+.lr-stage[data-lang="zh"] .feature-name,
+.lr-stage[data-lang="zh"] .get-name { letter-spacing: 0; }
+.lr-stage[data-lang="zh"] .section-eyebrow { letter-spacing: 0.08em; }
+/* 中文态 section-title：字号/字距现在和英文态共用上面那段 base 规则，
+   这里只需要换成中文点阵字体——拉丁/数字仍命中 Bubbledot，汉字落到
+   Crewmind Pixel CN，尺寸/字距/行高不用再重复一遍。 */
+.lr-stage[data-lang="zh"] .section-title { font-family: var(--font-display-cjk); }
+
+/* 语言可见性：静态双份文案，用 data-lang 切显隐（稿子专用，生产是 JS 替换 textContent） */
+.lr-en, .lr-zh { }
+.lr-stage[data-lang="en"] .lr-zh { display: none; }
+.lr-stage[data-lang="zh"] .lr-en { display: none; }
+
+/* ===========================================================================
+ * 设计说明卡片（评审用，不是产品页面的一部分）
+ * ======================================================================== */
+.lr-note {
+  position: relative; z-index: 1;
+  margin: 0 auto; max-width: 1040px; padding: 0 var(--page-pad-x) clamp(28px, 5vh, 56px);
+}
+/* v4：注记卡（.lr-note-inner，"注记卡"是色板文档点名要重调的六类之一）
+   的紫色系全部换成 design/PALETTE.md 的强调紫 #b3a3d6 一族——border/
+   background 沿用原来的 alpha 分级，只换 RGB 基色；.lr-tag/.lr-diff .to
+   这两处纯色文字直接量出跟 #b3a3d6 同族、在暗底上够亮的值。.lr-removed
+   的红色是语义色（"已撤下"），色板文档明确"语义色不从视频推导，沿用现行
+   值"，没有动。 */
+.lr-note-inner {
+  padding: 14px 18px; border: 1px dashed rgba(179,163,214,.35); border-radius: 14px;
+  background: rgba(179,163,214,.05);
+  font-family: ui-monospace, monospace; font-size: 12px; line-height: 1.75; color: #cfcfd4;
+}
+.lr-note-inner b { color: #fff; font-weight: 600; }
+.lr-note-inner .lr-tag {
+  display: inline-block; padding: 1px 7px; border-radius: 999px; background: rgba(179,163,214,.2);
+  color: #e5dff2; font-size: 10px; letter-spacing: .05em; margin-right: 6px; text-transform: uppercase; /* 改：#e3c8ff（板外字面色）→ #e5dff2（v4，#b3a3d6 同族提亮） */
+}
+.lr-removed {
+  display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px 3px 3px; border-radius: 999px;
+  background: rgba(255,90,90,.08); border: 1px solid rgba(255,120,120,.3); margin: 3px 6px 3px 0;
+}
+.lr-removed img { width: 22px; height: 22px; border-radius: 5px; object-fit: cover; filter: grayscale(1) opacity(.65); }
+.lr-removed s { color: #ffb3b3; }
+.lr-diff { color: #9a9aa0; }
+.lr-diff .to { color: #b3a3d6; } /* 改：#b98bff（板外字面色）→ #b3a3d6（v4，色板强调紫，定版值直接抄） */
+
+@container lrstage (max-width: 500px) {
+  .lr-note-inner { font-size: 11px; }
+}
+</style>
+</head>
+<body>
+
+  <div class="doc-head">
+    <p class="doc-kicker">设计稿 · 待用户确认 · apps/web/** 未改动一字节</p>
+    <h1>落地页下半部重做——hero 延伸、撤图、衬线正文、紧凑排版</h1>
+    <p>
+      下面是 hero 之下四节（How it works / Features / Self-hosted / Get Crewmind）+ 页脚的
+      重做设计稿。hero 本体（顶部深色区块）逐值抄自 <span class="mono">apps/web/landing.css</span>，
+      字体/logo/视频都是生产的真实文件，标了"此区不动"——它在稿子里只是参照系，不是这次评审的对象。
+      每个 section 下面有一张虚线设计说明卡片，标了与现状的精确差异（撤了什么图、间距新旧数值、
+      字体栈）。用顶部工具条切桌面/手机、中英文，四种组合都过了一遍。
+    </p>
+  </div>
+
+  <div class="toolbar">
+    <span class="toolbar-label">设备</span>
+    <div class="toolbar-group" id="device-toggle">
+      <button type="button" data-device="desktop" class="active">桌面 1280</button>
+      <button type="button" data-device="mobile">手机 375</button>
+    </div>
+    <div class="toolbar-sep"></div>
+    <span class="toolbar-label">语言</span>
+    <div class="toolbar-group" id="lang-toggle">
+      <button type="button" data-lang="en" class="active">English</button>
+      <button type="button" data-lang="zh">中文</button>
+    </div>
+    <div class="toolbar-sep"></div>
+    <span class="toolbar-label">背景</span>
+    <div class="toolbar-group" id="bg-toggle">
+      <button type="button" data-bg="video" class="active">动态视频（默认）</button>
+      <button type="button" data-bg="art">静态兜底</button>
+    </div>
+    <span class="toolbar-caption mono" id="stage-caption">桌面 1280 · English · 动态视频</span>
+  </div>
+
+  <div class="confirm-box">
+    <p class="confirm-title">待用户确认（顶部大注释里也有一份，这里方便边看边勾）</p>
+    <ul>
+      <li class="resolved"><b>[v4 已定]</b> hero 之下新增一条独立的全视口背景视频层（生产实现用 position:fixed 相对真实浏览器视口；素材就是 hero.mp4 本体，唯一来源——曾经想接一条 grok 生成的专属候选 crewmind-bg-herofamily-v1.mp4，逐帧亮度分析后否了：只有开头 2s 深色，第 3s 起漂白成浅粉并保持到结尾，循环时会闪变、压不住白字，候选已撤销），hero 自己的视频原样不动。双视频的解码代价用播放调度解决：IntersectionObserver 盯 hero，任意时刻只播一条（hero 在视口内播 hero 自己的视频、背景层暂停；滚出去后反过来）——真实实现时同一套逻辑要挪到生产的 driveAmbientVideo 附近。v3 的 grok 长图降级为 prefers-reduced-motion / 视频加载失败时的兜底 poster。细节、播放调度的来回滚动断言记录、overlay 配方见舞台上方"v4 · 背景改视频"说明卡片。</li>
+      <li class="resolved"><b>[已定]</b> Section 标题（h2）用 hero 同款像素字体，字号取 12 的整数倍（24/36），字重锁 400；中文子集覆盖已核查，四条标题现有文案 100% 在 256 字子集内。</li>
+      <li class="resolved"><b>[已定]</b> 紧凑化连续两轮再收——v3 这轮额外动了三步卡/feature 卡/Self-hosted 列表的内边距、行距，正文字号统一降半档（13px 档→12.5px 档，14.5px 档→14px 档），具体新旧数值见各 note 卡片。</li>
+      <li>How it works 三步：同意完全不放图，只留编号 + 连接线?</li>
+      <li>Features 首卡：同意"放大图标 + 点阵网格 + 紫光"代替配图?</li>
+      <li>Features 其余四卡：同意完全不放图?</li>
+      <li>Self-hosted：同意"# * % &lt; 发光矩阵"代替配图?</li>
+      <li>衬线字体：系统栈（零下载）够不够，还是要走自托管子集（体积可控但多一轮工期）?</li>
+      <li>Download 节的氛围视频本次未动，是否需要一并处理?</li>
+      <li><b>[新发现，需要拍板]</b> 手机端策略——见"v4 · 背景改视频"说明卡片里的实测记录和推荐。倾向"手机也默认视频"（用户明确否掉了静态图，且现在只有一个解码器，代价类别和生产 hero 本来就要付的一样，只是从"仅 hero 可见时"延长到"整个会话期间持续"），但电量/流量的账没有真机数据支撑，需要你拍板要不要退回"手机默认静态兜底"。</li>
+      <li><b>[新发现，需要拍板]</b> 10.04s 循环在整页尺度的重复感——见说明卡片"循环感评估"一节，实测浏览了两轮以上循环点，评估是否需要专属新视频。</li>
+      <li><b>[新发现]</b> v3 的 grok 长图（site-bg-tall@2x.jpg，864×4128，四段"越来越暗"的叙事）现在只当单视口 poster 用——object-fit:cover 在横向视口里只会露出顶部一小段，中下三段暗场基本用不上。素材没有重新生成，是否要专门为"单视口 poster"这个新用途裁一张 16:9 左右的静态图（复用第 1 段素材即可，不需要重新出图）？</li>
+      <li><b>[新发现，不在这次改动范围]</b> h2 像素字体中英文实拍都清楚；但顺手发现 hero 自己的中文大标题（h1，锁定区域，v1/v2/v3 都没碰）"AI 同事"里的"同"字在 60px 像素字体截图下容易看成"问"——这是生产 hero 本来就有的渲染表现，要不要另开一条线去核实是不是只是截图观感问题？</li>
+    </ul>
+  </div>
+
+  <div class="legend">
+    <span><i class="sw-locked"></i> 灰色徽标 = 此区不动（hero 本体）</span>
+    <span><i class="sw-new"></i> 紫色文字 = 本稿新增/改动</span>
+    <span><i class="sw-removed"></i> 红色缩略图 = 撤下的美术素材（文件不删，仅撤引用）</span>
+  </div>
+
+  <div class="stage-wrap">
+    <div class="lr-stage" id="stage" data-device="desktop" data-lang="en" data-bg="video">
+
+      <div class="site-bg" aria-hidden="true">
+        <!-- 注意：没有 autoplay——播放/暂停完全交给下面的播放调度脚本
+             （setupPlaybackScheduler），初始状态是暂停，等 IntersectionObserver
+             判定 hero 已经滚出视口才会第一次 play()。 -->
+        <!-- BG_VIDEO_SRC：素材替换点，目前也是唯一来源，只有 hero.mp4 本体。
+             主对话原本另开一条线想用 grok 生成专属背景视频当第二档候选
+             （crewmind-bg-herofamily-v1.mp4），逐帧亮度分析后否了：只有开头
+             2s 深色，第 3s 起漂白成浅粉并保持到结尾，循环时会闪变、压不住
+             白字，不可用。候选撤销，这里保持单一来源。 -->
+        <video class="site-bg-video" muted loop playsinline id="bgVideo">
+          <source src="../apps/web/public/landing/motion/hero.mp4" type="video/mp4" />
+        </video>
+        <img class="site-bg-art" src="assets-landing/site-bg-tall@2x.jpg" alt="" />
+        <div class="site-bg-scrim"></div>
+        <div class="site-bg-dots"></div>
+        <canvas class="site-bg-rain" id="rain-canvas"></canvas>
+      </div>
+
+      <main class="lr-main">
+        <!-- ══ Hero（此区不动，逐值照抄生产，仅作参照）══════════════════
+             v4 改口（用户在施工中途覆盖了最初的"撤掉 hero 视频"方案）：
+             hero 自己的 <video class="bg-video"> 原样保留，一个像素没动。
+             双视频的解码代价改用"播放调度"解决——同一时刻只播一条，见下面
+             播放调度脚本和 .lr-locked-badge 里的说明。 -->
+        <div class="page" id="home">
+          <span class="lr-locked-badge">此区不动 · 逐值照抄 landing.css（v4：播放调度见下方脚本，hero 视频本体未改）</span>
+          <div class="bg">
+            <video class="bg-video" id="heroVideo" autoplay muted loop playsinline>
+              <source src="../apps/web/public/landing/motion/hero.mp4" type="video/mp4" />
+            </video>
+          </div>
+          <header class="site-header">
+            <a class="logo" href="#"><img src="../apps/web/public/landing/logo.webp" alt="" width="52" height="52" /></a>
+            <nav class="nav-pill" aria-label="Main">
+              <a class="nav-link is-active" href="#">Home</a>
+              <a class="nav-link" href="#">Features</a>
+              <a class="nav-link" href="#">Download</a>
+              <a class="nav-link" href="#">Contact</a>
+            </nav>
+            <div class="lang-pill" role="group">
+              <button class="lang-opt" type="button" aria-pressed="true">EN</button>
+              <button class="lang-opt" type="button" aria-pressed="false">中文</button>
+            </div>
+            <a class="sign-in" href="#">Sign in</a>
+            <button class="burger" type="button" aria-label="Menu"><span></span><span></span><span></span></button>
+          </header>
+          <div class="hero">
+            <div class="trust">
+              <span class="avatar a1"><span class="avatar-inner"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M13.983 11.078h2.119a.186.186 0 00.186-.185V9.006a.186.186 0 00-.186-.186h-2.119a.185.185 0 00-.185.185v1.888c0 .102.083.185.185.185m-2.954-5.43h2.118a.186.186 0 00.186-.186V3.574a.186.186 0 00-.186-.185h-2.118a.185.185 0 00-.185.185v1.888c0 .102.082.185.185.185m0 2.716h2.118a.187.187 0 00.186-.186V6.29a.186.186 0 00-.186-.185h-2.118a.185.185 0 00-.185.185v1.887c0 .102.082.185.185.186m-2.93 0h2.12a.186.186 0 00.184-.186V6.29a.185.185 0 00-.185-.185H8.1a.185.185 0 00-.185.185v1.887c0 .102.083.185.185.186m-2.964 0h2.119a.186.186 0 00.185-.186V6.29a.185.185 0 00-.185-.185H5.136a.186.186 0 00-.186.185v1.887c0 .102.084.185.186.186m5.893 2.715h2.118a.186.186 0 00.186-.185V9.006a.186.186 0 00-.186-.186h-2.118a.185.185 0 00-.185.185v1.888c0 .102.082.185.185.185m-2.93 0h2.12a.185.185 0 00.184-.185V9.006a.185.185 0 00-.184-.186h-2.12a.185.185 0 00-.184.185v1.888c0 .102.083.185.185.185m-2.964 0h2.119a.185.185 0 00.185-.185V9.006a.185.185 0 00-.184-.186h-2.12a.186.186 0 00-.186.186v1.887c0 .102.084.185.186.185m-2.92 0h2.12a.185.185 0 00.184-.185V9.006a.185.185 0 00-.184-.186h-2.12a.185.185 0 00-.184.185v1.888c0 .102.082.185.185.185M23.763 9.89c-.065-.051-.672-.51-1.954-.51-.338.001-.676.03-1.01.087-.248-1.7-1.653-2.53-1.716-2.566l-.344-.199-.226.327c-.284.438-.49.922-.612 1.43-.23.97-.09 1.882.403 2.661-.595.332-1.55.413-1.744.42H.751a.751.751 0 00-.75.748 11.376 11.376 0 00.692 4.062c.545 1.428 1.355 2.48 2.41 3.124 1.18.723 3.1 1.137 5.275 1.137.983.003 1.963-.086 2.93-.266a12.248 12.248 0 003.823-1.389c.98-.567 1.86-1.288 2.61-2.136 1.252-1.418 1.998-2.997 2.553-4.4h.221c1.372 0 2.215-.549 2.68-1.009.309-.293.55-.65.707-1.046l.098-.288Z"/></svg></span></span>
+              <span class="avatar a2"><span class="avatar-inner"><svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M223.3,169.59a8.07,8.07,0,0,0-2.8-3.4C203.53,154.53,200,134.64,200,120c0-17.67,13.47-33.06,21.5-40.67a8,8,0,0,0,0-11.62C208.82,55.74,187.82,48,168,48a72.2,72.2,0,0,0-40,12.13,71.56,71.56,0,0,0-90.71,9.09A74.63,74.63,0,0,0,16,123.4a127.06,127.06,0,0,0,40.14,89.73A39.8,39.8,0,0,0,83.59,224h87.68a39.84,39.84,0,0,0,29.12-12.57,125,125,0,0,0,17.82-24.6C225.23,174,224.33,172,223.3,169.59Zm-34.63,30.94a23.76,23.76,0,0,1-17.4,7.47H83.59a23.82,23.82,0,0,1-16.44-6.51A111.14,111.14,0,0,1,32,123,58.5,58.5,0,0,1,48.65,80.47,54.81,54.81,0,0,1,88,64h.78A55.45,55.45,0,0,1,123,76.28a8,8,0,0,0,10,0A55.44,55.44,0,0,1,168,64a70.64,70.64,0,0,1,36,10.35c-13,14.52-20,30.47-20,45.65,0,23.77,7.64,42.73,22.18,55.3A105.82,105.82,0,0,1,188.67,200.53ZM128.23,30A40,40,0,0,1,167,0h1a8,8,0,0,1,0,16h-1a24,24,0,0,0-23.24,18,8,8,0,1,1-15.5-4Z"/></svg></span></span>
+              <span class="avatar a3"><span class="avatar-inner"><svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M208.31,75.68A59.78,59.78,0,0,0,202.93,28,8,8,0,0,0,196,24a59.75,59.75,0,0,0-48,24H124A59.75,59.75,0,0,0,76,24a8,8,0,0,0-6.93,4,59.78,59.78,0,0,0-5.38,47.68A58.14,58.14,0,0,0,56,104v8a56.06,56.06,0,0,0,48.44,55.47A39.8,39.8,0,0,0,96,192v8H72a24,24,0,0,1-24-24A40,40,0,0,0,8,136a8,8,0,0,0,0,16,24,24,0,0,1,24,24,40,40,0,0,0,40,40H96v16a8,8,0,0,0,16,0V192a24,24,0,0,1,48,0v40a8,8,0,0,0,16,0V192a39.8,39.8,0,0,0-8.44-24.53A56.06,56.06,0,0,0,216,112v-8A58.14,58.14,0,0,0,208.31,75.68ZM200,112a40,40,0,0,1-40,40H112a40,40,0,0,1-40-40v-8a41.74,41.74,0,0,1,6.9-22.48A8,8,0,0,0,80,73.83a43.81,43.81,0,0,1,.79-33.58,43.88,43.88,0,0,1,32.32,20.06A8,8,0,0,0,119.82,64h32.35a8,8,0,0,0,6.74-3.69,43.87,43.87,0,0,1,32.32-20.06A43.81,43.81,0,0,1,192,73.83a8.09,8.09,0,0,0,1,7.65A41.72,41.72,0,0,1,200,104Z"/></svg></span></span>
+              <span class="trust-pill lr-en">Self-hosted &middot; Open source</span>
+              <span class="trust-pill lr-zh">自托管 &middot; 开源</span>
+            </div>
+            <h1 class="headline">
+              <span class="line lr-en">AI Coworkers</span>
+              <span class="line lr-en">On Your Own Server</span>
+              <span class="line lr-zh">AI 同事</span>
+              <span class="line lr-zh">在你自己的服务器上</span>
+            </h1>
+            <p class="subhead lr-en">One group chat per project. Brief an AI coworker there; the work runs on your own server and the files stay in the room.</p>
+            <p class="subhead lr-zh">一个项目一个群。在群里把任务交给 AI 同事，任务在你自己的服务器上执行，产出的文件留在群里。</p>
+            <a class="cta lr-en" href="#">Open Workspace</a>
+            <a class="cta lr-zh" href="#">进入工作台</a>
+          </div>
+          <div class="stats">
+            <div class="stat"><span class="stat-icon">#</span><span class="stat-value">8+</span><span class="stat-label lr-en">Model Providers</span><span class="stat-label lr-zh">模型厂商</span></div>
+            <div class="stat"><span class="stat-icon">*</span><span class="stat-value">3</span><span class="stat-label lr-en">Clients</span><span class="stat-label lr-zh">客户端</span></div>
+            <div class="stat"><span class="stat-icon">%</span><span class="stat-value">100%</span><span class="stat-label lr-en">On Your Server</span><span class="stat-label lr-zh">数据在你的服务器</span></div>
+            <div class="stat"><span class="stat-icon">&lt;</span><span class="stat-value">5min</span><span class="stat-label lr-en">Setup Time</span><span class="stat-label lr-zh">部署时间</span></div>
+          </div>
+        </div>
+
+        <div class="lr-note"><div class="lr-note-inner">
+          <span class="lr-tag">v4 · 背景改视频</span>用户否掉了 v3 的静态长图当主背景："我不要静态图，我要和
+          hero 一样丰富的动态图"。v4 的落地方案，连同施工中途两次改口后的最终版本，如下。<br/>
+          <b>架构</b>：hero 自己的视频（<code>#heroVideo</code>）原样不动，一个像素没碰。hero 之下所有
+          section 背后新增一条独立的全视口背景视频层（<code>#bgVideo</code>），生产实现用
+          <code>position:fixed</code> 相对真实浏览器视口，从这条视频层开始的地方（滚过 hero 之后）到页脚，
+          背景一直是同一支正在播放的视频。这就是"丰富"的来源——不是一张贴满全页的长图，是持续在动的一支
+          视频。<br/>
+          <b>播放调度实测（滚动往返断言记录）</b>：全页两条视频同时解码正是 v2/v3 反复卡死的根源，v4 用
+          <code>IntersectionObserver</code> 盯 hero（<code>#home</code>）、任意时刻只播一条来解决，不是靠
+          限流。在浏览器里做了真实的来回滚动断言（<code>window.__pbAssertMutex()</code> +
+          <code>window.__pbSchedulerLog</code>，脚本区 <code>setupPlaybackScheduler</code>）：hero 在视口内
+          → <code>heroVideo</code> 播、<code>bgVideo.paused===true</code>；hero 滚出视口 →
+          <code>heroVideo.paused===true</code>、<code>bgVideo</code> 播。多轮滚动到顶/滚到底往返测试里，
+          <code>!hero.paused && !bg.paused</code>（两条都在播）这个条件<b>一次都没有出现过</b>——互斥成立。
+          桌面、手机 375 两档都单独测过，结论一致。（测试过程中也观察到：本机自动化浏览器一旦标签页失焦，
+          两条视频会被系统暂停解码，这是环境的省电行为，不是调度脚本的 bug——每次都是重新前台化标签页后
+          播放立刻恢复正常，记在这里避免和真实的调度逻辑混淆。）<br/>
+          <b>踩过的坑：position:fixed 在"模拟视口"里不贴</b>：这份稿子用 <code>.lr-stage</code> 模拟桌面/
+          手机两种设备视口（定高 + <code>overflow-y:auto</code> 内部滚动），最初指望
+          <code>position:fixed</code> 的背景层能像在真实浏览器里一样"贴住"——实测发现不行：CSS 规范里
+          <code>transform</code> 祖先只会让 fixed 表现"如同 absolute"，而 absolute 定位元素只要 containing
+          block 是一个会自己内部滚动的祖先，就是那份可滚动内容的一部分，一样会跟着滚走。规范查证 + 实测
+          （<code>getBoundingClientRect</code> 逐次核对）见 <code>.lr-stage</code> / <code>.site-bg</code>
+          规则上面的注释。最终方案：<code>.site-bg</code> 改回 <code>position:absolute</code>，用 JS
+          （<code>pinBackgroundToStagePort</code>，监听 <code>.lr-stage</code> 的 <code>scroll</code>
+          事件、实时反向平移抵消滚动量）模拟出"钉住"的视觉效果——这一段 JS 只是这份稿子"模拟视口"的专属
+          变通，生产实现完全不需要，真实浏览器视口本身就没有这层问题。<br/>
+          <b>overlay 配方</b>：<code>.site-bg-scrim</code> 从 v3 的一块平 <code>rgba(0,0,0,.66)</code> 改成
+          纵向渐暗：<code>rgba(0,0,0,.22)→.48（32%）→.7（62%）→.82（100%）</code>——视口顶部接近透明，露出
+          视频最亮的光带细节；越往下越暗，保证正文最密集的视口下半部分对比度足够。因为背景层是钉住的，这
+          条渐变在整个滚动过程中相对视口位置不变，四个 section + 页脚实拍都过了一遍，没有出现文字糊底的
+          情况。<br/>
+          <b>循环感评估</b>：hero.mp4 是 10.04s/24fps 循环。抽查了循环边界两侧的帧（<code>currentTime</code>
+          设到 9.9s 和 0.1s 对比截图）——光带位置、沙丘轮廓、整体色调几乎看不出接跨——循环点本身是无缝的，
+          production 早就在用 <code>loop</code> 属性播这支视频，这条结论符合预期。<b>没有验过的</b>：一个
+          用户在页面上停留几分钟、经历 15-20+ 次完整循环之后主观上会不会觉得"这段视频在反复"——这是时间尺度
+          更长的感知问题，不是几次截图对比能测出来的，如实标成待确认，不装作验过。<br/>
+          <b>手机端推荐</b>：默认和桌面一样开视频，不强制回退静态。理由：①用户已经明确否掉了纯静态方案；
+          ②调度脚本把"同时解码"的硬伤解决了之后，手机端付出的解码代价和生产 hero 本来就要付的是同一个
+          量级，只是从"仅 hero 可见的几秒钟"延长到"整个会话期间、只要滚过了 hero"——量级没变，只是持续
+          时间变长；③mobile 375 档实测过播放调度和背景钉住机制，行为和桌面一致，没有额外的功能性问题。
+          <b>没有验过、需要你知情后拍板的</b>：这是代码层面的成本类比，不是真机电量/流量的实测数据——本机
+          自动化浏览器测不出真实设备的电量/热量表现，尤其是中低端 Android 的硬件解码效率差异没有覆盖到。
+          如果不放心，退回"手机默认静态兜底、桌面默认视频"是最小改动的备选项（工具条的 data-bg 已经是可
+          独立于设备切换的两档，改默认值即可）。<br/>
+          <b>被否掉的候选素材</b>：主对话原本想让 grok 生成一条专属的第二档背景视频
+          （<code>crewmind-bg-herofamily-v1.mp4</code>，1280×720/15s）接进工具条做 A/B，逐帧亮度分析后
+          发现它只有开头 2s 深色，第 3s 起漂白成浅粉并保持到结尾——循环时会在深色背景上突然发白、压不住
+          白字，不可用，候选已撤销。全页背景层现在只有 hero.mp4 一个来源，唯一替换点标了
+          <code>BG_VIDEO_SRC</code> 注释（脚本区 <code>&lt;source&gt;</code> 标签上方），以后要换素材只需
+          要改那一行 src。<br/>
+          <b>色板重调</b>：用户另定版"根据背景视频配色协调其他组件颜色，web app 都一样"，唯一色源
+          <code>design/PALETTE.md</code>（hero.mp4 逐帧采样沙丘/光带/天空三个锚点）。这份稿子下半部组件
+          按深色列重调了：<code>--muted</code>（#8e8e8e→#9d97ad，AA 未破线，见 hero 屏蔽说明）、
+          <code>--hair</code>/<code>--rule</code>/<code>--glass-ring</code>/<code>--glass-ring-hover</code>
+          （纯白 alpha → 带紫的白 <code>rgba(179,163,214,*)</code>，alpha 档位沿用旧值只换色相）、
+          <code>--card-bg</code>/<code>--card-bg-hover</code>（冷灰 → 色板定版的暖黑+微紫
+          <code>rgba(24,21,31,.55)</code> 一族）、<code>--media-bg</code>（#0c0c0e→#100d15）、
+          Features/Self-hosted 卡片的紫色发光（<code>rgba(190,90,255,*)</code> 板外字面色 →
+          <code>rgba(179,163,214,*)</code> 色板强调紫）、衬线正文 <code>#d0d0d0→#d4cee0</code>、页脚
+          <code>#b9b9b9→#beb8cc</code>、注记卡（本卡片这类）的边框/背景/标签色同样换成强调紫一族。
+          <b>hero 本体一个值都没变</b>——<code>--muted</code> 被 hero 的 <code>.stat-label</code>
+          共用，为了不让色板改动渗透进"此区不动"的 hero，在 <code>.page</code> 规则里把
+          <code>--muted</code> 摁回了原值 #8e8e8e，实测 <code>.stat-label</code> 计算样式仍是
+          <code>rgb(142,142,142)</code>，没被污染。改色过程中踩到一个真实的语法坑：一条注释文字里写了
+          "<code>--trust-*</code>" 紧跟 "<code>/--seg-on</code>"，两个字符连起来恰好拼成
+          <code>*/</code>，提前把一段说明注释截断，导致后半个 <code>&lt;style&gt;</code> 块的一部分规则
+          解析异常（<code>.get-note</code> 等元素的颜色实测退回了 body 默认色）——用注释开合配对扫描脚本
+          定位到具体行、改了措辞后复测通过，两端配对数量对上了（77 组 <code>/* */</code>），复测各元素
+          computed color 都命中新值。这条踩坑记录留着，不是要美化过程。
+        </div></div>
+
+        <div class="lr-note"><div class="lr-note-inner">
+          <span class="lr-tag">v3 · 背景素材</span>v2 的"静态复刻"（hero.mp4 单帧拉伸铺满整页）被否了——
+          "延伸丢失了很多细节，直接变糊了"。根源是起点分辨率太低（960×540 缩略图）、拉伸倍数太狠
+          （垂直方向要拉到近 9 倍），不是"用静态图"这个方向本身错。v3 换成专属生成的背景素材：
+          <b>grok CLI</b> 的 <code>image_edit</code>，以 <code>ffmpeg</code> 从 hero.mp4 抽的关键帧
+          （1s/4.5s/8s 三帧，均 1920×1080）为参考图，逐段生成"同一支光带向下延伸变暗"的画面。<br/>
+          <b>生成记录</b>：共调用 <code>image_edit</code> 8 次（2 次分辨率探测 + 6 次内容生成），
+          reroll 2 次——第一版最底两段的数字雨字符大小不均、看着像随机大小的碎片而不是均匀点阵，
+          重新描述"小而均匀、不要大字符"后通过；第一版第二段顶部又亮出一条完整光带，拼接后像重复了
+          三次"日出"，改成以第一段的真实底边裁出一条 260px 参考图喂回去、明确要求"直接从这个颜色
+          继续变暗，不要再亮起来"后通过。最终采用 4 段（比建议的"2-3 段"多用一段，因为 grok 的
+          image_edit 有固定输出预算，不管传哪种宽高比总像素数都封顶在约 100 万像素左右——3:4 时
+          是 864×1152，用 4 段而不是 2-3 段是为了在同样的宽度约束下堆出足够的总高度）。<br/>
+          <b>拼接方案</b>：4 段 864×1152 用 Pillow 按 160px 重叠区线性 alpha 融合首尾拼接，第 3/4
+          段额外乘 0.72×/0.5× 亮度压暗，强化"越往下越暗"的单向趋势、压掉残余的亮度反弹，得到
+          864×4128 的原生合成图（<code>site-bg-tall.jpg</code>，483KB）。<br/>
+          <b>分辨率的实话</b>：grok/xAI Imagine 的 <code>image_edit</code> 没有暴露任何分辨率/质量
+          参数，实测多种宽高比后确认输出总像素数固定在约 100 万像素上下（长边封顶 1280px），"≥2000px
+          宽"在单次生成里做不到。为了不做假分辨率，没有粗暴放大到 2000+px——而是用 Lanczos 把这张
+          <b>原生</b> 864×4128 的合成图整体放大 2.33× 到 <b>2016×9632</b>
+          （<code>site-bg-tall@2x.jpg</code>，1.58MB，默认引用这份）。这和 v2 的错误做法有本质区别：
+          v2 是把一张 960×540 的缩略图硬拉伸到页面高度（局部倍数逼近 9×）；v3 是把一张原生
+          864×4128、已经包含真实生成细节的合成图整体放大 2.33×，1:1 像素检查过噪点颗粒和点阵雨
+          文字边缘依然清晰（细节见待确认项）。如果你更在意"零重采样、宁可不到 2000px"，
+          <code>site-bg-tall.jpg</code>（原生 864×4128）也在同一目录，换一行 src 就能切过去。<br/>
+          素材都在 <b>design/assets-landing/</b>（新目录，另有 <code>ref-frame-used.png</code> 留作
+          生成溯源）。<br/>
+          <span class="lr-tag">v2 · 标题</span>四个 section 的 h2（.section-title）从 Inter 改成 hero 同款像素栈：
+          英文命中 <b>--font-display</b>（BubbledotICG），中文额外落到 <b>--font-display-cjk</b>
+          （+ Crewmind Pixel CN）。字号改离散档位 <b>24px / 36px</b>（容器 ≥720 时）——12 的整数倍，
+          点阵网格对齐；字重锁 <b>400</b>（像素字体只有一个字重，600 会触发浏览器合成加粗，直接糊掉，
+          这是 v1 遗漏的一处）。<br/>
+          中文子集覆盖检查：本稿四条 h2 中文文案（三步拿到第一份产出 / 围绕"把任务派出去"设计 /
+          只有模型调用会出站 / 换客户端，不换服务器）全部逐字取自 <b>landing.js 的 I18N.zh</b>字典，
+          没有新造词——256 字的子集本来就是从这份字典扫出来的，所以这四条现在 100% 在子集内，
+          不用现在重新跑子集化命令。<b>但以后只要改了这四条文案，仍要按 LANDING.md 的命令重新
+          子集化</b>——这条纪律没变，只是现在 h2 也吃这条纪律了（v1 之前只有 h1 吃）。
+        </div></div>
+
+        <!-- ══ How it works ══════════════════════════════════════════════ -->
+        <section class="section" id="how">
+          <p class="section-eyebrow lr-en">How it works</p>
+          <p class="section-eyebrow lr-zh">运作方式</p>
+          <h2 class="section-title lr-en">Three steps to the first deliverable</h2>
+          <h2 class="section-title lr-zh">三步拿到第一份产出</h2>
+          <ol class="steps">
+            <li class="step">
+              <span class="step-head"><span class="step-num">01</span></span>
+              <span class="step-name lr-en">Stand up the server</span>
+              <span class="step-name lr-zh">部署服务器，拉进团队</span>
+              <span class="step-note lr-en">Install Crewmind on a machine you control, add your teammates, open one room per project.</span>
+              <span class="step-note lr-zh">把 Crewmind 装在你掌握的机器上，把同事加进来，一个项目开一个群。</span>
+            </li>
+            <li class="step">
+              <span class="step-head"><span class="step-num">02</span></span>
+              <span class="step-name lr-en">@ the butler in the project room</span>
+              <span class="step-name lr-zh">在项目群里 @ 小柯</span>
+              <span class="step-note lr-en">Describe the job in plain language. The butler picks the model, attaches the skills and assigns a coworker.</span>
+              <span class="step-note lr-zh">用日常语言把任务说清楚。管家负责选模型、挂技能、指派 AI 同事。</span>
+            </li>
+            <li class="step">
+              <span class="step-head"><span class="step-num">03</span></span>
+              <span class="step-name lr-en">Files land in the room</span>
+              <span class="step-name lr-zh">文件落在群里</span>
+              <span class="step-note lr-en">Documents, spreadsheets and decks land in the room's shared folder, versioned, ready to open and edit.</span>
+              <span class="step-note lr-zh">文档、表格、幻灯片进入群的共享文件夹，带版本记录，点开即可编辑。</span>
+            </li>
+          </ol>
+        </section>
+        <div class="lr-note"><div class="lr-note-inner">
+          <span class="lr-tag">撤图</span>撤下三张 <b>step-1/2/3.webp</b>（各 480×480，原来每步一张）：
+          <span class="lr-removed"><img src="../apps/web/public/landing/art/step-1.webp" alt="" /><s>step-1.webp</s></span>
+          <span class="lr-removed"><img src="../apps/web/public/landing/art/step-2.webp" alt="" /><s>step-2.webp</s></span>
+          <span class="lr-removed"><img src="../apps/web/public/landing/art/step-3.webp" alt="" /><s>step-3.webp</s></span>
+          不放替代视觉——编号 01/02/03 + 贯穿连接线已经是够用的锚点。<br/>
+          <span class="lr-tag">紧凑</span>
+          <span class="lr-diff">.section padding: clamp(56px,11vh,120px) → clamp(40px,7vh,84px)（v1）<span class="to">→ clamp(28px,5vh,56px)（v2）</span></span> ·
+          <span class="lr-diff">.section-title margin-bottom: clamp(24px,4vh,44px) → clamp(16px,2.5vh,26px)（v1）<span class="to">→ clamp(12px,1.8vh,18px)（v2）</span></span><br/>
+          <span class="lr-diff">--steps-gap: clamp(20px,3vw,40px) → clamp(14px,2.2vw,26px)（v2）</span> ·
+          <span class="lr-diff">.step 内部 gap: clamp(10px,1.4vh,14px) → clamp(8px,1.1vh,11px)（v2）<span class="to">→ clamp(6px,0.9vh,9px)（v3）</span></span><br/>
+          <span class="lr-tag">字号</span><span class="lr-diff">.step-note: clamp(13px,1.4vw,14.5px) / 行距 1.6 <span class="to">→ clamp(12.5px,1.35vw,14px) / 行距 1.5（v3，正文再收半档，字号底线未破 12.5px）</span></span><br/>
+          <span class="lr-tag">衬线</span>eyebrow / 标题下方说明文字（.step-note）→ <b>var(--font-serif)</b>；卡片标题 .section-title（h2）改用像素字体，见上方"v2 · 标题"说明卡片
+        </div></div>
+
+        <!-- ══ Features ═════════════════════════════════════════════════ -->
+        <section class="section" id="features">
+          <p class="section-eyebrow lr-en">Features</p>
+          <p class="section-eyebrow lr-zh">功能</p>
+          <h2 class="section-title lr-en">Built around delegated work</h2>
+          <h2 class="section-title lr-zh">围绕"把任务派出去"设计</h2>
+          <ul class="feature-grid">
+            <li class="feature feature-wide">
+              <div class="feature-visual">
+                <span class="feature-visual-chip"><svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M216,80H184V48a16,16,0,0,0-16-16H40A16,16,0,0,0,24,48V176a8,8,0,0,0,13,6.22L72,154V184a16,16,0,0,0,16,16h93.59L219,230.22a8,8,0,0,0,5,1.78,8,8,0,0,0,8-8V96A16,16,0,0,0,216,80ZM66.55,137.78,40,159.25V48H168v88H71.58A8,8,0,0,0,66.55,137.78ZM216,207.25l-26.55-21.47a8,8,0,0,0-5-1.78H88V152h80a16,16,0,0,0,16-16V96h32Z"/></svg></span>
+              </div>
+              <div class="feature-body">
+                <span class="feature-chip"><svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M216,80H184V48a16,16,0,0,0-16-16H40A16,16,0,0,0,24,48V176a8,8,0,0,0,13,6.22L72,154V184a16,16,0,0,0,16,16h93.59L219,230.22a8,8,0,0,0,5,1.78,8,8,0,0,0,8-8V96A16,16,0,0,0,216,80ZM66.55,137.78,40,159.25V48H168v88H71.58A8,8,0,0,0,66.55,137.78ZM216,207.25l-26.55-21.47a8,8,0,0,0-5-1.78H88V152h80a16,16,0,0,0,16-16V96h32Z"/></svg></span>
+                <span class="feature-name lr-en">Delegation happens in the chat</span>
+                <span class="feature-name lr-zh">派活就在群聊里完成</span>
+                <span class="feature-note lr-en">@ an AI coworker in a project room and it takes the job. No ticket queue, no separate console.</span>
+                <span class="feature-note lr-zh">在项目群里 @ 一位 AI 同事，它就接手这件事。不用开工单，也不用切到另一个控制台。</span>
+              </div>
+            </li>
+            <li class="feature">
+              <div class="feature-body">
+                <span class="feature-chip"><svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M213.66,82.34l-56-56A8,8,0,0,0,152,24H56A16,16,0,0,0,40,40V216a16,16,0,0,0,16,16H200a16,16,0,0,0,16-16V88A8,8,0,0,0,213.66,82.34ZM160,51.31,188.69,80H160ZM200,216H56V40h88V88a8,8,0,0,0,8,8h48V216Zm-32-80a8,8,0,0,1-8,8H96a8,8,0,0,1,0-16h64A8,8,0,0,1,168,136Zm0,32a8,8,0,0,1-8,8H96a8,8,0,0,1,0-16h64A8,8,0,0,1,168,168Z"/></svg></span>
+                <span class="feature-name lr-en">Deliverables, not replies</span>
+                <span class="feature-name lr-zh">交付物是文件，不是回复</span>
+                <span class="feature-note lr-en">Coworkers produce .docx, .xlsx and .pptx, editable in the browser; every change is kept as a version.</span>
+                <span class="feature-note lr-zh">产出 .docx、.xlsx、.pptx，浏览器里直接编辑，每次改动留一份版本快照。</span>
+              </div>
+            </li>
+            <li class="feature">
+              <div class="feature-body">
+                <span class="feature-chip"><svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M254.3,107.91,228.78,56.85a16,16,0,0,0-21.47-7.15L182.44,62.13,130.05,48.27a8.14,8.14,0,0,0-4.1,0L73.56,62.13,48.69,49.7a16,16,0,0,0-21.47,7.15L1.7,107.9a16,16,0,0,0,7.15,21.47l27,13.51,55.49,39.63a8.06,8.06,0,0,0,2.71,1.25l64,16a8,8,0,0,0,7.6-2.1l55.07-55.08,26.42-13.21a16,16,0,0,0,7.15-21.46Zm-54.89,33.37L165,113.72a8,8,0,0,0-10.68.61C136.51,132.27,116.66,130,104,122L147.24,80h31.81l27.21,54.41ZM41.53,64,62,74.22,36.43,125.27,16,115.06Zm116,119.13L99.42,168.61l-49.2-35.14,28-56L128,64.28l9.8,2.59-45,43.68-.08.09a16,16,0,0,0,2.72,24.81c20.56,13.13,45.37,11,64.91-5L188,152.66Zm62-57.87-25.52-51L214.47,64,240,115.06Zm-87.75,92.67a8,8,0,0,1-7.75,6.06,8.13,8.13,0,0,1-1.95-.24L80.41,213.33a7.89,7.89,0,0,1-2.71-1.25L51.35,193.26a8,8,0,0,1,9.3-13l25.11,17.94L126,208.24A8,8,0,0,1,131.82,217.94Z"/></svg></span>
+                <span class="feature-name lr-en">Several people, one running task</span>
+                <span class="feature-name lr-zh">一件任务，多人同时下指令</span>
+                <span class="feature-note lr-en">Teammates can redirect a task while it runs. Conflicting instructions surface as a prompt instead of being silently merged.</span>
+                <span class="feature-note lr-zh">任务运行中可以由多位同事继续下指令；指令冲突时会弹出提示，不会被静默合并。</span>
+              </div>
+            </li>
+            <li class="feature">
+              <div class="feature-body">
+                <span class="feature-chip"><svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M224,200h-8V40a8,8,0,0,0-8-8H152a8,8,0,0,0-8,8V80H96a8,8,0,0,0-8,8v40H48a8,8,0,0,0-8,8v64H32a8,8,0,0,0,0,16H224a8,8,0,0,0,0-16ZM160,48h40V200H160ZM104,96h40V200H104ZM56,144H88v56H56Z"/></svg></span>
+                <span class="feature-name lr-en">Usage and budgets, per room</span>
+                <span class="feature-name lr-zh">用量与预算，按群拆分</span>
+                <span class="feature-note lr-en">A built-in dashboard breaks token spend down by provider, room and member. Spending caps are optional.</span>
+                <span class="feature-note lr-zh">内置看板按厂商、群聊、成员拆分 token 消耗。花费上限可设可不设，不设也能跑。</span>
+              </div>
+            </li>
+            <li class="feature">
+              <div class="feature-body">
+                <span class="feature-chip"><svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M224,64H32A16,16,0,0,0,16,80v96a16,16,0,0,0,16,16H224a16,16,0,0,0,16-16V80A16,16,0,0,0,224,64Zm0,112H32V80H224v96Zm-24-48a12,12,0,1,1-12-12A12,12,0,0,1,200,128Z"/></svg></span>
+                <span class="feature-name lr-en">Data stays on your hardware</span>
+                <span class="feature-name lr-zh">数据留在你的机器上</span>
+                <span class="feature-note lr-en">Rooms, files, transcripts and provider keys exist only on the machine you run.</span>
+                <span class="feature-note lr-zh">群聊记录、文件、模型密钥只存在你运行的那台机器上。</span>
+              </div>
+            </li>
+          </ul>
+        </section>
+        <div class="lr-note"><div class="lr-note-inner">
+          <span class="lr-tag">撤图</span>撤下五张 <b>feature-1..5.webp</b>：
+          <span class="lr-removed"><img src="../apps/web/public/landing/art/feature-1.webp" alt="" /><s>feature-1</s></span>
+          <span class="lr-removed"><img src="../apps/web/public/landing/art/feature-2.webp" alt="" /><s>feature-2</s></span>
+          <span class="lr-removed"><img src="../apps/web/public/landing/art/feature-3.webp" alt="" /><s>feature-3</s></span>
+          <span class="lr-removed"><img src="../apps/web/public/landing/art/feature-4.webp" alt="" /><s>feature-4</s></span>
+          <span class="lr-removed"><img src="../apps/web/public/landing/art/feature-5.webp" alt="" /><s>feature-5</s></span><br/>
+          <span class="lr-tag">替代</span>首卡（唯一宽卡）用 <b>.feature-visual</b>：点阵网格 + 紫光 + 放大版图标片（图标是这张卡本来就有的 SVG，原地放大，不是新素材）。其余四卡不放任何视觉锚点，图标片 + 标题已经够。<br/>
+          <span class="lr-tag">紧凑</span>
+          <span class="lr-diff">.feature-grid gap: clamp(16px,2vw,24px) → clamp(12px,1.6vw,18px)（v2）<span class="to">→ clamp(10px,1.4vw,15px)（v3）</span></span><br/>
+          <span class="lr-diff">.feature-body padding/gap: clamp(14px,1.8vw,20px)（v1）→ clamp(12px,1.5vw,16px)/8px（v2）<span class="to">→ clamp(10px,1.3vw,14px)/6px（v3）</span></span><br/>
+          <span class="lr-diff">.feature-wide .feature-body padding: clamp(18px,2.4vw,30px)（v1）→ clamp(14px,2vw,22px)（v2）<span class="to">→ clamp(12px,1.7vw,18px)（v3）</span></span><br/>
+          <span class="lr-tag">字号</span><span class="lr-diff">.feature-note: clamp(13px,1.4vw,14.5px) / 行距 1.6 <span class="to">→ clamp(12.5px,1.35vw,14px) / 行距 1.5（v3，和 .step-note 共用同一条规则）</span></span><br/>
+          <span class="lr-tag">衬线</span>.feature-name / .feature-note → <b>var(--font-serif)</b>，letter-spacing -0.02em → 0；标题（h2）改像素字体，见上方"v2 · 标题"说明卡片
+        </div></div>
+
+        <!-- ══ Self-hosted ══════════════════════════════════════════════ -->
+        <section class="section" id="private">
+          <div class="private-grid">
+            <div class="private-copy">
+              <p class="section-eyebrow lr-en">Self-hosted &amp; private</p>
+              <p class="section-eyebrow lr-zh">自托管 · 隐私</p>
+              <h2 class="section-title lr-en">The only thing that leaves is the model call</h2>
+              <h2 class="section-title lr-zh">只有模型调用会出站</h2>
+              <p class="section-lead lr-en">Crewmind is one server you operate. The database, the room workspaces and every generated file live there. Outbound traffic is limited to a single kind: the model call you configured.</p>
+              <p class="section-lead lr-zh">Crewmind 就是你自己运维的一台服务器。数据库、各群工作区、所有生成的文件都在上面。出站流量只有一种：你配置的那次模型调用。</p>
+              <ul class="point-list">
+                <li class="point"><span class="point-mark">#</span><span class="lr-en">Runs on your laptop, a VPS, or a box on your LAN. No Crewmind cloud in the path.</span><span class="lr-zh">可以跑在你的电脑、一台 VPS 或局域网里的机器上；链路里没有 Crewmind 的云。</span></li>
+                <li class="point"><span class="point-mark">*</span><span class="lr-en">Provider keys are encrypted at rest (AES-256-GCM); the master key is not in the database or in backups.</span><span class="lr-zh">厂商密钥加密存储在服务器（AES-256-GCM，主密钥不入库、不进备份）。</span></li>
+                <li class="point"><span class="point-mark">%</span><span class="lr-en">Reachable over your LAN or a tunnel you control. You decide how far it is exposed.</span><span class="lr-zh">通过局域网或你自己的隧道访问；开放到哪一步由你决定。</span></li>
+                <li class="point"><span class="point-mark">&lt;</span><span class="lr-en">Open source. Read it, audit it, fork it.</span><span class="lr-zh">开源。代码可通读、可审计、可自行维护分支。</span></li>
+              </ul>
+            </div>
+            <div class="private-visual">
+              <div class="private-visual-marks">
+                <span>#</span><span>*</span><span>%</span><span>&lt;</span>
+              </div>
+            </div>
+          </div>
+        </section>
+        <div class="lr-note"><div class="lr-note-inner">
+          <span class="lr-tag">撤图</span>撤下 <b>private-hero.webp</b>（1600×900，4:5 居中裁）：
+          <span class="lr-removed"><img src="../apps/web/public/landing/art/private-hero.webp" alt="" /><s>private-hero.webp</s></span><br/>
+          <span class="lr-tag">替代</span>右栏换成 <b>.private-visual</b>：点阵网格 + 紫光 + 四个发光符号 <b># * % &lt;</b>——直接取自左边四条要点前面已经在用的 point-mark，图形由文案派生，不是另造视觉。<br/>
+          <span class="lr-tag">紧凑</span>
+          <span class="lr-diff">.private-grid gap: clamp(24px,4vw,56px) → clamp(18px,3vw,40px)（v2）</span> ·
+          <span class="lr-diff">.point-list gap: clamp(12px,1.8vh,18px)（v1）→ clamp(10px,1.4vh,14px)（v1)/clamp(8px,1.1vh,11px)（v2）<span class="to">→ clamp(6px,0.9vh,9px)（v3）</span></span><br/>
+          <span class="lr-diff">.point padding-top: clamp(10px,1.4vh,14px) → clamp(8px,1.1vh,11px)（v2）<span class="to">→ clamp(6px,0.9vh,9px)（v3）</span></span><br/>
+          <span class="lr-tag">字号</span><span class="lr-diff">.point: clamp(13px,1.4vw,15px) / 行距 1.6 <span class="to">→ clamp(12.5px,1.35vw,14.5px) / 行距 1.5（v3）</span></span><br/>
+          <span class="lr-tag">衬线</span>.section-lead / .point → <b>var(--font-serif)</b>；标题（h2）改像素字体（中文态本来就是像素，英文态这次跟上），见上方"v2 · 标题"说明卡片
+        </div></div>
+
+        <!-- ══ Get Crewmind ═════════════════════════════════════════════ -->
+        <section class="section section-download" id="download">
+          <div class="section-bg" aria-hidden="true">
+            <video class="ambient-video" autoplay muted loop playsinline poster="../apps/web/public/landing/motion/section-ambient-poster.jpg">
+              <source src="../apps/web/public/landing/motion/section-ambient.mp4" type="video/mp4" />
+            </video>
+          </div>
+          <div class="section-inner">
+            <p class="section-eyebrow lr-en">Get Crewmind</p>
+            <p class="section-eyebrow lr-zh">获取 Crewmind</p>
+            <h2 class="section-title lr-en">Pick a client, keep the same server</h2>
+            <h2 class="section-title lr-zh">换客户端，不换服务器</h2>
+            <div class="get-grid">
+              <div class="get-card">
+                <div class="get-head"><span class="get-name lr-en">macOS</span><span class="get-name lr-zh">macOS</span></div>
+                <a class="get-button lr-en" href="#">Download for macOS</a>
+                <a class="get-button lr-zh" href="#">下载 macOS 版</a>
+                <p class="get-note lr-en">Apple silicon only. The build is unsigned: on first launch, right-click the app and choose Open.</p>
+                <p class="get-note lr-zh">仅 Apple 芯片。安装包未签名：首次打开需右键点应用并选「打开」。</p>
+              </div>
+              <div class="get-card">
+                <div class="get-head"><span class="get-name lr-en">iPhone</span><span class="get-name lr-zh">iPhone</span></div>
+                <ol class="get-steps">
+                  <li><span class="get-step-num">01</span><span class="lr-en">Open this page in Safari</span><span class="lr-zh">用 Safari 打开这个页面</span></li>
+                  <li><span class="get-step-num">02</span><span class="lr-en">Tap the Share button</span><span class="lr-zh">点分享按钮</span></li>
+                  <li><span class="get-step-num">03</span><span class="lr-en">Choose "Add to Home Screen"</span><span class="lr-zh">选「添加到主屏幕」</span></li>
+                </ol>
+              </div>
+              <div class="get-card">
+                <div class="get-head"><span class="get-name lr-en">Web</span><span class="get-name lr-zh">浏览器</span></div>
+                <a class="get-link lr-en" href="#">Continue in browser</a>
+                <a class="get-link lr-zh" href="#">在浏览器里继续</a>
+                <p class="get-note lr-en">Any modern browser. Nothing to install.</p>
+                <p class="get-note lr-zh">任意现代浏览器，无需安装。</p>
+              </div>
+            </div>
+          </div>
+        </section>
+        <div class="lr-note"><div class="lr-note-inner">
+          <span class="lr-tag">不变</span>这节本来就没有配图，无图可撤。氛围视频（section-ambient.mp4）本次未动——它不是用户说的"美术素材"，是背景氛围视频，见页头"待确认项"最后一条。<br/>
+          <span class="lr-tag">紧凑</span>
+          <span class="lr-diff">.section-download padding-top/bottom: clamp(72px,14vh,150px) → clamp(48px,9vh,96px)（v1）<span class="to">→ clamp(32px,6vh,64px)（v2）</span></span> ·
+          <span class="lr-diff">.get-grid gap: clamp(16px,2vw,24px) <span class="to">→ clamp(12px,1.6vw,18px)（v2 新收）</span></span> ·
+          <span class="lr-diff">.get-card padding: clamp(18px,2.2vw,26px) <span class="to">→ clamp(14px,1.8vw,20px)（v2 新收）</span></span><br/>
+          <span class="lr-tag">衬线</span>.get-name / .get-note / .get-steps / .get-link / <b>.get-button（按钮）</b> → <b>var(--font-serif)</b>；标题（h2）改像素字体，见上方"v2 · 标题"说明卡片
+        </div></div>
+
+        <footer class="lr-footer">
+          <span class="lr-en">&copy; 2026 Crewmind</span>
+          <span class="lr-zh">&copy; 2026 Crewmind</span>
+          <span class="lr-en">Self-hosted &middot; Open source</span>
+          <span class="lr-zh">自托管 &middot; 开源</span>
+          <span class="footer-by lr-en">Created by Calvin</span>
+          <span class="footer-by lr-zh">作者 Calvin</span>
+        </footer>
+        <div class="lr-note"><div class="lr-note-inner">
+          <span class="lr-tag">衬线</span>页脚整行（版权 / tag / 署名）→ <b>var(--font-serif)</b>，是用户五类改动范围里明确点名的"页脚"。<br/>
+          <span class="lr-tag">紧凑</span><span class="lr-diff">.lr-footer padding: clamp(20/28px,3-4vh,32/44px)（生产，v1 未动）<span class="to">→ clamp(14/18px,2-2.6vh,20/26px)（v2）</span></span>
+        </div></div>
+      </main>
+    </div>
+  </div>
+
+<script>
+(function () {
+  var stage = document.getElementById('stage');
+  var caption = document.getElementById('stage-caption');
+  var state = { device: 'desktop', lang: 'en', bg: 'video' };
+
+  function deviceLabel(d) { return d === 'desktop' ? '桌面 1280' : '手机 375'; }
+  function langLabel(l) { return l === 'en' ? 'English' : '中文'; }
+  function bgLabel(b) { return b === 'video' ? '动态视频' : '静态兜底'; }
+
+  function render() {
+    stage.setAttribute('data-device', state.device);
+    stage.setAttribute('data-lang', state.lang);
+    stage.setAttribute('data-bg', state.bg);
+    caption.textContent = deviceLabel(state.device) + ' · ' + langLabel(state.lang) + ' · ' + bgLabel(state.bg)
+      + (REDUCED_MOTION ? '（系统已开启减弱动效，锁定静态兜底）' : '');
+    syncRain();
+  }
+
+  function wire(id, attr, key) {
+    var group = document.getElementById(id);
+    group.querySelectorAll('button').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        if (REDUCED_MOTION && btn.getAttribute(attr) === 'video') return; // 减弱动效下不允许切回视频
+        group.querySelectorAll('button').forEach(function (b) { b.classList.remove('active'); });
+        btn.classList.add('active');
+        state[key] = btn.getAttribute(attr);
+        render();
+      });
+    });
+  }
+
+  /* ------------------------------------------------------------------
+   * v4 新增：reduced-motion 硬降级 + 视频加载失败兜底。真实实现时
+   * <video><source> 要由 JS 惰性挂载（reduced-motion 下压根不挂 src，
+   * 一字节视频不下载）；这份静态稿子里 <source> 已经写死在文档里，这里
+   * 只做"检测到之后把状态和工具条一起锁到静态兜底"这一半的演示——CSS 里
+   * 已经用 @media (prefers-reduced-motion: reduce) 强制隐藏视频层，这里
+   * 是让工具条上的文案/按钮状态跟着对齐，不要出现"CSS 已经切了、按钮还
+   * 显示可以点视频"的不一致。
+   * ---------------------------------------------------------------- */
+  var REDUCED_MOTION = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (REDUCED_MOTION) {
+    state.bg = 'art';
+    var bgGroup = document.getElementById('bg-toggle');
+    bgGroup.querySelectorAll('button').forEach(function (b) {
+      var isArt = b.getAttribute('data-bg') === 'art';
+      b.classList.toggle('active', isArt);
+      if (!isArt) b.disabled = true;
+    });
+  }
+  var bgVideoEl = document.getElementById('bgVideo');
+  if (bgVideoEl) {
+    bgVideoEl.addEventListener('error', function () {
+      if (state.bg === 'art') return;
+      state.bg = 'art';
+      var bgGroup = document.getElementById('bg-toggle');
+      bgGroup.querySelectorAll('button').forEach(function (b) {
+        b.classList.toggle('active', b.getAttribute('data-bg') === 'art');
+      });
+      render();
+    }, true);
+  }
+
+  wire('device-toggle', 'data-device', 'device');
+  wire('lang-toggle', 'data-lang', 'lang');
+  wire('bg-toggle', 'data-bg', 'bg');
+
+  /* ------------------------------------------------------------------
+   * v4 新增：播放调度——hero 自己的视频（#heroVideo）和全页背景视频
+   * （#bgVideo）任意时刻最多一条在播，用真实的 play()/pause() 做，不是
+   * 隐藏元素。IntersectionObserver 盯 #home（hero 的 .page），root 显式
+   * 指定成 .lr-stage：这份稿子的"滚动"发生在 .lr-stage 内部
+   * （overflow-y:auto），不是真实浏览器视口，root 不设的话 observer 默认
+   * 用真实视口做交叉检测，在这个内部滚动的容器里永远不会正确触发。
+   *
+   * 调度规则：
+   *   hero 与 .lr-stage 视口有交叉（isIntersecting） → heroVideo 播放，
+   *     bgVideo 暂停。
+   *   hero 完全滚出 .lr-stage 视口 → heroVideo 暂停，bgVideo 播放。
+   *
+   * window.__pbSchedulerLog / window.__pbAssertMutex() 是留给测试用的钩子
+   * （见下面注释），不是产品逻辑的一部分，真实实现时可以删掉，但这一轮
+   * 就是靠它们在浏览器里跑了真实的来回滚动断言，不是空口说"应该互斥"。
+   * ---------------------------------------------------------------- */
+  function setupPlaybackScheduler(heroVideo, bgVideo, heroTarget, root) {
+    if (!heroVideo || !bgVideo || !heroTarget || !root) return;
+
+    window.__pbSchedulerLog = window.__pbSchedulerLog || [];
+
+    function tryPlay(v) {
+      var p = v.play();
+      if (p && typeof p.catch === 'function') p.catch(function () {});
+    }
+
+    function apply(heroVisible) {
+      if (heroVisible) {
+        bgVideo.pause();
+        tryPlay(heroVideo);
+      } else {
+        heroVideo.pause();
+        tryPlay(bgVideo);
+      }
+      window.__pbSchedulerLog.push({
+        t: Math.round(performance.now()),
+        heroVisible: heroVisible,
+        heroPaused: heroVideo.paused,
+        bgPaused: bgVideo.paused,
+      });
+    }
+
+    var io = new IntersectionObserver(
+      function (entries) {
+        entries.forEach(function (entry) {
+          if (entry.target === heroTarget) apply(entry.isIntersecting);
+        });
+      },
+      { root: root, threshold: 0.01 },
+    );
+    io.observe(heroTarget);
+
+    // 页面刚加载时 hero 必然在视口内（.lr-stage 从顶部开始），提前把状态
+    // 摆正——不等第一次 observer 回调（有些浏览器首次回调会延迟到下一帧），
+    // 避免 bgVideo 在校准前有短暂的一帧两条都在播的窗口。
+    apply(true);
+
+    // 测试用：任意时刻断言互斥（最多一条在播），返回 {ok, heroPaused, bgPaused}。
+    window.__pbAssertMutex = function () {
+      var bothPlaying = !heroVideo.paused && !bgVideo.paused;
+      return { ok: !bothPlaying, heroPaused: heroVideo.paused, bgPaused: bgVideo.paused };
+    };
+  }
+
+  setupPlaybackScheduler(
+    document.getElementById('heroVideo'),
+    document.getElementById('bgVideo'),
+    document.getElementById('home'),
+    stage,
+  );
+
+  /* ------------------------------------------------------------------
+   * v4 新增：pinBackgroundToStagePort——只在这份稿子里需要的补偿脚本，
+   * 不是产品逻辑。原因见上面 .lr-stage / .site-bg 规则的注释：CSS 原生
+   * 做不到"absolute/fixed 后代贴在一个会自己内部滚动的祖先上、不随它的
+   * 滚动条移动"，.site-bg 默认会跟着 .lr-stage 的内容一起滚走。这里用
+   * .lr-stage 的 scroll 事件实时把 .site-bg 反向平移相同距离，视觉上
+   * 抵消掉那份"跟着滚"，看起来就是钉住的。生产实现完全不需要这段——
+   * 真实浏览器视口本身不会内部滚动出这个问题，.site-bg 用普通的
+   * position:fixed 相对 <body> 就够了。
+   * ---------------------------------------------------------------- */
+  function pinBackgroundToStagePort(stageEl, layer) {
+    function sync() {
+      layer.style.transform = 'translateY(' + stageEl.scrollTop + 'px)';
+    }
+    stageEl.addEventListener('scroll', sync, { passive: true });
+    sync();
+  }
+  pinBackgroundToStagePort(stage, document.querySelector('.site-bg'));
+
+  /* ------------------------------------------------------------------
+   * 点阵数字雨：和生产同一套字符/配色/限帧逻辑，只是尺寸跟着舞台容器走，
+   * 不是跟着 window。只在"桌面"档位跑——生产规则本来就是 ≤720px 不启动，
+   * 这里复用同一条规则，"手机 375"天然对齐。
+   * ---------------------------------------------------------------- */
+  var canvas = document.getElementById('rain-canvas');
+  var ctx = canvas.getContext('2d');
+  var CHARS = ['0', '1', '8', 'S', '#', '%', '<', '*'];
+  var COL_W = 18, ROW_H = 16, FONT_PX = 13, FRAME_MS = 1000 / 30, FADE = 0.09;
+  var w = 0, h = 0, columns = [], raf = 0, lastFrame = 0;
+
+  function newColumn() { return { y: -Math.random() * 400, speed: 1.2 + Math.random() * 2 }; }
+
+  function resizeRain() {
+    var rect = stage.getBoundingClientRect();
+    var dpr = Math.min(window.devicePixelRatio || 1, 2);
+    w = rect.width; h = rect.height;
+    canvas.width = Math.round(w * dpr);
+    canvas.height = Math.round(h * dpr);
+    canvas.style.width = w + 'px';
+    canvas.style.height = h + 'px';
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.font = FONT_PX + 'px "BubbledotICG-FinePos", "Geist Pixel Circle", ui-monospace, monospace';
+    ctx.textBaseline = 'top';
+    var wanted = Math.ceil(w / COL_W);
+    var next = [];
+    for (var i = 0; i < wanted; i++) next.push(columns[i] || newColumn());
+    columns = next;
+  }
+
+  function frame(now) {
+    raf = requestAnimationFrame(frame);
+    if (now - lastFrame < FRAME_MS) return;
+    lastFrame = now;
+    ctx.globalCompositeOperation = 'destination-out';
+    ctx.fillStyle = 'rgba(0,0,0,' + FADE + ')';
+    ctx.fillRect(0, 0, w, h);
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.fillStyle = 'rgba(214,180,255,0.5)';
+    for (var i = 0; i < columns.length; i++) {
+      var col = columns[i];
+      var before = Math.floor(col.y / ROW_H);
+      col.y += col.speed;
+      var after = Math.floor(col.y / ROW_H);
+      if (after !== before && after * ROW_H > -ROW_H && after * ROW_H < h) {
+        ctx.fillText(CHARS[(Math.random() * CHARS.length) | 0], i * COL_W + 3, after * ROW_H);
+      }
+      if (col.y > h + ROW_H * 4) columns[i] = newColumn();
+    }
+  }
+
+  function startRain() { if (raf) return; resizeRain(); lastFrame = 0; raf = requestAnimationFrame(frame); }
+  function stopRain() { if (!raf) return; cancelAnimationFrame(raf); raf = 0; ctx.clearRect(0, 0, w, h); }
+  function syncRain() { if (state.device === 'desktop') startRain(); else stopRain(); }
+
+  if (document.fonts && document.fonts.ready) {
+    document.fonts.ready.then(function () { if (raf) resizeRain(); });
+  }
+
+  render();
+})();
+</script>
+</body>
+</html>

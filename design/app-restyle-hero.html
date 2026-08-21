@@ -1,0 +1,1833 @@
+<!--
+  Crewmind 软件端美术改造设计稿 · v6 候选「地平线」（Horizon）
+  ============================================================================
+  这是**设计稿，不是施工**。apps/** 一个字节都没动，DESIGN.md 也没动。
+  用户确认之后才有施工轮。
+
+  ---------------------------------------------------------------------------
+  设计主张（三句话）
+  ---------------------------------------------------------------------------
+  1. 背景**不做致敬版，直接用视频本体**，而且**两个主题都有**。
+     深色是 hero.mp4 那一份文件本身——它本来就是一条地平线，发亮的光带压在
+     一大片近乎纯黑的沙丘之上，天然就是"光在上沿、读字的地方是沙丘"的构图。
+     浅色是同一条构图的磨白版，而且**也是专属片**（crewmind-bg-light-v1.mp4，
+     grok.com 生成）：米白沙丘 + 淡薰衣草阴影 + 地平线淡玫瑰粉光带 + 天空点阵雨，
+     跟 hero 逐层对应。两个主题因此是同一张画的两次曝光，不是"深色有、浅色凑"。
+     两边都靠"面纱 + scrim"两层把正文区压平，只是深色往黑里压、浅色往白里提。
+  2. **面板是 macOS 的系统玻璃，不是"白边立起来"的实心块**：半透明 + 背景透光
+     + 饱和度提升 + .5px 发丝边 + 内侧顶部高光。关键表面（侧栏 / 页眉 /
+     composer / 浮层 / 手机标签栏）用**真玻璃**，大面积次要表面用**假玻璃**
+     （半透明底 + 噪点 + 边光 + 内高光，零 backdrop-filter）。
+     判据一句话：**身后有东西在动就用真的，身后是静止画布就用假的**——
+     糊一张不动的图是白费 GPU。这条判据也是这次能把 blur 预算控住的原因。
+  3. **紫 = 行动，粉 = 活着，但两支都往下拉了饱和度。**
+     hero 那两支光在**背景**里是对的（大面积、低不透明度、被视频压着），
+     直接拿来当 UI 强调色就成了荧光块——所以 v2 保留色相、只降饱和与亮度，
+     做成三档给你挑。粉还额外收一道：靠**微弱脉动**说"我在跑"，
+     不靠高饱和色块。
+
+  ---------------------------------------------------------------------------
+  与 v5.1 的差异清单
+  ---------------------------------------------------------------------------
+  | # | 项目 | v5.1（现行） | v6 候选（本稿） |
+  |---|------|-------------|----------------|
+  | 1 | 工作画布 | 纯色 --surface-canvas（#131118 / #fbfafc），零背景动效 | **两个主题都是动态视频，且都是专属片**：深色 hero.mp4（opacity .42）、浅色 crewmind-bg-light-v1.mp4（opacity .9）。各盖一层面纱（深压黑 / 浅提白）+ 正文区 --v6-read-scrim |
+  | 1b | 背景兜底 | —— | 纯 CSS 复刻（radial 辉光 + 22px 点阵）降级成**兜底**：只在视频容缺 / reduced-motion 时现身 |
+  | 2 | 深色画布值 | #131118 | #050506（更接近 hero 的纯黑；顺带把三级字对比度从 4.72:1 提到 5.73:1） |
+  | 3 | 强调色 | 紫 #7c3aed / #a78bfa 一支包办 | 拆成两支且**大幅降饱和（soft 档定版）**：紫 --v6-action（#b3a3d6 / #665f80）只给主按钮；粉 --v6-live（#cfa6b6 / #856070）只给"运行中/正在输入/@你" |
+  | 3b | 强调色强度 | —— | 「活着」不再靠高饱和色块，改靠微弱脉动（--v6-live-glow 跟档位一起变弱） |
+  | 4 | --state-running | 走 --action-primary（紫） | 改走 --v6-live（粉）。green/orange/red 三支语义色**原样不动** |
+  | 5 | 面板"浮起来" | 五级 --shadow-*（ring + 投影） | 深色改 ring + 极淡白晕（--v6-lift），浅色仍是 ring + 投影。**同一个 token 名，两主题不同值**——沿用五级阴影本来就在做的事 |
+  | 6 | 功能层玻璃 | --mglass-bg 深色 rgba(19,17,24,.62) | 值改成 rgba(16,12,22,.58)（带紫味，跟新画布同源）。白名单三处、预算 ≤3 **一处没加** |
+  | 7 | 字体 | Inter 全包，--font-serif 已退役 | Inter 仍是正文/UI 唯一字体；**display 一级（空态大字、房间名、同事名）改用 hero 的点阵字**（--v6-font-display，含中文点阵子集）；数字（用量、计时、时间戳）也走点阵。衬线降为备选，本稿默认零引用 |
+  | 8 | 背景动效 | 两个主题都没有 | **两个主题都是常驻循环视频**（同屏只 1 段在解码 / visibilitychange 暂停 / reduced-motion 不渲染 / 容缺退兜底）。正文区在两个主题下都被面纱 + scrim 压成零动效；数字雨**只在空态**，且只有浅色需要（深色 hero 原片自带雨） |
+  | 9 | 空态 | 氛围视频（workspaceAmbient） | 不再单独铺素材——**空态就是把外壳那段 hero 视频的 scrim 撤掉**，让它直接露脸，再叠数字雨 canvas。"每屏至多一段视频"因此自动成立 |
+  | 12 | 表面材质 | 实心 --surface-* + 五级阴影；玻璃只限 §15 白名单三处 | **macOS 系统玻璃**：真玻璃五处（侧栏 / 页眉 / composer / 浮层 / 手机标签栏，同屏 ≤4）+ 假玻璃若干（同事栏 / 审批卡 / 终端 / diff / 文件卡 / 工具 chip，零 blur）。消息气泡与列表行仍是纸 |
+  | 13 | hairline | .10 / .22 / .08 | **.085 / .17 / .06** —— 画布压黑到 #050506 后同样的线显得更亮，三档一起降 |
+  | 11 | 排版密度 | v5.1 现行间距 | **整体收紧一档**：正文 14→13.5px、行高 1.72→1.62，列内边距 22→14/20px，消息间距 20→14px，列表行 8→6px，卡片内距同比压缩 |
+  | 10 | 布局 | —— | **一像素没改**，完全沿用 design/layout-route1-modes.html 路线 1 |
+
+  ---------------------------------------------------------------------------
+  从 v5.1 继承、这次一个字都没松动的纪律
+  ---------------------------------------------------------------------------
+  · §1.4 + §12.1 + §15 的**结构**继承，但**数字要改**：v2 的 macOS 质感要求
+    侧栏与页眉也是真玻璃，这两处 v5.1 不在白名单里，所以预算要从 ≤3 提到 ≤4
+    （实测四个视图都只用到 3，开一个浮层菜单才到 4）。
+    **白名单之外仍然为零**这条一个字没动，"内容层永远是纸"也一个字没动。
+    背景层本身零 blur（视频 + radial + 点阵），不吃预算。
+    **假玻璃是这次能把预算控住的关键**：它长得像玻璃，但没有 backdrop-filter。
+  · §15.1 内容层禁令：消息气泡、任务卡、文件行、列表行、同事栏 —— 一律实心
+    （--v6-panel-solid），不许因为背景变好看了就顺手改半透明。
+  · §6.0 IM 拟真四形态白名单：群聊主流仍然只有「人的消息 / agent 的消息 /
+    文件消息 / 系统小字」。工作台的工具流、审批卡、终端在群里照旧不出现。
+  · §7.0 背景运动分级：正文区零背景运动。辉光漂移只发生在外壳，且正文区上面
+    盖了一层 scrim（--v6-read-scrim），把身后的任何运动压平。
+  · §12.2 降级：prefers-reduced-motion 下辉光停、数字雨不渲染；
+    prefers-reduced-transparency 下玻璃退实心。两条都在本稿里写了。
+  · §1.6 组件不许有颜色字面量：本稿新加的量全部收在 :root / [data-theme]
+    的 --v6-* 段里，每一条都注了来历。
+  · §14 中文文本纪律：假数据照旧全中文、Crewmind 术语、像样的任务。
+
+  ---------------------------------------------------------------------------
+  已定版（v3 全部落地，不必再看）
+  ---------------------------------------------------------------------------
+  ✔ **强调色 = soft 最淡档**（唯一色板，三档开关已撤）
+      深色 紫 #b3a3d6 / 粉 #cfa6b6      浅色 紫 #665f80 / 粉 #856070
+      色相仍是 hero 原值 rgb(190,90,255) / rgb(255,70,180)，只把饱和与亮度拉到底。
+      紫 = 行动，粉 = 活着；粉不靠色块喊，靠 --v6-live-glow 的弱脉动
+      （soft 档只有 5px / 40% 不透明度）。
+      退场的两档留在 §V6.3 注释里查账：mid #b98ae8/#e58ab0、vivid #be5aff/#ff46b4。
+  ✔ **macOS 玻璃配方保持**（底色按色板转暖，blur/saturate 不动）——
+      blur(30px) saturate(190%)，.5px 发丝边 + 内侧顶部高光 + 落影。
+      真玻璃五处（侧栏 / 页眉 / composer / 浮层 / 手机标签栏），
+      假玻璃若干（同事栏 / 审批卡 / 终端 / diff / 文件卡 / 工具 chip，零 blur）。
+  ✔ **两个主题都有动态视频背景**（v3 推翻了 v2 的"浅色不放视频"）
+      深色：hero.mp4 本体，opacity .42
+      浅色：assets-restyle/crewmind-bg-light-v1.mp4 **专属片**，opacity .9
+            （720p / 15s / 2.9 MB，grok.com 生成，hero 的同族浅色转译；
+             画框比例与片子几乎一致，不需要 object-position 挪位）
+      面纱两套，同一条"上薄下厚"的走向，只是压的方向反过来：
+            深色往黑里压  rgba(0,0,0,.30) → .62 → .80
+            浅色往白里提  rgba(253,249,242,.08) → .48 → .76   ← **磨"象牙"，不是压黑**
+      浅色这一套按新片复调过：这支片**上下的忙闲跟 hero 是反的**——上面是很静的
+      点阵雨天空，下面是有结构的沙丘波纹，所以顶部放到 .12 让雨透出来、
+      底部收到 .84 把波纹压平（占位片时期是 .10 → .52 → .74）。
+      性能纪律一条没松：同屏只 1 段在解码（调度同时看"在不在当前视图"+"是不是
+      当前主题的片"）、visibilitychange 暂停、reduced-motion 根本不渲染 <video>、
+      容缺退兜底、背景层零 blur 不占玻璃预算。
+  ✔ 点阵字只给数字 / 英文 / 固定可枚举标签；中文标题与动态文案一律 Inter。
+  ✔ 画布 #050506；hairline 三档重校 .085 / .17 / .06。
+  ✔ 手机底部标签栏上玻璃 —— 白名单第 6 处成立。
+
+  ---------------------------------------------------------------------------
+  ✔ **浅色专属视频已到位**（原"占位观感待确认"那条就此销账）
+  ---------------------------------------------------------------------------
+     design/assets-restyle/crewmind-bg-light-v1.mp4 —— 720p / 15s / 2.9 MB，
+     用户授权、主对话在 grok.com 上生成。它不是"另找了一支浅色氛围片"，
+     是**hero 的同族转译**：米白沙丘 + 淡薰衣草阴影 + 地平线一道淡玫瑰粉光带
+     + 天空淡点阵雨，跟 hero 逐层对应。稿里浅色四个视图用的就是它。
+     顺手拿到的一处简化：它自带点阵雨，所以 canvas 数字雨在**两个主题下都关掉了**，
+     彻底退成"视频容缺时才现身"的兜底——这次改版因此一个新的循环动效都没新增。
+
+     ⚠ 曾经考虑过的深色备选 **crewmind-bg-herofamily-v1.mp4 已排除**：
+     逐帧分析发现它只有开头 2s 是深色，第 3s 起漂白成浅粉并保持到结束——
+     当常驻深色背景会在循环接缝处闪变。**深色就是 hero.mp4，没有备选。**
+     那支片留在 assets-restyle/ 仅作素材参考。
+
+  ---------------------------------------------------------------------------
+  ✔ 组件颜色一律从背景视频推导（唯一色源：design/PALETTE.md）
+  ---------------------------------------------------------------------------
+  用户定版：「根据背景视频配色来协调其他组件和颜色，web app 都一样。」
+  本稿按 PALETTE.md 的采样锚点逐项对齐，旧→新：
+
+  【浅色转暖 —— 锚点：天空 #fdf7ee / 沙丘 #ecdfec / 光带 #faede9】
+    画布            #f7f5fa 冷紫白      → #faf7f0 暖象牙
+    画框外底        #eae6f2             → #efe7d9
+    表面（纸）      #ffffff             → #fffdf8   纯白压在暖底上会发青
+    表面第二档      #f4f1f8             → #f3ecf1   跟沙丘锚的淡薰衣草
+    玻璃底          rgba(255,255,255,.62) → rgba(253,250,244,.62)
+    玻璃内高光      rgba(255,255,255,.90) → rgba(254,244,236,.90)  取光带的暖粉微光
+    玻璃描边/落影   rgba(30,22,44,·)/rgba(60,38,100,·) → rgba(44,32,26,·)/rgba(90,64,48,·)
+    hairline 三档   rgba(30,22,44,·)    → rgba(44,32,26,·)         冷紫线在象牙底上发青
+    面纱            rgba(250,248,252,·) → rgba(253,249,242,·)      跟视频天空，不跟冷紫
+    正文区 scrim    纯白                → rgba(253,250,244,·)      纯白会切出一块冷斑
+    点阵纹理        rgba(40,26,64,.05)  → rgba(64,44,26,.05)
+
+  【深色 hairline —— 锚点：天空灰紫 #8681a6】
+    ring / ring-strong / hair、玻璃描边、玻璃内高光、假玻璃描边与内高光、
+    主按钮外圈：**纯白 alpha → 带紫的白 rgba(179,163,214,·)**。
+    **alpha 档位一个没动**（.085/.17/.06 等，仍是 v3 按 #050506 重校的结果），
+    只换色相。纯白的线压在暖黑底上会发冷发脏，带紫的白才跟视频同族。
+
+  【强调色】soft 档**不动** —— 色板确认它们就是视频锚点的提亮：
+    紫 #b3a3d6 ← 天空锚 #8681a6；粉 #cfa6b6 ← 光带玫瑰锚 #93586e。
+
+  ---------------------------------------------------------------------------
+  ★ S · 语义色饱和度：色板里的两条规则打架了，需要你拍
+  ---------------------------------------------------------------------------
+  PALETTE.md 同时写着两条：
+    (a)「语义色饱和度不得高于 soft 强调色」
+    (b)「AA 底线不变」
+  深色下两条能同时满足，浅色下**不能**。
+
+  深色（天花板 S=38.3 = soft 紫）：严格封顶，三支都活得很好——
+    绿 #3dbb72 (S50.8) → #4dab74   AA 7.17
+    橙 #f68f3c (S91.2) → #c09572   AA 7.55
+    红 #ee5c61 (S81.1) → #c78385   AA 6.80
+
+  浅色（天花板 S=16.2 = soft 粉）：严格封顶会**跌破 AA**——
+    绿 #189a4d (S73) → #4b6756   AA 5.82  勉强
+    橙 #ef720c (S90) → #927b69   AA 3.73  ✗ 不过 AA
+    红 #e3474c (S74) → #a68485   AA 3.14  ✗ 不过 AA
+  而且三支挤在一起会糊成同一坨灰褐，"完成/警示/失败"三种状态肉眼分不开——
+  语义色的整个用处就是让人一眼分清状态，分不清就等于没有。
+
+  **本稿的取法：AA 优先，饱和度压到 S=32**（原值 73/90/74，压掉一半以上，
+  方向上服从了色板，只是没压到 16.2 那一档），再把明度往下推到刚好过 AA：
+    绿 #3d7554  AA 5.07
+    橙 #8f694a  AA 4.58
+    红 #aa5a5d  AA 4.53
+  这是一次**有意的偏离**，理由是色板自己把 AA 写成了底线。
+  两条路你挑：① 认这个 S=32 的折中；② 坚持 S≤16.2，那就要接受浅色的
+  橙和红不过 AA（并且需要在别处补状态区分，比如图标形状或文字标签）。
+
+  ---------------------------------------------------------------------------
+  ⚠ 施工轮必须先解决的两件事（不是设计问题，是工程问题）
+  ---------------------------------------------------------------------------
+  1. **两支背景视频的体积**
+     · hero.mp4 现在 13.8 MB / 1920×1080 / 10s。落地页只在首屏放一次，
+       应用是开着八小时的常驻背景，代价完全不是一回事。必做：降到 1280×720
+       + 提高 CRF，砍到 ~1.5-2 MB（反正它压在 opacity .42 + 面纱 + scrim
+       底下，细节根本看不到）；移动端与低电量模式直接退静态图
+       （shell-dark.png 就是为这个准备的）。
+     · 浅色专属片 crewmind-bg-light-v1.mp4 已经是 720p / 2.9 MB，体积可用，
+       但**它带了一条 aac 音轨和一张 mjpeg 封面图**（grok 导出的默认容器）。
+       背景视频是 muted 的，这两条流纯属死重，施工轮 `-an -map 0:v:0` 去掉即可，
+       画面一帧不动就能再省一点。深色的 herofamily 备选同理。
+     · 深色没有备选（herofamily 那支经逐帧分析会漂白，已排除），
+       所以 hero.mp4 的重编码是必做项，不是二选一。
+  2. **DESIGN.md §12.1 + §15 的 blur 预算要从 ≤3 改成 ≤4**
+     macOS 质感要求侧栏和页眉都是真玻璃，这两处 v5.1 都不在白名单里。
+     实测四个视图都只用到 3，打开一个浮层菜单才到 4，所以 ≤4 是够用且不留
+     余量的数字。**白名单之外仍然为零**这条纪律一个字没动，
+     "内容层永远是纸"也一个字没动。
+
+  ---------------------------------------------------------------------------
+  ★ 遗留的两条老问题（还没拍）
+  ---------------------------------------------------------------------------
+  ★ 点阵字体许可 —— Bubbledot 许可来源不明（见
+     apps/web/public/landing/fonts/LICENSE-PENDING.md）。v2 起点阵字收窄到
+     数字 / 英文之后暴露面小了很多，但**没有消失**。干净的替代是
+     Geist Pixel Circle（Vercel，OFL），本稿字体栈里排在第二位，随时能顶上。
+  ★ hero 的琥珀色（地平线那道暖橙）要不要收进令牌？
+     仍然建议不收 —— 应用已经有 --color-orange 在管"等你批准"，
+     再来一支暖色会打架。它只活在背景视频里就够了。
+
+  ---------------------------------------------------------------------------
+  验收记录（v3，1440×1040 实拍，四视图 × 双主题 = 8 张全过）
+  ---------------------------------------------------------------------------
+  · **两个主题各有一段视频在动，且同屏永远只有 1 段在解码**：
+      脚本查全页 8 段 <video>（4 视图 × 深浅各一），深色主题时正在播的 = 1，
+      浅色主题时正在播的 = 1，其余 7 段全部 paused。调度同时看两件事：
+      "在不在当前视图" + "是不是当前主题的片"。console 零报错。
+  · **blur 计数（真玻璃层数）**：
+      工作台 3（侧栏 + 页眉 + composer）· 群聊 3（侧栏 + 房间头 + composer）
+      侧栏+空态 1（侧栏）· 手机端 3（顶栏 + composer + 标签栏）
+      打开浮层菜单各 +1 → 峰值 4。**提议预算 ≤4**。
+      两段视频都不带 blur，加进来之后计数一层没变。
+  · **假玻璃零成本验证**：同事栏 / 审批卡 / 终端块 / diff 卡 / 文件卡 / 工具 chip
+      全部是半透明底 + 噪点 + 边光 + 内高光，**一个 backdrop-filter 都没有**。
+  · **对比度：12 项全过 AA 4.5:1，零例外**（soft 档全量替换后复测）：
+      深色 紫 8.85 · 粉 9.49 · ink1 18.33 · ink2 8.24 · ink3 5.73 · 按钮字 8.05
+      浅色 紫 5.52 · 粉 4.97 · ink1 16.16 · ink2 6.16 · ink3 5.15 · 按钮字 5.98
+      → soft 档在深色里对比度比 vivid（5.91 / 6.58）**高出一大截**，
+        因为在深底上"淡化"等于"提亮"。浅色三项压线但都过。
+  · 横向溢出：scrollWidth === clientWidth ✓
+  · reduced-motion：两个主题的 <video> 都根本不渲染（退纯 CSS 复刻）、
+    辉光 animation:none、数字雨 canvas 第一行就 return，过渡压到 0.001ms。
+  · reduced-transparency / 不支持 backdrop-filter：真玻璃五处全部退实心
+    （假玻璃本来就没有 blur，不需要降级路径）。
+
+  美术素材
+  ---------------------------------------------------------------------------
+  **背景本身不是素材** —— 深色直接用 apps/web/public/landing/motion/hero.mp4
+  那一份文件（用户定版：不要致敬版）。下面这四张是它的配角：
+
+  design/assets-restyle/，全部由 grok CLI 的 image_gen / image_edit
+  以 hero.mp4 抽帧为**参考图**生成（不是纯提示词喂出来的）：
+    · _ref-hero-frame.png  —— hero.mp4 第 3 秒抽帧，参考基准，不是成品
+    · empty-dark.png       —— 深色 <video> 的 poster + 容缺兜底图
+    · empty-light.png      —— 浅色主题的空态图版（同构图、翻值）
+    · shell-dark.png       —— 更暗更静的外壳图版；施工轮如果决定"应用不放视频、
+                              只放静态图"，用它，本稿默认不引用
+  背景视频两支（grok.com 生成，用户授权）：
+    · crewmind-bg-light-v1.mp4      —— **浅色主题在用**。720p / 15s / 2.9 MB，
+                                       hero 的同族浅色转译
+    · crewmind-bg-herofamily-v1.mp4 —— **已排除，不可用作背景**。逐帧分析：
+                                       只有开头 2s 深色，第 3s 起漂白成浅粉
+                                       并保持，循环接缝会闪变。留作素材参考
+  纯 CSS 复刻（radial 辉光 + 22px 点阵，抄 landing.css 的 .site-bg）留作
+  兜底路径，见差异清单 1b。
+
+  ---------------------------------------------------------------------------
+  怎么看这份稿
+  ---------------------------------------------------------------------------
+  顶部工具条：左边切四个视图，右边切深/浅主题，最右「配方」按钮打开色值卡。
+  ============================================================================
+-->
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Crewmind v6 候选 · 软件端美术改造（hero 语言）</title>
+<link rel="stylesheet" href="../apps/web/src/styles/tokens.css" />
+<style>
+/* ===========================================================================
+ * 字体 —— 全部指向 apps/web/public/landing/fonts 里已经自托管的那几份，
+ * 本稿不新增任何字体文件。
+ * ======================================================================== */
+@font-face{font-family:'Inter';src:url('../apps/web/public/landing/fonts/Inter-Variable.woff2') format('woff2-variations');font-weight:400 700;font-style:normal;font-display:swap;}
+@font-face{font-family:'BubbledotICG-FinePos';src:url('../apps/web/public/landing/fonts/BubbledotICG-FinePos.woff2') format('woff2');font-weight:normal;font-display:swap;}
+@font-face{font-family:'Geist Pixel Circle';src:url('../apps/web/public/landing/fonts/GeistPixel-Circle.woff2') format('woff2');font-weight:400;font-display:swap;}
+/* 中文点阵：落地页那份子集（256 字，只覆盖 landing.js 文案里出现过的汉字）。
+   ⚠ 应用词汇（同事名、房间名、按钮）大概率不在子集里，会逐字回退到苹方——
+   施工轮必须按应用文案重新子集化。见 ★Q1。 */
+@font-face{font-family:'Crewmind Pixel CN';src:url('../apps/web/public/landing/fonts/CrewmindPixelCN.woff2') format('woff2');font-weight:400;font-display:swap;}
+
+/* ===========================================================================
+ * §V6 令牌层
+ *
+ * 命名一律 --v6-* 前缀，方便施工轮 diff：这些就是"要进 tokens.css 的新东西"。
+ * 每一条都注明来历——不许出现自造色值。
+ * ======================================================================== */
+:root{
+  /* ── hero 的两支光，原值抄自 landing.css .site-bg-glow-a / -b ──────────── */
+  --v6-purple-rgb: 190, 90, 255;   /* landing.css: rgba(190,90,255,.20) */
+  --v6-pink-rgb:   255, 70, 180;   /* landing.css: rgba(255,70,180,.16) */
+
+  /* ── 形状/节奏：v5.1 现成的，一个都不改 ──────────────────────────────── */
+  --v6-ease: cubic-bezier(.22,1,.36,1);      /* = landing.css --ease，也 = v5 --ease-out */
+  --v6-r-card: 14px;                          /* = tokens.css --radius-card */
+  --v6-r-field: 6px;                          /* = tokens.css --radius-field */
+  --v6-r-chip: 8px;                           /* = tokens.css --radius-chip */
+
+  /* 点阵字栈：只给数字用（★Q5）。中文一律不走这条栈。 */
+  --v6-font-pixel: 'BubbledotICG-FinePos','Geist Pixel Circle',ui-monospace,monospace;
+  /* 标题用的点阵栈：拉丁/数字命中 Bubbledot，汉字落 Crewmind Pixel CN，
+     最后苹方兜底——跟 landing.css 的 --font-display-cjk 同一条栈。 */
+  --v6-font-display: 'BubbledotICG-FinePos','Geist Pixel Circle','Crewmind Pixel CN','PingFang SC','Noto Sans SC',monospace;
+  /* 衬线栈：抄 tokens.css 已有的 --font-serif（v4 起零引用，这次把它请回 display 一级）。 */
+  --v6-font-serif: 'Source Serif 4','Source Serif Pro',Georgia,'Songti SC','Noto Serif SC',serif;
+  --v6-font-sans: 'Inter','Inter Variable','Segoe UI','PingFang SC','Noto Sans SC',system-ui,sans-serif;
+
+  /* v1 的三档"浮起来"在 v2 里全部改指向新材质——v2 不再用白晕托面板，
+     改用 macOS 的"边 + 内高光 + 落影"。名字保留，值换掉，组件不用逐条改。 */
+  --v6-lift-flat:   var(--v6-faux-ring);
+  --v6-lift:        var(--v6-faux-ring), var(--v6-faux-hl), var(--v6-faux-shadow);
+  --v6-lift-strong: var(--v6-glass-ring), var(--v6-glass-hl), var(--v6-glass-shadow);
+  --v6-panel:       var(--v6-glass-bg);
+  --v6-font-mono: 'JetBrains Mono',ui-monospace,'SF Mono',Menlo,monospace;
+}
+
+/* ===========================================================================
+ * §V6.2 材质层 —— macOS 系统玻璃
+ *
+ * v1 的面板是"实心 + 白边立起来"。v2 换成 **macOS 的系统材质**：
+ * 半透明 + 背景透光 + 饱和度提升 + 0.5px 发丝边 + 内侧顶部高光 + 落影。
+ * 配方取自 Apple HIG · Materials（与 DESIGN.md §15 引的是同一份）。
+ *
+ * ── 真玻璃 / 假玻璃的分界（本稿最重要的一条新纪律）────────────────────────
+ * 真玻璃 = 带 backdrop-filter，会逐帧取样身后的像素，**有成本、要计数**。
+ * 假玻璃 = 半透明底 + 噪点 + 边光 + 内高光，**没有 backdrop-filter**，
+ *          白送的，不占预算。远看质感几乎一样，区别只在"身后的东西糊不糊"。
+ *
+ * 判据一句话：**这块表面身后有东西在动/在滚吗？**
+ *   有  → 真玻璃（糊掉身后的运动，才是玻璃存在的理由）
+ *   没有→ 假玻璃（身后是静止的画布，糊了也看不出来，白费 GPU）
+ *
+ * 真玻璃（v6 白名单，同屏 ≤4）：侧栏 / 页眉 / composer / 浮层菜单 / 手机标签栏
+ * 假玻璃：同事栏、审批卡、终端块、diff 卡、文件卡、工具 chip、模式切换器
+ * 仍然是纸（不透明）：消息气泡、侧栏列表行 —— §15.1 内容层禁令没松动
+ * ======================================================================== */
+
+/* ── 深色（v6 的母语）：磨砂黑 ──────────────────────────────────────────── */
+[data-theme="dark"]{
+  --v6-void:         #000000;                    /* = landing.css --bg */
+  --v6-canvas:       #050506;                    /* ✔已定版（原 Q6）：比 v5.1 的 #131118 更黑，贴 hero */
+  --v6-panel-solid:  #100e15;                    /* 内容层（消息气泡/列表行）——实心，§15.1 禁令 */
+  --v6-panel-solid-2:#171420;                    /* 内容层第二档：人的气泡 */
+
+  /* hairline：**色相**来自 PALETTE.md 的天空灰紫锚 #8681a6 → 提亮成 179,163,214
+     （就是 soft 紫 #b3a3d6 的 RGB）。纯白的线压在暖黑底上会发冷、发脏，
+     带紫的白才跟视频同族。
+     **alpha 三档沿用 v3 的重校结果**（画布压到 #050506 之后各降一档，
+     v1 是 .10/.22/.08）——只换色相，不动档位。 */
+  --v6-ring:         rgba(179,163,214,.085);
+  --v6-ring-strong:  rgba(179,163,214,.17);
+  --v6-hair:         rgba(179,163,214,.06);
+
+  /* ── 真玻璃配方（macOS regular material，深色）──────────────────────── */
+  --v6-glass-bg:     rgba(24,21,31,.55);
+  --v6-glass-blur:   blur(30px) saturate(190%);  /* macOS 的关键是 saturate，不只是 blur */
+  --v6-glass-ring:   0 0 0 .5px rgba(179,163,214,.13);   /* .5px：macOS 的边就是半像素。同上，带紫的白 */
+  --v6-glass-hl:     inset 0 1px 0 rgba(179,163,214,.13);/* 内侧顶部高光 */
+  --v6-glass-shadow: 0 12px 40px rgba(0,0,0,.45);
+  --v6-glass-fallback: #17141d;                  /* 降级实心退路 */
+
+  /* ── 假玻璃配方（同一副长相，没有 backdrop-filter）──────────────────── */
+  --v6-faux-bg:      rgba(26,23,33,.52);
+  --v6-faux-ring:    0 0 0 .5px rgba(179,163,214,.10);
+  --v6-faux-hl:      inset 0 1px 0 rgba(179,163,214,.08);
+  --v6-faux-shadow:  0 6px 20px rgba(0,0,0,.30);
+
+  --v6-ink-1:  #f4f2f7;
+  --v6-ink-2:  #a8a2b4;
+  --v6-ink-3:  #8b8598;                          /* 对 #050506 实测 5.73:1 */
+
+  /* ✔已定版 soft 档（见 §V6.3）。对 #050506 实测：紫 8.85:1、粉 9.49:1 */
+  --v6-action:#b3a3d6; --v6-action-hover:#c4b7e2; --v6-action-ink:#16111f;
+  --v6-action-tint:rgba(179,163,214,.14);
+  --v6-live:#cfa6b6;   --v6-live-tint:rgba(207,166,182,.12);
+  --v6-action-glow:0 0 0 .5px rgba(179,163,214,.20),0 0 10px rgba(179,163,214,.14);
+  --v6-live-glow:0 0 5px rgba(207,166,182,.40);
+
+  /* 语义色：不从视频推导（它们说的是状态，不是品牌），但 PALETTE.md 要求
+     **饱和度不得高于 soft 强调色**。soft 紫 S=38.3 是天花板，三支原值
+     S=50.8 / 91.2 / 81.1 全部超标 → 保持色相与明度，只把 S 压到 38.3。
+     深色这边压完仍然认得出绿/琥珀/红，且 AA 反而更宽裕（7.17 / 7.55 / 6.80）。 */
+  --v6-green: #4dab74; --v6-green-tint: rgba(77,171,116,.15);   /* 原 #3dbb72 S50.8 */
+  --v6-orange:#c09572; --v6-orange-tint:rgba(192,149,114,.15);  /* 原 #f68f3c S91.2 */
+  --v6-red:   #c78385; --v6-red-tint:   rgba(199,131,133,.15);  /* 原 #ee5c61 S81.1 */
+
+  --v6-glow-a: radial-gradient(88% 54% at 20% -10%, rgba(190,90,255,.46), transparent 62%);
+  --v6-glow-b: radial-gradient(74% 44% at 84% -8%,  rgba(255,70,180,.34), transparent 58%);
+  --v6-glow-c: radial-gradient(70% 46% at 108% 118%, rgba(255,70,180,.10), transparent 62%);
+  --v6-band:   linear-gradient(180deg, rgba(255,255,255,.13), rgba(190,90,255,.05) 20%, transparent 44%);
+  --v6-dots:   radial-gradient(circle, rgba(255,255,255,.055) 1px, transparent 1.4px);
+  --v6-read-scrim: linear-gradient(180deg, rgba(0,0,0,.62), rgba(0,0,0,.80));
+}
+
+/* ── 浅色（✔已定版：转译，不放视频）：磨砂白 ────────────────────────────── */
+[data-theme="light"]{
+  /* ✔按 PALETTE.md 转暖：浅色片是**暖象牙底**，界面用冷紫白会跟它打架。
+     画布取天空锚 #fdf7ee 一族；表面第二档取沙丘锚 #ecdfec 一族的淡薰衣草。 */
+  --v6-void:         #efe7d9;   /* 画框外的底，象牙再深一档 */
+  --v6-canvas:       #faf7f0;   /* 原 #f7f5fa（冷紫白）→ 暖象牙 */
+  --v6-panel-solid:  #fffdf8;   /* 原 #ffffff → 象牙白，纯白压在暖底上会发青 */
+  --v6-panel-solid-2:#f3ecf1;   /* 原 #f4f1f8 → 淡薰衣草，跟沙丘锚 #ecdfec 同族 */
+
+  /* 浅色 hairline 同样转暖：冷紫的线压在象牙底上会发青。 */
+  --v6-ring:         rgba(44,32,26,.10);
+  --v6-ring-strong:  rgba(44,32,26,.18);
+  --v6-hair:         rgba(44,32,26,.07);
+
+  /* macOS regular material，浅色：磨砂**象牙**白（不是纯白磨砂）。
+     底色对齐画布，内高光取光带锚 #fef4ec 的暖粉微光。 */
+  --v6-glass-bg:     rgba(253,250,244,.62);              /* 原 rgba(255,255,255,.62) */
+  --v6-glass-blur:   blur(30px) saturate(190%);
+  --v6-glass-ring:   0 0 0 .5px rgba(44,32,26,.11);      /* 描边也转暖，原 rgba(30,22,44,.11) */
+  --v6-glass-hl:     inset 0 1px 0 rgba(254,244,236,.90);/* 原纯白 → 暖粉微光 */
+  --v6-glass-shadow: 0 12px 34px rgba(90,64,48,.11);     /* 落影转暖，原 rgba(60,38,100,.11) */
+  --v6-glass-fallback: #fdfaf4;
+
+  --v6-faux-bg:      rgba(253,250,244,.58);
+  --v6-faux-ring:    0 0 0 .5px rgba(44,32,26,.09);
+  --v6-faux-hl:      inset 0 1px 0 rgba(254,244,236,.75);
+  --v6-faux-shadow:  0 5px 16px rgba(90,64,48,.07);
+
+  --v6-ink-1:  #1c1726;
+  --v6-ink-2:  #5f5970;
+  --v6-ink-3:  #6b6579;                          /* 对 #f7f5fa 实测 5.15:1 */
+
+  /* ✔已定版 soft 档。对 #f7f5fa 实测：紫 5.52:1、粉 4.97:1 */
+  --v6-action:#665f80; --v6-action-hover:#575070; --v6-action-ink:#ffffff;
+  --v6-action-tint:rgba(102,95,128,.10);
+  --v6-live:#856070;   --v6-live-tint:rgba(133,96,112,.10);
+  --v6-action-glow:0 2px 7px rgba(102,95,128,.18);
+  --v6-live-glow:0 0 5px rgba(133,96,112,.35);
+
+  /* 语义色：⚠ 这里 PALETTE.md 的两条规则**打架了**，见文件顶部 ★S 那条。
+     "饱和度不得高于 soft 强调色"要求 S ≤ 16.2；但实测严格封顶之后
+     橙 #927b69 只有 AA 3.73、红 #a68485 只有 AA 3.14，**双双跌破 AA 4.5**，
+     而 PALETTE.md 同一份文件写着"AA 底线不变"。两条规则不能同时满足。
+     本稿的取法：**AA 优先**，饱和度压到 S=32（原值 73 / 90 / 74，压掉一半以上），
+     再把明度往下推到刚好过 AA。这是一次有意的偏离，要你拍板。 */
+  --v6-green: #3d7554; --v6-green-tint: rgba(61,117,84,.10);   /* 原 #189a4d S73 → S32，AA 5.07 */
+  --v6-orange:#8f694a; --v6-orange-tint:rgba(143,105,74,.10);  /* 原 #ef720c S90 → S32，AA 4.58 */
+  --v6-red:   #aa5a5d; --v6-red-tint:   rgba(170,90,93,.10);   /* 原 #e3474c S74 → S32，AA 4.53 */
+
+  --v6-glow-a: radial-gradient(88% 54% at 20% -10%, rgba(190,90,255,.22), transparent 64%);
+  --v6-glow-b: radial-gradient(74% 44% at 84% -8%,  rgba(255,70,180,.17), transparent 60%);
+  --v6-glow-c: radial-gradient(70% 46% at 108% 118%, rgba(255,70,180,.07), transparent 62%);
+  --v6-band:   linear-gradient(180deg, rgba(190,90,255,.16), rgba(255,70,180,.08) 32%, transparent 58%);
+  --v6-dots:   radial-gradient(circle, rgba(64,44,26,.05) 1px, transparent 1.4px);
+  /* 正文区压平层也转暖：纯白盖在象牙视频上会切出一块冷斑。 */
+  --v6-read-scrim: linear-gradient(180deg, rgba(253,250,244,.50), rgba(253,250,244,.70));
+}
+
+/* ===========================================================================
+ * §V6.3 强调色 —— ✔已定版：soft（最淡档）
+ *
+ * 色相保留 hero 原值 rgb(190,90,255) / rgb(255,70,180)，只把饱和与亮度拉到底。
+ * 用户在 v2 的三档里挑的就是这一档：灰紫 / 灰玫瑰，几乎是中性色带一点色相。
+ *
+ * 对照（v1/v2 用过、现已退场，留在这里只为查账）：
+ *   vivid（hero 原色）  深 #be5aff / #ff46b4    浅 #7c3aed / #c2186f
+ *   mid（淡薰衣草）     深 #b98ae8 / #e58ab0    浅 #6d5aa8 / #9c5274
+ *
+ * 分工不变：紫 = 行动（唯一主按钮），粉 = 活着（正在跑 / 正在输入 / @你）。
+ * 粉不靠色块喊，靠 --v6-live-glow 的弱脉动——soft 档的光晕本来就只有
+ * 5px / 40% 不透明度，"活着"是呼吸出来的。
+ * ======================================================================== */
+/* ===========================================================================
+ * §V6.4 两个材质工具类 —— 全稿只准从这两个里选一个
+ * ======================================================================== */
+/* 真玻璃：带 backdrop-filter，**要计数**，同屏 ≤4 */
+.mat-glass{
+  background:var(--v6-glass-bg);
+  -webkit-backdrop-filter:var(--v6-glass-blur);backdrop-filter:var(--v6-glass-blur);
+  box-shadow:var(--v6-glass-ring),var(--v6-glass-hl),var(--v6-glass-shadow);
+}
+/* 假玻璃：半透明底 + 噪点 + 边光 + 内高光，零 backdrop-filter，不占预算。
+   噪点是内联的 feTurbulence data-URI（自包含，不外链）。 */
+.mat-faux{
+  background-color:var(--v6-faux-bg);
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23n)' opacity='.045'/%3E%3C/svg%3E");
+  box-shadow:var(--v6-faux-ring),var(--v6-faux-hl),var(--v6-faux-shadow);
+}
+.mat-faux-flat{ /* 假玻璃的最低一档：长列表里的容器，不带落影 */
+  background-color:var(--v6-faux-bg);
+  box-shadow:var(--v6-faux-ring),var(--v6-faux-hl);
+}
+
+/* ===========================================================================
+ * 稿子自己的外壳（工具条 / 画框），不是产品的一部分
+ * ======================================================================== */
+*{box-sizing:border-box;}
+html,body{margin:0;padding:0;}
+body{
+  background:var(--v6-void);
+  color:var(--v6-ink-1);
+  font-family:var(--v6-font-sans);
+  font-size:14px;
+  line-height:1.5;
+  -webkit-font-smoothing:antialiased;
+  overflow-x:hidden;
+}
+
+.toolbar{
+  position:sticky;top:0;z-index:60;
+  display:flex;align-items:center;gap:16px;flex-wrap:wrap;
+  padding:12px 20px;
+  background:var(--v6-glass-bg);
+  -webkit-backdrop-filter:var(--v6-glass-blur);backdrop-filter:var(--v6-glass-blur);
+  box-shadow:var(--v6-glass-ring),0 8px 26px rgba(0,0,0,.35);
+}
+.toolbar-lead{display:flex;flex-direction:column;gap:2px;margin-right:auto;min-width:0;}
+.toolbar-title{font-size:14px;font-weight:600;letter-spacing:.01em;}
+.toolbar-title b{font-family:var(--v6-font-pixel);font-weight:400;color:var(--v6-action);}
+.toolbar-desc{font-size:12px;color:var(--v6-ink-3);}
+.seg{display:inline-flex;padding:3px;gap:2px;border-radius:999px;background:var(--v6-panel-solid-2);box-shadow:var(--v6-lift-flat);}
+.seg button{
+  appearance:none;border:0;cursor:pointer;font:inherit;font-size:12px;
+  padding:6px 12px;border-radius:999px;background:transparent;color:var(--v6-ink-2);
+  transition:background 140ms var(--v6-ease),color 140ms var(--v6-ease);
+}
+.seg button:hover{color:var(--v6-ink-1);}
+.seg button.active{background:var(--v6-ink-1);color:var(--v6-canvas);font-weight:600;}
+.tb-link{
+  appearance:none;border:0;cursor:pointer;font:inherit;font-size:12px;
+  padding:7px 13px;border-radius:999px;background:transparent;color:var(--v6-ink-2);
+  box-shadow:var(--v6-lift-flat);
+}
+.tb-link:hover{color:var(--v6-ink-1);box-shadow:var(--v6-lift);}
+
+/* 配方卡 */
+.recipe{
+  position:fixed;right:18px;bottom:18px;z-index:70;width:min(390px,calc(100vw - 36px));
+  max-height:min(74vh,640px);overflow:auto;
+  padding:16px 18px;border-radius:var(--v6-r-card);
+  background:var(--v6-glass-bg);
+  -webkit-backdrop-filter:var(--v6-glass-blur);backdrop-filter:var(--v6-glass-blur);
+  box-shadow:var(--v6-glass-ring),var(--v6-glass-hl),0 20px 50px rgba(0,0,0,.5);
+  font-size:12px;line-height:1.65;color:var(--v6-ink-2);
+}
+.recipe[hidden]{display:none;}
+.recipe h4{margin:0 0 4px;font-size:13px;color:var(--v6-ink-1);}
+.recipe h5{margin:14px 0 4px;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--v6-ink-3);}
+.recipe p{margin:0 0 8px;}
+.recipe code{font-family:var(--v6-font-mono);font-size:11px;color:var(--v6-ink-1);}
+.sw{display:flex;align-items:center;gap:9px;margin:5px 0;}
+.sw i{width:22px;height:22px;border-radius:6px;flex:0 0 auto;box-shadow:var(--v6-lift-flat);}
+.recipe-close{position:absolute;top:10px;right:12px;appearance:none;border:0;background:transparent;color:var(--v6-ink-3);cursor:pointer;font-size:16px;line-height:1;}
+
+/* 舞台与画框 */
+.stage{padding:22px 20px 60px;display:flex;justify-content:center;}
+.frame-wrap{display:none;width:100%;}
+.frame-wrap.active{display:flex;justify-content:center;}
+.chrome{
+  width:min(1320px,100%);border-radius:16px;overflow:hidden;
+  box-shadow:var(--v6-lift-strong),0 30px 80px rgba(0,0,0,.55);
+  background:var(--v6-canvas);
+}
+[data-theme="light"] .chrome{box-shadow:var(--v6-lift-strong),0 30px 70px rgba(72,42,110,.14);}
+.chrome-bar{
+  display:flex;align-items:center;gap:7px;padding:9px 13px;
+  background:var(--v6-panel-solid-2);box-shadow:0 1px 0 var(--v6-hair);
+}
+.chrome-dot{width:10px;height:10px;border-radius:50%;background:var(--v6-ring-strong);}
+.frame{height:760px;position:relative;overflow:hidden;}
+
+/* 手机画框 */
+.phone{
+  width:375px;height:760px;border-radius:38px;overflow:hidden;position:relative;
+  background:var(--v6-canvas);
+  box-shadow:0 0 0 9px #17141d, var(--v6-lift-strong), 0 30px 70px rgba(0,0,0,.55);
+}
+.phone-notch{position:absolute;top:9px;left:50%;transform:translateX(-50%);width:110px;height:24px;border-radius:999px;background:#000;z-index:30;}
+.phone-cap{display:flex;flex-direction:column;align-items:center;gap:12px;}
+.phone-cap-note{font-size:12px;color:var(--v6-ink-3);max-width:420px;text-align:center;}
+
+/* ===========================================================================
+ * §V6-BG —— hero 背景层
+ *
+ * 抄 landing.css 的 .site-bg 三层做法，改成"光在上沿"的构图：
+ *   层 1 辉光 A（紫，左上角外）+ 辉光 B（粉，右上角外）+ 辉光 C（粉，右下角外，极淡）
+ *   层 2 22px 点阵纹理（原值原样）
+ *   层 3 数字雨 canvas —— **只在空态出现**，正文区没有
+ * 零 blur，不吃 §15 的玻璃预算。
+ * ======================================================================== */
+.v6-bg{position:absolute;inset:0;z-index:0;pointer-events:none;overflow:hidden;background:var(--v6-canvas);}
+/* ── hero 背景视频本体 ──────────────────────────────────────────────────
+ * 用户定版：应用底层**直接用 hero 的背景**，不做致敬版。
+ * 这里挂的就是 apps/web/public/landing/motion/hero.mp4 那一份文件本身。
+ * 性能纪律（沿用 DESIGN.md §7 视频四条规矩 + §15.7 壁纸三条专属纪律）：
+ *   1. muted / loop / playsinline / poster，**每屏至多一段**；
+ *   2. reduced-motion 下根本不渲染 <video>（不是暂停，是不挂）；
+ *   3. visibilitychange 暂停；页面栈推出屏幕时暂停；
+ *   4. 容缺：onerror 一次即整层收起，退回下面那套纯 CSS 复刻，不重试不刷屏；
+ *   5. 它不带 blur，**不占 §15 的玻璃预算**；
+ *   6. 正文区上面照旧盖 --v6-read-scrim，视频再怎么动也影响不到读字。
+ * ⚠ hero.mp4 是 13.8 MB / 1920×1080 —— 落地页只放一次首屏，应用是常驻背景，
+ *   施工轮必须出一份应用专用的压缩编码（见 ★Q9）。
+ */
+.v6-bg-video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;}
+/* 深色：hero.mp4 本体。 */
+.v6-bg-video.for-dark{opacity:.42;}
+/* 浅色：**专属片，已到位**（不再是占位）。
+   design/assets-restyle/crewmind-bg-light-v1.mp4，720p / 15s / 2.9 MB，
+   由用户授权、主对话在 grok.com 上生成。它是 hero 的**同族浅色转译**：
+   米白沙丘 + 淡薰衣草阴影 + 地平线一道淡玫瑰粉光带 + 天空淡点阵雨，
+   构图与 hero 逐层对应（天在上、沙丘在下、光带压在交界）。
+   不用 object-position 挪位：画框比例 1.74 与片子 1.78 几乎一致，
+   cover 之后整个构图基本完整落在框里，不需要裁掉哪一层。
+   实测平均亮度 YAVG≈223/255（"亮而有结构"），面纱按这个复调过，见下。 */
+.v6-bg-video.for-light{opacity:.9;}
+[data-theme="dark"]  .v6-bg-video.for-light{display:none;}
+[data-theme="light"] .v6-bg-video.for-dark{display:none;}
+/* 面纱：压在视频之上、内容之下。hero 原片的光带对一个要读八小时的窗口来说太亮，
+   这一层把它整体沉下去，同时**保留"上亮下暗"的方向**——上沿只压 30%，
+   越往下压得越狠，正好和 hero 自己的沙丘走向一致。
+   它不是"把 hero 改掉"，是把同一张画的曝光调到工作窗口该有的档位。 */
+.v6-bg-veil{position:absolute;inset:0;background:linear-gradient(180deg,rgba(0,0,0,.30),rgba(0,0,0,.62) 42%,rgba(0,0,0,.80));}
+/* 浅色面纱 = **磨白**：同一条"上薄下厚"的走向，只是压的方向反过来——
+   深色往黑里压，浅色往白里提。上沿只盖 26% 让光核透出来，
+   往下迅速加厚到 82%，保证正文区是一张干净的纸。 */
+/* 浅色面纱（按 crewmind-bg-light-v1 的实际结构复调过一轮）。
+   跟占位片时期最大的不同：这支片**上下的忙闲是反的**——
+   上方是淡点阵雨的天空（很静、很淡），下方是沙丘的波纹（有结构、会跟正文抢）。
+   所以顶部只盖 .08 让点阵雨透出来，底部加厚到 .76 把沙丘的波纹压平
+   （占位片时期是 .10 → .52 → .74，为新片放开了顶部、收紧了底部）。
+   走向仍然是"上薄下厚"，跟深色同构，只是压的方向是往白里提。 */
+[data-theme="light"] .v6-bg-veil{
+  background:linear-gradient(180deg,rgba(253,249,242,.08),rgba(253,249,242,.48) 46%,rgba(253,249,242,.76));
+}
+/* 视频到位时，下面那套纯 CSS 复刻就退场——它只是兜底，不跟视频叠加。 */
+.v6-bg.has-video .v6-bg-glow,.v6-bg.has-video .v6-bg-band{opacity:0;}
+.v6-bg .v6-bg-veil{opacity:0;}
+.v6-bg.has-video .v6-bg-veil{opacity:1;}
+/* 空态这一屏没有正文要保护 —— 面纱撤到最薄，让 hero 原片直接露脸。
+   这就是"每屏至多一段视频"的兑现方式：不另铺素材，只是不挡它。 */
+[data-view-pane="shell"] .v6-bg.has-video .v6-bg-veil{opacity:.28;}
+/* ✔已定版（推翻 v2）：**两个主题都有动态视频背景**。
+   纯 CSS 复刻因此在两个主题下都退成兜底（容缺 / reduced-motion）。 */
+.v6-bg-glow{position:absolute;inset:-10%;will-change:transform;}
+.v6-bg-glow.a{background:var(--v6-glow-a);animation:v6DriftA 72s ease-in-out infinite alternate;}
+.v6-bg-glow.b{background:var(--v6-glow-b);animation:v6DriftB 88s ease-in-out infinite alternate;}
+.v6-bg-glow.c{background:var(--v6-glow-c);}
+/* 顶沿光带：静止层，不参与漂移——地平线本身不许动，动的是它身后的光。 */
+.v6-bg-band{position:absolute;left:0;right:0;top:0;height:34%;background:var(--v6-band);}
+/* 位移与周期原样抄 landing.css：3%/2%、72s/88s。 */
+@keyframes v6DriftA{from{transform:translate3d(0,0,0) scale(1);}to{transform:translate3d(3%,-2%,0) scale(1.05);}}
+@keyframes v6DriftB{from{transform:translate3d(0,0,0) scale(1);}to{transform:translate3d(-3%,2%,0) scale(1.05);}}
+.v6-bg-dots{
+  position:absolute;inset:0;background-image:var(--v6-dots);background-size:22px 22px;
+  -webkit-mask-image:linear-gradient(to bottom,transparent,#000 10%,#000 90%,transparent);
+  mask-image:linear-gradient(to bottom,transparent,#000 10%,#000 90%,transparent);
+}
+/* 正文区压平层：§7.0"工作画布零背景运动"靠这一层兑现。 */
+.v6-read::before{content:'';position:absolute;inset:0;background:var(--v6-read-scrim);pointer-events:none;z-index:0;}
+
+@media (prefers-reduced-motion: reduce){
+  .v6-bg-glow{animation:none !important;}
+  .v6-rain{display:none;}
+  /* §7 视频四条规矩：reduced-motion 下**根本不渲染** video，退回纯 CSS 复刻 */
+  .v6-bg-video{display:none;}
+  .v6-bg.has-video .v6-bg-glow,.v6-bg.has-video .v6-bg-band{opacity:1;}
+  *,*::before,*::after{animation-duration:.001ms !important;transition-duration:.001ms !important;}
+}
+/* §15.4 降级路径之一：系统关掉了透明效果 → 玻璃退实心。 */
+@media (prefers-reduced-transparency: reduce){
+  .toolbar,.recipe,.composer-box,.rc-head.glassy,.menu-pop{
+    background:var(--v6-glass-fallback) !important;
+    -webkit-backdrop-filter:none !important;backdrop-filter:none !important;
+  }
+}
+/* §15.4 降级路径之二：浏览器不支持 backdrop-filter。 */
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
+  .toolbar,.recipe,.composer-box,.rc-head.glassy,.menu-pop{background:var(--v6-glass-fallback);}
+}
+
+/* ===========================================================================
+ * 应用外壳（布局完全沿用 design/layout-route1-modes.html 路线 1）
+ * ======================================================================== */
+.shell{position:relative;z-index:1;display:flex;height:100%;min-height:0;}
+
+/* ── 侧栏 ─────────────────────────────────────────────────────────────────
+ * 侧栏是唯一**让辉光透出来**的区域：它没有正文，只有短标签，
+ * 让 hero 的光在这里露一手，正文区则被 scrim 压平。
+ */
+/* 【真玻璃 1/4】侧栏。
+   身后是滚动的 hero 视频 —— 正是"身后有东西在动"这条判据命中的场景，
+   blur 把它糊成一片柔光，同事名反而比 v1 那层黑渐变更好读。 */
+.sb{
+  width:260px;flex:0 0 260px;display:flex;flex-direction:column;min-height:0;
+  background:var(--v6-glass-bg);
+  -webkit-backdrop-filter:var(--v6-glass-blur);backdrop-filter:var(--v6-glass-blur);
+  box-shadow:1px 0 0 var(--v6-hair), var(--v6-glass-hl);
+}
+/* 浅色不放视频，侧栏身后是静止画布——但玻璃仍然保留，
+   因为 macOS 的浅色侧栏本身就是磨砂白，这是"质感"不是"功能"。 */
+.sb-brand{display:flex;align-items:center;gap:8px;padding:11px 14px 8px;}
+.sb-mark{
+  width:26px;height:26px;border-radius:8px;display:grid;place-items:center;flex:0 0 auto;
+  background:linear-gradient(140deg,var(--v6-action),var(--v6-live));color:#fff;
+  box-shadow:var(--v6-action-glow);
+}
+.sb-name{font-size:14px;font-weight:600;letter-spacing:.01em;}
+.sb-conn{width:6px;height:6px;border-radius:50%;background:var(--v6-green);margin-left:auto;}
+
+.mode-switch{display:flex;gap:3px;margin:0 12px;padding:3px;border-radius:10px;background:var(--v6-panel-solid-2);box-shadow:var(--v6-lift-flat);}
+.mode-btn{
+  appearance:none;border:0;cursor:pointer;font:inherit;font-size:12.5px;
+  flex:1;display:flex;align-items:center;justify-content:center;gap:6px;
+  padding:8px 6px;border-radius:8px;background:transparent;color:var(--v6-ink-2);position:relative;
+  transition:all 140ms var(--v6-ease);
+}
+.mode-btn.active{background:var(--v6-ink-1);color:var(--v6-canvas);font-weight:600;}
+.mode-badge{
+  position:absolute;top:2px;right:8px;min-width:15px;height:15px;padding:0 4px;
+  border-radius:999px;background:var(--v6-live);color:#fff;font-size:10px;font-weight:600;
+  display:grid;place-items:center;box-shadow:var(--v6-live-glow);
+}
+.mode-hint{margin:6px 14px 2px;font-size:10.5px;color:var(--v6-ink-3);line-height:1.45;}
+
+.sb-search{
+  display:flex;align-items:center;gap:7px;margin:5px 11px;padding:6px 9px;
+  border-radius:var(--v6-r-field);background:var(--v6-panel-solid-2);
+  box-shadow:var(--v6-lift-flat);color:var(--v6-ink-3);font-size:12.5px;cursor:text;
+}
+.sb-search kbd{margin-left:auto;font:inherit;font-size:10.5px;opacity:.8;}
+.sb-cta{
+  appearance:none;border:0;cursor:pointer;font:inherit;font-size:12.5px;font-weight:600;
+  display:flex;align-items:center;justify-content:center;gap:6px;
+  margin:5px 11px 3px;padding:7px;border-radius:var(--v6-r-field);
+  background:var(--v6-action);color:var(--v6-action-ink);
+  /* 唯一主行动 → 唯一允许发紫光的地方（§1.3）。强度跟着 data-accent 档位走。 */
+  box-shadow:var(--v6-action-glow);
+  transition:all 140ms var(--v6-ease);
+}
+.sb-cta:hover{background:var(--v6-action-hover);transform:translateY(-1px);}
+.sb-cta:active{transform:translateY(1px);}
+
+.sb-label{padding:9px 14px 3px;font-size:10.5px;letter-spacing:.09em;text-transform:uppercase;color:var(--v6-ink-3);font-weight:600;}
+.sb-list{flex:1;min-height:0;overflow:auto;padding:0 8px 8px;display:flex;flex-direction:column;gap:2px;}
+/* 内容层禁令（§15.1）：列表行是内容，实心，最低一级"浮起"。 */
+.sb-row{display:flex;gap:8px;padding:6px 8px;border-radius:9px;cursor:pointer;transition:background 140ms var(--v6-ease);}
+.sb-row:hover{background:var(--v6-panel-solid-2);}
+.sb-row.active{background:var(--v6-panel-solid);box-shadow:var(--v6-lift-flat);}
+.sb-row.active::after{content:'';position:absolute;}
+.sb-av{width:30px;height:30px;flex:0 0 auto;border-radius:9px;display:grid;place-items:center;font-size:12px;font-weight:600;color:var(--v6-ink-1);}
+.sb-bd{min-width:0;flex:1;}
+.sb-top{display:flex;align-items:baseline;gap:6px;}
+.sb-nm{font-size:13px;font-weight:600;color:var(--v6-ink-1);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.sb-tm{margin-left:auto;font-size:10.5px;color:var(--v6-ink-3);flex:0 0 auto;font-family:var(--v6-font-pixel);}
+.sb-sub{display:flex;align-items:center;gap:5px;margin-top:2px;font-size:11.5px;color:var(--v6-ink-3);}
+.sb-task{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.sb-unread{margin-left:auto;flex:0 0 auto;min-width:16px;height:16px;padding:0 5px;border-radius:999px;background:var(--v6-live);color:#fff;font-size:10px;font-weight:600;display:grid;place-items:center;}
+
+/* 状态点 —— 粉 = 活着（★Q3） */
+.dot{width:6px;height:6px;border-radius:50%;flex:0 0 auto;background:var(--v6-ink-3);}
+.dot.running{background:var(--v6-live);box-shadow:var(--v6-live-glow);animation:v6Breathe 1.9s ease-in-out infinite;}
+.dot.wait{background:var(--v6-orange);}
+.dot.done{background:var(--v6-green);}
+.dot.error{background:var(--v6-red);}
+@keyframes v6Breathe{0%,100%{opacity:1;}50%{opacity:.42;}}
+
+.sb-foot{display:flex;align-items:center;gap:8px;padding:9px 13px;box-shadow:0 -1px 0 var(--v6-hair);}
+.sb-foot-av{width:26px;height:26px;border-radius:8px;background:var(--v6-panel-solid-2);box-shadow:var(--v6-lift-flat);}
+.sb-foot-nm{font-size:12.5px;font-weight:600;}
+.sb-foot-mt{font-size:10.5px;color:var(--v6-ink-3);}
+
+/* ── 主区 ─────────────────────────────────────────────────────────────── */
+.main{flex:1;min-width:0;display:flex;flex-direction:column;min-height:0;position:relative;}
+
+/* 页眉：**不是**玻璃（§15 白名单里只有"滚动后"的聊天页眉），
+   静止态就是画布 + 一条 hairline。 */
+/* 【真玻璃 2/4】页眉。压在视频最亮的一段上，v1 用渐变硬压，v2 用磨砂。 */
+.hd{
+  position:relative;z-index:2;display:flex;align-items:center;gap:11px;
+  padding:9px 16px;
+  background:var(--v6-glass-bg);
+  -webkit-backdrop-filter:var(--v6-glass-blur);backdrop-filter:var(--v6-glass-blur);
+  box-shadow:0 1px 0 var(--v6-hair), var(--v6-glass-hl);
+}
+.hd-av{width:32px;height:32px;border-radius:10px;display:grid;place-items:center;font-size:13px;font-weight:600;flex:0 0 auto;}
+/* ✔已定版（原 Q1）：**中文标题与动态文案一律 Inter**。
+   点阵字只留给三种东西：数字、英文、固定可枚举的标签。
+   理由是实测出来的：中文点阵子集覆盖不了应用词汇（196 字里回退 107 字），
+   而应用文案是动态的（用户自起的同事名/房间名），静态子集永远追不上。
+   同事名、房间名属于最典型的动态文案 → Inter。 */
+.hd-nm{font-size:15px;font-weight:600;letter-spacing:.005em;}
+.hd-task{font-size:11.5px;color:var(--v6-ink-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:360px;}
+.hd-right{margin-left:auto;display:flex;align-items:center;gap:9px;}
+.pill{
+  display:inline-flex;align-items:center;gap:5px;padding:3px 9px;border-radius:999px;
+  font-size:11px;font-weight:600;
+}
+.pill.running{background:var(--v6-live-tint);color:var(--v6-live);box-shadow:0 0 0 .5px var(--v6-live-tint);}
+.ctx{display:flex;align-items:center;gap:6px;font-size:11px;color:var(--v6-ink-3);}
+.ctx-track{width:52px;height:4px;border-radius:999px;background:var(--v6-panel-solid-2);overflow:hidden;box-shadow:var(--v6-lift-flat);}
+.ctx-fill{display:block;height:100%;border-radius:999px;background:linear-gradient(90deg,var(--v6-action),var(--v6-live));}
+.ctx-num{font-family:var(--v6-font-pixel);font-size:12px;color:var(--v6-ink-2);} /* ★Q5 点阵字只给数字 */
+.model-chip{
+  padding:3px 8px;border-radius:var(--v6-r-chip);font-size:10.5px;font-family:var(--v6-font-mono);
+  color:var(--v6-ink-3);box-shadow:var(--v6-lift-flat);
+}
+.btn-out{
+  appearance:none;cursor:pointer;font:inherit;font-size:11.5px;border:0;
+  display:inline-flex;align-items:center;gap:5px;padding:5px 11px;border-radius:var(--v6-r-field);
+  background:transparent;color:var(--v6-ink-2);box-shadow:var(--v6-lift-flat);
+  transition:all 140ms var(--v6-ease);
+}
+.btn-out:hover{color:var(--v6-ink-1);box-shadow:var(--v6-lift);transform:translateY(-1px);}
+.btn-out:active{transform:translateY(1px);}
+
+/* 正文流 */
+.stream{flex:1;min-height:0;overflow:auto;position:relative;}
+.col{position:relative;z-index:1;max-width:752px;margin:0 auto;padding:14px 20px 20px;} /* 47rem = --layout-reading-column */
+
+.sys{text-align:center;font-size:10.5px;color:var(--v6-ink-3);margin:10px 0;}
+.turn{display:flex;gap:11px;margin-bottom:14px;}
+.turn-av{width:32px;height:32px;flex:0 0 auto;border-radius:10px;display:grid;place-items:center;font-size:13px;font-weight:600;}
+.turn-bd{min-width:0;flex:1;}
+.turn-meta{display:flex;align-items:baseline;gap:7px;margin-bottom:5px;}
+.turn-meta b{font-size:13px;font-weight:600;}
+.turn-meta span{font-size:10.5px;color:var(--v6-ink-3);font-family:var(--v6-font-pixel);}
+.turn-txt{font-size:13.5px;line-height:1.62;color:var(--v6-ink-1);}
+/* 人的消息 = 内容层 = 实心纸（§15.1） */
+.turn.me{flex-direction:row-reverse;}
+.turn.me .turn-bd{display:flex;justify-content:flex-end;}
+.bubble{
+  max-width:82%;padding:7px 12px;border-radius:var(--v6-r-card);
+  background:var(--v6-panel-solid-2);box-shadow:var(--v6-lift-flat);
+  font-size:13.5px;line-height:1.58;
+}
+
+/* 工具流 chip —— 工作台独有，群聊里不出现（§6.0） */
+.tools{display:flex;flex-direction:column;gap:4px;margin:8px 0;}
+.tool{
+  display:flex;align-items:center;gap:8px;padding:5px 9px;border-radius:var(--v6-r-chip);
+  background-color:var(--v6-faux-bg);box-shadow:var(--v6-faux-ring),var(--v6-faux-hl);font-size:11.5px;cursor:pointer;
+  transition:box-shadow 140ms var(--v6-ease);
+}
+.tool:hover{box-shadow:var(--v6-lift);}
+.tool-verb{color:var(--v6-ink-3);flex:0 0 auto;}
+.tool-obj{font-family:var(--v6-font-mono);font-size:11.5px;color:var(--v6-ink-1);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.tool-st{margin-left:auto;flex:0 0 auto;font-size:10.5px;font-family:var(--v6-font-pixel);color:var(--v6-ink-3);}
+.tool-st.run{color:var(--v6-live);}
+.tool-raw{
+  margin:2px 0 0 0;padding:8px 10px;border-radius:var(--v6-r-chip);
+  background-color:var(--v6-faux-bg);box-shadow:var(--v6-faux-ring),var(--v6-faux-hl);
+}
+.tool-raw pre{margin:0;font-family:var(--v6-font-mono);font-size:11px;line-height:1.7;color:var(--v6-ink-2);white-space:pre-wrap;}
+
+/* 终端块 */
+.term{
+  margin:8px 0;padding:9px 11px;border-radius:var(--v6-r-chip);
+  background:rgba(0,0,0,.42);box-shadow:var(--v6-lift-flat);
+}
+[data-theme="light"] .term{background:#171420;}
+.term pre{margin:0;font-family:var(--v6-font-mono);font-size:11px;line-height:1.75;white-space:pre-wrap;color:#a8a2b4;}
+.term .ok{color:var(--v6-green);}
+.term .hot{color:var(--v6-live);}
+
+/* 审批卡 —— 唯一允许在流里"浮一档"的东西 */
+.appr{
+  margin:9px 0;padding:10px 13px;border-radius:var(--v6-r-card);
+  background-color:var(--v6-faux-bg);box-shadow:var(--v6-faux-ring),var(--v6-faux-hl),var(--v6-faux-shadow);
+  border-left:3px solid var(--v6-orange);
+}
+.appr-hd{display:flex;align-items:center;gap:7px;font-size:12.5px;font-weight:600;color:var(--v6-orange);margin-bottom:6px;}
+.appr-ds{font-size:12px;line-height:1.6;color:var(--v6-ink-2);}
+.appr-ds code{font-family:var(--v6-font-mono);font-size:11.5px;color:var(--v6-ink-1);padding:1px 5px;border-radius:4px;background:var(--v6-panel-solid-2);}
+.appr-ac{display:flex;gap:7px;margin-top:9px;}
+.btn-pri{
+  appearance:none;border:0;cursor:pointer;font:inherit;font-size:12px;font-weight:600;
+  padding:7px 14px;border-radius:var(--v6-r-field);
+  background:var(--v6-action);color:var(--v6-action-ink);
+  box-shadow:var(--v6-action-glow);
+  transition:all 140ms var(--v6-ease);
+}
+.btn-pri:hover{background:var(--v6-action-hover);transform:translateY(-1px);}
+.btn-sec{
+  appearance:none;border:0;cursor:pointer;font:inherit;font-size:12px;
+  padding:7px 14px;border-radius:var(--v6-r-field);background:transparent;color:var(--v6-ink-2);
+  box-shadow:var(--v6-lift-flat);
+}
+.btn-sec:hover{box-shadow:var(--v6-lift);}
+
+/* diff / 文件卡 */
+.diff{margin:8px 0;border-radius:var(--v6-r-chip);overflow:hidden;background-color:var(--v6-faux-bg);box-shadow:var(--v6-faux-ring),var(--v6-faux-hl);}
+.diff-hd{display:flex;align-items:center;gap:7px;padding:7px 11px;font-size:11.5px;color:var(--v6-ink-3);box-shadow:0 1px 0 var(--v6-hair);}
+.diff-bd{padding:5px 0;font-family:var(--v6-font-mono);font-size:10.5px;line-height:1.7;}
+.dl{padding:0 11px;display:flex;gap:8px;color:var(--v6-ink-3);}
+.dl.add{background:var(--v6-green-tint);color:var(--v6-green);}
+.dl.del{background:var(--v6-red-tint);color:var(--v6-red);}
+.file-card{
+  display:flex;align-items:center;gap:9px;margin:7px 0;padding:7px 11px;
+  border-radius:var(--v6-r-chip);background-color:var(--v6-faux-bg);box-shadow:var(--v6-faux-ring),var(--v6-faux-hl);
+}
+.file-badge{width:30px;height:30px;border-radius:8px;display:grid;place-items:center;background:var(--v6-action-tint);color:var(--v6-action);flex:0 0 auto;}
+.file-nm{font-size:12.5px;font-weight:600;}
+.file-sub{font-size:10.5px;color:var(--v6-ink-3);}
+
+/* composer —— §15 白名单第 2 处玻璃，常驻 */
+.composer{padding:0 20px 13px;position:relative;z-index:2;}
+.composer-col{max-width:752px;margin:0 auto;}
+.composer-box{
+  display:flex;align-items:flex-end;gap:8px;padding:8px 8px 8px 12px;
+  border-radius:var(--v6-r-card);
+  background:var(--v6-glass-bg);
+  -webkit-backdrop-filter:var(--v6-glass-blur);backdrop-filter:var(--v6-glass-blur);
+  box-shadow:var(--v6-glass-ring),var(--v6-glass-hl),0 10px 30px rgba(0,0,0,.32);
+  transition:box-shadow 170ms var(--v6-ease),transform 170ms var(--v6-ease);
+}
+[data-theme="light"] .composer-box{box-shadow:var(--v6-glass-ring),var(--v6-glass-hl),0 8px 22px rgba(72,42,110,.10);}
+.composer-box:focus-within{transform:translateY(-2px);box-shadow:0 0 0 1px var(--v6-action),var(--v6-glass-hl),0 12px 34px rgba(0,0,0,.38);}
+.composer-in{
+  flex:1;appearance:none;border:0;outline:0;resize:none;background:transparent;
+  font:inherit;font-size:13.5px;color:var(--v6-ink-1);padding:7px 0;line-height:1.6;
+}
+.composer-in::placeholder{color:var(--v6-ink-3);}
+.icon-btn{
+  appearance:none;border:0;cursor:pointer;background:transparent;color:var(--v6-ink-3);
+  width:30px;height:30px;border-radius:var(--v6-r-chip);display:grid;place-items:center;flex:0 0 auto;
+}
+.icon-btn:hover{color:var(--v6-ink-1);background:var(--v6-panel-solid-2);}
+.send{
+  appearance:none;border:0;cursor:pointer;width:32px;height:32px;flex:0 0 auto;
+  border-radius:var(--v6-r-chip);display:grid;place-items:center;
+  background:var(--v6-action);color:var(--v6-action-ink);
+  box-shadow:var(--v6-action-glow);
+  transition:all 140ms var(--v6-ease);
+}
+.send:hover{background:var(--v6-action-hover);}
+.send:active{transform:scale(.98);}
+.composer-hint{margin:5px 4px 0;font-size:10.5px;color:var(--v6-ink-3);}
+
+/* ── 群聊专用 ─────────────────────────────────────────────────────────── */
+.rc-head{
+  position:relative;z-index:3;display:flex;align-items:center;gap:11px;padding:11px 18px;
+  transition:background 200ms linear,box-shadow 200ms linear;
+}
+/* §15.2 滚动边缘效果：滚动后才变玻璃。这里直接展示"已滚动"的状态。 */
+.rc-head.glassy{
+  background:var(--v6-glass-bg);
+  -webkit-backdrop-filter:var(--v6-glass-blur);backdrop-filter:var(--v6-glass-blur);
+  box-shadow:var(--v6-glass-ring),0 6px 20px rgba(0,0,0,.30);
+}
+.rc-nm{font-size:16px;font-weight:600;letter-spacing:.005em;}
+.rc-meta{display:flex;align-items:center;gap:7px;font-size:11px;color:var(--v6-ink-3);margin-top:1px;}
+.rc-live{color:var(--v6-live);display:inline-flex;align-items:center;gap:4px;}
+.rc-body{flex:1;min-height:0;display:flex;}
+.rc-main{flex:1;min-width:0;display:flex;flex-direction:column;min-height:0;position:relative;}
+.rc-date{
+  position:sticky;top:0;z-index:2;text-align:center;font-size:10.5px;color:var(--v6-ink-3);
+  margin:4px 0 11px;
+}
+.msg{display:flex;gap:11px;margin-bottom:13px;}
+.msg-av{width:32px;height:32px;flex:0 0 auto;border-radius:10px;display:grid;place-items:center;font-size:13px;font-weight:600;}
+.msg-bd{min-width:0;flex:1;}
+.msg-meta{display:flex;align-items:baseline;gap:7px;margin-bottom:4px;}
+.msg-nm{font-size:12.5px;font-weight:600;}
+.msg-tm{font-size:10.5px;color:var(--v6-ink-3);font-family:var(--v6-font-pixel);}
+.msg-txt{font-size:13.5px;line-height:1.62;}
+/* 「过程」章：唯一通往工作台密度的入口（§6.0） */
+.stamp{
+  display:inline-flex;align-items:center;gap:3px;padding:1px 6px;border-radius:5px;
+  font-size:9.5px;color:var(--v6-action);background:var(--v6-action-tint);
+  box-shadow:0 0 0 1px var(--v6-action-tint);cursor:pointer;
+}
+.msg.me{flex-direction:row-reverse;}
+.msg.me .msg-bd{display:flex;flex-direction:column;align-items:flex-end;}
+.typing{display:flex;gap:11px;margin-bottom:13px;align-items:center;}
+.typing-bubble{
+  padding:9px 14px;border-radius:var(--v6-r-card);background:var(--v6-panel-solid-2);
+  box-shadow:var(--v6-lift-flat);display:flex;gap:4px;align-items:center;
+}
+.tdot{width:5px;height:5px;border-radius:50%;background:var(--v6-live);animation:v6Pulse 1.25s ease-in-out infinite;}
+.tdot:nth-child(2){animation-delay:.16s;}
+.tdot:nth-child(3){animation-delay:.32s;}
+@keyframes v6Pulse{0%,100%{opacity:.28;transform:scale(.85);}50%{opacity:1;transform:scale(1);}}
+.typing-label{font-size:11px;color:var(--v6-ink-3);}
+
+/* 同事栏 —— 内容层，实心，不许底纹透出来（§15.7 连带改动那条） */
+.rail{
+  /* 【假玻璃】同事栏：身后是静止的画布，blur 了也看不出区别 → 不给 backdrop-filter。
+     远看和侧栏的真玻璃是同一副长相，成本却是零。 */
+  width:218px;flex:0 0 218px;
+  background-color:var(--v6-faux-bg);
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23n)' opacity='.045'/%3E%3C/svg%3E");
+  box-shadow:-1px 0 0 var(--v6-hair), var(--v6-faux-hl);padding:11px 10px;overflow:auto;
+}
+.rail-label{font-size:10.5px;letter-spacing:.09em;text-transform:uppercase;color:var(--v6-ink-3);font-weight:600;margin:0 4px 8px;}
+.rail-row{display:flex;align-items:center;gap:8px;padding:5px 7px;border-radius:9px;cursor:pointer;}
+.rail-row:hover{background:var(--v6-panel-solid-2);}
+.rail-av{width:28px;height:28px;border-radius:9px;display:grid;place-items:center;font-size:12px;font-weight:600;flex:0 0 auto;position:relative;}
+.rail-av .dot{position:absolute;right:-1px;bottom:-1px;width:8px;height:8px;box-shadow:0 0 0 2px var(--v6-canvas);}
+.rail-nm{font-size:12.5px;font-weight:600;}
+.rail-sub{font-size:10.5px;color:var(--v6-ink-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+
+/* ── 空态（视图 ③）——唯一允许氛围素材 + 数字雨的画面 ─────────────────── */
+.empty{
+  position:relative;flex:1;min-height:0;display:flex;flex-direction:column;
+  align-items:center;justify-content:center;gap:10px;overflow:hidden;text-align:center;padding:26px;
+}
+.empty-plate{
+  position:absolute;inset:0;background-size:cover;background-position:center 18%;
+  opacity:.85;
+}
+/* 深色下视频接管，图版只在视频缺席（容缺/reduced-motion）时才需要 → 默认不显示 */
+[data-theme="dark"] .empty-plate{background-image:url('assets-restyle/empty-dark.png');display:none;}
+[data-theme="dark"] .no-video .empty-plate{display:block;}
+[data-theme="light"] .empty-plate{background-image:url('assets-restyle/empty-light.png');opacity:.9;display:none;}
+[data-theme="light"] .no-video .empty-plate{display:block;}
+.v6-rain{position:absolute;inset:0;opacity:.9;pointer-events:none;}
+.empty-inner{position:relative;z-index:2;max-width:430px;display:flex;flex-direction:column;align-items:center;gap:12px;}
+.empty-kicker{
+  font-family:var(--v6-font-pixel);font-size:12px;letter-spacing:.14em;
+  color:var(--v6-ink-2);text-transform:uppercase;
+}
+/* 空态大字也是中文，同样回 Inter。点阵留给它上面那行固定英文小标 CREWMIND。 */
+.empty-title{font-size:25px;line-height:1.5;font-weight:600;margin:0;color:var(--v6-ink-1);letter-spacing:.01em;}
+[data-theme="dark"] .empty-title{text-shadow:0 2px 26px rgba(0,0,0,.7);}
+.empty-desc{font-size:12.5px;line-height:1.62;color:var(--v6-ink-2);margin:0;}
+[data-theme="dark"] .empty-desc{text-shadow:0 1px 16px rgba(0,0,0,.8);}
+.empty-cta{display:flex;gap:9px;margin-top:5px;}
+
+/* ── 手机端 ───────────────────────────────────────────────────────────── */
+.m-shell{position:relative;z-index:1;display:flex;flex-direction:column;height:100%;min-height:0;}
+.m-status{
+  height:42px;display:flex;align-items:flex-end;justify-content:space-between;
+  padding:0 20px 5px;font-size:11px;font-weight:600;color:var(--v6-ink-1);flex:0 0 auto;
+}
+.m-head{
+  display:flex;align-items:center;gap:9px;padding:8px 14px;flex:0 0 auto;position:relative;z-index:3;
+  background:var(--v6-glass-bg);
+  -webkit-backdrop-filter:var(--v6-glass-blur);backdrop-filter:var(--v6-glass-blur);
+  box-shadow:var(--v6-glass-ring);
+}
+.m-back{color:var(--v6-ink-2);display:grid;place-items:center;width:26px;height:26px;}
+.m-title{font-size:15px;font-weight:600;}
+.m-sub{font-size:10px;color:var(--v6-ink-3);}
+.m-stream{flex:1;min-height:0;overflow:auto;position:relative;padding:9px 13px 4px;}
+.m-composer{padding:8px 12px 16px;flex:0 0 auto;position:relative;z-index:3;}
+.m-composer .composer-box{border-radius:26px;padding:6px 6px 6px 14px;} /* --radius-composer-mobile */
+.m-seg{margin:0 14px 8px;flex:0 0 auto;position:relative;z-index:3;}
+.m-seg .mode-switch{margin:0;}
+.m-tabbar{
+  display:flex;flex:0 0 auto;padding:7px 8px 22px;position:relative;z-index:3;
+  background:var(--v6-glass-bg);
+  -webkit-backdrop-filter:var(--v6-glass-blur);backdrop-filter:var(--v6-glass-blur);
+  box-shadow:0 -1px 0 var(--v6-hair);
+}
+.m-tab{flex:1;display:flex;flex-direction:column;align-items:center;gap:3px;font-size:9.5px;color:var(--v6-ink-3);}
+.m-tab.active{color:var(--v6-action);}
+
+.icon{fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:0 0 auto;}
+
+/* 密度说明的浮标（每个视图右上角一枚，解释这个视图在证明什么） */
+.note{
+  margin:10px auto 0;max-width:min(1320px,100%);
+  padding:10px 15px;border-radius:10px;font-size:11.5px;line-height:1.65;
+  background:var(--v6-panel-solid);color:var(--v6-ink-2);
+  box-shadow:var(--v6-lift-flat);
+}
+.note b{color:var(--v6-ink-1);margin-right:6px;}
+.frame-wrap.active{flex-direction:column;align-items:center;}
+</style>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <symbol id="i-mark" viewBox="0 0 24 24"><rect x="3" y="3" width="12" height="12" rx="4"/><rect x="9" y="9" width="12" height="12" rx="4"/></symbol>
+  <symbol id="i-workbench" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M7 10l3 3-3 3"/><line x1="12" y1="16" x2="16" y2="16"/></symbol>
+  <symbol id="i-chat" viewBox="0 0 24 24"><path d="M4 5h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H9l-4 4v-4H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z"/></symbol>
+  <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><circle cx="17" cy="9" r="2.4"/><path d="M15.5 14.2c2.6.4 4.5 2.6 4.5 5.8"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><line x1="19" y1="19" x2="15.2" y2="15.2"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></symbol>
+  <symbol id="i-send" viewBox="0 0 24 24"><line x1="12" y1="19" x2="12" y2="6"/><path d="M6 11l6-6 6 6"/></symbol>
+  <symbol id="i-file" viewBox="0 0 24 24"><path d="M6 3h8l5 5v13a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z"/><path d="M14 3v5h5"/></symbol>
+  <symbol id="i-terminal" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M7 10l3 3-3 3"/><line x1="12" y1="16" x2="16" y2="16"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3l9 16H3z"/><line x1="12" y1="10" x2="12" y2="14"/><circle cx="12" cy="17.3" r="0.9" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/></symbol>
+  <symbol id="i-paperclip" viewBox="0 0 24 24"><path d="M8 12.5V7a4 4 0 1 1 8 0v9a2.5 2.5 0 1 1-5 0V8.5"/></symbol>
+  <symbol id="i-gauge" viewBox="0 0 24 24"><path d="M4 15a8 8 0 1 1 16 0"/><line x1="12" y1="15" x2="15.5" y2="10.5"/><circle cx="12" cy="15" r="1" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-panel" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="15" y1="4" x2="15" y2="20"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11"/><path d="M7.5 11L12 15.5 16.5 11"/><path d="M5 19h14"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></symbol>
+  <symbol id="i-diff" viewBox="0 0 24 24"><path d="M6 3h8l5 5v13a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z"/><path d="M14 3v5h5"/><line x1="8" y1="13" x2="14" y2="13"/><line x1="8" y1="16" x2="12" y2="16"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.3" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.3" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.3" fill="currentColor" stroke="none"/></symbol>
+</defs></svg>
+
+<!-- ===================== 顶部工具条 ===================== -->
+<header class="toolbar">
+  <div class="toolbar-lead">
+    <span class="toolbar-title">v6 候选 · <b>地平线</b> —— 把 hero 的语言搬进软件端</span>
+    <span class="toolbar-desc">v3.1：深浅两个主题各有一支**专属**背景视频（hero.mp4 / crewmind-bg-light-v1）· macOS 玻璃（真 5 处 / 假若干）· 紫粉 soft 最淡档定版 · 中文标题 Inter · 布局沿用路线 1，一像素未改</span>
+  </div>
+  <div class="seg" id="viewSeg">
+    <button data-view="workbench" class="active" type="button">① 工作台</button>
+    <button data-view="chat" type="button">② 群聊</button>
+    <button data-view="shell" type="button">③ 侧栏 + 列表</button>
+    <button data-view="mobile" type="button">④ 手机端</button>
+  </div>
+  <div class="seg" id="themeSeg">
+    <button data-theme-choice="dark" class="active" type="button">深色</button>
+    <button data-theme-choice="light" type="button">浅色</button>
+  </div>
+  <button class="tb-link" id="recipeBtn" type="button">配方 / 待确认项</button>
+</header>
+
+<!-- ===================== 配方卡 ===================== -->
+<aside class="recipe" id="recipeCard" hidden>
+  <button class="recipe-close" id="recipeClose" type="button" aria-label="关闭">×</button>
+  <h4>v6「地平线」配方</h4>
+  <p>全部色值来自 <code>landing.css</code> 的 hero 配方，没有自造。</p>
+
+  <h5>强调色 —— soft 最淡档（定版）</h5>
+  <p>色相仍是 hero 原值，只把饱和与亮度拉到底。紫＝行动，粉＝活着。</p>
+  <div class="sw"><i style="background:#b3a3d6"></i><i style="background:#cfa6b6"></i>
+    <span>深色 <code>紫 #b3a3d6</code> · <code>粉 #cfa6b6</code>（AA 8.85 / 9.49）</span></div>
+  <div class="sw"><i style="background:#665f80"></i><i style="background:#856070"></i>
+    <span>浅色 <code>紫 #665f80</code> · <code>粉 #856070</code>（AA 5.52 / 4.97）</span></div>
+  <p>退场的两档留作查账：mid <code>#b98ae8/#e58ab0</code>、vivid（hero 原色）<code>#be5aff/#ff46b4</code>。<br>
+     粉不靠色块喊，靠 <code>--v6-live-glow</code> 的弱脉动——soft 档只有 5px / 40% 不透明度。</p>
+
+  <h5>背景：两个主题都是视频</h5>
+  <p>深色 <code>hero.mp4</code> 本体，<code>opacity .42</code>，面纱往黑里压 .30→.62→.80。<br>
+     浅色 <code>crewmind-bg-light-v1.mp4</code>（<b>专属片，已到位</b>），<code>opacity .9</code>；
+     面纱<b>磨象牙</b> <code>rgba(253,249,242,.08→.48→.76)</code>——按这支片复调过：
+     它上面是很静的点阵雨天空、下面是有结构的沙丘波纹，跟 hero 的忙闲正好相反。<br>
+     两支片都自带点阵雨，所以 canvas 数字雨两个主题都关了，只留作视频容缺的兜底。<br>
+     同屏只 1 段在解码；reduced-motion 下 <code>&lt;video&gt;</code> 根本不渲染。</p>
+
+  <h5>玻璃：真 / 假分布</h5>
+  <p><b>真玻璃</b>（带 backdrop-filter，要计数，同屏 ≤4）：侧栏 · 页眉 · composer · 浮层菜单 · 手机底部标签栏。<br>
+     <b>假玻璃</b>（半透明底 + 噪点 + 边光 + 内高光，零 blur，不占预算）：同事栏 · 审批卡 · 终端块 · diff 卡 · 文件卡 · 工具 chip。<br>
+     <b>仍然是纸</b>：消息气泡 · 侧栏列表行（§15.1 内容层禁令没松动）。<br>
+     判据一句话：<b>身后有东西在动就用真的，身后是静止画布就用假的</b>——糊一张不动的图是白费 GPU。</p>
+
+  <h5>面板怎么立起来</h5>
+  <p>深色：一条 <code>rgba(255,255,255,.10)</code> 发丝光边 + 一层极淡白晕（hero <code>--glow</code> 的 1/6 亮度）。<br>
+     浅色：同一条 ring，白晕换成落影——白晕在白底上等于不存在。<br>
+     <b>不用颜色去托面板</b>，紫粉因此完全留给"行动"和"活着"。</p>
+
+  <h5>背景（零 blur，不占玻璃预算）</h5>
+  <p>深色 = <b>hero.mp4 本体</b>（<code>opacity .62</code>），不是致敬版。<br>
+     浅色 = 翻值的纯 CSS 复刻：双辉光 radial（72s / 88s，位移 3% / 2%，原参数）+ 22px 点阵纹理。<br>
+     数字雨 canvas —— <b>只在空态</b>，正文区没有。<br>
+     正文区另盖 <code>--v6-read-scrim</code> 把身后一切压平（§7.0）。<br>
+     视频五条纪律已写进代码：容缺退兜底 / visibilitychange 暂停 / 每屏至多一段 / reduced-motion 不渲染 / poster 兜底。</p>
+
+  <h5>三支语义色：一个字节没改</h5>
+  <div class="sw"><i style="background:var(--v6-green)"></i><span>完成</span></div>
+  <div class="sw"><i style="background:var(--v6-orange)"></i><span>等你批准 / 警示</span></div>
+  <div class="sw"><i style="background:var(--v6-red)"></i><span>失败</span></div>
+
+  <h5>★ 待你拍板</h5>
+  <p><b>Q1 点阵字用到哪级？</b> 本稿默认 B 档＝数字 + 空态大字 + display 一级（页头名字/房间名）。<br>
+  ⚠ <b>实测数据</b>：本稿出现的中文 196 字里，命中点阵子集只有 89 字，<b>回退苹方 107 字（55%）</b>——「陈墨」「产品预备组」这些名字全是半点阵半黑体的花脸，你现在就能在页头看到。<br>
+  真正的难点是应用文案<b>是动态的</b>（用户自起的同事名/房间名），静态子集切不全。要么整份 CJK 点阵上（11 KB → MB 级），要么点阵只给<b>可枚举的文案</b>（数字、英文、固定标签），中文标题维持 Inter。<br>
+  另：点阵 CN 是 12px 网格，页头 15/16px 在网格外会糊。衬线已降为备选、零引用。</p>
+  <p><b>Q2 浅色怎么办？</b> 推荐「转译」——同一条构图翻值（本稿实现的就是它）。深色放 hero.mp4 本体，浅色不放视频（深色视频压在白纸下只会变脏灰），走纯 CSS 翻值版。备选是「深色优先、浅色留在 v5.1」。</p>
+  <p><b>Q3 紫粉分工？</b> 紫=行动、粉=活着。退路：粉降级成只给 @ 徽章。</p>
+  <p><b>Q4 地平线那道琥珀色收不收？</b> 推荐不收，只留在背景图里。</p>
+  <p><b>Q5 点阵字进不进应用？</b> 推荐只给数字。⚠ 该字体许可来源不明（LICENSE-PENDING.md），施工前要先解决。</p>
+  <p><b>Q6 画布从 #131118 变 #050506？</b> 更贴 hero，三级字对比反而更好，但 hairline 要全量重校。</p>
+  <p><b>Q9 hero.mp4 常驻当背景这笔账认不认？</b> 13.8 MB / 1080p 循环解码，落地页放一次和应用开八小时不是一回事。施工轮必须出应用专用压缩编码（~1.5-2 MB），移动端退静态图。退路：应用只用静态图版。</p>
+  <p><b>Q7 空态数字雨真上吗？</b> hero 原片自带数字雨，所以深色下 canvas 雨已关闭（叠加＝双重下雨）。canvas 版降级成兜底，只在浅色 / 视频容缺时画。<b>深色下这次一个新的循环动效都没新增。</b>要拍的只剩：浅色的兜底雨留不留？我倾向留。</p>
+  <p><b>Q8 手机底部标签栏算不算白名单第 6 处玻璃？</b> 本稿给它上了玻璃 → 预算刚好用满 3，动作板一打开就超。要么把它写进白名单（并规定"被动作板盖住时不同时计数"），要么它保持实心。这条在动 §15 的白名单，需要你点头。</p>
+</aside>
+
+<div class="stage">
+
+<!-- =========================================================================
+     视图 ① 工作台会话（路线 1 的密集过程视图）
+     ====================================================================== -->
+<div class="frame-wrap active" data-view-pane="workbench">
+  <div class="chrome">
+    <div class="chrome-bar"><span class="chrome-dot"></span><span class="chrome-dot"></span><span class="chrome-dot"></span></div>
+    <div class="frame">
+      <div class="v6-bg"><video class="v6-bg-video for-dark" autoplay muted loop playsinline poster="assets-restyle/empty-dark.png" src="../apps/web/public/landing/motion/hero.mp4"></video><video class="v6-bg-video for-light" autoplay muted loop playsinline poster="assets-restyle/empty-light.png" src="assets-restyle/crewmind-bg-light-v1.mp4"></video><div class="v6-bg-veil"></div><div class="v6-bg-glow a"></div><div class="v6-bg-glow b"></div><div class="v6-bg-glow c"></div><div class="v6-bg-band"></div><div class="v6-bg-dots"></div></div>
+      <div class="shell">
+
+        <!-- 侧栏 -->
+        <aside class="sb">
+          <div class="sb-brand">
+            <span class="sb-mark"><svg class="icon" width="14" height="14"><use href="#i-mark"/></svg></span>
+            <span class="sb-name">Crewmind</span><span class="sb-conn" title="已连接"></span>
+          </div>
+          <div class="mode-switch">
+            <button class="mode-btn active" type="button"><svg class="icon" width="15" height="15"><use href="#i-workbench"/></svg>工作台</button>
+            <button class="mode-btn" type="button"><svg class="icon" width="15" height="15"><use href="#i-chat"/></svg>群聊<span class="mode-badge">1</span></button>
+          </div>
+          <p class="mode-hint">工作台：一位同事，专注一件事，你全程盯着</p>
+          <div class="sb-search"><svg class="icon" width="13" height="13"><use href="#i-search"/></svg><span>搜索会话</span><kbd>⌘K</kbd></div>
+          <button class="sb-cta" type="button"><svg class="icon" width="13" height="13"><use href="#i-plus"/></svg>新会话</button>
+          <div class="sb-label">进行中</div>
+          <div class="sb-list">
+            <div class="sb-row active">
+              <span class="sb-av" style="background:var(--v6-action-tint)">陈</span>
+              <div class="sb-bd">
+                <div class="sb-top"><span class="sb-nm">陈墨</span><span class="sb-tm">正在进行</span></div>
+                <div class="sb-sub"><span class="dot running"></span><span class="sb-task">把三份合同的违约条款抽成对照表</span></div>
+              </div>
+            </div>
+            <div class="sb-row">
+              <span class="sb-av" style="background:var(--v6-orange-tint)">林</span>
+              <div class="sb-bd">
+                <div class="sb-top"><span class="sb-nm">林知遥</span><span class="sb-tm">6 分钟前</span></div>
+                <div class="sb-sub"><span class="dot wait"></span><span class="sb-task">等你批准 · 译新版 API 文档</span></div>
+              </div>
+            </div>
+            <div class="sb-label">最近</div>
+            <div class="sb-row">
+              <span class="sb-av" style="background:var(--v6-green-tint)">苏</span>
+              <div class="sb-bd">
+                <div class="sb-top"><span class="sb-nm">苏晴</span><span class="sb-tm">14 分钟前</span></div>
+                <div class="sb-sub"><span class="dot done"></span><span class="sb-task">回归测试 · 失败用例已分类</span></div>
+              </div>
+            </div>
+            <div class="sb-row">
+              <span class="sb-av" style="background:var(--v6-panel-solid-2)">周</span>
+              <div class="sb-bd">
+                <div class="sb-top"><span class="sb-nm">周扬</span><span class="sb-tm">昨天</span></div>
+                <div class="sb-sub"><span class="dot"></span><span class="sb-task">已中断 · 客服工单整理</span></div>
+              </div>
+            </div>
+            <div class="sb-row">
+              <span class="sb-av" style="background:var(--v6-red-tint)">沈</span>
+              <div class="sb-bd">
+                <div class="sb-top"><span class="sb-nm">沈工</span><span class="sb-tm">2 天前</span></div>
+                <div class="sb-sub"><span class="dot error"></span><span class="sb-task">部署脚本迁移失败</span></div>
+              </div>
+            </div>
+          </div>
+          <div class="sb-foot">
+            <span class="sb-foot-av"></span>
+            <div style="min-width:0"><div class="sb-foot-nm">Calvin</div><div class="sb-foot-mt">已连接</div></div>
+            <span style="margin-left:auto;color:var(--v6-ink-3)"><svg class="icon" width="14" height="14"><use href="#i-more"/></svg></span>
+          </div>
+        </aside>
+
+        <!-- 主区 -->
+        <main class="main">
+          <div class="hd">
+            <span class="hd-av" style="background:var(--v6-action-tint)">陈</span>
+            <div style="min-width:0">
+              <div style="display:flex;align-items:center;gap:8px">
+                <span class="hd-nm">陈墨</span>
+                <span class="pill running"><span class="dot running" style="background:currentColor;box-shadow:none"></span>运行中</span>
+              </div>
+              <div class="hd-task">把三份合同的违约条款抽成对照表，重点看赔偿金额和终止条件</div>
+            </div>
+            <div class="hd-right">
+              <div class="ctx" title="上下文用量">
+                <svg class="icon" width="13" height="13"><use href="#i-gauge"/></svg>
+                <span class="ctx-track"><span class="ctx-fill" style="width:62%"></span></span>
+                <span class="ctx-num">62%</span>
+              </div>
+              <span class="model-chip">claude-opus-4-6</span>
+              <button class="btn-out" type="button"><svg class="icon" width="13" height="13"><use href="#i-stop"/></svg>中断</button>
+              <button class="btn-out" type="button" title="本次会话信息" style="padding:5px 7px"><svg class="icon" width="15" height="15"><use href="#i-panel"/></svg></button>
+            </div>
+          </div>
+
+          <div class="stream v6-read">
+            <div class="col">
+              <div class="sys">今天 14:02</div>
+
+              <div class="turn me">
+                <div class="turn-bd"><div class="bubble">帮我把这三份合同的违约条款抽出来做个对照表，重点看赔偿金额和终止条件。</div></div>
+              </div>
+
+              <div class="turn">
+                <span class="turn-av" style="background:var(--v6-action-tint)">陈</span>
+                <div class="turn-bd">
+                  <div class="turn-meta"><b>陈墨</b><span>14:02</span></div>
+                  <div class="turn-txt">收到。我先读三份合同定位违约条款段落，再抽赔偿金额、通知期、终止条件三项，最后整理成表格给你。</div>
+
+                  <div class="tools">
+                    <div class="tool"><svg class="icon" width="13" height="13"><use href="#i-file"/></svg><span class="tool-verb">读取</span><span class="tool-obj">合同-A-采购框架协议.pdf</span><span class="tool-st">0.4s</span></div>
+                    <div class="tool"><svg class="icon" width="13" height="13"><use href="#i-file"/></svg><span class="tool-verb">读取</span><span class="tool-obj">合同-B-独家代理协议.pdf</span><span class="tool-st">0.3s</span></div>
+                    <div class="tool"><svg class="icon" width="13" height="13"><use href="#i-file"/></svg><span class="tool-verb">读取</span><span class="tool-obj">合同-C-补充协议.pdf</span><span class="tool-st">0.2s</span></div>
+                    <div class="tool"><svg class="icon" width="13" height="13"><use href="#i-terminal"/></svg><span class="tool-verb">运行</span><span class="tool-obj">python build_compare_table.py</span><span class="tool-st run">进行中…</span></div>
+                    <div class="tool-raw"><pre>$ python build_compare_table.py
+读取 3 份合同抽取结果…
+定位「违约条款」章节：3/3
+抽取字段：赔偿金额、通知期、终止条件
+正在写入 违约条款对照表.xlsx …</pre></div>
+                  </div>
+
+                  <div class="term"><pre>[14:02:41] contract-parser v0.9 已启动
+[14:02:41] 命中关键词「违约金」「解除合同」「赔偿」共 7 处
+[14:02:42] 合同-B 违约金比例 <span class="hot">15%</span>，高于合同-A/合同-C 的 8%/10%
+[14:02:42] <span class="ok">✓</span> 对照表结构已生成，等待写入确认</pre></div>
+
+                  <div class="appr">
+                    <div class="appr-hd"><svg class="icon" width="14" height="14"><use href="#i-alert"/></svg>请求批准</div>
+                    <div class="appr-ds">陈墨想要写入 <code>合同/违约条款对照表.xlsx</code>，该文件已存在同名版本（v1，2 天前），这次会覆盖。</div>
+                    <div class="appr-ac">
+                      <button class="btn-pri" type="button">批准覆盖写入</button>
+                      <button class="btn-sec" type="button">拒绝，另存新版</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="turn">
+                <span class="turn-av" style="background:var(--v6-action-tint)">陈</span>
+                <div class="turn-bd">
+                  <div class="turn-meta"><b>陈墨</b><span>14:03</span></div>
+                  <div class="turn-txt">对照表做好了。合同-B 的违约金比例明显偏高（15% vs 8%/10%），已经在表里标黄；终止条件三份都要求提前 30 天书面通知，只有合同-B 额外加了「单方违约立即解除」条款，建议重点核对。</div>
+                  <div class="diff">
+                    <div class="diff-hd"><svg class="icon" width="13" height="13"><use href="#i-diff"/></svg>违约条款对照表.xlsx · Sheet1</div>
+                    <div class="diff-bd">
+                      <div class="dl"><span> </span>| 合同 | 赔偿金额 | 通知期 |</div>
+                      <div class="dl del"><span>−</span>| 合同-B | (待核实) | (待核实) |</div>
+                      <div class="dl add"><span>+</span>| 合同-B | 15% 违约金 | 30 天，另可单方立即解除 |</div>
+                      <div class="dl add"><span>+</span>| 合同-C | 10% 违约金 | 30 天书面通知 |</div>
+                    </div>
+                  </div>
+                  <div class="file-card">
+                    <span class="file-badge"><svg class="icon" width="14" height="14"><use href="#i-file"/></svg></span>
+                    <div><div class="file-nm">违约条款对照表.xlsx</div><div class="file-sub">18 KB · v2 · 陈墨</div></div>
+                    <span class="icon-btn" style="margin-left:auto"><svg class="icon" width="14" height="14"><use href="#i-download"/></svg></span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="composer">
+            <div class="composer-col">
+              <div class="composer-box">
+                <button class="icon-btn" type="button"><svg class="icon" width="15" height="15"><use href="#i-paperclip"/></svg></button>
+                <textarea class="composer-in" rows="1" placeholder="给陈墨发消息、或者插一句纠偏…"></textarea>
+                <button class="send" type="button"><svg class="icon" width="15" height="15"><use href="#i-send"/></svg></button>
+              </div>
+              <div class="composer-hint">Enter 发送，Shift+Enter 换行——发送不会打断陈墨正在跑的步骤</div>
+            </div>
+          </div>
+        </main>
+      </div>
+    </div>
+  </div>
+  <div class="note"><b>这一视图在证明</b>密集过程视图（工具流 / 终端 / 审批卡 / diff）在 hero 背景上仍然读得动——靠的是正文区盖 scrim，把辉光挡在侧栏和四角。</div>
+</div>
+
+<!-- =========================================================================
+     视图 ② 群聊（IM 拟真形态，§6.0 四形态白名单）
+     ====================================================================== -->
+<div class="frame-wrap" data-view-pane="chat">
+  <div class="chrome">
+    <div class="chrome-bar"><span class="chrome-dot"></span><span class="chrome-dot"></span><span class="chrome-dot"></span></div>
+    <div class="frame">
+      <div class="v6-bg"><video class="v6-bg-video for-dark" autoplay muted loop playsinline poster="assets-restyle/empty-dark.png" src="../apps/web/public/landing/motion/hero.mp4"></video><video class="v6-bg-video for-light" autoplay muted loop playsinline poster="assets-restyle/empty-light.png" src="assets-restyle/crewmind-bg-light-v1.mp4"></video><div class="v6-bg-veil"></div><div class="v6-bg-glow a"></div><div class="v6-bg-glow b"></div><div class="v6-bg-glow c"></div><div class="v6-bg-band"></div><div class="v6-bg-dots"></div></div>
+      <div class="shell">
+
+        <aside class="sb">
+          <div class="sb-brand">
+            <span class="sb-mark"><svg class="icon" width="14" height="14"><use href="#i-mark"/></svg></span>
+            <span class="sb-name">Crewmind</span><span class="sb-conn"></span>
+          </div>
+          <div class="mode-switch">
+            <button class="mode-btn" type="button"><svg class="icon" width="15" height="15"><use href="#i-workbench"/></svg>工作台</button>
+            <button class="mode-btn active" type="button"><svg class="icon" width="15" height="15"><use href="#i-chat"/></svg>群聊</button>
+          </div>
+          <p class="mode-hint">群聊：团队一起讨论，agent 像同事一样发消息</p>
+          <div class="sb-search"><svg class="icon" width="13" height="13"><use href="#i-search"/></svg><span>搜索群聊</span><kbd>⌘K</kbd></div>
+          <button class="sb-cta" type="button"><svg class="icon" width="13" height="13"><use href="#i-plus"/></svg>新建群聊</button>
+          <div class="sb-label">群聊</div>
+          <div class="sb-list">
+            <div class="sb-row active">
+              <span class="sb-av" style="background:var(--v6-action-tint)">产</span>
+              <div class="sb-bd">
+                <div class="sb-top"><span class="sb-nm">产品预备组</span><span class="sb-tm">2 分钟前</span></div>
+                <div class="sb-sub"><span class="sb-task">陈墨：对照表做好了，合同-B 违约金…</span><span class="sb-unread">1</span></div>
+              </div>
+            </div>
+            <div class="sb-row">
+              <span class="sb-av" style="background:var(--v6-green-tint)">客</span>
+              <div class="sb-bd">
+                <div class="sb-top"><span class="sb-nm">客服知识库整理</span><span class="sb-tm">1 小时前</span></div>
+                <div class="sb-sub"><span class="sb-task">苏晴：常见问题库第一版整理完了</span></div>
+              </div>
+            </div>
+            <div class="sb-row">
+              <span class="sb-av" style="background:var(--v6-panel-solid-2)">测</span>
+              <div class="sb-bd">
+                <div class="sb-top"><span class="sb-nm">测试与发布</span><span class="sb-tm">昨天</span></div>
+                <div class="sb-sub"><span class="sb-task">小柯：本周没有排期，先归档</span></div>
+              </div>
+            </div>
+          </div>
+          <div class="sb-foot">
+            <span class="sb-foot-av"></span>
+            <div style="min-width:0"><div class="sb-foot-nm">Calvin</div><div class="sb-foot-mt">已连接</div></div>
+            <span style="margin-left:auto;color:var(--v6-ink-3)"><svg class="icon" width="14" height="14"><use href="#i-more"/></svg></span>
+          </div>
+        </aside>
+
+        <main class="main">
+          <div class="rc-head glassy">
+            <div style="min-width:0">
+              <div class="rc-nm">产品预备组</div>
+              <div class="rc-meta"><span>5 人在线</span><span>·</span><span class="rc-live"><span class="dot running"></span>1 个运行中</span></div>
+            </div>
+            <div class="hd-right">
+              <button class="btn-out" type="button"><svg class="icon" width="13" height="13"><use href="#i-users"/></svg>同事</button>
+              <button class="btn-out" type="button"><svg class="icon" width="13" height="13"><use href="#i-folder"/></svg>文件</button>
+            </div>
+          </div>
+
+          <div class="rc-body">
+            <div class="rc-main">
+              <div class="stream v6-read">
+                <div class="col">
+                  <div class="rc-date">今天</div>
+
+                  <div class="msg me">
+                    <span class="msg-av" style="background:var(--v6-panel-solid-2)"></span>
+                    <div class="msg-bd">
+                      <div class="msg-meta"><span class="msg-nm">Calvin</span><span class="msg-tm">14:01</span></div>
+                      <div class="bubble">@小柯 帮忙把这三份合同的违约条款抽成对照表，重点看赔偿金额和终止条件</div>
+                    </div>
+                  </div>
+
+                  <div class="msg">
+                    <span class="msg-av" style="background:var(--v6-panel-solid-2)">柯</span>
+                    <div class="msg-bd">
+                      <div class="msg-meta"><span class="msg-nm">小柯</span><span class="msg-tm">14:01</span></div>
+                      <div class="msg-txt">收到，我这就安排陈墨去处理，完成后在这里汇报。</div>
+                    </div>
+                  </div>
+
+                  <div class="msg">
+                    <span class="msg-av" style="background:var(--v6-action-tint)">陈</span>
+                    <div class="msg-bd">
+                      <div class="msg-meta"><span class="msg-nm">陈墨</span><span class="msg-tm">14:03</span><span class="stamp"><svg class="icon" width="9" height="9"><use href="#i-workbench"/></svg>任务</span></div>
+                      <div class="msg-txt">对照表做好了。合同-B 的违约金比例明显偏高（15%，另外两份是 8% 和 10%），我在表里标黄了；终止条件三份都要求提前 30 天书面通知，只有合同-B 多了一条「单方违约立即解除」，建议法务重点看这一条。</div>
+                      <div class="file-card" style="max-width:340px">
+                        <span class="file-badge"><svg class="icon" width="14" height="14"><use href="#i-file"/></svg></span>
+                        <div><div class="file-nm">违约条款对照表.xlsx</div><div class="file-sub">18 KB · 陈墨</div></div>
+                        <span class="icon-btn" style="margin-left:auto"><svg class="icon" width="14" height="14"><use href="#i-download"/></svg></span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div class="sys">林知遥 被邀请加入了群聊</div>
+
+                  <div class="msg me">
+                    <span class="msg-av" style="background:var(--v6-panel-solid-2)"></span>
+                    <div class="msg-bd">
+                      <div class="msg-meta"><span class="msg-nm">Calvin</span><span class="msg-tm">14:06</span></div>
+                      <div class="bubble">@林知遥 麻烦把合同-B 那条英文原文找出来，我要核对翻译有没有走样</div>
+                    </div>
+                  </div>
+
+                  <div class="typing">
+                    <span class="msg-av" style="background:var(--v6-orange-tint)">林</span>
+                    <div style="display:flex;align-items:center;gap:9px">
+                      <div class="typing-bubble"><span class="tdot"></span><span class="tdot"></span><span class="tdot"></span></div>
+                      <span class="typing-label">林知遥 正在输入…</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="composer">
+                <div class="composer-col">
+                  <div class="composer-box">
+                    <button class="icon-btn" type="button"><svg class="icon" width="15" height="15"><use href="#i-paperclip"/></svg></button>
+                    <textarea class="composer-in" rows="1" placeholder="发消息到 产品预备组…"></textarea>
+                    <button class="send" type="button"><svg class="icon" width="15" height="15"><use href="#i-send"/></svg></button>
+                  </div>
+                  <div class="composer-hint">@ 可以点名同事；任务操作在同事栏，不在群里放按钮</div>
+                </div>
+              </div>
+            </div>
+
+            <!-- 同事栏：内容层，实心画布色，不让背景透出来 -->
+            <aside class="rail">
+              <div class="rail-label">同事</div>
+              <div class="rail-row">
+                <span class="rail-av" style="background:var(--v6-action-tint)">陈<span class="dot done"></span></span>
+                <div style="min-width:0"><div class="rail-nm">陈墨</div><div class="rail-sub">刚交付 · 合同对照表</div></div>
+              </div>
+              <div class="rail-row">
+                <span class="rail-av" style="background:var(--v6-orange-tint)">林<span class="dot running"></span></span>
+                <div style="min-width:0"><div class="rail-nm">林知遥</div><div class="rail-sub">正在查合同-B 原文</div></div>
+              </div>
+              <div class="rail-row">
+                <span class="rail-av" style="background:var(--v6-panel-solid-2)">柯<span class="dot"></span></span>
+                <div style="min-width:0"><div class="rail-nm">小柯</div><div class="rail-sub">管家 · 空闲</div></div>
+              </div>
+              <div class="rail-row">
+                <span class="rail-av" style="background:var(--v6-green-tint)">苏<span class="dot"></span></span>
+                <div style="min-width:0"><div class="rail-nm">苏晴</div><div class="rail-sub">空闲</div></div>
+              </div>
+              <div class="rail-label" style="margin-top:16px">人</div>
+              <div class="rail-row">
+                <span class="rail-av" style="background:var(--v6-panel-solid-2)"><span class="dot done"></span></span>
+                <div style="min-width:0"><div class="rail-nm">Calvin</div><div class="rail-sub">你</div></div>
+              </div>
+            </aside>
+          </div>
+        </main>
+      </div>
+    </div>
+  </div>
+  <div class="note"><b>这一视图在证明</b>换皮没有动 IM 拟真：主流仍然只有人的话、agent 的话、文件消息、系统小字四种。过程全部收在「任务」章里。页眉是滚动后的玻璃态。</div>
+</div>
+
+<!-- =========================================================================
+     视图 ③ 侧栏 + 会话列表（外壳本身 + 空态：唯一放氛围素材和数字雨的地方）
+     ====================================================================== -->
+<div class="frame-wrap" data-view-pane="shell">
+  <div class="chrome">
+    <div class="chrome-bar"><span class="chrome-dot"></span><span class="chrome-dot"></span><span class="chrome-dot"></span></div>
+    <div class="frame">
+      <div class="v6-bg"><video class="v6-bg-video for-dark" autoplay muted loop playsinline poster="assets-restyle/empty-dark.png" src="../apps/web/public/landing/motion/hero.mp4"></video><video class="v6-bg-video for-light" autoplay muted loop playsinline poster="assets-restyle/empty-light.png" src="assets-restyle/crewmind-bg-light-v1.mp4"></video><div class="v6-bg-veil"></div><div class="v6-bg-glow a"></div><div class="v6-bg-glow b"></div><div class="v6-bg-glow c"></div><div class="v6-bg-band"></div><div class="v6-bg-dots"></div></div>
+      <div class="shell">
+
+        <aside class="sb">
+          <div class="sb-brand">
+            <span class="sb-mark"><svg class="icon" width="14" height="14"><use href="#i-mark"/></svg></span>
+            <span class="sb-name">Crewmind</span><span class="sb-conn"></span>
+          </div>
+          <div class="mode-switch">
+            <button class="mode-btn active" type="button"><svg class="icon" width="15" height="15"><use href="#i-workbench"/></svg>工作台</button>
+            <button class="mode-btn" type="button"><svg class="icon" width="15" height="15"><use href="#i-chat"/></svg>群聊<span class="mode-badge">3</span></button>
+          </div>
+          <p class="mode-hint">工作台：一位同事，专注一件事，你全程盯着</p>
+          <div class="sb-search"><svg class="icon" width="13" height="13"><use href="#i-search"/></svg><span>搜索会话</span><kbd>⌘K</kbd></div>
+          <button class="sb-cta" type="button"><svg class="icon" width="13" height="13"><use href="#i-plus"/></svg>新会话</button>
+          <div class="sb-label">进行中 · 2</div>
+          <div class="sb-list">
+            <div class="sb-row">
+              <span class="sb-av" style="background:var(--v6-action-tint)">陈</span>
+              <div class="sb-bd">
+                <div class="sb-top"><span class="sb-nm">陈墨</span><span class="sb-tm">正在进行</span></div>
+                <div class="sb-sub"><span class="dot running"></span><span class="sb-task">把三份合同的违约条款抽成对照表</span></div>
+              </div>
+            </div>
+            <div class="sb-row">
+              <span class="sb-av" style="background:var(--v6-live-tint)">林</span>
+              <div class="sb-bd">
+                <div class="sb-top"><span class="sb-nm">林知遥</span><span class="sb-tm">刚刚</span></div>
+                <div class="sb-sub"><span class="dot running"></span><span class="sb-task">核对合同-B 英文原文与译文差异</span></div>
+              </div>
+            </div>
+            <div class="sb-label">等你处理 · 1</div>
+            <div class="sb-row">
+              <span class="sb-av" style="background:var(--v6-orange-tint)">郑</span>
+              <div class="sb-bd">
+                <div class="sb-top"><span class="sb-nm">郑一舟</span><span class="sb-tm">6 分钟前</span></div>
+                <div class="sb-sub"><span class="dot wait"></span><span class="sb-task">等你批准 · 覆盖写入季度汇总.xlsx</span></div>
+              </div>
+            </div>
+            <div class="sb-label">最近</div>
+            <div class="sb-row">
+              <span class="sb-av" style="background:var(--v6-green-tint)">苏</span>
+              <div class="sb-bd">
+                <div class="sb-top"><span class="sb-nm">苏晴</span><span class="sb-tm">14 分钟前</span></div>
+                <div class="sb-sub"><span class="dot done"></span><span class="sb-task">回归测试 · 失败用例已分类</span></div>
+              </div>
+            </div>
+            <div class="sb-row">
+              <span class="sb-av" style="background:var(--v6-panel-solid-2)">周</span>
+              <div class="sb-bd">
+                <div class="sb-top"><span class="sb-nm">周扬</span><span class="sb-tm">昨天</span></div>
+                <div class="sb-sub"><span class="dot"></span><span class="sb-task">已中断 · 客服工单整理</span></div>
+              </div>
+            </div>
+            <div class="sb-row">
+              <span class="sb-av" style="background:var(--v6-red-tint)">沈</span>
+              <div class="sb-bd">
+                <div class="sb-top"><span class="sb-nm">沈工</span><span class="sb-tm">2 天前</span></div>
+                <div class="sb-sub"><span class="dot error"></span><span class="sb-task">部署脚本迁移失败</span></div>
+              </div>
+            </div>
+            <div class="sb-row">
+              <span class="sb-av" style="background:var(--v6-panel-solid-2)">何</span>
+              <div class="sb-bd">
+                <div class="sb-top"><span class="sb-nm">何舒</span><span class="sb-tm">3 天前</span></div>
+                <div class="sb-sub"><span class="dot done"></span><span class="sb-task">竞品调研纪要已归档</span></div>
+              </div>
+            </div>
+          </div>
+          <div class="sb-foot">
+            <span class="sb-foot-av"></span>
+            <div style="min-width:0"><div class="sb-foot-nm">Calvin</div><div class="sb-foot-mt">已连接 · 工作区「合同季」</div></div>
+            <span style="margin-left:auto;color:var(--v6-ink-3)"><svg class="icon" width="14" height="14"><use href="#i-more"/></svg></span>
+          </div>
+        </aside>
+
+        <main class="main">
+          <div class="empty">
+            <!-- 空态不再单独铺图版：每屏至多一段视频，这里就让外壳那段 hero 视频
+                 直接露脸（正文区的 scrim 在这一屏不铺）。图版退居 poster / 兜底。 -->
+            <div class="empty-plate"></div>
+            <canvas class="v6-rain" data-rain></canvas>
+            <div class="empty-inner">
+              <span class="empty-kicker">CREWMIND</span>
+              <h2 class="empty-title">挑一位同事，把事情交给他。</h2>
+              <p class="empty-desc">工作台里你能看见他每一步：读了哪份文件、跑了什么命令、要覆盖谁之前会先问你。<br>不想盯着，就把他丢进群聊，让他做完了在群里汇报。</p>
+              <div class="empty-cta">
+                <button class="btn-pri" type="button">开一个新会话</button>
+                <button class="btn-sec" type="button">看看有哪些同事</button>
+              </div>
+            </div>
+          </div>
+        </main>
+      </div>
+    </div>
+  </div>
+  <div class="note"><b>这一视图在证明</b>侧栏是全应用唯一让辉光直接透出来的区域（它没有正文），而空态是唯一允许氛围图版 + 数字雨的画面——判据跟 DESIGN.md §7.0 已批准的「氛围视频三处」一致。</div>
+</div>
+
+<!-- =========================================================================
+     视图 ④ 手机端（375px）
+     ====================================================================== -->
+<div class="frame-wrap" data-view-pane="mobile">
+  <div class="phone-cap">
+    <div class="phone">
+      <div class="phone-notch"></div>
+      <div class="v6-bg"><video class="v6-bg-video for-dark" autoplay muted loop playsinline poster="assets-restyle/empty-dark.png" src="../apps/web/public/landing/motion/hero.mp4"></video><video class="v6-bg-video for-light" autoplay muted loop playsinline poster="assets-restyle/empty-light.png" src="assets-restyle/crewmind-bg-light-v1.mp4"></video><div class="v6-bg-veil"></div><div class="v6-bg-glow a"></div><div class="v6-bg-glow b"></div><div class="v6-bg-glow c"></div><div class="v6-bg-band"></div><div class="v6-bg-dots"></div></div>
+      <div class="m-shell">
+        <div class="m-status"><span>9:41</span><span>▮▮▮ ⌁</span></div>
+        <div class="m-head">
+          <span class="m-back"><svg class="icon" width="17" height="17"><use href="#i-back"/></svg></span>
+          <div style="min-width:0">
+            <div class="m-title">产品预备组</div>
+            <div class="m-sub">5 人 · <span style="color:var(--v6-live)">1 个运行中</span></div>
+          </div>
+          <span style="margin-left:auto;color:var(--v6-ink-3)"><svg class="icon" width="17" height="17"><use href="#i-users"/></svg></span>
+        </div>
+
+        <div class="m-stream v6-read">
+          <div style="position:relative;z-index:1">
+            <div class="rc-date">今天</div>
+
+            <div class="msg me" style="margin-bottom:14px">
+              <span class="msg-av" style="background:var(--v6-panel-solid-2);width:28px;height:28px"></span>
+              <div class="msg-bd">
+                <div class="msg-meta"><span class="msg-tm">14:01</span></div>
+                <div class="bubble" style="font-size:13.5px">@小柯 帮忙把这三份合同的违约条款抽成对照表</div>
+              </div>
+            </div>
+
+            <div class="msg" style="margin-bottom:14px">
+              <span class="msg-av" style="background:var(--v6-panel-solid-2);width:28px;height:28px">柯</span>
+              <div class="msg-bd">
+                <div class="msg-meta"><span class="msg-nm">小柯</span><span class="msg-tm">14:01</span></div>
+                <div class="msg-txt" style="font-size:13.5px">收到，我这就安排陈墨去处理。</div>
+              </div>
+            </div>
+
+            <div class="msg" style="margin-bottom:14px">
+              <span class="msg-av" style="background:var(--v6-action-tint);width:28px;height:28px">陈</span>
+              <div class="msg-bd">
+                <div class="msg-meta"><span class="msg-nm">陈墨</span><span class="msg-tm">14:03</span><span class="stamp"><svg class="icon" width="9" height="9"><use href="#i-workbench"/></svg>任务</span></div>
+                <div class="msg-txt" style="font-size:13.5px">对照表做好了。合同-B 违约金 15%，另两份是 8%/10%，已经标黄。</div>
+                <div class="file-card" style="margin-top:7px">
+                  <span class="file-badge" style="width:26px;height:26px"><svg class="icon" width="13" height="13"><use href="#i-file"/></svg></span>
+                  <div style="min-width:0"><div class="file-nm" style="font-size:12px">违约条款对照表.xlsx</div><div class="file-sub">18 KB</div></div>
+                </div>
+              </div>
+            </div>
+
+            <div class="sys" style="margin:10px 0">林知遥 被邀请加入了群聊</div>
+
+            <div class="typing" style="margin-bottom:8px">
+              <span class="msg-av" style="background:var(--v6-orange-tint);width:28px;height:28px">林</span>
+              <div class="typing-bubble"><span class="tdot"></span><span class="tdot"></span><span class="tdot"></span></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="m-composer">
+          <div class="composer-box">
+            <button class="icon-btn" type="button"><svg class="icon" width="15" height="15"><use href="#i-paperclip"/></svg></button>
+            <textarea class="composer-in" rows="1" placeholder="发消息…" style="font-size:13px"></textarea>
+            <button class="send" type="button"><svg class="icon" width="14" height="14"><use href="#i-send"/></svg></button>
+          </div>
+        </div>
+
+        <div class="m-tabbar">
+          <div class="m-tab active"><svg class="icon" width="19" height="19"><use href="#i-workbench"/></svg>工作台</div>
+          <div class="m-tab"><svg class="icon" width="19" height="19"><use href="#i-chat"/></svg>群聊</div>
+          <div class="m-tab"><svg class="icon" width="19" height="19"><use href="#i-folder"/></svg>文件</div>
+          <div class="m-tab"><svg class="icon" width="19" height="19"><use href="#i-users"/></svg>同事</div>
+        </div>
+      </div>
+    </div>
+    <p class="phone-cap-note">
+      手机端真玻璃数一遍：顶栏(1) + composer(1) + 底部标签栏(1) = <b>3</b>，
+      长按弹出动作板时 = 4，卡在 v6 提议的 ≤4 预算线上。
+      底部标签栏上玻璃<b>已定版</b>（白名单第 6 处，施工轮改 DESIGN.md §15 落笔）。
+      内容层（气泡、文件卡、列表行）一层玻璃都没有——§15.1 禁令没松动。
+    </p>
+  </div>
+</div>
+
+</div><!-- /stage -->
+
+<script>
+(function(){
+  // ── 视图切换 ───────────────────────────────────────────────────────────
+  var seg = document.getElementById('viewSeg');
+  var panes = document.querySelectorAll('[data-view-pane]');
+  seg.addEventListener('click', function(e){
+    var b = e.target.closest('button[data-view]'); if(!b) return;
+    seg.querySelectorAll('button').forEach(function(x){x.classList.toggle('active', x===b);});
+    panes.forEach(function(p){ p.classList.toggle('active', p.dataset.viewPane === b.dataset.view); });
+    startRain();
+  });
+
+  // ── 主题切换 ───────────────────────────────────────────────────────────
+  var tseg = document.getElementById('themeSeg');
+  tseg.addEventListener('click', function(e){
+    var b = e.target.closest('button[data-theme-choice]'); if(!b) return;
+    tseg.querySelectorAll('button').forEach(function(x){x.classList.toggle('active', x===b);});
+    document.documentElement.setAttribute('data-theme', b.dataset.themeChoice);
+    startRain();
+  });
+
+  // ── 配方卡 ─────────────────────────────────────────────────────────────
+  var card = document.getElementById('recipeCard');
+  document.getElementById('recipeBtn').addEventListener('click', function(){ card.hidden = !card.hidden; });
+  document.getElementById('recipeClose').addEventListener('click', function(){ card.hidden = true; });
+
+  /* ── 数字雨（空态专用）─────────────────────────────────────────────────
+   * 抄 landing.js 的做法：30fps 限帧、一块 canvas、reduced-motion 下根本不启动。
+   * 它只在没有正文的空态上出现——这是 §7.0「氛围只许出现在没有正文可读的
+   * 画面上」这条判据的直接套用。
+   */
+  var raf = null;
+  function startRain(){
+    if(raf){ cancelAnimationFrame(raf); raf = null; }
+    if(window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;   // §12.2 降级：根本不启动
+    var cv = document.querySelector('[data-view-pane].active canvas[data-rain]');
+    if(!cv) return;
+    /* **两个主题的片子现在都自带点阵雨**（深色是 hero 原片，浅色是
+     * crewmind-bg-light-v1 天空那一层），再叠一层 canvas 雨 = 双重下雨，
+     * 又糊又费电 → 两个主题都不画。
+     * canvas 雨因此彻底退成**兜底**：只有视频容缺时才现身
+     * （reduced-motion 已在上面第一行 return 掉）。
+     * 这是浅色专属片到位之后顺手拿到的一处简化——占位片没有雨、得靠 canvas
+     * 补；专属片自带，就不用补了。 */
+    var bg = cv.closest('[data-view-pane]').querySelector('.v6-bg');
+    if(bg && bg.classList.contains('has-video')) return;
+    var box = cv.parentElement.getBoundingClientRect();
+    if(!box.width || !box.height) return;
+    var dpr = Math.min(window.devicePixelRatio||1, 2);
+    cv.width = box.width*dpr; cv.height = box.height*dpr;
+    cv.style.width = box.width+'px'; cv.style.height = box.height+'px';
+    var ctx = cv.getContext('2d'); ctx.scale(dpr,dpr);
+    var dark = document.documentElement.getAttribute('data-theme') !== 'light';
+    var glyphs = '0088SS35X'.split('');
+    /* 雨只落在 16%~46% 这一条带里：
+     *   上面 12% 是图版最亮的一段，白字压上去看不见；
+     *   下面 37% 起是空态文案的地盘（CREWMIND 小标 + 大字），不许糊住正文。
+     * hero 里雨也正是落在光带偏下、沙丘之上的那一段。 */
+    var top = box.height*0.12, bot = box.height*0.37;
+    var step = 13, cols = Math.ceil(box.width/step), TRAIL = 9;
+    var head = [], seed = [];
+    for(var i=0;i<cols;i++){ head.push(Math.random()*(bot-top)+top); seed.push(Math.random()); }
+    var last = 0;
+    function frame(t){
+      raf = requestAnimationFrame(frame);
+      if(t - last < 33) return;            // 30fps 限帧（同 landing.js）
+      last = t;
+      ctx.clearRect(0,0,box.width,box.height);
+      ctx.font = '11px ui-monospace, monospace';
+      for(var i=0;i<cols;i++){
+        for(var k=0;k<TRAIL;k++){
+          var y = head[i] - k*step;
+          if(y < top || y > bot) continue;
+          // 带内两头淡、中间实；同一列里越靠近雨头越亮
+          var edge = Math.min((y-top)/30, (bot-y)/52, 1);
+          var a = Math.max(edge,0) * (1 - k/TRAIL) * 0.52;
+          ctx.fillStyle = dark ? 'rgba(255,255,255,'+a+')' : 'rgba(58,34,96,'+(a*0.8)+')';
+          ctx.fillText(glyphs[(((seed[i]*97 + i*7 + k*13 + ((t/240)|0))|0) % glyphs.length + glyphs.length) % glyphs.length], i*step, y);
+        }
+        head[i] += 0.9 + seed[i]*1.1;
+        if(head[i] - TRAIL*step > bot) head[i] = top - Math.random()*step*TRAIL;
+      }
+    }
+    raf = requestAnimationFrame(frame);
+  }
+  /* ── hero 背景视频的接线（把 §7 视频四条规矩 + §15.7 壁纸三条纪律写成代码）─────
+   * 这段就是施工轮要照搬到 <ChatBackdrop> / MainLayout 的行为。
+   */
+  document.querySelectorAll('.v6-bg-video').forEach(function(v){
+    var layer = v.parentElement;
+    // 视频真的能播了才让纯 CSS 复刻退场——退早了会闪一下黑。
+    v.addEventListener('canplay', function(){ layer.classList.add('has-video'); layer.classList.remove('no-video'); startRain(); });
+    // 容缺：一次 error 就整层收起，退回纯 CSS 复刻 + 图版，不重试、不刷屏。
+    v.addEventListener('error', function(){
+      v.remove();
+      // 一层里有两段片源（深/浅各一），全挂了才退兜底；挂一段不影响另一主题。
+      if(!layer.querySelector('.v6-bg-video')){
+        layer.classList.remove('has-video');
+        layer.classList.add('no-video');
+      }
+      startRain();
+    }, { once:true });
+  });
+  // 页面不可见时暂停，省电；回来再播。
+  document.addEventListener('visibilitychange', function(){
+    document.querySelectorAll('.v6-bg-video').forEach(function(v){
+      if(document.hidden) v.pause();
+    });
+    if(!document.hidden) scheduleVideos();
+  });
+  /* 每屏至多一段 —— v3 起有两套片源（深色 hero / 浅色 crewmind-bg-light-v1），
+   * 所以调度要同时看两件事：**这段在不在当前视图** + **这段是不是当前主题的**。
+   * 不满足就 pause()，满足才 play()。任何时刻全页只有 1 段在解码。 */
+  function scheduleVideos(){
+    var theme = document.documentElement.getAttribute('data-theme');
+    document.querySelectorAll('.v6-bg-video').forEach(function(v){
+      var pane = v.closest('[data-view-pane]');
+      var onScreen = pane && pane.classList.contains('active');
+      var forThisTheme = v.classList.contains(theme === 'light' ? 'for-light' : 'for-dark');
+      if(onScreen && forThisTheme) v.play().catch(function(){});
+      else v.pause();
+    });
+  }
+  document.getElementById('viewSeg').addEventListener('click', scheduleVideos);
+  document.getElementById('themeSeg').addEventListener('click', scheduleVideos);
+  scheduleVideos();
+
+  window.addEventListener('resize', startRain);
+  startRain();
+})();
+</script>
+</body>
+</html>
