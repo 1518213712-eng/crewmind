@@ -5,8 +5,10 @@ import type {
   ApprovalDecision,
   ChatMessage,
   ConflictChoice,
+  MessageReactionGroup,
   ModelChoice,
   Provider,
+  ReactionEmoji,
   Room,
   RoomFolder,
   RoomListMeta,
@@ -52,6 +54,12 @@ export interface PendingMessage {
   threadId?: string
   createdAt: number
   status: 'sending' | 'failed'
+  /**
+   * 引用回复（Wave A1）：发送时 Composer 已经知道在引用哪一条（本地渲染用，
+   * 不是服务端快照——服务端收到 replyToMessageId 后会自己重新查一份权威
+   * 快照写回真消息）。乐观气泡据此显示引用条，回执到达后被真消息整个替换。
+   */
+  replyTo?: { messageId: string; senderName: string; digest: string }
 }
 
 /** 无回执判定失败的等待窗口。 */
@@ -203,6 +211,8 @@ type Action =
   | { type: 'ROOM_HISTORY'; roomId: string; messages: ChatMessage[]; events: AgentEvent[]; lastReadMessageId?: string | null }
   | { type: 'ADD_MESSAGE'; message: ChatMessage }
   | { type: 'MESSAGE_RECALLED'; roomId: string; messageId: string; senderId: string; senderName: string; recalledAt: number }
+  /** 表情回应（Wave A2）：`message_reactions` 帧是该消息的全量聚合，原位覆盖。 */
+  | { type: 'MESSAGE_REACTIONS_SET'; roomId: string; messageId: string; reactions: MessageReactionGroup[] }
   | { type: 'ROOM_PREVIEW'; roomId: string; meta: RoomListMeta }
   | { type: 'CLEAR_ROOM_UNREAD'; roomId: string }
   | { type: 'PENDING_ADD'; message: PendingMessage }
@@ -450,6 +460,17 @@ function reducer(state: AppState, action: Action): AppState {
         roomMeta,
         roomData: { ...roomData, [action.roomId]: { ...existing, messages } },
       }
+    }
+    case 'MESSAGE_REACTIONS_SET': {
+      const roomData = ensureRoom(state, action.roomId)
+      const existing = roomData[action.roomId]!
+      // 原位覆盖：不存在这条消息（比如它在更早的历史窗口外）就静默丢弃，
+      // 不报错——这条帧本来就是"尽力而为"的实时广播，不是回执。
+      if (!existing.messages.some((m) => m.id === action.messageId)) return state
+      const messages = existing.messages.map((m) =>
+        m.id === action.messageId ? { ...m, reactions: action.reactions } : m,
+      )
+      return { ...state, roomData: { ...roomData, [action.roomId]: { ...existing, messages } } }
     }
     case 'ROOM_PREVIEW':
       return { ...state, roomMeta: { ...state.roomMeta, [action.roomId]: action.meta } }
@@ -781,12 +802,19 @@ interface AppActions {
   startDm: (userId: string) => Promise<Room>
   /** Re-fetches the room list from the server. Used by the mobile list page's pull-to-refresh. */
   reloadRooms: () => Promise<void>
-  /** `threadId` addresses an existing task's agent; omit it to start a new task. */
-  sendMessage: (text: string, threadId?: string) => void
+  /**
+   * `threadId` addresses an existing task's agent; omit it to start a new task.
+   * `replyTo`（Wave A1）：本地已知的引用信息，用于乐观 pending 气泡渲染引用条；
+   * 真正发上去的只有 `replyTo.messageId`（协议 `send_message.replyToMessageId`），
+   * 服务端收到后自己重新查一份权威快照写回真消息，不信任客户端带来的文案。
+   */
+  sendMessage: (text: string, threadId?: string, replyTo?: { messageId: string; senderName: string; digest: string }) => void
   /** 点失败气泡旁的红色感叹号 → 用同一个 clientMsgId 重发。 */
   retryPending: (clientMsgId: string) => void
   /** 撤回自己的消息（服务端校验身份与 RECALL_WINDOW_MS 窗口）。 */
   recallMessage: (roomId: string, messageId: string) => void
+  /** 表情回应（Wave A2）：同一 emoji 再点=取消，点别的=替换，服务端权威判定。 */
+  reactMessage: (roomId: string, messageId: string, emoji: ReactionEmoji) => void
   /** 「看到最新一条了」的已读上报（节流由调用方 Timeline 负责）。 */
   markRead: (roomId: string, messageId: string) => void
   cancelTask: (taskId: string) => void
@@ -1006,6 +1034,14 @@ export function AppProvider({ children }: { children: React.ReactNode }): React.
             senderId: frame.senderId,
             senderName: frame.senderName,
             recalledAt: frame.recalledAt,
+          })
+          break
+        case 'message_reactions':
+          dispatch({
+            type: 'MESSAGE_REACTIONS_SET',
+            roomId: frame.roomId,
+            messageId: frame.messageId,
+            reactions: frame.reactions,
           })
           break
         case 'room_preview': {
@@ -1351,12 +1387,13 @@ export function AppProvider({ children }: { children: React.ReactNode }): React.
       roomId: p.roomId,
       text: p.text,
       ...(p.threadId ? { threadId: p.threadId } : {}),
+      ...(p.replyTo ? { replyToMessageId: p.replyTo.messageId } : {}),
       clientMsgId: p.clientMsgId,
     })
   }, [])
 
   const sendMessage = useCallback(
-    (text: string, threadId?: string) => {
+    (text: string, threadId?: string, replyTo?: { messageId: string; senderName: string; digest: string }) => {
       const roomId = stateRef.current.currentRoomId
       if (!roomId) return
       const trimmed = text.trim()
@@ -1368,6 +1405,7 @@ export function AppProvider({ children }: { children: React.ReactNode }): React.
         threadId,
         createdAt: Date.now(),
         status: 'sending',
+        replyTo,
       }
       dispatch({ type: 'PENDING_ADD', message: pending })
       sendPendingFrame(pending)
@@ -1375,6 +1413,11 @@ export function AppProvider({ children }: { children: React.ReactNode }): React.
     },
     [armPendingTimer, sendPendingFrame],
   )
+
+  /** 表情回应（Wave A2）：一人一条消息最多一个，服务端负责"再点=取消/点别的=替换"的语义。 */
+  const reactMessage = useCallback((roomId: string, messageId: string, emoji: ReactionEmoji) => {
+    sendClientFrame(socketRef.current, { type: 'react_message', roomId, messageId, emoji })
+  }, [])
 
   const retryPending = useCallback(
     (clientMsgId: string) => {
@@ -1708,6 +1751,7 @@ export function AppProvider({ children }: { children: React.ReactNode }): React.
       sendMessage,
       retryPending,
       recallMessage,
+      reactMessage,
       markRead,
       cancelTask,
       retryTask,
@@ -1751,6 +1795,7 @@ export function AppProvider({ children }: { children: React.ReactNode }): React.
       sendMessage,
       retryPending,
       recallMessage,
+      reactMessage,
       markRead,
       cancelTask,
       retryTask,
