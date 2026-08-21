@@ -66,13 +66,22 @@ docs/                             ARCHITECTURE / ROADMAP / INVENTORY / CLEANUP /
 
 ```bash
 npm run dev:server      # :8787（tsx watch，改代码自动重启）
-npm run dev:web         # :5173
+npm run dev:web         # :5173（Vite dev，有 HMR）
 npm run typecheck       # server + web，提交前必过
 npm run build           # 生产构建
 npm run build:desktop   # 用户端 .app
 npm run build:console-app  # 总控台 .app
 npx tsx apps/server/src/e2e/<name>.e2e.ts   # 现成 e2e 套件（能力包/owner API 等）
 ```
+
+> ⚠️ **接手前先查 :5173 上跑的到底是什么**，别假设有 HMR：
+> ```bash
+> ps aux | grep -c "[v]ite preview"   # 非 0 = 静态 dist/，改源码不生效
+> ```
+> `vite preview` 服务的是构建产物，改 `apps/web/**` 必须 `npm run build -w apps/web`
+> 才看得到效果（preview 服静态文件，重新构建后自动生效，**不用重启进程**）。
+> 出过事故：agent 改完 CSS 反复自验"没生效"，白烧了一轮才发现端口上是 preview 不是 dev。
+> 另注意该命令会构建整个 web 应用，并行施工时会把别人 `src/**` 的中间态一起打进 `dist/`。
 文档预览/在线编辑依赖 docker 容器（OnlyOffice + Gotenberg）：`colima start && docker compose up -d`，
 或在总控台「部署运维 → 文档服务」一键启动。
 
