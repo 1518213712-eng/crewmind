@@ -40,13 +40,73 @@
   background: var(--color-orange);
 }
 
-/* 公告正文：单行裁切 + title 兜底（§14.2 规矩 2——服务端文本长度不可控） */
+/*
+ * 正文 + 展开开关是一个整体（点哪儿都能展开/收起），单独一个 <button>，
+ * 跟外层 .announcement-banner-close 是平级的两个控件，不嵌套——嵌套的
+ * 交互元素在部分浏览器里点击行为不可靠。展开态把行对齐基准换成
+ * flex-start（多行文本要顶部对齐，不是居中），dot/caret 各自用
+ * margin-top 顶到跟首行文字视觉居中，见下面 .announcement-banner-expanded。
+ */
+.announcement-banner-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: 0;
+  background: none;
+  border: none;
+  font: inherit;
+  letter-spacing: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.announcement-banner-expanded .announcement-banner-main {
+  align-items: flex-start;
+}
+
+.announcement-banner-expanded .announcement-banner-dot,
+.announcement-banner-expanded .announcement-banner-caret {
+  margin-top: 0.5em;
+}
+
+/* 公告正文：默认单行裁切 + title 兜底（§14.2 规矩 2——服务端文本长度
+ * 不可控）；手机上 title 悬浮摸不到，所以正文本身可点展开，见下面
+ * .announcement-banner-text-expanded —— 展开态换成自由换行，长文本也要
+ * 整段看得到（§14.3 自由文本折行纪律，同 update-gate-notes）。 */
 .announcement-banner-text {
   flex: 1;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.announcement-banner-text-expanded {
+  overflow: visible;
+  text-overflow: clip;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+/* 展开/收起记号：复用 TaskCard.tsx「思考痕迹」同一套 caret 语言
+ * （task-step-caret），不是新样式体系。 */
+.announcement-banner-caret {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  color: var(--ink-tertiary);
+  transition: transform var(--transition-fast), color var(--transition-crisp);
+}
+
+.announcement-banner-main:hover .announcement-banner-caret {
+  color: var(--ink-primary);
+}
+
+.announcement-banner-caret-open {
+  transform: rotate(180deg);
 }
 
 .announcement-banner-close {
@@ -62,6 +122,32 @@
 .announcement-banner-close:hover {
   color: var(--ink-primary);
   background: var(--state-hover);
+}
+
+/*
+ * 手机断点（≤640px，仓库统一断点，见 mobileShell.css 顶部注释）。这份
+ * 文件在 2026-08 审计里是零手机断点的老账——2026-08-21 报障实锤：手机
+ * 上公告横幅只有截断预览，点了展不开（`title` 悬浮在触屏上根本摸不到），
+ * 长文公告等于没发。这里只补两件事：①正文可点展开后的长文折行是全局
+ * 规则不用改，但触摸目标要撑到 ≥44px（Apple HIG）——展开开关和关闭键在
+ * 桌面鼠标下 20px 出头点着不难，手指点常年落空；②边距在窄屏收紧一档，
+ * 跟其余手机断点的密度一致（见 mobileShell.css 同类调整）。
+ */
+@media (max-width: 640px) {
+  .announcement-banner {
+    padding: var(--space-2) var(--space-3);
+  }
+
+  .announcement-banner-main {
+    min-height: 44px;
+  }
+
+  .announcement-banner-close {
+    min-width: 44px;
+    min-height: 44px;
+    justify-content: center;
+    padding: 0;
+  }
 }
 
 /* ---- 版本弱提示（横幅级，复用公告横幅的骨架） ---- */

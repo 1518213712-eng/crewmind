@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react'
 import type { Announcement } from '@shared/protocol'
 import * as api from '../api'
 import { useApp } from '../store/AppContext'
-import { IconClose } from './Icons'
+import { IconChevronDown, IconClose } from './Icons'
 import '../styles/announcement.css'
 
 /*
@@ -19,6 +19,11 @@ import '../styles/announcement.css'
  * 记 localStorage（每浏览器各自关各自的，不是服务端状态）；过期的
  * （expiresAt 已过）不显示。info = 中性面，warning = 橙 tint —— 全部走
  * 语义令牌，见 styles/announcement.css。
+ *
+ * 默认单行裁切 + title 兜底（长文本在窄屏根本摸不到 title 悬浮，2026-08-21
+ * 手机端报障）；正文本身可点，展开/收起复用 TaskCard.tsx「思考痕迹」那套
+ * 记号（caret 旋转 + aria-expanded），不是新样式体系。换一条公告
+ * （current.id 变化）自动收回展开态，不带着上一条的展开状态穿帮。
  */
 
 const DISMISSED_KEY = 'crewmind:announcements:dismissed'
@@ -52,6 +57,7 @@ export default function AnnouncementBanner(): React.ReactElement | null {
   const { state } = useApp()
   const [fetched, setFetched] = useState<Announcement[]>([])
   const [dismissed, setDismissed] = useState<string[]>(loadDismissed)
+  const [expanded, setExpanded] = useState(false)
 
   const token = state.token
   const authed = state.authStatus === 'authenticated'
@@ -86,6 +92,11 @@ export default function AnnouncementBanner(): React.ReactElement | null {
     return newest
   }, [fetched, state.announcements, dismissed])
 
+  // 换了一条公告（或公告消失）就收回展开态——不带着上一条的「已展开」穿帮到下一条。
+  useEffect(() => {
+    setExpanded(false)
+  }, [current?.id])
+
   if (!current) return null
 
   function dismiss(id: string): void {
@@ -98,13 +109,28 @@ export default function AnnouncementBanner(): React.ReactElement | null {
 
   return (
     <div
-      className={`announcement-banner announcement-banner-${current.level === 'warning' ? 'warning' : 'info'}`}
+      className={`announcement-banner announcement-banner-${current.level === 'warning' ? 'warning' : 'info'}${
+        expanded ? ' announcement-banner-expanded' : ''
+      }`}
       role="status"
     >
-      <span className="announcement-banner-dot" aria-hidden="true" />
-      <span className="announcement-banner-text" title={current.text}>
-        {current.text}
-      </span>
+      <button
+        type="button"
+        className="announcement-banner-main"
+        onClick={() => setExpanded((v) => !v)}
+        aria-expanded={expanded}
+      >
+        <span className="announcement-banner-dot" aria-hidden="true" />
+        <span
+          className={`announcement-banner-text${expanded ? ' announcement-banner-text-expanded' : ''}`}
+          title={expanded ? undefined : current.text}
+        >
+          {current.text}
+        </span>
+        <span className={`announcement-banner-caret${expanded ? ' announcement-banner-caret-open' : ''}`} aria-hidden="true">
+          <IconChevronDown size={14} />
+        </span>
+      </button>
       <button
         className="announcement-banner-close"
         onClick={() => dismiss(current.id)}
