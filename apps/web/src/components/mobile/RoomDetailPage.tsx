@@ -20,6 +20,9 @@ import { useApp } from '../../store/AppContext'
 import type { TabKey } from '../MemberPanel'
 import { IconBook, IconFolder, IconSliders, IconTask, IconTrash, IconUsers } from '../Icons'
 import { MobileGroupedRow, MobileGroupedSection, MobilePage } from './MobileKit'
+import UserAvatar from '../UserAvatar'
+import { dmCounterpartId } from '../../utils/dm'
+import '../../styles/dmDetail.css'
 
 /**
  * 「能力」行的图标 —— Phosphor Duotone puzzle-piece，路径取自
@@ -67,6 +70,10 @@ export default function RoomDetailPage({
 }: RoomDetailPageProps): React.ReactElement {
   const { state } = useApp()
   const isPersonal = !!room?.isPersonal
+  const isDm = room?.kind === 'dm'
+  const dmCounterpartUserId = room ? dmCounterpartId(room, state.user?.id ?? null) : null
+  const dmCounterpart = dmCounterpartUserId ? state.users[dmCounterpartUserId] : undefined
+  const dmDisplayName = dmCounterpart?.name ?? room?.name ?? '私聊'
 
   const [confirmOpen, setConfirmOpen] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -85,6 +92,85 @@ export default function RoomDetailPage({
     } finally {
       setBusy(false)
     }
+  }
+
+  /*
+   * 私聊详情（W2）—— dm 房没有"同事"/"群设置"这些群概念（见
+   * protocol.ts Room.kind 'dm'），换成三块：对方资料 / 共享文件 / 退出
+   * （危险区）。退出复用跟群一样的既有归档机制（DELETE /api/rooms/:id）——
+   * DELETE .../members/:userId 对 dm 房固定 400（服务端矩阵已验），群那套
+   * "移除自己=退群"在这里走不通，所以退出走的是"删除群聊"同一条路，
+   * 下面的确认框沿用同一个 handleConfirmDelete，只换了文案。
+   */
+  if (isDm) {
+    return (
+      <MobilePage title="私聊详情" onBack={onBack}>
+        <MobileGroupedSection label="对方">
+          <div className="dmd-profile">
+            <UserAvatar
+              name={dmDisplayName}
+              avatar={dmCounterpart?.avatar}
+              className="dmd-avatar"
+              initialClassName="dmd-avatar-initial"
+            />
+            <div className="dmd-name">{dmDisplayName}</div>
+          </div>
+        </MobileGroupedSection>
+
+        <MobileGroupedSection label="这段私聊">
+          <MobileGroupedRow icon={<IconFolder size={17} />} label="共享文件" onClick={onOpenFiles} />
+        </MobileGroupedSection>
+
+        <MobileGroupedSection label="危险区" footer="退出只是归档：聊天记录、文件都还在服务器上，可以从电脑端的「已归档」里恢复。">
+          <MobileGroupedRow
+            icon={<IconTrash size={17} />}
+            label="退出私聊"
+            danger
+            chevron={false}
+            onClick={() => {
+              setError(null)
+              setConfirmOpen(true)
+            }}
+          />
+        </MobileGroupedSection>
+
+        {confirmOpen && (
+          <div
+            className="mk-confirm-overlay"
+            onClick={(e) => {
+              if (e.target === e.currentTarget && !busy) setConfirmOpen(false)
+            }}
+          >
+            <div className="mk-confirm-card" role="dialog" aria-modal="true" aria-label="退出私聊确认">
+              <h3 className="mk-confirm-title">退出与「{dmDisplayName}」的私聊？</h3>
+              <p className="mk-confirm-body">
+                这段私聊会从列表里消失。但什么都不会丢：聊天记录和文件都留在服务器上，
+                之后可以在电脑端从「已归档」里一键恢复。
+              </p>
+              {error && <p className="mk-confirm-error">{error}</p>}
+              <div className="mk-confirm-actions">
+                <button
+                  type="button"
+                  className="mk-confirm-btn mk-confirm-btn-outline"
+                  onClick={() => setConfirmOpen(false)}
+                  disabled={busy}
+                >
+                  取消
+                </button>
+                <button
+                  type="button"
+                  className="mk-confirm-btn mk-confirm-btn-solid"
+                  onClick={() => void handleConfirmDelete()}
+                  disabled={busy}
+                >
+                  {busy ? '退出中…' : '退出并归档'}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+      </MobilePage>
+    )
   }
 
   return (

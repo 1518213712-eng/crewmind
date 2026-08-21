@@ -1,0 +1,42 @@
+/*
+ * 私聊详情（W2）手机端「对方」小节 —— RoomDetailPage.tsx 的 dm 分支专用。
+ * 跟 mobileShell.css 的 .mk-group-card 摆在一起用，所以只补一块"头像 +
+ * 名字"的展示行，其余（分组卡片、危险区确认框）复用已有的 .mk-* 材质。
+ */
+
+@media (max-width: 640px) {
+  .dmd-profile {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--space-2);
+    padding: var(--space-5) var(--space-4);
+  }
+
+  .dmd-avatar,
+  .dmd-avatar-initial {
+    width: 56px;
+    height: 56px;
+    border-radius: var(--radius-pill);
+    object-fit: cover;
+    border: 1px solid var(--rule-hairline);
+    background: var(--surface-sunken);
+  }
+
+  .dmd-avatar-initial {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-family: var(--font-sans);
+    font-size: var(--text-title);
+    font-weight: var(--font-weight-semibold);
+    color: var(--ink-secondary);
+  }
+
+  .dmd-name {
+    font-family: var(--font-sans);
+    font-size: var(--ui-lg);
+    font-weight: var(--font-weight-medium);
+    color: var(--ink-primary);
+  }
+}
