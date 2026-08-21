@@ -109,6 +109,12 @@
     0 0 44px rgba(255, 255, 255, 0.12);
   --glow-hover: 0 0 0 1px rgba(255, 255, 255, 0.28), 0 0 30px rgba(255, 255, 255, 0.5),
     0 0 64px rgba(255, 255, 255, 0.2);
+  /*
+   * 手机上 hero 点阵标题的局部暗角：背景视频亮部经过标题时白字会糊成一片
+   * （视频是活的，无法保证任何一帧都落在暗区）。只用于 ≤720px 的
+   * .headline::before，见响应式那一节。
+   */
+  --headline-scrim: rgba(0, 0, 0, 0.62);
 }
 
 *,
@@ -1558,8 +1564,32 @@ main,
   }
 
   .headline {
+    position: relative;
+    isolation: isolate;
     letter-spacing: -0.08em;
     line-height: 1.05;
+  }
+
+  /*
+   * 局部暗角，只垫在标题文字身后（isolation:isolate 让 z-index:-1 只在
+   * .headline 自己这个层里生效，不会滑到视频下面）。用径向渐变而不是
+   * text-shadow：点阵字是方块字形，text-shadow 的模糊会糊到字形本身的
+   * 方块边缘，破坏点阵感；径向渐变压的是文字身后一块独立的图层，字形
+   * 一个像素都不受影响。核心（0–48%）实色不透明，保证盖住两行文字的
+   * 全部笔画；48–100% 再软化开，不留硬边方块的观感。
+   */
+  .headline::before {
+    content: '';
+    position: absolute;
+    inset: -26px -40px;
+    z-index: -1;
+    background: radial-gradient(
+      ellipse at 50% 50%,
+      var(--headline-scrim) 0%,
+      var(--headline-scrim) 48%,
+      transparent 88%
+    );
+    pointer-events: none;
   }
 
   .stats {
