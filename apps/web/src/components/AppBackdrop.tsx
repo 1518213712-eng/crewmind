@@ -93,14 +93,56 @@ interface AppBackdropProps {
   paused?: boolean
 }
 
+const MOBILE_QUERY = '(max-width: 640px)'
+
+function readIsMobileViewport(): boolean {
+  if (typeof window === 'undefined' || !window.matchMedia) return false
+  return window.matchMedia(MOBILE_QUERY).matches
+}
+
+/**
+ * 2026-08-21 用户手机实测追加修复："浅色手机端还是有雾"。
+ *
+ * 根因不是遮罩百分比——那条 42% 裁切点（§15.7 上面那段修复）已经是浅色
+ * 视频本身能给的极限：用 canvas 逐帧采样 `app-bg-light.mp4` 证实整支视频
+ * 十个分带全部落在 228-251（255 满量程），从头到尾近乎一片死白，不存在
+ * "往下变暗"这件事。面纱数值是 PALETTE.md 定版、两个主题共用也管桌面，
+ * 不能为了这一支视频的曝光缺陷去改（会连累桌面观感）；mask 百分比同理，
+ * 不管推到多少，露出来的还是同一片死白——雾的来源是视频素材本身，不是
+ * 曝光配方，配方层面已经没有能再压的空间。
+ *
+ * 定版修法：**≤640px 的浅色主题干脆不渲染这段视频**——`--surface-canvas`
+ * 本身已经是暖象牙 `#faf7f0`（tokens.css），叠加 `.app-bg-veil` 的静态
+ * 渐变（浅色那份 rgba 暖白，上薄下厚）就是"暖象牙画布 + 静态微渐变"，
+ * 不需要额外补一层。深色手机端视频保留——`app-bg-dark.mp4` 有真实的
+ * 179→85→0 亮度梯度，问题只在浅色素材，深色不用陪绑。桌面浅色也保留
+ * 视频（这条判据只看 ≤640px + 当前主题，不看设备实际主题能力）。
+ */
+function shouldMountVideo(theme: 'light' | 'dark', isMobile: boolean): boolean {
+  return !(theme === 'light' && isMobile)
+}
+
 export default function AppBackdrop({ paused = false }: AppBackdropProps): React.ReactElement {
   const theme = useResolvedTheme()
   const reduced = usePrefersReducedMotion()
   const src = motionUrl('appBg', theme)
+  const [isMobile, setIsMobile] = useState<boolean>(readIsMobileViewport)
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return
+    const mql = window.matchMedia(MOBILE_QUERY)
+    function onChange(e: MediaQueryListEvent): void {
+      setIsMobile(e.matches)
+    }
+    mql.addEventListener('change', onChange)
+    return () => mql.removeEventListener('change', onChange)
+  }, [])
+
+  const mountVideo = !reduced && src !== null && shouldMountVideo(theme, isMobile)
 
   return (
     <div className={`app-bg app-bg-${theme}`} aria-hidden>
-      {!reduced && src !== null && <AppBgVideo key={src} src={src} paused={paused} />}
+      {mountVideo && <AppBgVideo key={src} src={src} paused={paused} />}
       <div className="app-bg-veil" />
     </div>
   )
