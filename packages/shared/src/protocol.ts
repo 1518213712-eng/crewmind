@@ -69,6 +69,13 @@ export interface ChatMessage {
   agentMemberId?: string
   text: string
   createdAt: number
+  /**
+   * 引用回复 (Wave A1, 2026-08-21)。发送时带 `send_message.replyToMessageId`，
+   * 服务端校验同房存在后**快照** senderName 与摘要（文本截 80 字；文件=
+   * «[文件] 名称»；转发=标题）——快照语义：原消息之后被撤回，引用条不回溯、
+   * 保持发送时刻的样子（微信同款）。点击引用条=定位到原消息（A6 locate）。
+   */
+  replyTo?: { messageId: string; senderName: string; digest: string }
   taskId?: string // present on agent messages produced by a task
   /**
    * Task threads are the unit of collaboration: a message with `threadId` set
@@ -111,10 +118,36 @@ export interface ChatMessage {
    * truth for files; the recall only removes the announcement.
    */
   recalledAt?: number
+  /**
+   * 该消息当前的表情回应聚合（Wave A2）。room_history 与消息序列化出口内联；
+   * 实时变更走 `message_reactions` 帧覆盖。空数组与缺省等价（省略）。
+   */
+  reactions?: MessageReactionGroup[]
 }
 
 /** How long after sending a message its author may recall it. */
 export const RECALL_WINDOW_MS = 2 * 60 * 1000
+
+// ---------------------------------------------------------------------------
+// 表情回应 reactions（Wave A2, 2026-08-21）
+// ---------------------------------------------------------------------------
+//
+// 固定表情集（DESIGN §11 禁的是 emoji 当图标；消息内容层不受限，但集合收敛）。
+// 语义：一条消息一人**最多一个**回应——再点同一个=取消，点别的=替换。
+// 存储 message_reactions(message_id, user_id, emoji, created_at)。
+// 广播：任何变更向全房发 `message_reactions` 帧（该消息的**全量**聚合，不发增量
+// ——聚合体积小，全量幂等，免去客户端合并逻辑）。历史消息的回应随 room_history
+// 附带（messages 里内联 reactions 字段，序列化出口统一）。
+
+export const REACTION_EMOJIS = ['👍', '❤️', '😂', '😮', '🙏', '👀'] as const
+export type ReactionEmoji = (typeof REACTION_EMOJIS)[number]
+
+/** 一条消息上一种表情的聚合。userNames 供「谁点的」浮层，顺序=点的先后。 */
+export interface MessageReactionGroup {
+  emoji: ReactionEmoji
+  userIds: string[]
+  userNames: string[]
+}
 
 // ---------------------------------------------------------------------------
 // Room list previews & read state (微信式群列表)
@@ -518,7 +551,7 @@ export type ClientFrame =
    * optimistic pending bubble matches on. Optional for compatibility, but the
    * web client always sends one.
    */
-  | { type: 'send_message'; roomId: string; text: string; threadId?: string; agentMemberId?: string; clientMsgId?: string }
+  | { type: 'send_message'; roomId: string; text: string; threadId?: string; agentMemberId?: string; clientMsgId?: string; replyToMessageId?: string }
   | { type: 'cancel_task'; roomId: string; taskId: string }
   | { type: 'resolve_conflict'; promptId: string; choice: ConflictChoice }
   /** Answer a `capability_prompt`. Only the asked user may resolve it. */
@@ -536,6 +569,11 @@ export type ClientFrame =
    * moves backwards.
    */
   | { type: 'mark_read'; roomId: string; messageId: string }
+  /**
+   * 表情回应（Wave A2）。emoji 必须在 REACTION_EMOJIS 内；同一 emoji 再发=取消，
+   * 不同 emoji=替换（一人一条消息最多一个）。非法 emoji / 非本房消息回 error 帧。
+   */
+  | { type: 'react_message'; roomId: string; messageId: string; emoji: ReactionEmoji }
   /**
    * Answer an `approval_prompt`. Only `askedOfId` may resolve it; anyone in
    * the room may cancel the task instead (existing rule). Idempotent: a second
@@ -567,6 +605,8 @@ export type ServerFrame =
    * `recalledAt`, blank the content, re-render as the system line. Sent to
    * the whole room, including the recaller.
    */
+  /** 某消息的回应聚合发生变化——全量覆盖该消息的 reactions（Wave A2）。 */
+  | { type: 'message_reactions'; roomId: string; messageId: string; reactions: MessageReactionGroup[] }
   | { type: 'message_recalled'; roomId: string; messageId: string; senderId: string; senderName: string; recalledAt: number }
   /**
    * Per-user sidebar update, sent to EACH member's connections whenever a
@@ -1128,6 +1168,12 @@ export interface FileVersion {
 //      重复调用返回既有 dm 房。仅允许对"与调用者至少同处一个房间"的成员
 //      发起（可见性隔离）；对自己、对 agent、对不可见成员一律 400/404。
 // GET  /api/users                                             -> { users: User[] }
+// GET  /api/me/room-prefs              -> { prefs: { roomId, pinned, muted }[] }
+// PUT  /api/me/room-prefs/:roomId      { pinned?, muted? }    -> { pref }
+//      会话偏好（Wave A3/A4, 2026-08-21）。per-user（照 folders 的形状），只对
+//      成员可见的房间生效。pinned：列表置顶排序（置顶组内按最后活动时间）；
+//      muted：不弹通知、不响 @ 提示音、未读徽章降级为灰点（数字仍算）。
+//      纯偏好不广播——本人多端靠 REST 拉取 + 本端乐观更新。
 // PATCH /api/rooms/:id                 { name }               -> { room: Room }
 //      重命名（2026-08-21 体验补全）。语义按房型分流：
 //      - 'chat'：任何成员可改（微信语义），落一条 system 消息「X 将群名改为
