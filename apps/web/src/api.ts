@@ -426,6 +426,38 @@ export function assignRoomFolder(token: string, roomId: string, folderId: string
   )
 }
 
+// --- Room prefs: pinned / muted (Wave A3/A4, 2026-08-21) ---
+//
+// Same personal-presentation shape as folders above: `pinned` drives the
+// sidebar's pinned-group sort order, `muted` silences the @ mention chime,
+// the popup notification and this room's contribution to the tab badge —
+// see protocol.ts's GET/PUT /api/me/room-prefs comment for the full
+// contract. REST only, no WS frames; a room with no row is unpinned/unmuted.
+
+/** Mirrors db.ts's `RoomPref` on the server — kept local since protocol.ts documents this endpoint by comment only. */
+export interface RoomPref {
+  roomId: string
+  pinned: boolean
+  muted: boolean
+}
+
+export function listRoomPrefs(token: string): Promise<{ prefs: RoomPref[] }> {
+  return request('/api/me/room-prefs', {}, token)
+}
+
+/** Partial patch — omitted fields are left unchanged server-side. */
+export function putRoomPref(
+  token: string,
+  roomId: string,
+  patch: { pinned?: boolean; muted?: boolean },
+): Promise<{ pref: RoomPref }> {
+  return request(
+    `/api/me/room-prefs/${encodeURIComponent(roomId)}`,
+    { method: 'PUT', body: JSON.stringify(patch) },
+    token,
+  )
+}
+
 /**
  * Full task list for a room. The live `room_tasks` WS frame is the primary
  * source; this is the fallback for surfaces that open before (or without) a

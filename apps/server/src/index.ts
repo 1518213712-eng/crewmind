@@ -21,6 +21,7 @@ import { registerPreviewRoutes } from './routes/preview'
 import { registerPurgeRoutes } from './routes/purge'
 import { registerRoleRoutes } from './routes/roles'
 import { registerRoomCapabilityRoutes } from './routes/roomCapabilities'
+import { registerRoomPrefRoutes } from './routes/roomPrefs'
 import { registerScheduleRoutes } from './routes/schedules'
 import { registerSearchRoutes } from './routes/search'
 import { registerSkillRoutes } from './routes/skills'
@@ -121,6 +122,7 @@ async function main() {
   registerAccountRoutes(app, { db, closeUserSockets: (userId) => hub.closeUserSockets(userId) })
   registerHabitRoutes(app, { db })
   registerFolderRoutes(app, { db })
+  registerRoomPrefRoutes(app, { db })
   registerPurgeRoutes(app, { db, workspacesDir: config.workspacesDir })
   registerSkillRoutes(app, { db, workspacesDir: config.workspacesDir })
   registerRoomCapabilityRoutes(app, { db })

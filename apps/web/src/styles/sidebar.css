@@ -501,6 +501,39 @@
   color: var(--ink-on-clay);
 }
 
+/*
+ * 免打扰行（Wave A3/A4, 2026-08-21）：未读徽章降级为一枚灰点——数字语义
+ * 没丢，搬进了 title/aria-label（见 RoomList.tsx renderRoomRow）。没有
+ * spring 入场（那是"数字未读"的专属反馈，灰点不需要抢注意力）。
+ */
+.sidebar-room-badge-muted {
+  min-width: 8px;
+  width: 8px;
+  height: 8px;
+  padding: 0;
+  border-radius: var(--radius-pill);
+  background: var(--ink-tertiary);
+  animation: none;
+}
+
+/* 置顶记号：跟房间名同一行、同一档淡墨色，不抢名字的注意力。 */
+.sidebar-room-pin-icon {
+  flex-shrink: 0;
+  color: var(--ink-tertiary);
+}
+
+/*
+ * 置顶组 / 其余房间的细分隔线（"置顶组排最上+细分隔线"，Wave A3/A4）。
+ * 复用于文件夹内部、未分组区、私聊分组、手机筛选列表——四处列表容器都是
+ * flex column，塞一个满宽 div 天然独占一行。只在两组都非空时才出现
+ * （渲染侧判断，见 RoomList.tsx renderPinnedFirst）。
+ */
+.sidebar-pin-divider {
+  height: 1px;
+  margin: var(--space-1) var(--space-2);
+  background: var(--rule-hairline);
+}
+
 /* ---- 行内操作按钮：默认隐身，hover 或选中才出现 ---- */
 
 .sidebar-room-members-btn,

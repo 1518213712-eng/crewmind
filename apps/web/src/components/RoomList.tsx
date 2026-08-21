@@ -6,7 +6,7 @@ import * as api from '../api'
 import { ApiError } from '../api'
 import type { ArchivedRoom } from '../api'
 import * as agentApi from '../agentApi'
-import { IconChevronRight, IconFolder, IconMore, IconPlus, IconSearch, IconTrash, IconUsers } from './Icons'
+import { IconBell, IconBellOff, IconChevronRight, IconFolder, IconMore, IconPin, IconPlus, IconSearch, IconTrash, IconUsers } from './Icons'
 import { IconArchiveBox, IconPencil, IconRestore } from './CollabIcons'
 import { PortalMenu, PortalPanel, PortalToast, anchorFromClick, anchorFromRect, type MenuAnchor, type MenuItem } from './PortalMenu'
 import { artProps } from '../avatars'
@@ -242,6 +242,24 @@ export default function RoomList({
   async function handleAssignFolder(roomId: string, folderId: string | null): Promise<void> {
     try {
       await actions.assignRoomFolder(roomId, folderId)
+    } catch (err) {
+      showToast(friendlyError(err))
+    }
+  }
+
+  // ---- 会话层置顶 / 免打扰（Wave A3/A4，2026-08-21）----
+
+  async function handleSetRoomPinned(roomId: string, pinned: boolean): Promise<void> {
+    try {
+      await actions.setRoomPinned(roomId, pinned)
+    } catch (err) {
+      showToast(friendlyError(err))
+    }
+  }
+
+  async function handleSetRoomMuted(roomId: string, muted: boolean): Promise<void> {
+    try {
+      await actions.setRoomMuted(roomId, muted)
     } catch (err) {
       showToast(friendlyError(err))
     }
@@ -698,12 +716,29 @@ export default function RoomList({
 
   function roomMenuItems(room: Room): MenuItem[] {
     const isDmRoom = room.kind === 'dm'
+    const pref = state.roomPrefs[room.id]
+    const pinned = pref?.pinned ?? false
+    const muted = pref?.muted ?? false
     const items: MenuItem[] = [
       {
         key: 'settings',
         label: isDmRoom ? '私聊详情' : '群设置',
         icon: <IconUsers size={15} />,
         onSelect: () => openGroupSettings(room.id),
+      },
+      // 会话层置顶/免打扰（Wave A3/A4，2026-08-21）—— 群聊/私聊行都支持，
+      // dm 房照样走这一份菜单（见下面 pin/mute 两项，没有 isDmRoom 分支）。
+      {
+        key: 'pin',
+        label: pinned ? '取消置顶' : '置顶',
+        icon: <IconPin size={15} />,
+        onSelect: () => void handleSetRoomPinned(room.id, !pinned),
+      },
+      {
+        key: 'mute',
+        label: muted ? '取消免打扰' : '免打扰',
+        icon: muted ? <IconBellOff size={15} /> : <IconBell size={15} />,
+        onSelect: () => void handleSetRoomMuted(room.id, !muted),
       },
     ]
     // dm 房不进文件夹体系（见 visibleRooms/dmRooms 拆分旁的注释）——
@@ -827,6 +862,10 @@ export default function RoomList({
     const mentioned = meta?.unreadMention ?? false
     // The room you're already looking at never shows a badge — you can see it's read.
     const showBadge = !isActive && unread > 0
+    // 会话层置顶/免打扰（Wave A3/A4）。缺键 = 未置顶/未免打扰的默认态。
+    const pref = state.roomPrefs[room.id]
+    const pinned = pref?.pinned ?? false
+    const muted = pref?.muted ?? false
     /*
      * 微信式两行：群名 + 时间（右上）/ 一行摘要 + 未读徽章（下）。
      * 摘要来自 rooms REST 的 meta 与 room_preview 帧（store 里的 roomMeta）；
@@ -849,7 +888,7 @@ export default function RoomList({
         key={room.id}
         className={`sidebar-room-row${isActive ? ' sidebar-room-row-active' : ''}${
           isDesktopDragging || isMobileDragging ? ' sidebar-room-row-dragging' : ''
-        }${isMobileArmed ? ' sidebar-room-row-armed' : ''}`}
+        }${isMobileArmed ? ' sidebar-room-row-armed' : ''}${pinned ? ' sidebar-room-row-pinned' : ''}`}
         draggable={!isMobile && !room.isPersonal}
         onDragStart={(e) => handleRoomDragStart(e, room)}
         onDragEnd={handleRoomDragEnd}
@@ -886,6 +925,7 @@ export default function RoomList({
           }}
         >
           <span className="sidebar-room-line1">
+            {pinned && <IconPin size={11} className="sidebar-room-pin-icon" />}
             <span className="sidebar-room-name">{displayName}</span>
             {timeLabel && <span className="sidebar-room-time">{timeLabel}</span>}
           </span>
@@ -894,7 +934,16 @@ export default function RoomList({
               <span className="sidebar-room-digest" title={digest ?? undefined}>
                 {digest ?? ''}
               </span>
-              {showBadge && (
+              {showBadge && muted && (
+                // 免打扰行：数字降级为一枚灰点，数字语义搬进 tooltip（协议：
+                // muted「未读徽章降级为灰点（数字仍算）」，Wave A3/A4）。
+                <span
+                  className="sidebar-room-badge sidebar-room-badge-muted"
+                  title={mentioned ? '有人 @ 你（已免打扰）' : `${unread} 条未读消息（已免打扰）`}
+                  aria-label={mentioned ? '有人 @ 你，此会话已免打扰' : `${unread} 条未读消息，此会话已免打扰`}
+                />
+              )}
+              {showBadge && !muted && (
                 <span
                   className={`sidebar-room-badge${mentioned ? ' sidebar-room-badge-mention' : ''}`}
                   title={mentioned ? '有人 @ 你' : `${unread} 条未读消息`}
@@ -938,6 +987,35 @@ export default function RoomList({
           </button>
         )}
       </div>
+    )
+  }
+
+  /**
+   * 置顶排序（Wave A3/A4）：给定一份已经确定好归属的房间列表（某个文件夹、
+   * 未分组、私聊分组、或手机筛选后的结果），把其中置顶的房间挪到最前——按
+   * 最后活动时间倒序；未置顶的维持原有相对顺序。两组都非空时插一条细分隔线。
+   *
+   * 刻意不做"把置顶的房间整个搬去一个全局顶部小节"：那样会让置顶的群在
+   * 手机端按文件夹筛选时凭空消失（不属于当前筛选的文件夹了），也会让桌面
+   * 端文件夹计数跟着漂移。只在"房间已经在的那份列表"内部排前，文件夹/未
+   * 分组/手机 chip 的归属和计数完全不受影响，桌面和手机自然复用同一份逻辑。
+   */
+  function renderPinnedFirst(rooms: Room[]): React.ReactElement {
+    const pinned: Room[] = []
+    const rest: Room[] = []
+    for (const room of rooms) {
+      if (state.roomPrefs[room.id]?.pinned) pinned.push(room)
+      else rest.push(room)
+    }
+    pinned.sort(
+      (a, b) => (state.roomMeta[b.id]?.lastMessage?.createdAt ?? 0) - (state.roomMeta[a.id]?.lastMessage?.createdAt ?? 0),
+    )
+    return (
+      <>
+        {pinned.map(renderRoomRow)}
+        {pinned.length > 0 && rest.length > 0 && <div className="sidebar-pin-divider" role="separator" />}
+        {rest.map(renderRoomRow)}
+      </>
     )
   }
 
@@ -1042,7 +1120,7 @@ export default function RoomList({
             {dmRooms.length > 0 && (
               <div className="sidebar-dm-section">
                 <div className="mk-group-label sidebar-dm-mobile-label">私聊</div>
-                <div className="sidebar-dm-list">{dmRooms.map(renderRoomRow)}</div>
+                <div className="sidebar-dm-list">{renderPinnedFirst(dmRooms)}</div>
               </div>
             )}
 
@@ -1052,7 +1130,7 @@ export default function RoomList({
               </div>
             )}
 
-            {mobileFilteredRooms.map(renderRoomRow)}
+            {renderPinnedFirst(mobileFilteredRooms)}
           </div>
         </>
       ) : (
@@ -1089,7 +1167,7 @@ export default function RoomList({
               <div className="sidebar-rooms-header">
                 <span>私聊</span>
               </div>
-              <div className="sidebar-dm-list">{dmRooms.map(renderRoomRow)}</div>
+              <div className="sidebar-dm-list">{renderPinnedFirst(dmRooms)}</div>
             </div>
           )}
 
@@ -1227,7 +1305,7 @@ export default function RoomList({
                       <IconMore size={14} />
                     </button>
                   </div>
-                  {!collapsed && <div className="sidebar-folder-rooms">{folderRooms.map(renderRoomRow)}</div>}
+                  {!collapsed && <div className="sidebar-folder-rooms">{renderPinnedFirst(folderRooms)}</div>}
                 </div>
               )
             })}
@@ -1241,7 +1319,7 @@ export default function RoomList({
               {desktopDragRoomId && ungroupedRooms.length === 0 && (
                 <div className="sidebar-ungrouped-hint">拖到这里移出文件夹</div>
               )}
-              {ungroupedRooms.map(renderRoomRow)}
+              {renderPinnedFirst(ungroupedRooms)}
             </div>
           </div>
         </>

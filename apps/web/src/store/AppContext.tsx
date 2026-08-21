@@ -17,7 +17,7 @@ import type {
 import { BUTLER_DISPLAY_NAME } from '@shared/protocol'
 import * as api from '../api'
 import { ApiError } from '../api'
-import type { AuthUser, NewProviderInput, ProviderPatchInput, ProviderPreset, ProviderTestResult } from '../api'
+import type { AuthUser, NewProviderInput, ProviderPatchInput, ProviderPreset, ProviderTestResult, RoomPref } from '../api'
 import { CrewmindSocket, type WsStatus } from '../ws'
 import { dedupeEvents, dedupeMessages } from '../utils/timeline'
 import { newClientMsgId, sendClientFrame } from '../utils/clientFrames'
@@ -153,6 +153,13 @@ interface AppState {
   folderAssignments: Record<string, string>
   foldersLoaded: boolean
   /**
+   * 会话层置顶/免打扰（Wave A3/A4, 2026-08-21，见 protocol.ts GET/PUT
+   * /api/me/room-prefs 注释）。同文件夹一样纯 REST + 本地乐观更新，没有
+   * WS 帧。roomId -> {pinned, muted}；缺键 = 未置顶 + 未免打扰（默认态）。
+   */
+  roomPrefs: Record<string, { pinned: boolean; muted: boolean }>
+  roomPrefsLoaded: boolean
+  /**
    * ws `announcement` 帧推来的站点公告（总控面板发布）。存量列表由
    * AnnouncementBanner 自己 GET /api/announcements 拉（端点 404 = 静默），
    * store 只负责实时帧 —— 横幅把两路合并、按 id 去重后取最新一条展示。
@@ -228,6 +235,8 @@ type Action =
   | { type: 'UPSERT_FOLDER'; folder: RoomFolder }
   | { type: 'REMOVE_FOLDER'; id: string }
   | { type: 'SET_ROOM_FOLDER'; roomId: string; folderId: string | null }
+  | { type: 'SET_ROOM_PREFS'; prefs: RoomPref[] }
+  | { type: 'SET_ROOM_PREF'; roomId: string; pinned: boolean; muted: boolean }
   | { type: 'ANNOUNCEMENT_ADD'; announcement: Announcement }
   | { type: 'SET_SERVER_DOWN'; down: boolean }
   | { type: 'SET_BOOTSTRAP_STATUS'; status: api.BootstrapStatus }
@@ -303,6 +312,8 @@ function reducer(state: AppState, action: Action): AppState {
         folders: [],
         folderAssignments: {},
         foldersLoaded: false,
+        roomPrefs: {},
+        roomPrefsLoaded: false,
         announcements: [],
       }
     case 'SET_WS_STATUS':
@@ -647,6 +658,16 @@ function reducer(state: AppState, action: Action): AppState {
       else assignments[action.roomId] = action.folderId
       return { ...state, folderAssignments: assignments }
     }
+    case 'SET_ROOM_PREFS': {
+      const roomPrefs: Record<string, { pinned: boolean; muted: boolean }> = {}
+      for (const p of action.prefs) roomPrefs[p.roomId] = { pinned: p.pinned, muted: p.muted }
+      return { ...state, roomPrefs, roomPrefsLoaded: true }
+    }
+    case 'SET_ROOM_PREF':
+      return {
+        ...state,
+        roomPrefs: { ...state.roomPrefs, [action.roomId]: { pinned: action.pinned, muted: action.muted } },
+      }
     case 'ANNOUNCEMENT_ADD': {
       // 重连会重放帧 —— 同 id 以最新一帧为准，别追加成两条。
       const exists = state.announcements.some((a) => a.id === action.announcement.id)
@@ -735,6 +756,8 @@ function initialState(): AppState {
     folders: [],
     folderAssignments: {},
     foldersLoaded: false,
+    roomPrefs: {},
+    roomPrefsLoaded: false,
     announcements: [],
     serverDown: false,
     bootRetryTick: 0,
@@ -808,6 +831,10 @@ interface AppActions {
   deleteFolder: (id: string) => Promise<void>
   /** `folderId: null` moves the room back to ungrouped. */
   assignRoomFolder: (roomId: string, folderId: string | null) => Promise<void>
+  /** 会话层置顶（Wave A3/A4）。乐观更新，失败回滚（见 setRoomMuted 同款）。 */
+  setRoomPinned: (roomId: string, pinned: boolean) => Promise<void>
+  /** 会话层免打扰（Wave A3/A4）：不响 @ 提示音、不弹通知、未读徽章降级为灰点。 */
+  setRoomMuted: (roomId: string, muted: boolean) => Promise<void>
   /** ServerDownScreen's "重试" button — also what the 5s auto-poll calls internally. */
   retryConnection: () => void
 }
@@ -868,7 +895,8 @@ export function AppProvider({ children }: { children: React.ReactNode }): React.
   const notifyIfNeeded = useCallback((params: { roomId: string; title: string; body?: string; tag: string }) => {
     const cur = stateRef.current
     const pageHidden = typeof document !== 'undefined' ? document.hidden : true
-    if (!notifications.shouldNotify({ pageHidden, eventRoomId: params.roomId, currentRoomId: cur.currentRoomId })) return
+    const muted = cur.roomPrefs[params.roomId]?.muted ?? false
+    if (!notifications.shouldNotify({ pageHidden, eventRoomId: params.roomId, currentRoomId: cur.currentRoomId, muted })) return
     notifications.notify({
       title: params.title,
       body: params.body,
@@ -955,8 +983,11 @@ export function AppProvider({ children }: { children: React.ReactNode }): React.
           if (cur.user && frame.message.senderId !== cur.user.id && frame.message.kind !== 'system') {
             const mentioned = notifications.textMentionsUser(frame.message.text, cur.user.name)
             if (mentioned) {
-              // @我提示音：任何房间（含当前房间）。开关与 ≥2s 节流在 mentionSound 里。
-              playMentionChime()
+              // @我提示音：任何房间（含当前房间），除非这个房间被设为免打扰
+              // （Wave A3/A4）。开关与 ≥2s 节流在 mentionSound 里；这里只挡
+              // 静音房间。
+              const muted = cur.roomPrefs[frame.message.roomId]?.muted ?? false
+              if (notifications.shouldPlayMentionChime({ muted })) playMentionChime()
               notifyIfNeeded({
                 roomId: frame.message.roomId,
                 title: `${frame.message.senderName} 提到了你`,
@@ -1148,6 +1179,16 @@ export function AppProvider({ children }: { children: React.ReactNode }): React.
       .catch(() => {})
   }, [state.authStatus, state.token])
 
+  // 会话层置顶/免打扰（Wave A3/A4）：同上，REST only，登录后拉一次。失败
+  // 不打断主流程——没有偏好只是退化成"全部未置顶/未免打扰"。
+  useEffect(() => {
+    if (state.authStatus !== 'authenticated' || !state.token) return
+    api
+      .listRoomPrefs(state.token)
+      .then(({ prefs }) => dispatch({ type: 'SET_ROOM_PREFS', prefs }))
+      .catch(() => {})
+  }, [state.authStatus, state.token])
+
   // Seed the id→User directory once authenticated. This is what lets a message
   // row draw the sender's CURRENT avatar even for people who aren't online
   // right now (presence frames only cover who's connected). Best-effort: a
@@ -1166,14 +1207,17 @@ export function AppProvider({ children }: { children: React.ReactNode }): React.
 
   // 浏览器标签页：总未读 → 标题 (N) Crewmind + favicon 红点。
   // 当前正看着的房间不计入（随看随读）。
+  // 免打扰房间不计入标签页角标（协议：muted 房间「不弹通知」的一部分）——
+  // 房间行自己的灰点仍然显示未读，只是不再拉高这个全局总数。
   useEffect(() => {
     let total = 0
     for (const [roomId, meta] of Object.entries(state.roomMeta)) {
       if (roomId === state.currentRoomId) continue
+      if (state.roomPrefs[roomId]?.muted) continue
       total += meta.unreadCount || 0
     }
     applyTabUnread(total)
-  }, [state.roomMeta, state.currentRoomId])
+  }, [state.roomMeta, state.currentRoomId, state.roomPrefs])
 
   const applyAuth = useCallback((token: string, user: AuthUser) => {
     const me: User = { id: user.id, name: user.name, avatar: user.avatar }
@@ -1608,6 +1652,46 @@ export function AppProvider({ children }: { children: React.ReactNode }): React.
     }
   }, [loadFolders])
 
+  const loadRoomPrefs = useCallback(async () => {
+    const token = stateRef.current.token
+    if (!token) return
+    const { prefs } = await api.listRoomPrefs(token)
+    dispatch({ type: 'SET_ROOM_PREFS', prefs })
+  }, [])
+
+  /**
+   * Shared by setRoomPinned/setRoomMuted below: optimistic update against
+   * whichever field wasn't touched (so pinning a room doesn't clobber an
+   * existing mute, and vice versa — same partial-merge contract as the PUT
+   * endpoint itself). Rolls back by re-pulling the full list on failure,
+   * same "simplest thing that can't drift" choice as assignRoomFolderAction.
+   */
+  const putRoomPrefAction = useCallback(
+    async (roomId: string, patch: { pinned?: boolean; muted?: boolean }) => {
+      const token = stateRef.current.token
+      if (!token) throw new Error('未登录')
+      const existing = stateRef.current.roomPrefs[roomId] ?? { pinned: false, muted: false }
+      const next = { pinned: patch.pinned ?? existing.pinned, muted: patch.muted ?? existing.muted }
+      dispatch({ type: 'SET_ROOM_PREF', roomId, pinned: next.pinned, muted: next.muted })
+      try {
+        await api.putRoomPref(token, roomId, patch)
+      } catch (err) {
+        void loadRoomPrefs()
+        throw err
+      }
+    },
+    [loadRoomPrefs],
+  )
+
+  const setRoomPinned = useCallback(
+    (roomId: string, pinned: boolean) => putRoomPrefAction(roomId, { pinned }),
+    [putRoomPrefAction],
+  )
+  const setRoomMuted = useCallback(
+    (roomId: string, muted: boolean) => putRoomPrefAction(roomId, { muted }),
+    [putRoomPrefAction],
+  )
+
   const retryConnection = useCallback(() => {
     dispatch({ type: 'BOOT_RETRY' })
   }, [])
@@ -1652,6 +1736,8 @@ export function AppProvider({ children }: { children: React.ReactNode }): React.
       renameFolder: renameFolderAction,
       deleteFolder: deleteFolderAction,
       assignRoomFolder: assignRoomFolderAction,
+      setRoomPinned,
+      setRoomMuted,
       retryConnection,
     }),
     [
@@ -1693,6 +1779,8 @@ export function AppProvider({ children }: { children: React.ReactNode }): React.
       renameFolderAction,
       deleteFolderAction,
       assignRoomFolderAction,
+      setRoomPinned,
+      setRoomMuted,
       retryConnection,
     ],
   )

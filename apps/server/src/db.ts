@@ -68,6 +68,23 @@ export interface ApprovalRecord {
   resolvedAt: number | null
 }
 
+/**
+ * A user's saved preference for one room (Wave A3/A4, 2026-08-21). See
+ * protocol.ts's GET/PUT /api/me/room-prefs comment for the wire contract
+ * this mirrors exactly — pure personal presentation, never broadcast.
+ */
+export interface RoomPref {
+  roomId: string
+  pinned: boolean
+  muted: boolean
+}
+
+/** Partial PUT body for a room pref. `undefined` means "leave unchanged". */
+export interface RoomPrefPatch {
+  pinned?: boolean
+  muted?: boolean
+}
+
 /** Fields accepted on PATCH. `undefined` means "leave unchanged". */
 export interface ProviderPatch {
   name?: string
@@ -233,6 +250,24 @@ export function openDb(dbPath: string) {
       resolved_at INTEGER
     );
     CREATE INDEX IF NOT EXISTS idx_approvals_task ON approvals (task_id);
+
+    -- Per-user room-list preferences (Wave A3/A4, 2026-08-21 — see
+    -- protocol.ts's GET/PUT /api/me/room-prefs comment for the full
+    -- contract). One row per (user, room) the user has ever touched; a
+    -- missing row means "unpinned, unmuted" (the default every room starts
+    -- at), same absence-means-default convention as room_reads/read_state
+    -- above. Pure personal presentation, like room_folders — never
+    -- broadcast, REST-pull + client-side optimistic update only. PRIMARY KEY
+    -- (user_id, room_id) with user_id leading covers "list this user's
+    -- prefs" without a second index, same as room_folder_assignments.
+    CREATE TABLE IF NOT EXISTS room_prefs (
+      user_id TEXT NOT NULL,
+      room_id TEXT NOT NULL,
+      pinned INTEGER NOT NULL DEFAULT 0,
+      muted INTEGER NOT NULL DEFAULT 0,
+      updated_at INTEGER NOT NULL,
+      PRIMARY KEY (user_id, room_id)
+    );
   `)
 
   // --- migrations ---------------------------------------------------------
@@ -653,6 +688,24 @@ export function openDb(dbPath: string) {
     `SELECT * FROM approvals WHERE task_id = ? AND decision IS NULL`
   )
 
+  // --- room_prefs (per-user pinned/muted, Wave A3/A4) ---
+  const getRoomPrefStmt = sqlite.prepare(
+    `SELECT * FROM room_prefs WHERE user_id = ? AND room_id = ?`
+  )
+  const listRoomPrefsStmt = sqlite.prepare(
+    `SELECT * FROM room_prefs WHERE user_id = ?`
+  )
+  // Merge upsert: caller has already resolved the partial PUT patch against
+  // the existing row (or defaults) in JS, so this always writes a complete
+  // row. ON CONFLICT is what makes the endpoint idempotent — a repeated PUT
+  // with the same body writes the same row again rather than erroring.
+  const upsertRoomPrefStmt = sqlite.prepare(
+    `INSERT INTO room_prefs (user_id, room_id, pinned, muted, updated_at)
+     VALUES (@userId, @roomId, @pinned, @muted, @updatedAt)
+     ON CONFLICT(user_id, room_id) DO UPDATE SET
+       pinned = excluded.pinned, muted = excluded.muted, updated_at = excluded.updated_at`
+  )
+
   // --- room_reads / unread counts ---
   // Read cursor only ever moves forward: MAX(...) guards against a stale
   // client (e.g. a slow tab) pushing `at` backwards over a newer cursor
@@ -768,6 +821,13 @@ export function openDb(dbPath: string) {
     resolved_by: string | null
     created_at: number
     resolved_at: number | null
+  }
+  type RoomPrefRow = {
+    user_id: string
+    room_id: string
+    pinned: number
+    muted: number
+    updated_at: number
   }
   type ProviderRow = {
     id: string
@@ -927,6 +987,10 @@ export function openDb(dbPath: string) {
       createdAt: row.created_at,
       resolvedAt: row.resolved_at,
     }
+  }
+
+  function roomPrefRowToPref(row: RoomPrefRow): RoomPref {
+    return { roomId: row.room_id, pinned: row.pinned === 1, muted: row.muted === 1 }
   }
 
   function providerRowToStored(row: ProviderRow): StoredProvider {
@@ -1443,6 +1507,39 @@ export function openDb(dbPath: string) {
     listPendingApprovalsForTask(taskId: string): ApprovalRecord[] {
       const rows = listPendingApprovalsForTaskStmt.all(taskId) as ApprovalRow[]
       return rows.map(approvalRowToApproval)
+    },
+
+    // --- room_prefs (per-user pinned/muted, Wave A3/A4) --------------------
+
+    /** Every saved pref for `userId`. Rooms with no row default to unpinned/unmuted client-side. */
+    listRoomPrefs(userId: string): RoomPref[] {
+      const rows = listRoomPrefsStmt.all(userId) as RoomPrefRow[]
+      return rows.map(roomPrefRowToPref)
+    },
+
+    getRoomPref(userId: string, roomId: string): RoomPref | null {
+      const row = getRoomPrefStmt.get(userId, roomId) as RoomPrefRow | undefined
+      return row ? roomPrefRowToPref(row) : null
+    },
+
+    /**
+     * Applies a partial patch on top of the existing row (or defaults) and
+     * writes a full row back. Idempotent: re-applying the same patch writes
+     * the same values again via the ON CONFLICT upsert, so a retried PUT
+     * (client retry, double-click) never errors or drifts.
+     */
+    putRoomPref(userId: string, roomId: string, patch: RoomPrefPatch): RoomPref {
+      const existing = getRoomPrefStmt.get(userId, roomId) as RoomPrefRow | undefined
+      const pinned = patch.pinned ?? (existing ? existing.pinned === 1 : false)
+      const muted = patch.muted ?? (existing ? existing.muted === 1 : false)
+      upsertRoomPrefStmt.run({
+        userId,
+        roomId,
+        pinned: pinned ? 1 : 0,
+        muted: muted ? 1 : 0,
+        updatedAt: Date.now(),
+      })
+      return { roomId, pinned, muted }
     },
 
     /** Advances `userId`'s read cursor for `roomId` to `at` (default now). Never moves it backwards. */

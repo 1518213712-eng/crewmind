@@ -220,6 +220,52 @@ export function IconFolder({ size = 16, className }: IconProps): React.ReactElem
   )
 }
 
+/**
+ * 置顶（Wave A3/A4，2026-08-21）：地图钉记号，用于会话行「置顶/取消置顶」。
+ * 不是 Phosphor 现成路径——纯图元拼（外圈+内圈+三角尖），跟 IconMore 一样
+ * 属于「记号形」而非精确物件描边，避免手抄贝塞尔曲线抄错方向。
+ */
+export function IconPin({ size = 16, className }: IconProps): React.ReactElement {
+  return (
+    <svg {...duoSvgProps(size, className)}>
+      <circle cx="128" cy="96" r="64" fill="var(--icon-duo-tint, currentColor)" opacity=".2" />
+      <circle cx="128" cy="96" r="56" fill="currentColor" />
+      <circle cx="128" cy="96" r="22" fill="var(--icon-duo-tint, currentColor)" opacity=".6" />
+      <polygon points="102,142 154,142 128,224" fill="currentColor" />
+    </svg>
+  )
+}
+
+/**
+ * 免打扰（Wave A3/A4）：铃铛，纯图元拼（穹顶圆 + 梯形钟身 + 底沿 + 铃锤），
+ * 理由同 IconPin 上面的注释。
+ */
+export function IconBell({ size = 16, className }: IconProps): React.ReactElement {
+  return (
+    <svg {...duoSvgProps(size, className)}>
+      <circle cx="128" cy="108" r="70" fill="var(--icon-duo-tint, currentColor)" opacity=".2" />
+      <circle cx="128" cy="90" r="54" fill="currentColor" />
+      <polygon points="74,90 182,90 210,168 46,168" fill="currentColor" />
+      <rect x="40" y="164" width="176" height="16" rx="8" fill="currentColor" />
+      <circle cx="128" cy="200" r="15" fill="currentColor" />
+    </svg>
+  )
+}
+
+/** 铃铛 + 斜杠：会话行「取消免打扰」——同一只铃铛叠一道对角线，跟摄像头/麦克风的 off 记号是同一惯例。 */
+export function IconBellOff({ size = 16, className }: IconProps): React.ReactElement {
+  return (
+    <svg {...duoSvgProps(size, className)}>
+      <circle cx="128" cy="108" r="70" fill="var(--icon-duo-tint, currentColor)" opacity=".2" />
+      <circle cx="128" cy="90" r="54" fill="currentColor" />
+      <polygon points="74,90 182,90 210,168 46,168" fill="currentColor" />
+      <rect x="40" y="164" width="176" height="16" rx="8" fill="currentColor" />
+      <circle cx="128" cy="200" r="15" fill="currentColor" />
+      <line x1="40" y1="44" x2="216" y2="220" stroke="currentColor" strokeWidth="18" strokeLinecap="round" />
+    </svg>
+  )
+}
+
 /** 文件：Phosphor「file-text」，比纯 file 多两道文字线，贴合原画法里的正文横线。 */
 export function IconDocument({ size = 16, className }: IconProps): React.ReactElement {
   return (

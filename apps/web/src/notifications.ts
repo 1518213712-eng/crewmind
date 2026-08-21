@@ -69,8 +69,21 @@ export function notify(opts: NotifyOptions): void {
  * already looking at the thing that changed: either the whole page is
  * backgrounded, or the event belongs to a room other than the one currently
  * open. Used for @mentions, my-task-done/failed, and conflicts awaiting me.
+ *
+ * `muted` is the room-prefs "免打扰" flag (Wave A3/A4, 2026-08-21 — see
+ * protocol.ts GET/PUT /api/me/room-prefs comment: "muted：不弹通知"). A
+ * muted room never pops a notification regardless of visibility, so this is
+ * checked first and short-circuits everything else. Defaults to `false` at
+ * call sites so existing callers that don't know about room prefs are
+ * unaffected.
  */
-export function shouldNotify(params: { pageHidden: boolean; eventRoomId: string; currentRoomId: string | null }): boolean {
+export function shouldNotify(params: {
+  pageHidden: boolean
+  eventRoomId: string
+  currentRoomId: string | null
+  muted?: boolean
+}): boolean {
+  if (params.muted) return false
   return params.pageHidden || params.eventRoomId !== params.currentRoomId
 }
 
@@ -78,6 +91,14 @@ export function shouldNotify(params: { pageHidden: boolean; eventRoomId: string;
 export function textMentionsUser(text: string, userName: string): boolean {
   if (!userName) return false
   return text.toLowerCase().includes(userName.toLowerCase())
+}
+
+/**
+ * 免打扰生效面之一：静音房间不响 @ 提示音（协议："muted：...不响 @ 提示音"）。
+ * 提示音本身的开关/节流在 mentionSound.ts；这里只回答"这个房间此刻该不该响"。
+ */
+export function shouldPlayMentionChime(params: { muted: boolean }): boolean {
+  return !params.muted
 }
 
 // ---------------------------------------------------------------------------
