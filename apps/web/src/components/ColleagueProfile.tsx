@@ -38,6 +38,15 @@ interface ColleagueProfileProps {
   onClose: () => void
   onUpdated: (agent: AgentMember) => void
   onArchived: (result: { agent: AgentMember; successor?: AgentMember }) => void
+  /**
+   * 工作台会话（Room.kind === 'workbench'）走「一个人 × 一位同事终身绑定」
+   * （路线 1，见 protocol.ts），没有换人/招新的 UI，会话本身也还没有删除
+   * 入口（见 AGENT_BRIEF 交接）。这里从这份档案退休掉这唯一绑定的同事会
+   * 让会话直接变成孤儿——没人接活、也没法再指给别人。群聊场景（房间可以
+   * 有多位同事、可以重新招募）不受影响，只有工作台会话点头像打开档案时
+   * 传 true，把这一个按钮摘掉，其余管理项（改名/压缩记忆）不受影响。
+   */
+  hideRetire?: boolean
 }
 
 /**
@@ -72,6 +81,7 @@ export default function ColleagueProfile({
   onClose,
   onUpdated,
   onArchived,
+  hideRetire,
 }: ColleagueProfileProps): React.ReactElement {
   const { state, actions } = useApp()
   const theme = useResolvedTheme()
@@ -413,10 +423,12 @@ export default function ColleagueProfile({
                 <IconCompress size={14} />
                 {compacting ? '压缩中…' : justCompacted ? '已压缩' : '压缩记忆'}
               </button>
-              <button className="cp-btn cp-btn-outline cp-btn-retire" onClick={() => setArchiveOpen(true)}>
-                <IconTrash size={14} />
-                退休交接
-              </button>
+              {!hideRetire && (
+                <button className="cp-btn cp-btn-outline cp-btn-retire" onClick={() => setArchiveOpen(true)}>
+                  <IconTrash size={14} />
+                  退休交接
+                </button>
+              )}
             </div>
           </section>
         </div>
