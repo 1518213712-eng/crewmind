@@ -284,6 +284,16 @@ export function openDb(dbPath: string) {
   // back exactly as before. Migration verified against a copy of the real dev
   // db (2026-08-16) before landing here.
   ensureColumn('messages', 'recalled_at', 'INTEGER')
+  // Which hired colleague actually said an agent message (ChatMessage.
+  // agentMemberId in the protocol). `sender_id` stays the historical 'agent'
+  // placeholder for compatibility — this column is additive, populated going
+  // forward by agent/manager.ts on task-reply inserts (the butler's own
+  // messages never set it). NULL on every pre-existing row and on every
+  // butler message; messageRowToChatMessage() below turns that NULL into
+  // `agentMemberId: undefined` rather than a stored 'null' string, so old
+  // rows read back exactly as they did before this column existed and the
+  // web client's existing butler_plan self-heal keeps covering them.
+  ensureColumn('messages', 'agent_member_id', 'TEXT')
 
   // Real accounts. Added as nullable columns so every pre-existing user row
   // survives the upgrade untouched: a legacy user simply has no credential and
@@ -586,17 +596,17 @@ export function openDb(dbPath: string) {
 
   // --- messages ---
   const insertMessageStmt = sqlite.prepare(
-    `INSERT INTO messages (id, room_id, kind, sender_id, sender_name, text, task_id, thread_id, forward_json, file_json, created_at)
-     VALUES (@id, @roomId, @kind, @senderId, @senderName, @text, @taskId, @threadId, @forwardJson, @fileJson, @createdAt)`
+    `INSERT INTO messages (id, room_id, kind, sender_id, sender_name, text, task_id, thread_id, forward_json, file_json, created_at, agent_member_id)
+     VALUES (@id, @roomId, @kind, @senderId, @senderName, @text, @taskId, @threadId, @forwardJson, @fileJson, @createdAt, @agentMemberId)`
   )
   const listRecentMessagesStmt = sqlite.prepare(
     `SELECT * FROM (
-       SELECT id, room_id, kind, sender_id, sender_name, text, task_id, thread_id, forward_json, file_json, recalled_at, created_at
+       SELECT id, room_id, kind, sender_id, sender_name, text, task_id, thread_id, forward_json, file_json, recalled_at, created_at, agent_member_id
        FROM messages WHERE room_id = ? ORDER BY created_at DESC LIMIT ?
      ) ORDER BY created_at ASC`
   )
   const getMessageByIdStmt = sqlite.prepare(
-    `SELECT id, room_id, kind, sender_id, sender_name, text, task_id, thread_id, forward_json, file_json, recalled_at, created_at
+    `SELECT id, room_id, kind, sender_id, sender_name, text, task_id, thread_id, forward_json, file_json, recalled_at, created_at, agent_member_id
      FROM messages WHERE room_id = ? AND id = ?`
   )
   // The WHERE clause is the whole recall policy at the storage layer: only a
@@ -615,7 +625,7 @@ export function openDb(dbPath: string) {
   function getMessagesByIdsStmt(count: number) {
     const placeholders = Array(count).fill('?').join(', ')
     return sqlite.prepare(
-      `SELECT id, room_id, kind, sender_id, sender_name, text, task_id, thread_id, forward_json, file_json, recalled_at, created_at
+      `SELECT id, room_id, kind, sender_id, sender_name, text, task_id, thread_id, forward_json, file_json, recalled_at, created_at, agent_member_id
        FROM messages WHERE room_id = ? AND id IN (${placeholders})`
     )
   }
@@ -711,7 +721,7 @@ export function openDb(dbPath: string) {
      LIMIT 1`
   )
   const lastMessageStmt = sqlite.prepare(
-    `SELECT id, room_id, kind, sender_id, sender_name, text, task_id, thread_id, forward_json, file_json, recalled_at, created_at
+    `SELECT id, room_id, kind, sender_id, sender_name, text, task_id, thread_id, forward_json, file_json, recalled_at, created_at, agent_member_id
      FROM messages WHERE room_id = ? ORDER BY rowid DESC LIMIT 1`
   )
 
@@ -783,6 +793,7 @@ export function openDb(dbPath: string) {
     file_json: string | null
     recalled_at: number | null
     created_at: number
+    agent_member_id: string | null
   }
 
   function messageRowToChatMessage(row: MessageRow): ChatMessage {
@@ -796,6 +807,7 @@ export function openDb(dbPath: string) {
       createdAt: row.created_at,
       taskId: row.task_id ?? undefined,
       threadId: row.thread_id ?? undefined,
+      agentMemberId: row.agent_member_id ?? undefined,
     }
     // Recalled: the row stays in the timeline at its place, but the content is
     // gone from EVERY serialization exit (this function is the single row ->
@@ -1333,6 +1345,7 @@ export function openDb(dbPath: string) {
         forwardJson: message.forward ? JSON.stringify(message.forward) : null,
         fileJson: message.file ? JSON.stringify(message.file) : null,
         createdAt: message.createdAt,
+        agentMemberId: message.agentMemberId ?? null,
       })
     },
 
