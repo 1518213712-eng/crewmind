@@ -65,6 +65,31 @@
     mask-image: linear-gradient(to bottom, transparent 0%, black 26%);
     -webkit-mask-image: linear-gradient(to bottom, transparent 0%, black 26%);
   }
+
+  /*
+   * 2026-08-21 用户手机实测追加修复（"加主屏打开还是上方有雾"）：上面
+   * 那条 26% mask 是照抄 v5.1 时期给**旧**壁纸视频（chat-wallpaper-*.mp4，
+   * 顶部一段高亮、往下迅速转暗）调的经验值，P3 换成现在的常驻 hero 视频
+   * （app-bg-{light,dark}.mp4）时数值原样带了过来，没有针对新素材重新
+   * 核过。用 canvas 逐帧采样两支新视频按 10% 分带的平均亮度实测：
+   *   深色 app-bg-dark.mp4：0-10% 179 → 40-50% 85 → 90-100% 0
+   *     （真正"顶部亮、往下暗"的梯度，26% 的裁切点仍然合适，不动）。
+   *   浅色 app-bg-light.mp4：10 个分带全在 228-251（255 满量程），
+   *     从头到尾近乎一片死白，**不存在"往下变暗"这件事**——26% 之后
+   *     mask 一松开，露出来的还是同一片死白，只是把"雾"从贴着标题栏
+   *     挪到贴着标题栏正下方，肉眼看仍然是"上方一片雾"，跟面纱在这段
+   *     区间本来就最薄（.08→.48 要到 46% 才爬到一半）叠在一起，雾感
+   *     没被压掉。这不是面纱配方的问题（面纱数值是 PALETTE.md 定版，
+   *     两个主题共用、也管桌面，不能只为这一个视频的曝光缺陷去改，会
+   *     连累桌面观感），是浅色这支视频本身没有深色那支的天然暗部可用
+   *     ——唯一干净的修法是只把浅色的裁切点往下挪，让画布纯色多接管
+   *     一段，把"雾"真正露出来的位置退到列表/消息正文已经开始的地方
+   *     （这里视觉上更能接受一点朦胧，标题栏正下方不能）。深色不动。
+   */
+  .app-bg-light .app-bg-video {
+    mask-image: linear-gradient(to bottom, transparent 0%, black 42%);
+    -webkit-mask-image: linear-gradient(to bottom, transparent 0%, black 42%);
+  }
 }
 
 /*
