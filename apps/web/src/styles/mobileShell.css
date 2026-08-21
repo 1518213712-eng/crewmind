@@ -16,7 +16,31 @@
     position: relative;
     height: 100%;
     min-height: 0;
-    overflow: hidden;
+    /*
+     * 2026-08-21 用户手机实测修复（"工作台点头像卡片排布错乱、点不了
+     * 别的"）：这里原来是 `overflow: hidden`。两页（`.mstack-page-list`
+     * / `.mstack-page-room`）都是 `position: absolute` + `transform`
+     * 定位，互相完全重叠，视觉上不该有任何横向滚动的余地——但
+     * `overflow: hidden` 建立的仍然是一个可编程滚动的滚动容器，只是
+     * 没有滚动条 UI；它的可滚动溢出范围会把两页各自的 transform 后几何
+     * 一起算进去（非活跃页 `translateX(100%)` 平移到容器右侧之外，也
+     * 算进 scrollWidth），实测 `scrollWidth` 变成两倍 `clientWidth`。
+     * 只要某次交互触发浏览器默认的"把聚焦元素滚入可视区"行为（比如
+     * 工作台新会话挂载时 composer 自动聚焦，而这一刻页面还在从
+     * `translateX(100%)` 滑入的动画里、布局意义上仍在容器右侧之外），
+     * 浏览器就会把 `.mstack.scrollLeft` 悄悄改成非零值——这一改，整个
+     * `.mstack` 子树的渲染位置跟着水平漂移（`getBoundingClientRect`
+     * 实测 `.mstack-page-room` 从 x:0 漂到 x:-361），`.wb-info-drawer`
+     * 关闭态依赖的 `translateX(100%)`（相对自己未滚动前的布局位置计算）
+     * 因此不再等于"移出视口"，实测漂移后它的可见区间变成 x:14~389，
+     * 铺在屏幕上把其余内容全部挡住、点不到——这正是用户踩到的 bug，
+     * 复现链路：`document.querySelector('.mstack').scrollLeft` 非零，
+     * 手动清零后 `.mstack-page-room`/`.wb-info-drawer` 立即回到正确的
+     * x:0 / x:375（完全移出视口）。`overflow: clip` 保留同样的裁切
+     * 效果，但不建立可滚动区域，`scrollLeft` 恒为 0、没有"可编程滚动"
+     * 这条通路，从根上掐掉这类漂移——不是这一次触发路径专属的补丁。
+     */
+    overflow: clip;
     /* v6：画布色退成 .app-bg 的兜底（视频容缺 / reduced-motion 时才
        看得到），正常情况下背景视频铺在这一层的第一个孩子上——见
        MainLayout.tsx 挂 <AppBackdrop /> 的位置与 room.css 的 .app-bg。 */
