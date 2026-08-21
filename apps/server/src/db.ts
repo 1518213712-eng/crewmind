@@ -560,6 +560,7 @@ export function openDb(dbPath: string) {
     `UPDATE rooms SET archived_at = NULL WHERE id = ? AND archived_at IS NOT NULL`
   )
   const updateRoomSessionIdStmt = sqlite.prepare(`UPDATE rooms SET session_id = ? WHERE id = ?`)
+  const updateRoomNameStmt = sqlite.prepare(`UPDATE rooms SET name = ? WHERE id = ?`)
   const updateRoomBoundAgentStmt = sqlite.prepare(
     `UPDATE rooms SET bound_agent_member_id = ? WHERE id = ?`
   )
@@ -1310,6 +1311,15 @@ export function openDb(dbPath: string) {
 
     updateRoomSessionId(id: string, sessionId: string) {
       updateRoomSessionIdStmt.run(sessionId, id)
+    },
+
+    /**
+     * PATCH /api/rooms/:id rename. Caller (routes.ts) has already applied the
+     * per-kind authorization + 1..60-char validation from protocol.ts; this is
+     * a plain unconditional write.
+     */
+    updateRoomName(id: string, name: string) {
+      updateRoomNameStmt.run(name, id)
     },
 
     /**

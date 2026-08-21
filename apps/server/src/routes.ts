@@ -238,6 +238,31 @@ export function registerRoutes(app: FastifyInstance, deps: RouteDeps) {
   }
 
   /**
+   * Inserts a `kind: 'system'` message (anonymous grey text, no sender
+   * bubble — see ChatMessageBubble.tsx) and broadcasts it. Used for audit
+   * trails like a group rename, mirroring agents/service.ts's
+   * `postSystemMessage` (a separate copy: that module owns its own
+   * `broadcastMessage` closure and isn't imported here).
+   */
+  function postSystemMessage(roomId: string, text: string) {
+    const message: ChatMessage = {
+      id: nanoid(),
+      roomId,
+      kind: 'system',
+      senderId: AGENT_SENDER_ID,
+      senderName: AGENT_SENDER_NAME,
+      text,
+      createdAt: Date.now(),
+    }
+    try {
+      db.insertMessage(message)
+    } catch (err) {
+      console.error(`[routes] failed to persist system message in room ${roomId}:`, err)
+    }
+    broadcastMessage?.(roomId, message)
+  }
+
+  /**
    * Applies the limiter and writes the 429 itself. Returns false when the
    * caller should stop. Keyed by IP *and* endpoint so a burst of failed logins
    * doesn't lock the same person out of registering.
@@ -733,6 +758,63 @@ export function registerRoutes(app: FastifyInstance, deps: RouteDeps) {
       return { error: '该群聊未被删除，无需恢复' }
     }
     db.restoreRoom(id)
+    return { room: db.getRoomById(id) }
+  })
+
+  /**
+   * Room rename (protocol.ts, 2026-08-21). Semantics fork on `kind`:
+   *  - 'chat' (incl. undefined, the default, and `isPersonal` chat rooms):
+   *    any member may rename — mirrors 微信's "anyone can edit the group
+   *    name" convention. Posts a `kind: 'system'` "X 将群名改为“Y”"
+   *    message into the room (visible audit trail) and broadcasts
+   *    `room_upsert` to every member so open sidebars/headers update live.
+   *  - 'workbench': only its one human member may rename (there is exactly
+   *    one — `requireRoomMembership` already proves that). No system
+   *    message: a session renaming itself needs no announcement.
+   *  - 'dm': 400 — a dm's displayed name is always derived ("the other
+   *    person"), never stored, so there is nothing to rename.
+   */
+  app.patch('/api/rooms/:id', async (request, reply) => {
+    const user = requireAuth(db, request, reply)
+    if (!user) return
+    const { id } = request.params as { id: string }
+    const room = requireRoomMembership(db, user, id, reply)
+    if (!room) return
+
+    if (room.kind === 'dm') {
+      reply.code(400)
+      return { error: 'DM 没有可改的群名' }
+    }
+    // Workbench: "the session's sole member may rename it" is enforced here,
+    // not just inferred from `requireRoomMembership` passing — a workbench
+    // room is supposed to have exactly one human member for its whole life
+    // (POST /members 400s on it), but this endpoint checks the invariant
+    // directly rather than assuming it, so a future bug elsewhere can't turn
+    // into a second person silently renaming someone else's session.
+    if (room.kind === 'workbench' && (room.memberIds.length !== 1 || room.memberIds[0] !== user.id)) {
+      reply.code(403)
+      return { error: '只有工作台会话的所有者可以重命名' }
+    }
+
+    const body = request.body as { name?: unknown } | undefined
+    const trimmed = typeof body?.name === 'string' ? body.name.trim() : ''
+    if (!trimmed || trimmed.length > 60) {
+      reply.code(400)
+      return { error: 'name must be 1..60 characters' }
+    }
+
+    const previousName = room.name
+    db.updateRoomName(id, trimmed)
+
+    if (room.kind === 'chat' || room.kind === undefined) {
+      if (trimmed !== previousName) {
+        postSystemMessage(id, `${user.name} 将群名改为"${trimmed}"`)
+      }
+      for (const memberId of room.memberIds) {
+        sendRoomUpsert?.(memberId, id)
+      }
+    }
+
     return { room: db.getRoomById(id) }
   })
 
