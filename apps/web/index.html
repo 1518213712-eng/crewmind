@@ -12,10 +12,16 @@
   app-shell 缓存策略牵连。
 
   版式：第一屏（.page）是严格定死的规范——全屏视频 + header / hero / stats
-  三段，高度恰好一屏；其下是可滚动的 How it works / Features / Self-hosted /
-  Get Crewmind 四节，视觉语言与第一屏同源（黑底、Inter 正文、点阵字体只用于
-  编号与短英文标签、药丸圆角、1px 白色光边、同一条 reveal 曲线）。
-  改动前先读 apps/web/LANDING.md。
+  三段，高度恰好一屏，**v6 一个字节没动**；其下是可滚动的 How it works /
+  Features / Self-hosted / Get Crewmind 四节（v6 · 见 design/landing-restyle.html
+  的完整设计稿与踩坑记录）：黑底 + 全页背景视频（不再是第一屏专属，滚过
+  hero 之后接管，见下面 .site-bg）、section 标题（h2）沿用第一屏同款像素
+  字体、正文/说明/卡片/按钮/页脚改用系统衬线栈（--font-serif，零下载）、
+  三档紧凑化后的间距、药丸圆角、1px 光边（改用色板紫白，见 landing.css
+  的 --hair/--rule/--glass-ring）、同一条 reveal 曲线。九张 section 配图
+  （step-1/2/3、feature-1..5、private-hero）已撤，CSS 替代物见 landing.css
+  的 .feature-visual / .private-visual；素材文件保留在 public/landing/art/
+  没删，只是不再引用。改动前先读 apps/web/LANDING.md。
 
   文案：全站文案在 landing.js 的 I18N 字典里，节点用 data-i18n 标记。
   HTML 里写的是英文默认值（无 JS 时也能读），中文由脚本替换。
@@ -63,19 +69,44 @@
     <link rel="stylesheet" href="./landing.css" />
   </head>
   <body>
-    <!-- ══ 全页背景层 ═══════════════════════════════════════════════════
-      第一屏那段视频的视觉语言（深黑底 + 紫粉光带 + 点阵数字雨 + 细噪点）用
-      CSS + 一块 canvas 重建，position:fixed 铺满视口、z-index 0。
+    <!-- ══ 全页背景层（v6 · 背景改视频）═══════════════════════════════════
+      用户否掉了纯 CSS 辉光重建 hero 视觉语言的旧方案："我不要静态图，我要
+      和 hero 一样丰富的动态图"。现在 hero 之下所有 section 背后是一条独立
+      的全视口背景视频层——position:fixed 铺满视口、z-index 0，压在所有
+      内容之下。素材同源：hero.mp4 本体。hero 自己的 <video class="bg-video">
+      （下面 .page 里那个）一个像素没动，第一屏被它完全盖住；往下滚它离场，
+      这一层接管，不再是断层的纯黑。
 
-      它在 <main>（z-index 1）**之下**：第一屏被视频完全盖住，hero 的观感
-      一点没变；往下滚视频离场，这一层接管，不再是断层的纯黑。
+      播放调度（landing.js #driveSiteBgSchedule）：IntersectionObserver 盯着
+      hero 的 #home，任意时刻只播一条——hero 在视口内 → hero 的视频播、这条
+      背景视频暂停；hero 滚出视口 → 反过来。设计稿 design/landing-restyle.html
+      的 "v4 · 背景改视频" 说明卡片里有这套调度的浏览器实测记录（真实来回
+      滚动断言，两条 video 的 .paused 状态互斥）。
 
-      canvas 的内容由 landing.js 画（30fps 限帧、标签页切后台暂停、≤720px 与
-      prefers-reduced-motion 下根本不启动）。辉光与点阵是纯 CSS，不吃 JS。
+      <video> 没有写死 <source>：由 landing.js 按 matchMedia 结果惰性挂载
+      data-src——prefers-reduced-motion 下压根不挂，一字节不下载。视频加载
+      失败或 reduced-motion 都会退到 .site-bg-art（design/assets-landing/
+      site-bg-tall@2x.jpg，同一批素材，见下面 poster/兜底图）。手机端默认
+      仍然播视频（不是只有桌面）：播放调度已经把"两条视频同时解码"这个真正
+      的成本源头解决了，手机付出的解码代价和 hero 本来就要付的是同一个量级。
+
+      canvas 数字雨的内容由 landing.js 画（30fps 限帧、标签页切后台暂停、
+      ≤720px 与 prefers-reduced-motion 下根本不启动）。.site-bg-dots 是纯
+      CSS 的静态纹理，不吃 JS。
     -->
     <div class="site-bg" aria-hidden="true">
-      <div class="site-bg-glow site-bg-glow-a"></div>
-      <div class="site-bg-glow site-bg-glow-b"></div>
+      <video
+        class="site-bg-video"
+        id="bgVideo"
+        muted
+        loop
+        playsinline
+        preload="none"
+        poster="/landing/site-bg-tall@2x.jpg"
+        data-src="/landing/motion/hero.mp4"
+      ></video>
+      <img class="site-bg-art" src="/landing/site-bg-tall@2x.jpg" alt="" />
+      <div class="site-bg-scrim"></div>
       <div class="site-bg-dots"></div>
       <canvas class="site-bg-rain"></canvas>
     </div>
@@ -191,8 +222,10 @@
 
       <!-- ══ How it works ═════════════════════════════════════════════
         三步横向排列。每步：点阵大编号 + 一条极淡的横线（`.step-head::after`
-        补到本列右缘，`.step::after` 跨过栅格间隙）→ 配图 → 标题 → 说明。
-        配图缺失时整个 <figure> 自己 hidden，编号 + 连接线仍然成立。
+        补到本列右缘，`.step::after` 跨过栅格间隙）→ 标题 → 说明。
+        v6 撤图：三张 step-1/2/3.webp 撤下引用（文件保留在 public/landing/art/
+        没删，见 design/landing-restyle.html 对应说明卡片）——编号 01/02/03 +
+        贯穿连接线已经是够用的锚点，不放替代视觉。
       -->
       <section class="section" id="how">
         <p class="section-eyebrow reveal" data-i18n="how.eyebrow">How it works</p>
@@ -202,15 +235,6 @@
         <ol class="steps">
           <li class="step reveal" style="--d: 0.12s">
             <span class="step-head"><span class="step-num" aria-hidden="true">01</span></span>
-            <figure class="media step-media" data-media>
-              <img
-                src="/landing/art/step-1.webp"
-                alt=""
-                loading="lazy"
-                decoding="async"
-                onerror="this.parentNode.hidden = true"
-              />
-            </figure>
             <span class="step-name" data-i18n="how.s1.name">Stand up the server</span>
             <span class="step-note" data-i18n="how.s1.note">
               Install Crewmind on a machine you control, add your teammates, open one room per
@@ -219,15 +243,6 @@
           </li>
           <li class="step reveal" style="--d: 0.2s">
             <span class="step-head"><span class="step-num" aria-hidden="true">02</span></span>
-            <figure class="media step-media" data-media>
-              <img
-                src="/landing/art/step-2.webp"
-                alt=""
-                loading="lazy"
-                decoding="async"
-                onerror="this.parentNode.hidden = true"
-              />
-            </figure>
             <span class="step-name" data-i18n="how.s2.name">@ the butler in the project room</span>
             <span class="step-note" data-i18n="how.s2.note">
               Describe the job in plain language. The butler picks the model, attaches the skills and
@@ -236,15 +251,6 @@
           </li>
           <li class="step reveal" style="--d: 0.28s">
             <span class="step-head"><span class="step-num" aria-hidden="true">03</span></span>
-            <figure class="media step-media" data-media>
-              <img
-                src="/landing/art/step-3.webp"
-                alt=""
-                loading="lazy"
-                decoding="async"
-                onerror="this.parentNode.hidden = true"
-              />
-            </figure>
             <span class="step-name" data-i18n="how.s3.name">Files land in the room</span>
             <span class="step-note" data-i18n="how.s3.note">
               Documents, spreadsheets and decks land in the room's shared folder, versioned, ready to
@@ -255,9 +261,14 @@
       </section>
 
       <!-- ══ Features ═════════════════════════════════════════════════
-        不规则栅格：第一条横跨整行（图右文左），其余四条 2×2（图在上）。
-        卡片 = --pill-dark 底 + 1px 白色光边（与 hero 的 .avatar / .trust-pill
-        同一条边），图上压一层渐隐到卡底色的遮罩保证文字可读。
+        不规则栅格：第一条横跨整行，其余四条 2×2。
+        卡片 = --card-bg 玻璃底 + 1px 光边（与 hero 的 .avatar / .trust-pill
+        同一条配方，颜色改用色板紫白，见 landing.css 的 --glass-ring）。
+        v6 撤图：五张 feature-1..5.webp 撤下引用（文件保留在
+        public/landing/art/ 没删）。首卡（唯一的宽卡）改用 .feature-visual：
+        点阵网格 + 紫光 + 放大版图标片（图标就是这张卡本来就有的
+        .feature-chip SVG，原地放大，不是新素材）。其余四卡不放任何替代
+        视觉，图标片 + 标题 + 说明已经够。
         每张卡里那颗白色圆形图标片是 hero trust 头像 .avatar-inner 的复用。
       -->
       <section class="section" id="features">
@@ -267,15 +278,11 @@
         </h2>
         <ul class="feature-grid">
           <li class="feature feature-wide reveal" style="--d: 0.12s">
-            <figure class="media feature-media" data-media>
-              <img
-                src="/landing/art/feature-1.webp"
-                alt=""
-                loading="lazy"
-                decoding="async"
-                onerror="this.parentNode.hidden = true"
-              />
-            </figure>
+            <div class="feature-visual" aria-hidden="true">
+              <span class="feature-visual-chip"
+                ><svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M216,80H184V48a16,16,0,0,0-16-16H40A16,16,0,0,0,24,48V176a8,8,0,0,0,13,6.22L72,154V184a16,16,0,0,0,16,16h93.59L219,230.22a8,8,0,0,0,5,1.78,8,8,0,0,0,8-8V96A16,16,0,0,0,216,80ZM66.55,137.78,40,159.25V48H168v88H71.58A8,8,0,0,0,66.55,137.78ZM216,207.25l-26.55-21.47a8,8,0,0,0-5-1.78H88V152h80a16,16,0,0,0,16-16V96h32Z"/></svg
+              ></span>
+            </div>
             <div class="feature-body">
               <span class="feature-chip" aria-hidden="true"
                 ><svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M216,80H184V48a16,16,0,0,0-16-16H40A16,16,0,0,0,24,48V176a8,8,0,0,0,13,6.22L72,154V184a16,16,0,0,0,16,16h93.59L219,230.22a8,8,0,0,0,5,1.78,8,8,0,0,0,8-8V96A16,16,0,0,0,216,80ZM66.55,137.78,40,159.25V48H168v88H71.58A8,8,0,0,0,66.55,137.78ZM216,207.25l-26.55-21.47a8,8,0,0,0-5-1.78H88V152h80a16,16,0,0,0,16-16V96h32Z"/></svg
@@ -291,15 +298,6 @@
           </li>
 
           <li class="feature reveal" style="--d: 0.18s">
-            <figure class="media feature-media" data-media>
-              <img
-                src="/landing/art/feature-2.webp"
-                alt=""
-                loading="lazy"
-                decoding="async"
-                onerror="this.parentNode.hidden = true"
-              />
-            </figure>
             <div class="feature-body">
               <span class="feature-chip" aria-hidden="true"
                 ><svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M213.66,82.34l-56-56A8,8,0,0,0,152,24H56A16,16,0,0,0,40,40V216a16,16,0,0,0,16,16H200a16,16,0,0,0,16-16V88A8,8,0,0,0,213.66,82.34ZM160,51.31,188.69,80H160ZM200,216H56V40h88V88a8,8,0,0,0,8,8h48V216Zm-32-80a8,8,0,0,1-8,8H96a8,8,0,0,1,0-16h64A8,8,0,0,1,168,136Zm0,32a8,8,0,0,1-8,8H96a8,8,0,0,1,0-16h64A8,8,0,0,1,168,168Z"/></svg
@@ -313,15 +311,6 @@
           </li>
 
           <li class="feature reveal" style="--d: 0.24s">
-            <figure class="media feature-media" data-media>
-              <img
-                src="/landing/art/feature-3.webp"
-                alt=""
-                loading="lazy"
-                decoding="async"
-                onerror="this.parentNode.hidden = true"
-              />
-            </figure>
             <div class="feature-body">
               <span class="feature-chip" aria-hidden="true"
                 ><svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M254.3,107.91,228.78,56.85a16,16,0,0,0-21.47-7.15L182.44,62.13,130.05,48.27a8.14,8.14,0,0,0-4.1,0L73.56,62.13,48.69,49.7a16,16,0,0,0-21.47,7.15L1.7,107.9a16,16,0,0,0,7.15,21.47l27,13.51,55.49,39.63a8.06,8.06,0,0,0,2.71,1.25l64,16a8,8,0,0,0,7.6-2.1l55.07-55.08,26.42-13.21a16,16,0,0,0,7.15-21.46Zm-54.89,33.37L165,113.72a8,8,0,0,0-10.68.61C136.51,132.27,116.66,130,104,122L147.24,80h31.81l27.21,54.41ZM41.53,64,62,74.22,36.43,125.27,16,115.06Zm116,119.13L99.42,168.61l-49.2-35.14,28-56L128,64.28l9.8,2.59-45,43.68-.08.09a16,16,0,0,0,2.72,24.81c20.56,13.13,45.37,11,64.91-5L188,152.66Zm62-57.87-25.52-51L214.47,64,240,115.06Zm-87.75,92.67a8,8,0,0,1-7.75,6.06,8.13,8.13,0,0,1-1.95-.24L80.41,213.33a7.89,7.89,0,0,1-2.71-1.25L51.35,193.26a8,8,0,0,1,9.3-13l25.11,17.94L126,208.24A8,8,0,0,1,131.82,217.94Z"/></svg
@@ -335,15 +324,6 @@
           </li>
 
           <li class="feature reveal" style="--d: 0.3s">
-            <figure class="media feature-media" data-media>
-              <img
-                src="/landing/art/feature-4.webp"
-                alt=""
-                loading="lazy"
-                decoding="async"
-                onerror="this.parentNode.hidden = true"
-              />
-            </figure>
             <div class="feature-body">
               <span class="feature-chip" aria-hidden="true"
                 ><svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M224,200h-8V40a8,8,0,0,0-8-8H152a8,8,0,0,0-8,8V80H96a8,8,0,0,0-8,8v40H48a8,8,0,0,0-8,8v64H32a8,8,0,0,0,0,16H224a8,8,0,0,0,0-16ZM160,48h40V200H160ZM104,96h40V200H104ZM56,144H88v56H56Z"/></svg
@@ -357,15 +337,6 @@
           </li>
 
           <li class="feature reveal" style="--d: 0.36s">
-            <figure class="media feature-media" data-media>
-              <img
-                src="/landing/art/feature-5.webp"
-                alt=""
-                loading="lazy"
-                decoding="async"
-                onerror="this.parentNode.hidden = true"
-              />
-            </figure>
             <div class="feature-body">
               <span class="feature-chip" aria-hidden="true"
                 ><svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M224,64H32A16,16,0,0,0,16,80v96a16,16,0,0,0,16,16H224a16,16,0,0,0,16-16V80A16,16,0,0,0,224,64Zm0,112H32V80H224v96Zm-24-48a12,12,0,1,1-12-12A12,12,0,0,1,200,128Z"/></svg
@@ -380,10 +351,12 @@
       </section>
 
       <!-- ══ Self-hosted & private ════════════════════════════════════
-        左文右图。图缺失时 .private-grid 收成单列（:has + JS 兜底的 .no-media）。
+        左文右图 → v6 撤图后左文右视觉锚点（.private-visual：点阵网格 + 紫光 +
+        # * % < 四个发光符号，取自左边四条要点已经在用的 .point-mark，图形
+        由文案派生，不是新素材；private-hero.webp 撤下引用，文件保留没删）。
       -->
       <section class="section" id="private">
-        <div class="private-grid" data-media-host>
+        <div class="private-grid">
           <div class="private-copy">
             <p class="section-eyebrow reveal" data-i18n="priv.eyebrow">Self-hosted &amp; private</p>
             <h2 class="section-title reveal" style="--d: 0.06s" data-i18n="priv.title">
@@ -422,15 +395,11 @@
             </ul>
           </div>
 
-          <figure class="media private-figure reveal" style="--d: 0.16s" data-media>
-            <img
-              src="/landing/art/private-hero.webp"
-              alt=""
-              loading="lazy"
-              decoding="async"
-              onerror="this.parentNode.hidden = true"
-            />
-          </figure>
+          <div class="private-visual reveal" style="--d: 0.16s" aria-hidden="true">
+            <div class="private-visual-marks">
+              <span>#</span><span>*</span><span>%</span><span>&lt;</span>
+            </div>
+          </div>
         </div>
       </section>
 
