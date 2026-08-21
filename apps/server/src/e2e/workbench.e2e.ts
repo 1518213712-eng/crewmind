@@ -498,8 +498,9 @@ async function main() {
   //
   // The point of this block is the DEFAULT: with CREWMIND_HARNESS unset, every
   // combination must resolve exactly as it did before the harness existed. The
-  // switch is only allowed to move a workbench room on a DeepSeek provider.
-  console.log('\n[8] harness 路由开关（默认关，只挪 workbench × DeepSeek）')
+  // switch is only allowed to move a workbench room on a provider the bridge
+  // has an adapter for — DeepSeek (B1) or Anthropic (B2).
+  console.log('\n[8] harness 路由开关（默认关，只挪 workbench × DeepSeek/Anthropic）')
   {
     const routePath = path.join(tmp, 'routing.db')
     const db3 = openDb(routePath)
@@ -539,9 +540,52 @@ async function main() {
     db3.updateRoomModel(bench.id, other.id, 'kimi')
     assert(
       resolveTaskTarget(db3, benchRoom()).runtimeName === 'openai',
-      '开关打开但 provider 不是 DeepSeek 时仍走既有运行时',
+      '开关打开但 provider 是没验过的 OpenAI 兼容厂商时仍走既有运行时',
     )
+
+    // --- Anthropic (B2) ---------------------------------------------------
+    // Note the EMPTY base URL: for wire 'anthropic' that is the documented way
+    // to say "the vendor's own endpoint" (providers/presets.ts), so routing has
+    // to treat it as api.anthropic.com rather than as "no endpoint".
+    const anthropic = db3.createProvider({
+      name: 'Anthropic',
+      kind: 'api',
+      wire: 'anthropic',
+      baseUrl: '',
+      apiKey: 'sk-ant-routing-test-key-000000',
+      models: ['claude-haiku-4-5'],
+    })
+    db3.updateRoomModel(bench.id, anthropic.id, 'claude-haiku-4-5')
+    db3.updateRoomModel(chat.id, anthropic.id, 'claude-haiku-4-5')
+    assert(
+      resolveTaskTarget(db3, benchRoom()).runtimeName === 'harness',
+      '开关打开后 workbench × Anthropic（空 baseUrl = 官方端点）走 harness',
+    )
+    assert(
+      resolveTaskTarget(db3, chatRoom()).runtimeName === 'claude',
+      '开关打开后 Anthropic 的群聊房仍走既有 claude 运行时',
+    )
+
+    const relay = db3.createProvider({
+      name: 'Anthropic 兼容中转',
+      kind: 'api',
+      wire: 'anthropic',
+      baseUrl: 'https://api.z.ai/api/anthropic',
+      apiKey: 'sk-ant-routing-test-key-111111',
+      models: ['glm-4'],
+    })
+    db3.updateRoomModel(bench.id, relay.id, 'glm-4')
+    assert(
+      resolveTaskTarget(db3, benchRoom()).runtimeName === 'claude',
+      'Anthropic 兼容中转站不自动进 harness（端点没实跑过，宁可不接管）',
+    )
+
     delete process.env.CREWMIND_HARNESS
+    db3.updateRoomModel(bench.id, anthropic.id, 'claude-haiku-4-5')
+    assert(
+      resolveTaskTarget(db3, benchRoom()).runtimeName === 'claude',
+      '开关关掉后 workbench × Anthropic 回到既有 claude 运行时',
+    )
     db3.sqlite.close()
   }
 
