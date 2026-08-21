@@ -33,30 +33,33 @@
     <link rel="icon" href="/landing/logo.webp" type="image/webp" />
     <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
 
-    <!-- UI 字体：Inter 400/500/600。中文字形由系统栈兜底（见 landing.css 的 --font-sans）。 -->
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
+    <!--
+      UI 字体：Inter 400/500/600，自托管（见 landing.css 顶部的 @font-face），
+      不接 Google Fonts CDN。中文字形由系统栈兜底（见 landing.css 的
+      --font-sans）。
+    -->
 
     <!--
-      主显示字体（点阵）：BubbledotICG-FinePos，走 OnlineWebFonts CDN。
-      本地不放 Bubbledot 文件——族名必须精确是 "BubbledotICG-FinePos"。
-      本地只放两份：fallback 的 Geist Pixel Circle，以及中文点阵
-      Crewmind Pixel CN（Fusion Pixel 12px 的子集，见 landing.css 的
-      @font-face 与 LANDING.md）。Bubbledot **没有中文字形**，中文大标题的
-      汉字由 Crewmind Pixel CN 接住，字母数字仍然命中 Bubbledot。
+      主显示字体（点阵）：BubbledotICG-FinePos，自托管（见 landing.css 顶部的
+      @font-face），不再接 OnlineWebFonts CDN。族名必须精确是
+      "BubbledotICG-FinePos"。本地另放两份：fallback 的 Geist Pixel Circle，
+      以及中文点阵 Crewmind Pixel CN（Fusion Pixel 12px 的子集，见
+      landing.css 的 @font-face 与 LANDING.md）。Bubbledot **没有中文字形**，
+      中文大标题的汉字由 Crewmind Pixel CN 接住，字母数字仍然命中 Bubbledot。
+
+      注意：BubbledotICG-FinePos.woff2 的许可来源不明（OnlineWebFonts 转发，
+      非原作者授权文本），商用发布前必须解决——见
+      apps/web/public/landing/fonts/LICENSE-PENDING.md。
     -->
-    <link href="https://db.onlinewebfonts.com/c/8cb707a9b8a73f8a7403336b861c3074?family=BubbledotICG-FinePos" rel="stylesheet" />
 
-    <!-- 品牌图标（trust row 的三个头像 + feature 卡片的圆形图标片）。 -->
-    <link
-      rel="stylesheet"
-      href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css"
-      integrity="sha512-SnH5WK+bZxgPHs44uWIX+LLJAJ9/2PkPKZ5QiAj6Ta86w+fsb2TkcmfRyVX3pBnMFcV7oQPJkl9QevSCWr3W6A=="
-      crossorigin="anonymous"
-      referrerpolicy="no-referrer"
-    />
-
+    <!--
+      品牌图标（trust row 的三个头像 + feature 卡片的圆形图标片）：内联 SVG，
+      直接写在下方对应的 <span class="avatar-inner"> / <span class="feature-chip">
+      里，不接 Font Awesome CDN。Docker 取自 simple-icons（CC0），Apple /
+      GitHub 与五个 feature 图标取自 Phosphor Icons regular（MIT），单色
+      currentColor 填充，尺寸靠 landing.css 里 `.avatar-inner svg` /
+      `.feature-chip svg` 的 1em 规则跟随父级 font-size。
+    -->
     <link rel="stylesheet" href="./landing.css" />
   </head>
   <body>
@@ -83,10 +86,7 @@
         <!-- 全视口 cover 背景视频，压在所有 UI 之下；加载失败只剩黑底，页面照常可读。 -->
         <div class="bg">
           <video class="bg-video" autoplay muted loop playsinline>
-            <source
-              src="https://d8j0ntlcm91z4.cloudfront.net/user_38xzZboKViGWJOttwIXH07lWA1P/hf_20260809_012548_ef22562c-c0ae-4816-ad9d-f8922af4e6a7.mp4"
-              type="video/mp4"
-            />
+            <source src="/landing/motion/hero.mp4" type="video/mp4" />
           </video>
         </div>
 
@@ -134,13 +134,19 @@
         <div class="hero">
           <div class="trust anim" style="--d: 0.05s">
             <span class="avatar a1"
-              ><span class="avatar-inner"><i class="fa-brands fa-docker" aria-hidden="true"></i></span
+              ><span class="avatar-inner"
+                ><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M13.983 11.078h2.119a.186.186 0 00.186-.185V9.006a.186.186 0 00-.186-.186h-2.119a.185.185 0 00-.185.185v1.888c0 .102.083.185.185.185m-2.954-5.43h2.118a.186.186 0 00.186-.186V3.574a.186.186 0 00-.186-.185h-2.118a.185.185 0 00-.185.185v1.888c0 .102.082.185.185.185m0 2.716h2.118a.187.187 0 00.186-.186V6.29a.186.186 0 00-.186-.185h-2.118a.185.185 0 00-.185.185v1.887c0 .102.082.185.185.186m-2.93 0h2.12a.186.186 0 00.184-.186V6.29a.185.185 0 00-.185-.185H8.1a.185.185 0 00-.185.185v1.887c0 .102.083.185.185.186m-2.964 0h2.119a.186.186 0 00.185-.186V6.29a.185.185 0 00-.185-.185H5.136a.186.186 0 00-.186.185v1.887c0 .102.084.185.186.186m5.893 2.715h2.118a.186.186 0 00.186-.185V9.006a.186.186 0 00-.186-.186h-2.118a.185.185 0 00-.185.185v1.888c0 .102.082.185.185.185m-2.93 0h2.12a.185.185 0 00.184-.185V9.006a.185.185 0 00-.184-.186h-2.12a.185.185 0 00-.184.185v1.888c0 .102.083.185.185.185m-2.964 0h2.119a.185.185 0 00.185-.185V9.006a.185.185 0 00-.184-.186h-2.12a.186.186 0 00-.186.186v1.887c0 .102.084.185.186.185m-2.92 0h2.12a.185.185 0 00.184-.185V9.006a.185.185 0 00-.184-.186h-2.12a.185.185 0 00-.184.185v1.888c0 .102.082.185.185.185M23.763 9.89c-.065-.051-.672-.51-1.954-.51-.338.001-.676.03-1.01.087-.248-1.7-1.653-2.53-1.716-2.566l-.344-.199-.226.327c-.284.438-.49.922-.612 1.43-.23.97-.09 1.882.403 2.661-.595.332-1.55.413-1.744.42H.751a.751.751 0 00-.75.748 11.376 11.376 0 00.692 4.062c.545 1.428 1.355 2.48 2.41 3.124 1.18.723 3.1 1.137 5.275 1.137.983.003 1.963-.086 2.93-.266a12.248 12.248 0 003.823-1.389c.98-.567 1.86-1.288 2.61-2.136 1.252-1.418 1.998-2.997 2.553-4.4h.221c1.372 0 2.215-.549 2.68-1.009.309-.293.55-.65.707-1.046l.098-.288Z"/></svg
+              ></span
             ></span>
             <span class="avatar a2"
-              ><span class="avatar-inner"><i class="fa-brands fa-apple" aria-hidden="true"></i></span
+              ><span class="avatar-inner"
+                ><svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M223.3,169.59a8.07,8.07,0,0,0-2.8-3.4C203.53,154.53,200,134.64,200,120c0-17.67,13.47-33.06,21.5-40.67a8,8,0,0,0,0-11.62C208.82,55.74,187.82,48,168,48a72.2,72.2,0,0,0-40,12.13,71.56,71.56,0,0,0-90.71,9.09A74.63,74.63,0,0,0,16,123.4a127.06,127.06,0,0,0,40.14,89.73A39.8,39.8,0,0,0,83.59,224h87.68a39.84,39.84,0,0,0,29.12-12.57,125,125,0,0,0,17.82-24.6C225.23,174,224.33,172,223.3,169.59Zm-34.63,30.94a23.76,23.76,0,0,1-17.4,7.47H83.59a23.82,23.82,0,0,1-16.44-6.51A111.14,111.14,0,0,1,32,123,58.5,58.5,0,0,1,48.65,80.47,54.81,54.81,0,0,1,88,64h.78A55.45,55.45,0,0,1,123,76.28a8,8,0,0,0,10,0A55.44,55.44,0,0,1,168,64a70.64,70.64,0,0,1,36,10.35c-13,14.52-20,30.47-20,45.65,0,23.77,7.64,42.73,22.18,55.3A105.82,105.82,0,0,1,188.67,200.53ZM128.23,30A40,40,0,0,1,167,0h1a8,8,0,0,1,0,16h-1a24,24,0,0,0-23.24,18,8,8,0,1,1-15.5-4Z"/></svg
+              ></span
             ></span>
             <span class="avatar a3"
-              ><span class="avatar-inner"><i class="fa-brands fa-github" aria-hidden="true"></i></span
+              ><span class="avatar-inner"
+                ><svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M208.31,75.68A59.78,59.78,0,0,0,202.93,28,8,8,0,0,0,196,24a59.75,59.75,0,0,0-48,24H124A59.75,59.75,0,0,0,76,24a8,8,0,0,0-6.93,4,59.78,59.78,0,0,0-5.38,47.68A58.14,58.14,0,0,0,56,104v8a56.06,56.06,0,0,0,48.44,55.47A39.8,39.8,0,0,0,96,192v8H72a24,24,0,0,1-24-24A40,40,0,0,0,8,136a8,8,0,0,0,0,16,24,24,0,0,1,24,24,40,40,0,0,0,40,40H96v16a8,8,0,0,0,16,0V192a24,24,0,0,1,48,0v40a8,8,0,0,0,16,0V192a39.8,39.8,0,0,0-8.44-24.53A56.06,56.06,0,0,0,216,112v-8A58.14,58.14,0,0,0,208.31,75.68ZM200,112a40,40,0,0,1-40,40H112a40,40,0,0,1-40-40v-8a41.74,41.74,0,0,1,6.9-22.48A8,8,0,0,0,80,73.83a43.81,43.81,0,0,1,.79-33.58,43.88,43.88,0,0,1,32.32,20.06A8,8,0,0,0,119.82,64h32.35a8,8,0,0,0,6.74-3.69,43.87,43.87,0,0,1,32.32-20.06A43.81,43.81,0,0,1,192,73.83a8.09,8.09,0,0,0,1,7.65A41.72,41.72,0,0,1,200,104Z"/></svg
+              ></span
             ></span>
             <span class="trust-pill" data-i18n="hero.trust">Self-hosted &middot; Open source</span>
           </div>
@@ -272,7 +278,7 @@
             </figure>
             <div class="feature-body">
               <span class="feature-chip" aria-hidden="true"
-                ><i class="fa-regular fa-comments"></i
+                ><svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M216,80H184V48a16,16,0,0,0-16-16H40A16,16,0,0,0,24,48V176a8,8,0,0,0,13,6.22L72,154V184a16,16,0,0,0,16,16h93.59L219,230.22a8,8,0,0,0,5,1.78,8,8,0,0,0,8-8V96A16,16,0,0,0,216,80ZM66.55,137.78,40,159.25V48H168v88H71.58A8,8,0,0,0,66.55,137.78ZM216,207.25l-26.55-21.47a8,8,0,0,0-5-1.78H88V152h80a16,16,0,0,0,16-16V96h32Z"/></svg
               ></span>
               <span class="feature-name" data-i18n="feat.f1.name">
                 Delegation happens in the chat
@@ -296,7 +302,7 @@
             </figure>
             <div class="feature-body">
               <span class="feature-chip" aria-hidden="true"
-                ><i class="fa-regular fa-file-lines"></i
+                ><svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M213.66,82.34l-56-56A8,8,0,0,0,152,24H56A16,16,0,0,0,40,40V216a16,16,0,0,0,16,16H200a16,16,0,0,0,16-16V88A8,8,0,0,0,213.66,82.34ZM160,51.31,188.69,80H160ZM200,216H56V40h88V88a8,8,0,0,0,8,8h48V216Zm-32-80a8,8,0,0,1-8,8H96a8,8,0,0,1,0-16h64A8,8,0,0,1,168,136Zm0,32a8,8,0,0,1-8,8H96a8,8,0,0,1,0-16h64A8,8,0,0,1,168,168Z"/></svg
               ></span>
               <span class="feature-name" data-i18n="feat.f2.name">Deliverables, not replies</span>
               <span class="feature-note" data-i18n="feat.f2.note">
@@ -317,10 +323,8 @@
               />
             </figure>
             <div class="feature-body">
-              <!-- fa-regular fa-user-group 是 Pro 专属，Free 版会渲染成豆腐块；
-                   handshake 在 Free 的 regular 集合里。 -->
               <span class="feature-chip" aria-hidden="true"
-                ><i class="fa-regular fa-handshake"></i
+                ><svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M254.3,107.91,228.78,56.85a16,16,0,0,0-21.47-7.15L182.44,62.13,130.05,48.27a8.14,8.14,0,0,0-4.1,0L73.56,62.13,48.69,49.7a16,16,0,0,0-21.47,7.15L1.7,107.9a16,16,0,0,0,7.15,21.47l27,13.51,55.49,39.63a8.06,8.06,0,0,0,2.71,1.25l64,16a8,8,0,0,0,7.6-2.1l55.07-55.08,26.42-13.21a16,16,0,0,0,7.15-21.46Zm-54.89,33.37L165,113.72a8,8,0,0,0-10.68.61C136.51,132.27,116.66,130,104,122L147.24,80h31.81l27.21,54.41ZM41.53,64,62,74.22,36.43,125.27,16,115.06Zm116,119.13L99.42,168.61l-49.2-35.14,28-56L128,64.28l9.8,2.59-45,43.68-.08.09a16,16,0,0,0,2.72,24.81c20.56,13.13,45.37,11,64.91-5L188,152.66Zm62-57.87-25.52-51L214.47,64,240,115.06Zm-87.75,92.67a8,8,0,0,1-7.75,6.06,8.13,8.13,0,0,1-1.95-.24L80.41,213.33a7.89,7.89,0,0,1-2.71-1.25L51.35,193.26a8,8,0,0,1,9.3-13l25.11,17.94L126,208.24A8,8,0,0,1,131.82,217.94Z"/></svg
               ></span>
               <span class="feature-name" data-i18n="feat.f3.name">Several people, one running task</span>
               <span class="feature-note" data-i18n="feat.f3.note">
@@ -342,7 +346,7 @@
             </figure>
             <div class="feature-body">
               <span class="feature-chip" aria-hidden="true"
-                ><i class="fa-regular fa-chart-bar"></i
+                ><svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M224,200h-8V40a8,8,0,0,0-8-8H152a8,8,0,0,0-8,8V80H96a8,8,0,0,0-8,8v40H48a8,8,0,0,0-8,8v64H32a8,8,0,0,0,0,16H224a8,8,0,0,0,0-16ZM160,48h40V200H160ZM104,96h40V200H104ZM56,144H88v56H56Z"/></svg
               ></span>
               <span class="feature-name" data-i18n="feat.f4.name">Usage and budgets, per room</span>
               <span class="feature-note" data-i18n="feat.f4.note">
@@ -364,7 +368,7 @@
             </figure>
             <div class="feature-body">
               <span class="feature-chip" aria-hidden="true"
-                ><i class="fa-regular fa-hard-drive"></i
+                ><svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M224,64H32A16,16,0,0,0,16,80v96a16,16,0,0,0,16,16H224a16,16,0,0,0,16-16V80A16,16,0,0,0,224,64Zm0,112H32V80H224v96Zm-24-48a12,12,0,1,1-12-12A12,12,0,0,1,200,128Z"/></svg
               ></span>
               <span class="feature-name" data-i18n="feat.f5.name">Data stays on your hardware</span>
               <span class="feature-note" data-i18n="feat.f5.note">

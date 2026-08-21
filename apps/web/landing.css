@@ -14,9 +14,39 @@
  */
 
 /* ---------------------------------------------------------------------------
+ * 正文字体：Inter Variable（The Inter Project Authors，OFL），拉丁子集。
+ * 自托管，不接 Google Fonts CDN——这份文件与 apps/web/src 里应用本体用的
+ * @fontsource-variable/inter 是同一份（v20 latin，sha256 校验过一致），
+ * 变量字体覆盖 100-900 全字重，落地页只用到 400/500/600，靠 font-weight
+ * 声明成一个范围，浏览器自己在轴上取值，不用分别下载三份静态字重文件。
+ * ------------------------------------------------------------------------ */
+@font-face {
+  font-family: 'Inter';
+  src: url('/landing/fonts/Inter-Variable.woff2') format('woff2-variations');
+  font-weight: 400 600;
+  font-style: normal;
+  font-display: swap;
+}
+
+/* ---------------------------------------------------------------------------
+ * 主显示字体（点阵）：BubbledotICG-FinePos，自托管，不再接 OnlineWebFonts
+ * CDN。**许可来源不明**（OnlineWebFonts 转发页只给了一句 "licensed by
+ * CC BY 4.0"，不是原作者的授权文本，查不到 Bubbledot 的原始发布方）——
+ * 商用发布前必须解决，见同目录 LICENSE-PENDING.md。这里只是把第三方请求
+ * 换成本地请求，许可状态没有因此变"干净"。
+ * ------------------------------------------------------------------------ */
+@font-face {
+  font-family: 'BubbledotICG-FinePos';
+  src: url('/landing/fonts/BubbledotICG-FinePos.woff2') format('woff2');
+  font-weight: normal;
+  font-style: normal;
+  font-display: swap;
+}
+
+/* ---------------------------------------------------------------------------
  * Fallback 显示字体：Geist Pixel Circle（Vercel，OFL）。
- * 主显示字体 BubbledotICG-FinePos 走 CDN（见 index.html），这一份只是它没
- * 加载出来时的兜底，所以只需要一个字重。
+ * 主显示字体 BubbledotICG-FinePos 走本地文件（见上方 @font-face），
+ * 这一份只是它没加载出来时的兜底，所以只需要一个字重。
  * ------------------------------------------------------------------------ */
 @font-face {
   font-family: 'Geist Pixel Circle';
@@ -516,6 +546,15 @@ main,
   place-items: center;
   font-size: calc(var(--trust-size) * 0.34);
   line-height: 1;
+}
+
+/* 品牌图标是内联 SVG（不再是 Font Awesome 的 <i> 字符字形），靠这条规则
+   跟随父级 font-size 缩放，效果与原来的图标字体一致。 */
+.avatar-inner svg,
+.feature-chip svg {
+  width: 1em;
+  height: 1em;
+  display: block;
 }
 
 .a1 {
