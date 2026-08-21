@@ -663,7 +663,6 @@ export default function AccountPanel({
                 value={currentPassword}
                 onChange={(e) => setCurrentPassword(e.target.value)}
                 autoComplete="current-password"
-                autoFocus
                 maxLength={200}
               />
             </label>
