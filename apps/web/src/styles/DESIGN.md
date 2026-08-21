@@ -1242,33 +1242,59 @@ document.documentElement.scrollWidth === document.documentElement.clientWidth
 > 这条不改变"数字/英文/固定标签用点阵字，中文用 `--font-sans`"的分工，
 > 只改变"`--font-sans` 命中中文字符时具体落到哪一款字体"。
 
-**字体栈**（`tokens.css` §A.1，零外链——全是系统自带字体，不接
-CDN/`@font-face`）：
+**字体栈**（`tokens.css` §A.1，零外链——`Inter Variable` 是本地打包字体
+文件，CJK 具名字体是系统自带查名，不接 CDN/额外 `@font-face`）：
 
 ```css
 --font-sans: 'Inter Variable', 'Inter', 'Songti SC', 'Noto Serif CJK SC',
-  'Source Han Serif SC', system-ui, -apple-system, 'Segoe UI',
-  'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', Arial, sans-serif;
+  'Source Han Serif SC', 'Apple Color Emoji', 'Segoe UI Emoji', serif;
 ```
 
 `Songti SC`（macOS 系统自带）→ `Noto Serif CJK SC` / `Source Han Serif SC`
-（思源宋体系，Windows/Linux 常见但不保证装了）→ 老的黑体三件套殿后当
-"一款宋体都没有"时的安全网，不让字直接崩成系统默认衬线（可能连 CJK
-字形都没有）。**作用域 = 全应用的中文文本**：消息正文、标题、面板、
-按钮——凡是引用 `--font-sans` 的地方全部生效，不需要逐个组件文件去改，
-这也是为什么这条改动只碰了 `tokens.css` 一处令牌定义。
+（思源宋体系，Windows/Linux 常见但不保证装了）→ emoji 安全网 → 栈尾
+`serif` 通用族关键字兜底。**作用域 = 全应用的中文文本**：消息正文、
+标题、面板、按钮——凡是引用 `--font-sans` 的地方全部生效，不需要逐个
+组件文件去改。
 
-> **2026-08-21 用户手机实测追加修复**：v6 定版时把三款 CJK 宋体排在了
-> `system-ui` / `-apple-system` **之后**，这两个是"当前系统 UI 字体"的
-> 通用关键字而不是具名字体，在 Apple 平台的字符级字形匹配里会先经过
-> 系统自带的 CJK 伴随字体解析出可用字形，排在它们后面的 `'Songti SC'`
-> 因此从未真正被选中——`tokens.css` 里"有"宋体、但没有一台真实设备
-> 上实际渲染成宋体。用 canvas `font` 属性逐字体栅格化"群"字比对像素
-> 证实：`system-ui, 'Songti SC'` 的结果既不等于单独 `'Songti SC'` 也
-> 不等于单独 `system-ui`，`'Songti SC', system-ui`（宋体在前）才等于
-> 单独 `'Songti SC'`。现在把三款宋体整体挪到 `system-ui` 之前，紧跟
-> Inter——Inter 不含 CJK 字形不会拦截中文，拉丁文本不受影响。
-> `--font-sans-dense` 同理把黑体三件套也挪到了 system-ui 之前。
+> **2026-08-21 用户手机实测追加修复（第一轮，已被第二轮取代顺序结论但
+> 保留过程记录）**：v6 定版时把三款 CJK 宋体排在了 `system-ui` /
+> `-apple-system` **之后**，这两个是"当前系统 UI 字体"的通用关键字而
+> 不是具名字体，在 Apple 平台的字符级字形匹配里会先经过系统自带的 CJK
+> 伴随字体解析出可用字形，排在它们后面的 `'Songti SC'` 因此从未真正被
+> 选中——`tokens.css` 里"有"宋体、但没有一台真实设备上实际渲染成宋体。
+> 用 canvas `font` 属性逐字体栅格化"群"字比对像素证实：`system-ui,
+> 'Songti SC'` 的结果既不等于单独 `'Songti SC'` 也不等于单独
+> `system-ui`，`'Songti SC', system-ui`（宋体在前）才等于单独
+> `'Songti SC'`。当时把三款宋体整体挪到 `system-ui` 之前，Mac 上验证
+> 生效。
+>
+> **第二轮（同日，用户 iPhone 截图复查后仍是黑体）**：顺序问题在 Mac
+> 上修好了，但 iPhone 实拍四张截图全部还是黑体。根因不是顺序，是
+> **具名字体在 iOS 上可能压根不存在**——iOS 的系统字体登记表跟 macOS
+> 不是同一份，`'Songti SC'` / `'Noto Serif CJK SC'` / `'Source Han
+> Serif SC'` 这三个名字在 iOS 上大概率一个都查不到（部分中文字体在
+> iOS 是"按需下载"的可选字体，不下载连名字都没有登记，是直接 miss，不是
+> "装了但顺序不对"）。三个全部 miss 之后落到栈尾的 `system-ui` /
+> `-apple-system`，解析出 iOS 的系统 UI 字体——黑体。
+>
+> 修法（不再赌具名字体在目标系统上存在）：栈尾的
+> `system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans
+> GB', 'Microsoft YaHei', Arial, sans-serif`（黑体安全网 + 无衬线通用
+> 兜底）整体换成 CSS 规范定义的通用族关键字 **`serif`**——它不是具名
+> 字体，是"当前系统的默认衬线字体"，每个平台必然有实现，不会像具名
+> 字体那样整体缺席；iOS 的 CJK generic serif 语言映射规范级地指向宋体系
+> 字形，三款具名宋体全 miss 时兜底的也是宋体而不是黑体，栈里彻底没有
+> 黑体名字了，黑体路径被堵死。`'Apple Color Emoji'`/`'Segoe UI Emoji'`
+> 补在 `serif` 之前防止 emoji 被 generic serif 兜底成方框。拉丁不受
+> 影响——`Inter Variable` 是本地打包字体，所有平台永远命中，轮不到
+> `serif` 兜底拉丁字符。`--font-sans-dense`（≤12px 密集小字例外档）
+> 不受这次改动影响，继续保留显式黑体栈。
+>
+> **验证边界**：本机 Mac 复验渲染仍是宋体、且 computed style 断言过
+> `--font-sans` 的值确实换成了新栈。iOS 上的 generic serif 行为无法在
+> Mac 上本机复现（没有 iOS 渲染引擎可跑），只能靠"这是 CSS 规范行为，
+> 不是某个具名字体是否安装的赌注"这条置信度判断——**这一条需要用户在
+> 真机上复核**，不能替用户打包票说"验过了"。
 
 **例外：≤12px 的 meta / 时间戳类中文，保留黑体回退。** 衬线中文在
 13px 上下的密集 UI 里容易发虚（笔画细节在小字号下糊成一团，黑体的
@@ -1651,6 +1677,26 @@ v6 整体换成**app 外壳级别的常驻背景**（`AppBackdrop.tsx`）——�
   > 干净的修法是只把**浅色主题**的裁切点从 26% 推到 42%（`room.css`
   > `.app-bg-light .app-bg-video`，同一条 `≤640px` 媒体查询里），深色
   > 不动。
+
+  > **同日第二轮修复（用户截图复查，顶部仍有雾）**：42% 的裁切点治标不
+  > 治本——它只是把死白露出来的位置往下挪了一截，视频本身"十个分带
+  > 228-251、从头到尾近乎一片死白"这件事没有变，肉眼仍然是"上方有雾"。
+  > 面纱数值不能再动（PALETTE.md 定版、两个主题共用也管桌面），mask
+  > 百分比同理不管推到多少都还是那片死白——**雾的来源是浅色视频素材本身
+  > 曝光过亮，不是曝光配方的问题，配方层面已经没有能再压的空间**。
+  >
+  > 定版修法（**取代**上面那条 42% 调整，不是叠加）：**浅色主题在
+  > ≤640px 干脆不挂载这段视频**（`AppBackdrop.tsx` 的 `shouldMountVideo`，
+  > 用跟 §15.7 别处一致的 `matchMedia('(max-width: 640px)')` 模式判断）。
+  > `--surface-canvas` 浅色本来就是暖象牙 `#faf7f0`，叠加 `.app-bg-veil`
+  > 浅色那份 rgba 暖白渐变（上薄下厚）自身就是"暖象牙画布 + 静态微
+  > 渐变"，视频抽走后不需要另补一层静态素材。深色手机端视频保留
+  > 不动——`app-bg-dark.mp4` 有真实的 179→85→0 亮度梯度，是浅色素材
+  > 自己的曝光缺陷，深色不用陪绑；桌面浅色也保留视频，这条判据只看
+  > "≤640px + 当前解析主题是 light"这一个组合。上面 26%→42% 那条 mask
+  > 调整现在只在深色路径上还有意义（浅色路径视频已经不挂载，mask 选择器
+  > 没有元素可匹配，留着不删是因为删掉不影响任何行为、且删掉需要重新
+  > 核对深色那半段规则有没有被误伤，不值得为零收益改动冒险）。
 
 #### 降级与验收
 
