@@ -397,6 +397,26 @@
     color: var(--ink-primary);
   }
 
+  /*
+   * A7 群内搜索的手机页眉入口——同一档 44×44 触控热区，视觉上跟返回箭头
+   * 对称地站在页眉另一端（RoomView.tsx：这个群/私聊的头部级放大镜，不
+   * 是本轮独占文件之外的 RoomList/群详情页新增入口）。
+   */
+  .room-header-search-btn {
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    height: 44px;
+    color: var(--ink-secondary);
+    transition: color var(--transition-fast);
+  }
+
+  .room-header-search-btn:active {
+    color: var(--ink-primary);
+  }
+
   /* 整块页眉可点 push 进群详情——重置按钮的默认外观，视觉上还是原来
      那个「标题 + 元信息」两行块，只是现在整块可点、有按压反馈。 */
   .room-header-title-btn {

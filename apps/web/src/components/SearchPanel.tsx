@@ -9,10 +9,17 @@ import { IconRooms } from './CollabIcons'
 import { artProps, avatarUrlForId } from '../avatars'
 import UserAvatar from './UserAvatar'
 import { useResolvedTheme } from '../theme'
+import { locateMessage } from './Timeline'
 import '../styles/searchPanel.css'
 
 interface SearchPanelProps {
   onClose: () => void
+  /**
+   * A7 群内搜索：群头部放大镜传进来，把结果域缩小到这一个房间
+   * （服务端 `/api/search?roomId=` 本来就支持，这轮之前界面一直没接）。
+   * 省略 = 老的全局 ⌘K 搜索，跨全部所在房间。
+   */
+  roomId?: string
 }
 
 const DEBOUNCE_MS = 250
@@ -73,7 +80,7 @@ function HighlightedSnippet({ text }: { text: string }): React.ReactElement {
   )
 }
 
-export default function SearchPanel({ onClose }: SearchPanelProps): React.ReactElement {
+export default function SearchPanel({ onClose, roomId }: SearchPanelProps): React.ReactElement {
   const { state, actions } = useApp()
   const theme = useResolvedTheme()
   const token = state.token
@@ -107,7 +114,7 @@ export default function SearchPanel({ onClose }: SearchPanelProps): React.ReactE
     setLoading(true)
     setError(null)
     searchApi
-      .search(token, trimmed, { kind: filter === 'all' ? undefined : filter, limit: 30 })
+      .search(token, trimmed, { kind: filter === 'all' ? undefined : filter, roomId, limit: 30 })
       .then(({ results: hits }) => {
         if (requestSeqRef.current !== seq) return // a newer request already landed
         setResults(hits)
@@ -121,7 +128,7 @@ export default function SearchPanel({ onClose }: SearchPanelProps): React.ReactE
       .finally(() => {
         if (requestSeqRef.current === seq) setLoading(false)
       })
-  }, [debouncedQuery, filter, token])
+  }, [debouncedQuery, filter, token, roomId])
 
   // Autofocus the input and lock body scroll while the palette is open.
   useEffect(() => {
@@ -157,12 +164,27 @@ export default function SearchPanel({ onClose }: SearchPanelProps): React.ReactE
 
   const handleSelect = useCallback(
     (hit: SearchHit) => {
+      /*
+       * A6/A7：消息命中且就是当前正开着的那个房间——直接定位，不用先
+       * selectRoom 再什么都不做（本来就在这个房间里）。只有 `message`
+       * 命中的 refId 是真正的消息 id（task/file/knowledge 的 refId 另有
+       * 所指，见 searchApi.SearchHit 顶注），别的 kind 不走这条路。
+       *
+       * 跨房的消息命中走原来的跳房逻辑：目标房间的时间线窗口还没加载，
+       * 这一步定位不了，只能先把人带过去——等 B1 历史分页做完，跳房后
+       * 自动定位才有地基可接。
+       */
+      if (hit.kind === 'message' && hit.roomId === state.currentRoomId) {
+        locateMessage(hit.roomId, hit.refId)
+        onClose()
+        return
+      }
       // 群命中直接切到那个群；成员命中切到"你们共同所在的那个群"，
       // 服务端已经把这件事编码在 roomId 上（见 searchApi.SearchHit）。
       actions.selectRoom(hit.roomId)
       onClose()
     },
-    [actions, onClose],
+    [actions, onClose, state.currentRoomId],
   )
 
   function handleKeyDown(e: React.KeyboardEvent<HTMLDivElement>): void {
@@ -198,12 +220,22 @@ export default function SearchPanel({ onClose }: SearchPanelProps): React.ReactE
     return m
   }, [state.rooms])
 
+  // A7：群内搜索没有独立的标题栏，靠输入框占位符 + 空态文案说清楚
+  // "这次搜的范围是这一个群"，跟全局 ⌘K 搜索（roomId 省略）区分开。
+  const scopedRoomName = roomId ? (roomLookup.get(roomId) ?? '这个群') : null
+
   const showEmpty = !loading && !error && debouncedQuery.trim() !== '' && results.length === 0
   const showIdle = debouncedQuery.trim() === '' && query.trim() === ''
 
   return (
     <div className="sp-overlay" onClick={handleOverlayClick}>
-      <div className="sp-panel" role="dialog" aria-modal="true" aria-label="搜索" onKeyDown={handleKeyDown}>
+      <div
+        className="sp-panel"
+        role="dialog"
+        aria-modal="true"
+        aria-label={scopedRoomName ? `在「${scopedRoomName}」内搜索` : '搜索'}
+        onKeyDown={handleKeyDown}
+      >
         <div className="sp-search-row">
           <span className="sp-search-icon">
             <IconSearch size={18} />
@@ -213,7 +245,7 @@ export default function SearchPanel({ onClose }: SearchPanelProps): React.ReactE
             className="sp-input"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="搜索群聊、成员、消息、任务、文件、群知识…"
+            placeholder={scopedRoomName ? `在「${scopedRoomName}」内搜索…` : '搜索群聊、成员、消息、任务、文件、群知识…'}
           />
           <button className="sp-close" onClick={onClose} aria-label="关闭">
             <IconClose size={16} />
@@ -233,7 +265,11 @@ export default function SearchPanel({ onClose }: SearchPanelProps): React.ReactE
         </div>
 
         <div className="sp-results">
-          {showIdle && <div className="sp-hint">输入关键词，搜索这个团队里的一切</div>}
+          {showIdle && (
+            <div className="sp-hint">
+              {scopedRoomName ? `输入关键词，只搜「${scopedRoomName}」这一个群` : '输入关键词，搜索这个团队里的一切'}
+            </div>
+          )}
           {loading && (
             <div className="sp-skeletons" aria-label="搜索中">
               {[0, 1, 2, 3].map((i) => (

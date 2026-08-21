@@ -17,6 +17,8 @@
    * 行内元素（消息卡、文件行）也只用半透明底，不开 blur。
    */
   background: transparent;
+  /* A8 回到底部 FAB 的定位参照——按钮贴着滚动容器本身，不随内容滚走。 */
+  position: relative;
 }
 
 .timeline-column {
@@ -120,6 +122,75 @@
   background: var(--accent-tint);
   border-radius: var(--radius-card);
   padding: var(--space-3) var(--space-5);
+}
+
+/*
+ * ---- A6 定位跳转的到达反馈：滚过去之后背景闪一下再淡出 ----
+ *
+ * 跟 @我 的常驻高亮（.msg-mention，只贴在气泡自己身上）不是一回事——
+ * 这是"你要找的就是这一整行"，所以铺满整条 .tl-row（含头像列、时间戳），
+ * 而不是只挑气泡。同一族令牌：跟 --surface-mention/--accent-tint 一个
+ * 色号，读法一致，只是这里是瞬时反馈不是常驻状态。
+ *
+ * 动画在 global.css 共享动效库里（cm-locate-flash，1.2s 一次性闪-淡），
+ * DESIGN.md 的纪律是"新增动效放共享库，组件只引用"——这里只引用。
+ * 类名本身由 Timeline.tsx 计时移除，不依赖动画结束事件。
+ */
+.tl-row-locate-hl {
+  border-radius: var(--radius-card);
+  animation: cm-locate-flash 1200ms var(--ease-out) both;
+}
+
+/* ---- A8 回到底部悬浮按钮 ---- */
+
+.tl-scroll-bottom-fab {
+  position: absolute;
+  right: var(--space-6);
+  bottom: var(--space-4);
+  z-index: var(--z-dropdown);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--rule-strong);
+  background: var(--surface-raised);
+  color: var(--ink-secondary);
+  box-shadow: var(--shadow-overlay);
+  animation: cm-lift-in var(--dur-normal) var(--ease-out) both;
+  transition: background var(--transition-fast), color var(--transition-fast), transform var(--transition-fast);
+}
+
+.tl-scroll-bottom-fab:hover {
+  background: var(--surface-sunken);
+  color: var(--ink-primary);
+}
+
+.tl-scroll-bottom-fab:active {
+  transform: translateY(1px);
+}
+
+/* 未读计数徽标——跟 sidebar.css 的 .sidebar-room-badge-mention 同一套材质
+   （Clay 底 + 反色字）：这是"有你还没看过的新消息"，配得上强调色。 */
+.tl-scroll-bottom-badge {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: var(--radius-pill);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--action-primary);
+  color: var(--ink-on-clay);
+  font-family: var(--font-sans);
+  font-size: var(--ui-xs);
+  font-weight: var(--font-weight-semibold);
+  box-shadow: 0 0 0 2px var(--surface-raised);
+  animation: cm-badge-in var(--dur-slow) var(--ease-spring) both;
 }
 
 /* ---- 已读上报的底部哨兵：零高度，只给 IntersectionObserver 用 ---- */

@@ -58,6 +58,29 @@ function IconStopInline({ size = 12 }: { size?: number }): React.ReactElement {
 }
 
 /**
+ * 回到底部图标（A8）——同样是 Icons.tsx 归另一条施工线的理由内联画，
+ * 跟 IconRecallInline 同一支细线笔画家族（24 视窗、1.8 描边、圆头圆角）。
+ */
+function IconArrowDownInline({ size = 16 }: { size?: number }): React.ReactElement {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.8}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden
+    >
+      <path d="M12 4v16" />
+      <path d="M5 13l7 7 7-7" />
+    </svg>
+  )
+}
+
+/**
  * 打字指示的像素网格 loader（design/beautifului-ref/LoadingState.tsx 的
  * "Drive" 变体取样，本地重实现，不引第三方）——3x3 格子从中列向两侧推开
  * 的雁形波前，取代原来的三点脉动。复用 global.css 已有的 cm-pulse-dot
@@ -506,6 +529,32 @@ function typingLabel(names: string[]): string {
 
 /*
  * ============================================================================
+ * A6 · 定位跳转（可复用扩展点）
+ * ============================================================================
+ *
+ * `locateMessage(roomId, messageId)` 是给**其他任何组件**调用的公共入口——
+ * 引用条（A1 QuoteChip）、@提醒、这一轮的 SearchPanel 命中跳转，都应该只
+ * 调这一个函数，不要各自去 querySelector 时间线 DOM 或者重新发明"滚过去
+ * 高亮一下"这件事。
+ *
+ * 实现走全局事件（跟 TaskProcessPanel.tsx 的 openTaskProcess 同一个口味），
+ * 不是 ref 转发：发起方（引用条挂在 ChatMessageBubble 里、搜索面板是
+ * 兄弟组件）拿不到 Timeline 的组件树引用，事件总线让它们不需要关心
+ * Timeline 挂在哪一层、甚至当前是不是就是这个房间。
+ *
+ * 只在**当前已加载的时间线窗口**内生效——`room_history` 目前固定给最近
+ * 200 条（B1 历史分页的地基还没做），所以更早的消息在 DOM 里根本不存在，
+ * 这时 Timeline 会退化成一条提示「更早的消息暂不支持定位」而不是静默
+ * 什么也不做；等 B1 落地，这里不用改一行就自动打通全部历史。
+ */
+export const LOCATE_MESSAGE_EVENT = 'crewmind:locate-message'
+
+export function locateMessage(roomId: string, messageId: string): void {
+  window.dispatchEvent(new CustomEvent(LOCATE_MESSAGE_EVENT, { detail: { roomId, messageId } }))
+}
+
+/*
+ * ============================================================================
  * 消息的右键菜单
  * ============================================================================
  *
@@ -533,6 +582,7 @@ function SelectableRow({
   taskId,
   recall,
   selection,
+  highlighted,
   children,
 }: {
   /** 没有 id 的行（系统小字、老的文件事件）不可选，也不出菜单。 */
@@ -547,6 +597,8 @@ function SelectableRow({
    */
   recall?: { until: number; onRecall: () => void }
   selection?: TimelineSelection
+  /** A6：这一条刚被 locateMessage() 定位到——1.2s 的到达反馈，见 message.css `.tl-row-locate-hl`。 */
+  highlighted?: boolean
   children: React.ReactNode
 }): React.ReactElement {
   const [anchor, setAnchor] = useState<MenuAnchor | null>(null)
@@ -589,7 +641,13 @@ function SelectableRow({
     return () => window.clearTimeout(timer)
   }, [anchor, recall])
 
-  if (!selection || !messageId) return <div className="tl-row">{children}</div>
+  if (!selection || !messageId) {
+    return (
+      <div className={`tl-row${highlighted ? ' tl-row-locate-hl' : ''}`} data-msg-id={messageId}>
+        {children}
+      </div>
+    )
+  }
 
   const checked = selection.selected.has(messageId)
 
@@ -634,7 +692,8 @@ function SelectableRow({
 
   return (
     <div
-      className={`tl-row${selection.active ? ' tl-row-selectable' : ''}${checked ? ' tl-row-checked' : ''}`}
+      className={`tl-row${selection.active ? ' tl-row-selectable' : ''}${checked ? ' tl-row-checked' : ''}${highlighted ? ' tl-row-locate-hl' : ''}`}
+      data-msg-id={messageId}
       onContextMenu={(e) => {
         // 多选态下右键没有意义（该做的事都在底部操作条上），让系统菜单照常出来。
         if (selection.active) return
@@ -708,6 +767,9 @@ function computeUnreadAnchor(messages: ChatMessage[], lastRead: string | null): 
 /** mark_read 的节流间隔。 */
 const MARK_READ_THROTTLE_MS = 1000
 
+/** A8：滚动容器离底部多近还算"贴底"——贴底才随新内容自动吸底。 */
+const STICK_BOTTOM_PX = 80
+
 export default function Timeline({
   items,
   events = NO_EVENTS,
@@ -772,6 +834,50 @@ export default function Timeline({
     [items, events, resolveIdentity, roomId, me?.id, unreadAnchorId],
   )
 
+  /* ------------------------------------------------------------------
+   * A6：定位跳转的接收端。发起方调用 locateMessage()（本文件顶部导出），
+   * 这里只在**当前房间**响应，滚到目标行 + 1.2s 高亮；目标不在已加载的
+   * 时间线窗口里（DOM 里根本没有这一行）时改成一条提示，不静默无视。
+   * ------------------------------------------------------------------ */
+  const [locateHighlightId, setLocateHighlightId] = useState<string | null>(null)
+  const [locateToast, setLocateToast] = useState<string | null>(null)
+  const locateHighlightTimerRef = useRef<number | null>(null)
+
+  useEffect(() => {
+    function onLocate(e: Event): void {
+      const detail = (e as CustomEvent<{ roomId: string; messageId: string }>).detail
+      if (!detail || detail.roomId !== roomId) return
+      const el = scrollRef.current?.querySelector<HTMLElement>(
+        `[data-msg-id="${CSS.escape(detail.messageId)}"]`,
+      )
+      if (!el) {
+        setLocateToast('更早的消息暂不支持定位')
+        return
+      }
+      el.scrollIntoView({ behavior: 'smooth', block: 'center' })
+      if (locateHighlightTimerRef.current !== null) window.clearTimeout(locateHighlightTimerRef.current)
+      setLocateHighlightId(detail.messageId)
+      locateHighlightTimerRef.current = window.setTimeout(() => {
+        setLocateHighlightId(null)
+        locateHighlightTimerRef.current = null
+      }, 1200)
+    }
+    window.addEventListener(LOCATE_MESSAGE_EVENT, onLocate)
+    return () => window.removeEventListener(LOCATE_MESSAGE_EVENT, onLocate)
+  }, [roomId])
+
+  useEffect(() => {
+    if (!locateToast) return
+    const timer = window.setTimeout(() => setLocateToast(null), 2400)
+    return () => window.clearTimeout(timer)
+  }, [locateToast])
+
+  useEffect(() => {
+    return () => {
+      if (locateHighlightTimerRef.current !== null) window.clearTimeout(locateHighlightTimerRef.current)
+    }
+  }, [])
+
   /* 乐观发送队列：pending 气泡渲染在最尾（它们就是刚发的最新消息）。 */
   const pendings = useMemo(
     () => (roomId ? (state.pendingMessages[roomId] ?? []).filter((p) => !p.threadId) : []),
@@ -828,15 +934,67 @@ export default function Timeline({
     }
   }, [onScrollEdgeChange])
 
+  /* ------------------------------------------------------------------
+   * A8：回到底部悬浮按钮 —— 「贴底才吸底，滚开就只计数」。
+   *
+   * 这条效果链在这轮之前是缺失的：旧逻辑不管用户滚到哪儿，每来一条新行
+   * 就把 scrollTop 怼到底（见下面那条效果原来的样子）——这对"正在往上翻
+   * 旧消息"的人是灾难体验，也让"新消息计数"这件事从设计上不可能成立
+   * （你压根不会停在离底部远处）。现在改成：贴底（STICK_BOTTOM_PX 内）
+   * 时新内容来了照样吸底，这是聊天区默认体感；一旦手动滚开，新内容不再
+   * 拽你回去，改成在 FAB 上计数，滚开一整屏（clientHeight）才现出按钮。
+   * ------------------------------------------------------------------ */
+  const stickToBottomRef = useRef(true)
+  const [awayFromBottom, setAwayFromBottom] = useState(false)
+  const [newMessageCount, setNewMessageCount] = useState(0)
+  const lastSeenNewestIdRef = useRef<string | null>(null)
+  const prevPendingsLenRef = useRef(0)
+
+  const evaluateBottomState = useCallback(() => {
+    const el = scrollRef.current
+    if (!el) return
+    const distance = el.scrollHeight - el.scrollTop - el.clientHeight
+    const stuck = distance < STICK_BOTTOM_PX
+    stickToBottomRef.current = stuck
+    // FAB 出现的阈值比"贴底"宽松得多——滚离一整屏才出现，躲开消息稍微
+    // 长一点、容器还没铺满一屏时的误触发（对齐 A8 规格「滚离底部一屏」）。
+    const away = distance > el.clientHeight
+    setAwayFromBottom(away)
+    if (stuck) setNewMessageCount(0)
+  }, [])
+
+  const scrollToBottom = useCallback(() => {
+    const el = scrollRef.current
+    if (!el) return
+    el.scrollTop = el.scrollHeight
+    stickToBottomRef.current = true
+    setAwayFromBottom(false)
+    setNewMessageCount(0)
+    // mark_read 不在这里另起一路：滚到底后底部哨兵重新进入视口，
+    // 下面已有的 IntersectionObserver 会按原来的节流规则自然报出去。
+  }, [])
+
+  /** 每次真实滚动（用户拖动 / 触屏惯性）都要同时喂玻璃边缘效果和贴底判定。 */
+  const handleScroll = useCallback(() => {
+    reportScrollEdge()
+    evaluateBottomState()
+  }, [reportScrollEdge, evaluateBottomState])
+
   useEffect(() => {
-    // 换房间时旧房间的滚动态不该带过来——新房间先当"未滚动"，
-    // 下面滚到底的 effect 紧接着会用真实 scrollTop 校正一次。
+    // 换房间时旧房间的滚动态 / 计数都不该带过来——新房间先当"贴底"，
+    // 下面滚到底的效果紧接着会用真实 scrollTop 校正一次。
     edgeScrolledRef.current = false
     onScrollEdgeChange?.(false)
+    stickToBottomRef.current = true
+    setAwayFromBottom(false)
+    setNewMessageCount(0)
+    lastSeenNewestIdRef.current = null
+    prevPendingsLenRef.current = 0
   }, [roomId, onScrollEdgeChange])
 
   /* ------------------------------------------------------------------
-   * 滚动：进群且有未读 → 定位到「以下是新消息」；其余照旧滚到底。
+   * 滚动：进群且有未读 → 定位到「以下是新消息」；自己刚发的消息 → 强制
+   * 吸底（发了消息还得自己动手滚下去看，说不过去）；其余只在贴底时跟随。
    * ------------------------------------------------------------------ */
   useEffect(() => {
     const el = scrollRef.current
@@ -852,9 +1010,15 @@ export default function Timeline({
         return
       }
     }
-    el.scrollTop = el.scrollHeight
+    const sentOwnMessage = pendings.length > prevPendingsLenRef.current
+    prevPendingsLenRef.current = pendings.length
+    if (stickToBottomRef.current || sentOwnMessage) {
+      el.scrollTop = el.scrollHeight
+      stickToBottomRef.current = true
+    }
+    evaluateBottomState()
     reportScrollEdge()
-  }, [rows.length, typing?.names.length, pendings.length, unreadAnchorId, roomId, reportScrollEdge])
+  }, [rows.length, typing?.names.length, pendings.length, unreadAnchorId, roomId, reportScrollEdge, evaluateBottomState])
 
   /* ------------------------------------------------------------------
    * 已读上报：active 房间 + 页面可见 + 最新消息进入视口 → 节流 mark_read。
@@ -868,6 +1032,20 @@ export default function Timeline({
     }
     return null
   }, [roomData.messages])
+
+  // A8：新消息到达时——贴底则忽略（上面的滚动效果会自己吸底），滚开了才
+  // 计数。lastSeenNewestIdRef 为 null（刚进这个房间）时的第一条不算"新
+  // 到达"——那是历史里本来就有的最后一条，不是进房之后才来的。
+  useEffect(() => {
+    if (!newestId) return
+    if (lastSeenNewestIdRef.current === null) {
+      lastSeenNewestIdRef.current = newestId
+      return
+    }
+    if (lastSeenNewestIdRef.current === newestId) return
+    lastSeenNewestIdRef.current = newestId
+    if (!stickToBottomRef.current) setNewMessageCount((n) => n + 1)
+  }, [newestId])
 
   const readReportRef = useRef({
     bottomVisible: false,
@@ -959,7 +1137,7 @@ export default function Timeline({
   }, [newestId, maybeReportRead])
 
   return (
-    <div className="timeline" ref={scrollRef} onScroll={reportScrollEdge}>
+    <div className="timeline" ref={scrollRef} onScroll={handleScroll}>
       <div className="timeline-column">
         {rows.length === 0 && (
           <div className="timeline-empty">
@@ -1018,6 +1196,7 @@ export default function Timeline({
                     : undefined
                 }
                 selection={selection}
+                highlighted={!!row.msg.messageId && row.msg.messageId === locateHighlightId}
               >
                 <FileMessage
                   sender={row.msg.sender}
@@ -1061,6 +1240,7 @@ export default function Timeline({
                   : undefined
               }
               selection={selection}
+              highlighted={!!selectableId && selectableId === locateHighlightId}
             >
               <ChatMessageBubble
                 message={m}
@@ -1165,6 +1345,30 @@ export default function Timeline({
         {/* 底部哨兵：它可见 ⇔ 最新消息在视口里 —— 已读上报的判据 */}
         <div ref={bottomSentinelRef} className="timeline-bottom-sentinel" aria-hidden />
       </div>
+
+      {/*
+        A8：回到底部 FAB —— 滚离底部一屏才出现（evaluateBottomState），
+        贴着 `.timeline` 定位而不是 `.timeline-column`：后者随内容滚动，
+        前者是滚动容器本身，按钮才能"浮在"内容之上不跟着滚走。
+      */}
+      {awayFromBottom && (
+        <button
+          type="button"
+          className="tl-scroll-bottom-fab"
+          onClick={scrollToBottom}
+          aria-label={newMessageCount > 0 ? `回到底部，${newMessageCount} 条新消息` : '回到底部'}
+        >
+          <IconArrowDownInline size={16} />
+          {newMessageCount > 0 && (
+            <span className="tl-scroll-bottom-badge" aria-hidden>
+              {newMessageCount > 99 ? '99+' : newMessageCount}
+            </span>
+          )}
+        </button>
+      )}
+
+      {/* A6：目标消息不在已加载窗口内时的提示——不静默无视一次定位请求。 */}
+      {locateToast && <PortalToast text={locateToast} />}
     </div>
   )
 }

@@ -9,8 +9,9 @@ import FilesPanel from './FilesPanel'
 import ColleagueRail, { OPEN_ROOM_COLLEAGUES_EVENT } from './ColleagueRail'
 import TaskProcessPanel, { OPEN_TASK_PROCESS_EVENT } from './TaskProcessPanel'
 import ForwardPicker from './ForwardPicker'
+import SearchPanel from './SearchPanel'
 import type { TimelineSelection } from './Timeline'
-import { IconClose, IconFolder, IconForward, IconUsers } from './Icons'
+import { IconClose, IconFolder, IconForward, IconSearch, IconUsers } from './Icons'
 import { avatarUrlForId, butlerAvatarUrl } from '../avatars'
 import { AGENT_SENDER_NAME } from '@shared/protocol'
 import { useResolvedTheme } from '../theme'
@@ -141,6 +142,10 @@ export default function RoomView({
   }, [knownRoom, state.token, roomId])
 
   const [filesOpen, setFilesOpen] = useState(false)
+  /** A7 群内搜索：页眉放大镜开的是这个房间自己的一份 <SearchPanel>，跟
+      MainLayout 挂的那份全局 ⌘K 搜索是两个独立实例——那份没有 roomId，
+      这份把结果域锁在当前房间（见 SearchPanel.tsx 的 roomId 入参注释）。 */
+  const [roomSearchOpen, setRoomSearchOpen] = useState(false)
   /** 「过程」章点开的那条任务——独立浮层，不再依赖任务中心。 */
   const [processTaskId, setProcessTaskId] = useState<string | null>(null)
   const [railCollapsed, setRailCollapsed] = useState(readRailCollapsed)
@@ -306,6 +311,7 @@ export default function RoomView({
     setPickerOpen(false)
     setForwardError(null)
     setDetailOpen(false)
+    setRoomSearchOpen(false)
   }, [roomId])
 
   /**
@@ -441,6 +447,19 @@ export default function RoomView({
               )}
             </span>
           </button>
+          {/*
+            A7 群内搜索的手机入口：跟返回箭头同一档 44×44 触控热区，放在
+            页眉最右——整块标题按钮已经被「进群详情」占用，搜索需要自己
+            的落点，不能再叠进那个可点区域里（两个手势会打架）。
+          */}
+          <button
+            type="button"
+            className="room-header-search-btn"
+            onClick={() => setRoomSearchOpen(true)}
+            aria-label={isDm ? '搜索这个私聊' : '搜索这个群'}
+          >
+            <IconSearch size={18} />
+          </button>
         </header>
       ) : (
         <header className={`room-header${chatHeaderGlass ? ' room-header-glass' : ''}`}>
@@ -498,6 +517,16 @@ export default function RoomView({
             >
               <IconFolder size={15} />
               文件
+            </button>
+            {/* A7 群内搜索：结果域锁在这个房间，见 SearchPanel.tsx 的 roomId 入参注释。 */}
+            <button
+              type="button"
+              className={`room-header-btn${roomSearchOpen ? ' room-header-btn-active' : ''}`}
+              onClick={() => setRoomSearchOpen(true)}
+              aria-label={isDm ? '搜索这个私聊' : '搜索这个群'}
+            >
+              <IconSearch size={15} />
+              搜索
             </button>
           </div>
         </header>
@@ -600,6 +629,7 @@ export default function RoomView({
         {filesOpen && <FilesPanel roomId={roomId} onClose={() => setFilesOpen(false)} />}
         <ColleagueRail roomId={roomId} collapsed={effectiveRailCollapsed} onToggleCollapsed={toggleRail} />
       </div>
+      {roomSearchOpen && <SearchPanel roomId={roomId} onClose={() => setRoomSearchOpen(false)} />}
     </div>
   )
 }

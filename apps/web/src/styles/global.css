@@ -751,6 +751,23 @@ button.cm-chip-on:hover:not(:disabled) {
   }
 }
 
+/*
+ * 定位跳转的到达反馈（时间线 A6：滚到目标消息后背景闪一下再淡出）。
+ * 持续段落刻意长于常规 130-260ms 动效——它要让人"看见并读懂那一行"，
+ * 不是一次装饰性的过渡，所以给足 1.2s，中段停留、尾段线性淡出。
+ */
+@keyframes cm-locate-flash {
+  0% {
+    background-color: var(--surface-mention);
+  }
+  65% {
+    background-color: var(--surface-mention);
+  }
+  100% {
+    background-color: transparent;
+  }
+}
+
 /* 页签切换的一次背景闪动（v5：--sheen-line 已退役置零，这个 keyframe 保留
    结构但视觉上已经不产生扫光——组件残留引用因此安静地什么也不画）。 */
 @keyframes cm-tab-flash {
