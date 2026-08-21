@@ -43,6 +43,21 @@
   opacity: var(--chat-wallpaper-opacity);
 }
 
+/*
+ * 手机顶部"白雾"修复：壁纸素材是横版，竖屏被 object-fit: cover 裁切后
+ * 顶部正好落在视频的高亮弥散段，opacity:1 又没有遮罩，看起来像一层白雾
+ * 飘在页眉下方。桌面/平板宽高比更接近素材原比例，裁切不严重，不受影响
+ * ——只在 ≤640px 给视频顶部叠一段遮罩渐隐，让画布色从顶部透出来，
+ * 越往下裁切越轻，渐隐区之外照旧全透明不影响观感。两个主题共用同一条
+ * 遮罩形状（问题是几何裁切，不是配色）。
+ */
+@media (max-width: 640px) {
+  .chat-backdrop-video {
+    mask-image: linear-gradient(to bottom, transparent 0%, black 26%);
+    -webkit-mask-image: linear-gradient(to bottom, transparent 0%, black 26%);
+  }
+}
+
 .chat-backdrop-doodle {
   position: absolute;
   inset: 0;
