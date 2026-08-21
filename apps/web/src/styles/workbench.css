@@ -227,6 +227,79 @@
 .wb-row-task { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 
 .wb-status-dot { width: 6px; height: 6px; border-radius: var(--radius-pill); flex-shrink: 0; }
+
+/* 会话行外壳——长按（触屏）/右键落在这一层，见 WorkbenchList.tsx。本身不
+   带视觉，纯粹是手势的落点容器。 */
+.wb-row-wrap {
+  width: 100%;
+  touch-action: pan-y;
+}
+
+/* 拉伸命中区：铺满整行的透明按钮，承接"点这一行=选中"——button 不能嵌
+   button，所以真正视觉内容平铺在它上面（见 WorkbenchList.tsx 注释）。 */
+.wb-row-hit {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border: none;
+  background: transparent;
+  padding: 0;
+  cursor: pointer;
+}
+
+/* 「更多操作」按钮——比拉伸命中区高一层，点它时事件到不了下面那个铺满的按钮。 */
+.wb-row-menu-btn {
+  position: relative;
+  z-index: 2;
+  flex-shrink: 0;
+  align-self: center;
+  width: 22px;
+  height: 22px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  background: transparent;
+  border-radius: var(--radius-sm);
+  color: var(--ink-tertiary);
+  font-size: 14px;
+  line-height: 1;
+  opacity: 0;
+  transition: opacity var(--transition-fast), background var(--transition-fast), color var(--transition-fast);
+}
+.wb-row-wrap:hover .wb-row-menu-btn,
+.wb-row-menu-btn:focus-visible {
+  opacity: 1;
+}
+.wb-row-menu-btn:hover {
+  background: var(--surface-raised);
+  color: var(--ink-primary);
+}
+/* 触屏没有 hover——常驻可见，不然长按之外没有别的入口摸得到它。 */
+@media (pointer: coarse) {
+  .wb-row-menu-btn { opacity: 1; }
+}
+
+/* 行内改名态——跟折叠面板/文件夹改名同一种"文字变输入框"手法。 */
+.wb-row-renaming { align-items: center; }
+.wb-row-rename-input {
+  width: 100%;
+  font-family: var(--font-sans);
+  font-size: var(--ui-md);
+  font-weight: var(--font-weight-medium);
+  color: var(--ink-primary);
+  background: var(--surface-sunken);
+  border: 1px solid var(--rule-hairline);
+  border-radius: var(--radius-sm);
+  padding: 3px var(--space-2);
+}
+.wb-row-rename-input:focus { outline: none; border-color: var(--ink-tertiary); }
+.wb-row-rename-error {
+  display: block;
+  margin-top: 3px;
+  font-size: var(--ui-xs);
+  color: var(--state-error);
+}
 .wb-status-dot-running { background: var(--state-running); animation: wb-breathe 1.9s ease-in-out infinite; }
 .wb-status-dot-wait { background: var(--color-orange); }
 .wb-status-dot-done { background: var(--state-done); }
@@ -280,8 +353,51 @@
   flex-shrink: 0;
 }
 .wb-header-titles { min-width: 0; }
-.wb-header-top { display: flex; align-items: center; gap: 8px; }
-.wb-header-name { font-size: var(--ui-lg); font-weight: var(--font-weight-semibold); white-space: nowrap; }
+.wb-header-top { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.wb-header-name { font-size: var(--ui-lg); font-weight: var(--font-weight-semibold); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* 会话头部点名字改名（体验补全 F1）——跟 mp-title-btn（桌面群设置标题）同一套手法。
+   min-width 给一个下限而不是 0：改名功能允许最长 60 字的自定义会话名，
+   `.wb-header-name` 本身靠 overflow:hidden + ellipsis 收窄，但如果外层
+   flex 布局把这个按钮压到 0（手机窄屏 + 头像/gauge/中断/sliders 一大堆
+   固定宽度兄弟节点挤占空间时，量出来确实会被压到 0），名字就彻底消失，
+   比改名前"文字溢出但至少看得见"还差——保底给几个字的空间，ellipsis
+   在这个宽度里正常截断，不会整个隐形。 */
+.wb-header-name-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: 1 1 auto;
+  min-width: 44px;
+  max-width: 100%;
+  border: none;
+  background: transparent;
+  padding: 0;
+  cursor: pointer;
+}
+.wb-header-name-btn:hover .wb-header-name-edit-icon { opacity: 1; }
+.wb-header-name-btn:disabled { cursor: default; }
+.wb-header-name-edit-icon { flex-shrink: 0; color: var(--ink-tertiary); opacity: 0; transition: opacity var(--transition-fast); }
+
+.wb-header-name-input {
+  min-width: 0;
+  max-width: 280px;
+  font-family: var(--font-sans);
+  font-size: var(--ui-lg);
+  font-weight: var(--font-weight-semibold);
+  color: var(--ink-primary);
+  background: var(--surface-sunken);
+  border: 1px solid var(--rule-hairline);
+  border-radius: var(--radius-sm);
+  padding: 1px var(--space-2);
+}
+.wb-header-name-input:focus { outline: none; border-color: var(--ink-tertiary); }
+
+.wb-header-name-error {
+  margin-top: 2px;
+  font-size: var(--ui-xs);
+  color: var(--state-error);
+}
 
 .wb-status-pill {
   display: inline-flex;

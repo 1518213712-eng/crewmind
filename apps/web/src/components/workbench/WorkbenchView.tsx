@@ -21,10 +21,12 @@ import { buildDurationMap } from '../taskPresentation'
 import { buildWorkbenchStream, type WorkbenchStreamEntry } from '../../utils/workbenchStream'
 import ProcessTimeline, { type ProcessAtom } from '../workitems/ProcessTimeline'
 import { IconGauge, IconPaperclip, IconArrowUp, IconRect, IconSliders, IconClose, IconCopy } from '../Icons'
+import { IconPencil } from '../CollabIcons'
 import { MobileBackIcon } from '../mobile/MobileKit'
 import { PortalMenu, PortalToast, type MenuAnchor, type MenuItem } from '../PortalMenu'
 import { activityFor } from '../ColleagueRail'
 import ColleagueProfile from '../ColleagueProfile'
+import { workbenchDisplayName } from '../../utils/workbenchName'
 import '../../styles/workbench.css'
 // 2026-08-21 用户实拍报障：人类消息气泡要和群聊同款（右对齐卡片气泡，不是
 // 全宽白色大卡）。不复制一份 CSS，直接引用群聊消息气泡（ChatMessageBubble.tsx）
@@ -205,6 +207,42 @@ export default function WorkbenchView({ roomId, onBack }: { roomId: string; onBa
   }, [stream.length])
 
   const name = agent?.name ?? '同事'
+  // 会话头部显示名（体验补全 F1）——用户重命名过这个会话就显示那个名字，
+  // 没改过就维持原有行为（显示同事的名字）。上面这个 `name` 本身在别处
+  // （composer 占位文案、气泡署名等）仍然指"同事"，不受这次改动影响——
+  // 只有标题这一处需要换成"会话"的名字。
+  const headerName = workbenchDisplayName(room?.name, name)
+
+  const [titleEditing, setTitleEditing] = useState(false)
+  const [titleValue, setTitleValue] = useState('')
+  const [titleBusy, setTitleBusy] = useState(false)
+  const [titleError, setTitleError] = useState<string | null>(null)
+
+  function startTitleEdit(): void {
+    if (!room) return
+    setTitleValue(room.name)
+    setTitleError(null)
+    setTitleEditing(true)
+  }
+
+  async function commitTitleEdit(): Promise<void> {
+    if (!room) return
+    const nextName = titleValue.trim()
+    if (!nextName || nextName === room.name) {
+      setTitleEditing(false)
+      return
+    }
+    setTitleBusy(true)
+    setTitleError(null)
+    try {
+      await actions.renameRoom(room.id, nextName)
+      setTitleEditing(false)
+    } catch (err) {
+      setTitleError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setTitleBusy(false)
+    }
+  }
 
   function handleSend(): void {
     const trimmed = text.trim()
@@ -259,7 +297,37 @@ export default function WorkbenchView({ roomId, onBack }: { roomId: string; onBa
         )}
         <div className="wb-header-titles">
           <div className="wb-header-top">
-            <span className="wb-header-name">{name}</span>
+            {titleEditing ? (
+              <input
+                className="wb-header-name-input"
+                value={titleValue}
+                maxLength={60}
+                autoFocus
+                disabled={titleBusy}
+                onChange={(e) => setTitleValue(e.target.value)}
+                onBlur={() => void commitTitleEdit()}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault()
+                    void commitTitleEdit()
+                  } else if (e.key === 'Escape') {
+                    e.preventDefault()
+                    setTitleEditing(false)
+                  }
+                }}
+              />
+            ) : (
+              <button
+                type="button"
+                className="wb-header-name-btn"
+                onClick={startTitleEdit}
+                disabled={!room}
+                title="点击给这个会话改名"
+              >
+                <span className="wb-header-name">{headerName}</span>
+                <IconPencil size={12} className="wb-header-name-edit-icon" />
+              </button>
+            )}
             <span className={`wb-status-pill wb-status-pill-${statusPill.cls}`}>
               <span className={`wb-status-dot wb-status-dot-${statusPill.cls}`} />
               {statusPill.label}
@@ -268,6 +336,7 @@ export default function WorkbenchView({ roomId, onBack }: { roomId: string; onBa
           <div className="wb-header-task" title={activeTask?.prompt ?? latestTask?.prompt ?? ''}>
             {activeTask?.prompt ?? latestTask?.prompt ?? '还没有派过活——在下面直接说'}
           </div>
+          {titleError && <div className="wb-header-name-error">{titleError}</div>}
         </div>
         <div className="wb-header-right">
           {agent && (

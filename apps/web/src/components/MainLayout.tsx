@@ -269,7 +269,7 @@ export default function MainLayout(): React.ReactElement {
                 页里也常驻一份。 */}
             <ModeSwitch mode={mode} onChange={setWorkspaceMode} unreadGroupCount={unreadGroupCount} variant="mobile" />
             {mode === 'workbench' ? (
-              <WorkbenchList hiddenRoomIds={hiddenRoomIds} onOpenSearch={() => setSearchOpen(true)} onOpenAccount={() => setAccountOpen(true)} />
+              <WorkbenchList hiddenRoomIds={hiddenRoomIds} onOpenSearch={() => setSearchOpen(true)} onOpenAccount={() => setAccountOpen(true)} onDeleted={hideRoomLocally} />
             ) : (
               <RoomList
                 hiddenRoomIds={hiddenRoomIds}
@@ -333,7 +333,7 @@ export default function MainLayout(): React.ReactElement {
             <ModeSwitch mode={mode} onChange={setWorkspaceMode} unreadGroupCount={unreadGroupCount} variant="desktop" />
             <div className="sidebar-wrap-rooms">
               {mode === 'workbench' ? (
-                <WorkbenchList hiddenRoomIds={hiddenRoomIds} onOpenSearch={() => setSearchOpen(true)} onOpenAccount={() => setAccountOpen(true)} />
+                <WorkbenchList hiddenRoomIds={hiddenRoomIds} onOpenSearch={() => setSearchOpen(true)} onOpenAccount={() => setAccountOpen(true)} onDeleted={hideRoomLocally} />
               ) : (
                 <RoomList
                   hiddenRoomIds={hiddenRoomIds}
