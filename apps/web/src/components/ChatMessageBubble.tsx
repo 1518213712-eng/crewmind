@@ -10,6 +10,8 @@ import { openColleagueProfile } from './ColleagueRail'
 import { IconLightCheck, IconTask } from './Icons'
 import ForwardCard from './ForwardCard'
 import UserAvatar from './UserAvatar'
+import QuoteChip from './QuoteChip'
+import MessageReactions from './MessageReactions'
 
 interface ChatMessageBubbleProps {
   message: ChatMessage
@@ -199,7 +201,11 @@ export default function ChatMessageBubble({
               )}
             </div>
           )}
+          {message.replyTo && <QuoteChip roomId={message.roomId} replyTo={message.replyTo} />}
           <div className="msg-prose">{message.text}</div>
+          {message.reactions && message.reactions.length > 0 && (
+            <MessageReactions roomId={message.roomId} messageId={message.id} reactions={message.reactions} />
+          )}
         </div>
       </div>
     )
@@ -235,10 +241,14 @@ export default function ChatMessageBubble({
               <span className="msg-meta-time">{formatTime(message.createdAt)}</span>
             </div>
           )}
+          {message.replyTo && <QuoteChip roomId={message.roomId} replyTo={message.replyTo} />}
           {message.forward ? (
             <ForwardCard bundle={message.forward} roomId={message.roomId} />
           ) : (
             <div className="msg-prose">{message.text}</div>
+          )}
+          {message.reactions && message.reactions.length > 0 && (
+            <MessageReactions roomId={message.roomId} messageId={message.id} reactions={message.reactions} />
           )}
         </div>
       </div>
@@ -264,6 +274,7 @@ export default function ChatMessageBubble({
             <ForwardCard bundle={message.forward} roomId={message.roomId} />
           ) : (
             <div className={`msg-card${pending?.status === 'sending' ? ' msg-card-pending' : ''}${isMentioned ? ' msg-mention' : ''}`}>
+              {message.replyTo && <QuoteChip roomId={message.roomId} replyTo={message.replyTo} />}
               <div className="msg-prose">{message.text}</div>
             </div>
           )
@@ -289,6 +300,9 @@ export default function ChatMessageBubble({
             </div>
           )
         })()}
+        {message.reactions && message.reactions.length > 0 && (
+          <MessageReactions roomId={message.roomId} messageId={message.id} reactions={message.reactions} />
+        )}
       </div>
     </div>
   )
