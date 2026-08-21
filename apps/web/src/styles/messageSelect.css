@@ -215,9 +215,18 @@
    * 该文件），iOS Safari 默认还会弹自己的文字选择/分享 callout，两层菜单
    * 叠一起很难看。关掉系统 callout，交给我们自己的 PortalMenu 接管——
    * 「复制」这一项本来就补上了被关掉的原生复制功能，用户不吃亏。
+   *
+   * 光有 touch-callout: none 不够——iOS 对纯文本节点默认仍会在长按时
+   * 起手原生的「选中文字」手势（蓝色把手 + 放大镜），这个手势会抢在我们
+   * 500ms 计时器读秒完之前接管触摸序列，往往表现为 pointercancel 提前
+   * 打断 SelectableRow 的长按判定——用户长按了但菜单死活不出来，这正是
+   * 实测复现到的现象。同时补上 user-select: none 让浏览器从一开始就不
+   * 进入文字选择态，把整套手势完整让给我们自己的长按计时器。
    */
   .tl-row {
     -webkit-touch-callout: none;
+    -webkit-user-select: none;
+    user-select: none;
   }
 
   /*

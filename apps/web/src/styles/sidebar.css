@@ -872,6 +872,19 @@ img.sidebar-avatar {
     opacity: 1;
   }
 
+  /*
+   * 长按弹「更多操作」/ 拖进文件夹用的都是这一行上的自定义 pointer 计时器
+   * （见 RoomList.tsx handleRoomPointerDown，跟 messageSelect.css 的
+   * .tl-row 同一条纪律）——不关掉 iOS 默认的文字选择/callout，长按群名
+   * 那几个字时系统会抢在 500ms 读秒完之前接管手势，实测正是这里长按
+   * 弹不出菜单的根因。必须从触摸落下的第一刻就关，不能等"抓起"态才关。
+   */
+  .sidebar-room-row {
+    -webkit-touch-callout: none;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+
   /* 视觉尺寸不变（24px），::after 把可点区域垫大到 ≥44px */
   .sidebar-room-members-btn,
   .sidebar-room-menu-btn {
