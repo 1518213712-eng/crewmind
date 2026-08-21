@@ -8,10 +8,18 @@ import type {
   SubscriptionRuntime,
   TokenUsage,
   WireProtocol,
+  WorkItem,
 } from '../../../../../packages/shared/src/protocol'
 import type { AttachedSkill, ResolvedMcpServer } from '../../skills/types'
 
 export type { AttachedSkill, ResolvedMcpServer }
+
+/**
+ * A `WorkItem` minus the two ids a runtime has no business knowing. The manager
+ * owns the task/room identity and stamps them on the way out — a runtime only
+ * describes WHAT happened.
+ */
+export type RuntimeWorkItem = Omit<WorkItem, 'taskId' | 'roomId'>
 
 /**
  * A provider row resolved down to exactly what a runtime needs to make calls.
@@ -102,6 +110,43 @@ export interface RunTaskParams {
     summary: string,
     detail?: string,
   ) => Promise<ApprovalDecision>
+  // -------------------------------------------------------------------------
+  // The item stream (protocol.ts, "Work items & approvals").
+  //
+  // `onToolUse` above is the LOWEST common denominator — "a tool ran", reported
+  // after the fact, which is all claude/codex/openai can see. A runtime that
+  // sits on a real harness knows more: that a command is running RIGHT NOW,
+  // what its exit code was, which file a patch touched. These three callbacks
+  // are how it says so.
+  //
+  // ORDERING CONTRACT (enforced by the manager, see tasks/itemStream.ts): for
+  // one itemId, `onItemStarted` -> zero or more `onItemDelta` -> exactly one
+  // `onItemCompleted`. A delta for an item that is not open is DROPPED by the
+  // manager with a warning; it is never forwarded and never persisted. A
+  // runtime that cannot honour the ordering must not call these at all and
+  // should fall back to `onToolUse`.
+  //
+  // Only the harness runtime implements these today. They are optional so that
+  // manager.ts can wire them unconditionally.
+  // -------------------------------------------------------------------------
+  /** An item began. Fires before any delta for the same itemId. */
+  onItemStarted?: (item: RuntimeWorkItem) => void
+  /** Streaming text appended to an OPEN item. WS-only; never persisted. */
+  onItemDelta?: (itemId: string, delta: string) => void
+  /** The item finished; carries its final state (same itemId). */
+  onItemCompleted?: (item: RuntimeWorkItem) => void
+  /**
+   * Offers the manager a way to inject text into the turn that is ALREADY
+   * running (harness `turn/steer`), instead of the default merge behaviour of
+   * aborting and restarting the thread with a combined prompt.
+   *
+   * A runtime that supports it calls this once, early, with a function that
+   * returns true when the text was accepted. The manager holds the function for
+   * as long as the turn runs and drops it when `runTask` settles. Runtimes that
+   * cannot steer simply never call this, and the scheduler's abort-and-restart
+   * merge stays in effect — which is what claude/codex/openai do today.
+   */
+  registerSteer?: (steer: (text: string) => boolean) => void
   /**
    * The provider this task runs against. When set, the runtime uses its
    * endpoint/credentials/model INSTEAD OF the ambient environment. When
