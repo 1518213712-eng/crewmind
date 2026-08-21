@@ -45,6 +45,23 @@ export function openColleagueProfile(agentId: string): void {
   window.dispatchEvent(new CustomEvent(OPEN_COLLEAGUE_PROFILE_EVENT, { detail: { agentId } }))
 }
 
+/**
+ * 「请展开这个群的同事列表」广播事件——同一个手法，另一个落点。
+ *
+ * 手机端成员管理面板（MemberPanel.tsx）「成员」页签底部原来写着"群里的
+ * agent 同事在右侧同事栏"，但手机上根本没有侧栏，是条死路（实锤 bug）。
+ * MemberPanel 挂在 MainLayout 里，跟 RoomView（同事栏的真正宿主）不是
+ * 同一棵子树，够不着 RoomView 内部的 openColleagues()——用广播事件带
+ * roomId，RoomView 只在事件的 roomId 跟自己一致时才响应，避免切房后
+ * 残留的监听器误触发别的群。
+ */
+export const OPEN_ROOM_COLLEAGUES_EVENT = 'crewmind:open-room-colleagues'
+
+/** 展开某个群的同事列表——供手机端成员管理面板「成员」页签的引导链接调用。 */
+export function openRoomColleagues(roomId: string): void {
+  window.dispatchEvent(new CustomEvent(OPEN_ROOM_COLLEAGUES_EVENT, { detail: { roomId } }))
+}
+
 /** 一位同事此刻在做什么 —— 全部由 room_tasks 推导，不引入第二份状态。 */
 export type ColleagueActivity =
   | { kind: 'idle' }

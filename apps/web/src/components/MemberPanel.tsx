@@ -26,6 +26,8 @@ import UserAvatar from './UserAvatar'
 import { OriginBadge } from './admin/AdminCapabilitiesPage'
 import { Toggle } from './panelKit'
 import { IconClose } from './Icons'
+import { openRoomColleagues } from './ColleagueRail'
+import { useIsMobile } from '../utils/useIsMobile'
 import '../styles/memberPanel.css'
 
 interface MemberPanelProps {
@@ -239,6 +241,7 @@ export default function MemberPanel({ roomId, onClose, onSelfLeave, initialTab }
   const { state, actions } = useApp()
   const token = state.token
   const currentUserId = state.user?.id ?? null
+  const isMobile = useIsMobile()
 
   // Membership mutations return the fresh room straight from the server, so
   // this panel tracks its own copy rather than relying on the global room
@@ -510,7 +513,29 @@ export default function MemberPanel({ roomId, onClose, onSelfLeave, initialTab }
                   )}
 
                   <div className="mp-footnote">
-                    群里的 agent 同事在右侧同事栏 —— 招募、改名、换模型、退休交接都在那儿。
+                    {isMobile ? (
+                      /*
+                       * 手机上没有"右侧同事栏"这回事——实锤过的 bug：桌面文案
+                       * 照抄过来，指了一条手机上根本不存在的路。改成能点的
+                       * 链接，落点是 RoomView 里已经在用的同事列表（群详情页
+                       * 「同事」行同一个入口），关掉本面板后展开它。
+                       */
+                      <>
+                        群里的 agent 同事——招募、改名、换模型、退休交接都在那儿。{' '}
+                        <button
+                          type="button"
+                          className="mp-footnote-link"
+                          onClick={() => {
+                            openRoomColleagues(roomId)
+                            onClose()
+                          }}
+                        >
+                          查看同事列表
+                        </button>
+                      </>
+                    ) : (
+                      '群里的 agent 同事在右侧同事栏 —— 招募、改名、换模型、退休交接都在那儿。'
+                    )}
                   </div>
                 </>
               )}

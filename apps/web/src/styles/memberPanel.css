@@ -175,6 +175,21 @@
   color: var(--ink-tertiary);
 }
 
+/* 手机端「成员」页签底部的引导链接——按钮做成印刷体链接的样子，跟
+   .sch-row-last-run-link（schedulePanel.css）同一份配方。 */
+.mp-footnote-link {
+  border: none;
+  background: none;
+  padding: 0;
+  font-family: var(--font-sans);
+  font-size: var(--text-body-sm);
+  color: var(--ink-secondary);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.18em;
+  text-decoration-color: var(--ink-tertiary);
+}
+
 .mp-section {
   display: flex;
   flex-direction: column;
