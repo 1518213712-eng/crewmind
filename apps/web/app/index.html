@@ -19,7 +19,17 @@
 <html lang="zh-CN">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <!--
+      锁死缩放（2026-08-21 手机报障 #2）：PWA 加到主屏后仍能双指缩放/晃动，
+      根因是这条 viewport meta 原来没写 maximum-scale/user-scalable —— standalone
+      模式下 iOS 照样吃这两个字段，缺了它们缩放门禁就没关上。落地页
+      （apps/web/index.html）故意不锁，那边是内容页，双指缩放是无障碍功能，
+      不能因为这边要锁应用端就顺手一起锁掉。
+    -->
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
     <title>Crewmind</title>
     <!--
       PWA（2026-08-16）：manifest + 双主题 theme-color + iOS 安装到主屏所需的
