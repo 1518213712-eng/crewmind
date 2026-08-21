@@ -32,8 +32,18 @@ export interface Room {
    * 一位同事，深度干活，item 流全量渲染（见 Work items 一节）。缺省 = 'chat'
    * （普通群聊，包括 isPersonal 的老个人工作台——那是一个"只有自己的群"，
    * 不是 workbench）。workbench 会话在侧栏「工作台」分区列出，权重高于群聊。
+   *
+   * 'dm' = 成员私聊 (2026-08-21 用户定版，三端支持)：恰好两个人类成员的
+   * 纯 IM 会话——没有 agent、没有小柯、没有任务，@ 不解析、不弹管家欢迎。
+   * 语义规则：
+   *   - 创建走 POST /api/dm { userId }，幂等——同一对成员只存在一个 dm 房，
+   *     重复创建返回既有的那间。只能对同群可见的成员发起（可见性隔离沿用）。
+   *   - 不可加人（成员端点对 dm 一律 400）、不可雇 agent、不可派任务。
+   *   - 消息/文件/撤回/已读/转发/搜索等既有房间机制全部照常工作。
+   *   - `name` 存两人名字的组合作兜底；客户端 SHOULD 显示"对方"的名字和
+   *     头像（对每个观看者各自不同），列表归入群聊模式下的「私聊」分组。
    */
-  kind?: 'chat' | 'workbench'
+  kind?: 'chat' | 'workbench' | 'dm'
   /** workbench only: 本会话绑定的那位同事。整个会话只有这一个 agent。 */
   boundAgentMemberId?: string
 }
@@ -1102,6 +1112,10 @@ export interface FileVersion {
 //      own unread/preview meta (see RoomListMeta).
 // POST /api/rooms                      { name }               -> { room: Room }
 //      The creator becomes the first member.
+// POST /api/dm                         { userId }             -> { room: Room }
+//      成员私聊（Room.kind 'dm'，语义见 Room.kind 注释）。幂等：同一对成员
+//      重复调用返回既有 dm 房。仅允许对"与调用者至少同处一个房间"的成员
+//      发起（可见性隔离）；对自己、对 agent、对不可见成员一律 400/404。
 // GET  /api/users                                             -> { users: User[] }
 // POST /api/rooms/:id/members          { userId }             -> { room: Room }
 // DELETE /api/rooms/:id/members/:userId                       -> { room: Room }
