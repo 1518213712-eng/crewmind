@@ -97,6 +97,27 @@ export interface ProviderPatch {
   runtime?: SubscriptionRuntime
 }
 
+/**
+ * 引用回复摘要 (Wave A1, 2026-08-21, see protocol.ts ChatMessage.replyTo).
+ * Called by wsHub.ts's send_message handler on the ALREADY-FETCHED original
+ * message (before it is stored on the new message's reply_to_digest column)
+ * — this is the one-time snapshot, never recomputed later. Digest rules
+ * per the protocol comment: file -> «[文件] 名称», forward -> bundle title,
+ * plain text -> truncated to 80 Unicode code points (Array.from, not
+ * `.slice`, so a surrogate pair / combining emoji at the boundary is never
+ * cut in half). Deliberately independent of the private lastMessageDigest()
+ * closure inside openDb() below — that one reads a raw MessageRow (avoiding
+ * a redundant JSON.parse for the room-list digest hot path); this one reads
+ * an already-deserialized ChatMessage, which is what getMessageById() hands
+ * back to the caller.
+ */
+export function buildReplyDigest(message: ChatMessage): string {
+  if (message.file) return `«[文件] ${message.file.name}»`
+  if (message.forward) return message.forward.title
+  const codepoints = Array.from(message.text)
+  return codepoints.length > 80 ? codepoints.slice(0, 80).join('') : message.text
+}
+
 export function openDb(dbPath: string) {
   fs.mkdirSync(path.dirname(dbPath), { recursive: true })
   // Must run BEFORE the first row is read or written: it is what guarantees a
@@ -329,6 +350,21 @@ export function openDb(dbPath: string) {
   // rows read back exactly as they did before this column existed and the
   // web client's existing butler_plan self-heal keeps covering them.
   ensureColumn('messages', 'agent_member_id', 'TEXT')
+  // 引用回复 (Wave A1, 2026-08-21, see protocol.ts ChatMessage.replyTo): three
+  // columns together are the SNAPSHOT wsHub.ts's send_message handler takes
+  // at send time — sender name + a truncated/kind-appropriate digest of the
+  // ORIGINAL message, computed once and frozen. They do NOT reference the
+  // live state of the original row, so a later recall of the original message
+  // does not retroactively change (or blank) an already-sent reply's quote —
+  // that is the point (see the doc comment on ChatMessage.replyTo). NULL on
+  // every pre-existing row and on every message that isn't a reply;
+  // messageRowToChatMessage() below turns that NULL into `replyTo: undefined`
+  // rather than a stored 'null' string, so old rows read back exactly as they
+  // did before this column existed. Migration verified against a copy of the
+  // real dev db (2026-08-21) before landing here.
+  ensureColumn('messages', 'reply_to_message_id', 'TEXT')
+  ensureColumn('messages', 'reply_to_sender_name', 'TEXT')
+  ensureColumn('messages', 'reply_to_digest', 'TEXT')
 
   // Real accounts. Added as nullable columns so every pre-existing user row
   // survives the upgrade untouched: a legacy user simply has no credential and
@@ -632,17 +668,17 @@ export function openDb(dbPath: string) {
 
   // --- messages ---
   const insertMessageStmt = sqlite.prepare(
-    `INSERT INTO messages (id, room_id, kind, sender_id, sender_name, text, task_id, thread_id, forward_json, file_json, created_at, agent_member_id)
-     VALUES (@id, @roomId, @kind, @senderId, @senderName, @text, @taskId, @threadId, @forwardJson, @fileJson, @createdAt, @agentMemberId)`
+    `INSERT INTO messages (id, room_id, kind, sender_id, sender_name, text, task_id, thread_id, forward_json, file_json, created_at, agent_member_id, reply_to_message_id, reply_to_sender_name, reply_to_digest)
+     VALUES (@id, @roomId, @kind, @senderId, @senderName, @text, @taskId, @threadId, @forwardJson, @fileJson, @createdAt, @agentMemberId, @replyToMessageId, @replyToSenderName, @replyToDigest)`
   )
   const listRecentMessagesStmt = sqlite.prepare(
     `SELECT * FROM (
-       SELECT id, room_id, kind, sender_id, sender_name, text, task_id, thread_id, forward_json, file_json, recalled_at, created_at, agent_member_id
+       SELECT id, room_id, kind, sender_id, sender_name, text, task_id, thread_id, forward_json, file_json, recalled_at, created_at, agent_member_id, reply_to_message_id, reply_to_sender_name, reply_to_digest
        FROM messages WHERE room_id = ? ORDER BY created_at DESC LIMIT ?
      ) ORDER BY created_at ASC`
   )
   const getMessageByIdStmt = sqlite.prepare(
-    `SELECT id, room_id, kind, sender_id, sender_name, text, task_id, thread_id, forward_json, file_json, recalled_at, created_at, agent_member_id
+    `SELECT id, room_id, kind, sender_id, sender_name, text, task_id, thread_id, forward_json, file_json, recalled_at, created_at, agent_member_id, reply_to_message_id, reply_to_sender_name, reply_to_digest
      FROM messages WHERE room_id = ? AND id = ?`
   )
   // The WHERE clause is the whole recall policy at the storage layer: only a
@@ -661,7 +697,7 @@ export function openDb(dbPath: string) {
   function getMessagesByIdsStmt(count: number) {
     const placeholders = Array(count).fill('?').join(', ')
     return sqlite.prepare(
-      `SELECT id, room_id, kind, sender_id, sender_name, text, task_id, thread_id, forward_json, file_json, recalled_at, created_at, agent_member_id
+      `SELECT id, room_id, kind, sender_id, sender_name, text, task_id, thread_id, forward_json, file_json, recalled_at, created_at, agent_member_id, reply_to_message_id, reply_to_sender_name, reply_to_digest
        FROM messages WHERE room_id = ? AND id IN (${placeholders})`
     )
   }
@@ -855,6 +891,9 @@ export function openDb(dbPath: string) {
     recalled_at: number | null
     created_at: number
     agent_member_id: string | null
+    reply_to_message_id: string | null
+    reply_to_sender_name: string | null
+    reply_to_digest: string | null
   }
 
   function messageRowToChatMessage(row: MessageRow): ChatMessage {
@@ -874,6 +913,9 @@ export function openDb(dbPath: string) {
     // gone from EVERY serialization exit (this function is the single row ->
     // ChatMessage conversion, so history, REST reads, and forward sources are
     // all covered at once). The original stays in the DB for audit only.
+    // `replyTo` is deliberately left unset on this early return too: a
+    // recalled message's own quote-in is gone from every serialization exit
+    // the same way text/file/forward are — it simply isn't populated below.
     if (row.recalled_at !== null && row.recalled_at !== undefined) {
       message.text = ''
       message.recalledAt = row.recalled_at
@@ -894,6 +936,16 @@ export function openDb(dbPath: string) {
       } catch (err) {
         // Same degrade-not-crash treatment as forward_json above.
         console.error(`[db] failed to parse file_json for message ${row.id}:`, err)
+      }
+    }
+    // 引用回复 (Wave A1): the three columns are the frozen send-time snapshot
+    // (see the ensureColumn comment above) — read back verbatim, never
+    // recomputed against the referenced message's current state.
+    if (row.reply_to_message_id) {
+      message.replyTo = {
+        messageId: row.reply_to_message_id,
+        senderName: row.reply_to_sender_name ?? '',
+        digest: row.reply_to_digest ?? '',
       }
     }
     return message
@@ -1420,6 +1472,9 @@ export function openDb(dbPath: string) {
         fileJson: message.file ? JSON.stringify(message.file) : null,
         createdAt: message.createdAt,
         agentMemberId: message.agentMemberId ?? null,
+        replyToMessageId: message.replyTo?.messageId ?? null,
+        replyToSenderName: message.replyTo?.senderName ?? null,
+        replyToDigest: message.replyTo?.digest ?? null,
       })
     },
 

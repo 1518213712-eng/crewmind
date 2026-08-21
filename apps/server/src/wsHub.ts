@@ -19,7 +19,7 @@ import type {
   TaskSummary,
   User,
 } from '../../../packages/shared/src/protocol'
-import type { Db } from './db'
+import { buildReplyDigest, type Db } from './db'
 import { removeMessageFromIndex } from './search/index'
 
 interface SocketState {
@@ -432,6 +432,35 @@ export function createWsHub(server: HttpServer, deps: WsHubDeps): WsHub {
         const text = frame.text
         if (!text || !text.trim()) return
 
+        // 引用回复 (Wave A1): resolve BEFORE any insert/broadcast, so a
+        // rejected quote never touches the db (protocol.ts ChatMessage.
+        // replyTo: "不存在/跨房→error 帧不落库"). db.getMessageById() is
+        // already room-scoped, so a replyToMessageId from another room comes
+        // back `null` here exactly like a bogus id — same opaque error, same
+        // "no leak of whether it exists elsewhere" as recall_message/mark_read
+        // above. A reply to an already-recalled message is refused too (微信
+        // semantics: something withdrawn can no longer be quoted) — but a
+        // reply already sent before the ORIGINAL got recalled keeps its
+        // snapshot as-is; that is enforced simply by never re-deriving it
+        // (see buildReplyDigest's doc comment).
+        let replyTo: NonNullable<ChatMessage['replyTo']> | undefined
+        if (frame.replyToMessageId) {
+          const original = db.getMessageById(frame.roomId, frame.replyToMessageId)
+          if (!original) {
+            send(ws, { type: 'error', error: '引用的消息不存在。' })
+            return
+          }
+          if (original.recalledAt !== undefined) {
+            send(ws, { type: 'error', error: '引用的消息已经撤回，无法引用。' })
+            return
+          }
+          replyTo = {
+            messageId: original.id,
+            senderName: original.senderName,
+            digest: buildReplyDigest(original),
+          }
+        }
+
         // Defensive: a client that sends without join_room still needs to
         // receive its own broadcast.
         addToRoom(ws, frame.roomId)
@@ -455,6 +484,7 @@ export function createWsHub(server: HttpServer, deps: WsHubDeps): WsHub {
           createdAt: Date.now(),
           ...(clientMsgId ? { clientMsgId } : {}),
           ...(frame.threadId ? { threadId: frame.threadId, taskId: frame.threadId } : {}),
+          ...(replyTo ? { replyTo } : {}),
         }
         db.insertMessage(message)
         // One's own message is read the moment it is sent — advancing the
