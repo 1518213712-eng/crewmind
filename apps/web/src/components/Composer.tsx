@@ -33,13 +33,20 @@ export default function Composer(): React.ReactElement {
 
   const token = state.token
   const roomId = state.currentRoomId
+  /*
+   * dm 房没有 agent、没有小柯（见 protocol.ts Room.kind 'dm'）：裸 @agent
+   * 服务端在 ws 入口层直接 no-op，不是"解析不到"。界面这边不能假装还能
+   * @——呼叫 agent 的按钮和候选下拉都得连带撤掉，不然点了跟没点一样，
+   * 或者更糟：弹出一份候选名单，选了却发现发出去石沉大海。
+   */
+  const isDm = state.rooms.find((r) => r.id === roomId)?.kind === 'dm'
 
   // Active agents for the @ mention dropdown. Best-effort: if the endpoint
   // 404s (not implemented yet) or errors, the dropdown just falls back to
   // the special entry instead of surfacing anything to the user.
   const [roomAgents, setRoomAgents] = useState<AgentMember[]>([])
   useEffect(() => {
-    if (!token || !roomId) {
+    if (!token || !roomId || isDm) {
       setRoomAgents([])
       return
     }
@@ -55,7 +62,7 @@ export default function Composer(): React.ReactElement {
     return () => {
       cancelled = true
     }
-  }, [token, roomId])
+  }, [token, roomId, isDm])
 
   const [mentionOpen, setMentionOpen] = useState(false)
   const [mentionQuery, setMentionQuery] = useState('')
@@ -99,6 +106,7 @@ export default function Composer(): React.ReactElement {
   }, [candidates.length, mentionQuery])
 
   function updateMentionState(value: string, caret: number): void {
+    if (isDm) return
     const before = value.slice(0, caret)
     const match = before.match(/@([^\s@]*)$/)
     if (match) {
@@ -304,7 +312,7 @@ export default function Composer(): React.ReactElement {
           <textarea
             ref={textareaRef}
             className="composer-textarea"
-            placeholder="给团队或 agent 留言…"
+            placeholder={isDm ? '发消息…' : '给团队或 agent 留言…'}
             value={text}
             onChange={handleChange}
             onSelect={handleSelect}
@@ -360,15 +368,18 @@ export default function Composer(): React.ReactElement {
               {/* 抓屏按钮已撤（2026-08-16 用户决定）：getDisplayMedia 必弹"共享屏幕"
                 * 选择器，对"随手截一张"来说太重。截图主路径 = 系统截图工具 + 粘贴
                 * （paste 监听→标注编辑器，保留在上面的 handlePaste）。 */}
-              <button
-                type="button"
-                className="composer-icon-btn"
-                onClick={openMentionMenu}
-                title="呼叫 agent"
-                aria-label="呼叫 agent"
-              >
-                <IconAt size={17} />
-              </button>
+              {/* dm 房无 agent 可召，@ 按钮整个不出现（见上面 isDm 旁的注释）。 */}
+              {!isDm && (
+                <button
+                  type="button"
+                  className="composer-icon-btn"
+                  onClick={openMentionMenu}
+                  title="呼叫 agent"
+                  aria-label="呼叫 agent"
+                >
+                  <IconAt size={17} />
+                </button>
+              )}
               {uploading && <span className="composer-uploading">上传中…</span>}
               <input ref={fileInputRef} type="file" className="composer-file-input" onChange={handleFileChange} />
             </div>
@@ -390,7 +401,7 @@ export default function Composer(): React.ReactElement {
 
         {/* 消失式微提示：只在聚焦且还没开始打字时出现，不常驻占一行 */}
         <div className={`composer-hint${focused && !canSend ? ' composer-hint-visible' : ''}`} aria-hidden>
-          Enter 发送 · Shift + Enter 换行 · @ 呼叫 agent · 可直接粘贴截图
+          {isDm ? 'Enter 发送 · Shift + Enter 换行 · 可直接粘贴截图' : 'Enter 发送 · Shift + Enter 换行 · @ 呼叫 agent · 可直接粘贴截图'}
         </div>
 
         {pendingImage && (
