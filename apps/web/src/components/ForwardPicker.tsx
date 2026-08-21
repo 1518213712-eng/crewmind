@@ -10,8 +10,9 @@
 
 import React, { useEffect, useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
-import type { Room } from '@shared/protocol'
+import type { Room, User } from '@shared/protocol'
 import { IconClose, IconForward } from './Icons'
+import { dmDisplay } from '../utils/dm'
 import '../styles/forward.css'
 
 export default function ForwardPicker({
@@ -19,6 +20,8 @@ export default function ForwardPicker({
   count,
   busy,
   error,
+  currentUserId,
+  usersById,
   onPick,
   onClose,
 }: {
@@ -28,6 +31,12 @@ export default function ForwardPicker({
   count: number
   busy: boolean
   error: string | null
+  /**
+   * dm 房这里也要显示"对方"名字（跟侧栏/页眉同一条规则，见 utils/dm.ts）
+   * 而不是 room.name 那份两人拼接的兜底名——两者缺一都退回 room.name。
+   */
+  currentUserId?: string | null
+  usersById?: Record<string, User>
   onPick: (roomId: string) => void
   onClose: () => void
 }): React.ReactElement {
@@ -41,11 +50,17 @@ export default function ForwardPicker({
     return () => document.removeEventListener('keydown', onKeyDown)
   }, [onClose])
 
+  function displayNameOf(room: Room): string {
+    if (room.kind !== 'dm' || !usersById) return room.name
+    return dmDisplay(room, currentUserId, usersById).name
+  }
+
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase()
     if (!q) return rooms
-    return rooms.filter((r) => r.name.toLowerCase().includes(q))
-  }, [rooms, query])
+    return rooms.filter((r) => displayNameOf(r).toLowerCase().includes(q))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rooms, query, currentUserId, usersById])
 
   return createPortal(
     <div
@@ -83,23 +98,26 @@ export default function ForwardPicker({
 
         <div className="fwd-picker-list">
           {filtered.length === 0 && <div className="fwd-picker-empty">没有匹配的群聊</div>}
-          {filtered.map((room) => (
-            <button
-              type="button"
-              className="fwd-picker-row"
-              key={room.id}
-              onClick={() => onPick(room.id)}
-              disabled={busy}
-            >
-              <span className="fwd-picker-mark" aria-hidden>
-                {room.name.trim().slice(0, 1)}
-              </span>
-              <span className="fwd-picker-name" title={room.name}>
-                {room.name}
-              </span>
-              {room.isPersonal && <span className="fwd-picker-tag">个人工作台</span>}
-            </button>
-          ))}
+          {filtered.map((room) => {
+            const name = displayNameOf(room)
+            return (
+              <button
+                type="button"
+                className="fwd-picker-row"
+                key={room.id}
+                onClick={() => onPick(room.id)}
+                disabled={busy}
+              >
+                <span className="fwd-picker-mark" aria-hidden>
+                  {name.trim().slice(0, 1)}
+                </span>
+                <span className="fwd-picker-name" title={name}>
+                  {name}
+                </span>
+                {room.isPersonal && <span className="fwd-picker-tag">个人工作台</span>}
+              </button>
+            )
+          })}
         </div>
 
         {busy && <div className="fwd-picker-busy">转发中…</div>}
