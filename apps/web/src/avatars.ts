@@ -326,15 +326,16 @@ const MOTION_TABLE = {
    */
   workspaceAmbient: { base: 'workspace-ambient', light: true, dark: true, poster: 'emptyRoom' },
   /**
-   * 聊天动态壁纸（v5.1 桌面玻璃化同批，ChatBackdrop.tsx 专用）——铺在
-   * 聊天时间线最底下的氛围层，涂鸦底纹叠在它上面。**容缺**：素材 agent
-   * 并行生成中，文件可能还不在——ChatBackdrop 监听 <video> 的 onError，
-   * 拉不到就整层不渲染（纯色画布 + 底纹顶上），不报错、不重试刷屏。
-   * poster 字段只是满足表结构：ChatBackdrop 刻意**不挂 poster**（视频
-   * 解码前透出的本来就是画布+底纹，那就是它的"poster"；旁边另存的
-   * chat-wallpaper-*-poster.jpg 留档不接线，同 workspace-ambient 约定）。
+   * v6 全站背景视频（AppBackdrop.tsx 专用，取代 v5.1 的 chatWallpaper）——
+   * 铺在整个 app 外壳最底下（侧栏 + 主区共用同一段，不再是"进了群聊才有"
+   * 的per-room 壁纸）。深色是落地页 hero.mp4 本体的应用专用压缩编码
+   * （1280×720 / CRF24 / 去音轨，见 P3 施工记录）；浅色是
+   * design/assets-restyle/crewmind-bg-light-v1.mp4 的专属转译（同样去
+   * 音轨/封面图）。**容缺**：AppBackdrop 监听 <video> 的 onError，拉不到
+   * 就整层收起（纯色画布顶上），不报错、不重试刷屏。poster 复用
+   * `emptyRoom`插画（跟 workspaceAmbient 同一约定）。
    */
-  chatWallpaper: { base: 'chat-wallpaper', light: true, dark: true, poster: 'emptyRoom' },
+  appBg: { base: 'app-bg', light: true, dark: true, poster: 'emptyRoom' },
 } as const satisfies Record<string, MotionEntry>
 
 export type MotionKey = keyof typeof MOTION_TABLE

@@ -17,6 +17,9 @@
     height: 100%;
     min-height: 0;
     overflow: hidden;
+    /* v6：画布色退成 .app-bg 的兜底（视频容缺 / reduced-motion 时才
+       看得到），正常情况下背景视频铺在这一层的第一个孩子上——见
+       MainLayout.tsx 挂 <AppBackdrop /> 的位置与 room.css 的 .app-bg。 */
     background: var(--surface-canvas);
   }
 
@@ -26,7 +29,10 @@
     display: flex;
     flex-direction: column;
     min-height: 0;
-    background: var(--surface-canvas);
+    /* v6：透明——画布/视频由共享的 .app-bg 提供，两页（列表/聊天）叠在
+       同一段背景之上，不再各自扛一块不透明画布。列表行 / 页眉自己的
+       表面材质（mk-row / mk-page-header 等）负责各自的可读性。 */
+    background: transparent;
     transition: transform 280ms var(--ease-out);
     will-change: transform;
   }

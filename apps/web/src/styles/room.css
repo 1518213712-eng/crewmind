@@ -8,10 +8,10 @@
   display: flex;
   flex-direction: column;
   min-width: 0;
-  /* 透明：画布色由 body 提供（global.css），底纹/壁纸由背景板
-     （ChatBackdrop，挂在本组件外面）透上来 */
+  /* 透明：画布色由 body 提供（global.css），v6 全站背景视频
+     （AppBackdrop，挂在 .app-shell / .mstack，本组件外面两层）透上来 */
   background: transparent;
-  /* 内容层压在 .chat-backdrop（z-index: 0）之上。桌面上 layout.css 的
+  /* 内容层压在 .app-bg（z-index: 0）之上。桌面上 layout.css 的
      `.app-main > *` 本来就给了 relative + z-index:1，这里补一份是给手机
      页面栈（.mstack-page-room 里没有那条规则）用的——两端同一层序。 */
   position: relative;
@@ -19,61 +19,87 @@
 }
 
 /*
- * ---- 聊天画布背景板（ChatBackdrop.tsx，v5.1 桌面玻璃化 · 变体 A）----
+ * ---- 全站背景板（AppBackdrop.tsx，v6「hero 视频语言」）----
  *
- * 层序：壁纸视频（最底）→ 涂鸦底纹 → 聊天内容（.room-view）。
- * 全断点生效。它是纯装饰背景板：pointer-events 关死、不进读屏器
- * （组件上有 aria-hidden）、不滚动（Telegram 式"内容从壁纸上滑过"）。
- * 挂载点与"切房不 remount"的道理见组件文件头注释。
+ * 层序：背景视频（最底）→ 面纱（--app-bg-veil）→ 内容（侧栏/页眉是真
+ * 玻璃、能看见视频透过去；聊天内容层仍是不透明的纸）。v5.1 时期这里挂的
+ * 是"聊天画布背景板"（per-room 壁纸 + 涂鸦底纹），v6 提到 app 外壳级别
+ * 常驻、换成 hero 视频本体，涂鸦底纹退场（v6 稿子里没有这一层）。
+ * 挂载点见 MainLayout.tsx（`.app-shell` / `.mstack` 第一个孩子）。
  */
-.chat-backdrop {
+.app-bg {
   position: absolute;
   inset: 0;
   z-index: 0;
   overflow: hidden;
   pointer-events: none;
+  background: var(--surface-canvas);
 }
 
-.chat-backdrop-video {
+.app-bg-video {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
   object-fit: cover;
-  opacity: var(--chat-wallpaper-opacity);
+}
+
+/* 深色：hero.mp4 应用专用压缩编码（1280×720 / CRF24 / 去音轨），opacity .42。
+   浅色：crewmind-bg-light-v1.mp4 专属转译，opacity .9（PALETTE.md 定版）。 */
+.app-bg-dark .app-bg-video {
+  opacity: 0.42;
+}
+.app-bg-light .app-bg-video {
+  opacity: 0.9;
 }
 
 /*
- * 手机顶部"白雾"修复：壁纸素材是横版，竖屏被 object-fit: cover 裁切后
- * 顶部正好落在视频的高亮弥散段，opacity:1 又没有遮罩，看起来像一层白雾
- * 飘在页眉下方。桌面/平板宽高比更接近素材原比例，裁切不严重，不受影响
- * ——只在 ≤640px 给视频顶部叠一段遮罩渐隐，让画布色从顶部透出来，
- * 越往下裁切越轻，渐隐区之外照旧全透明不影响观感。两个主题共用同一条
- * 遮罩形状（问题是几何裁切，不是配色）。
- */
+ * 手机顶部"白雾"修复（v5.1 遗留，v6 沿用同一条几何纪律）：素材是横版，
+ * 竖屏被 object-fit: cover 裁切后顶部容易落在视频的高亮弥散段。这里跟
+ * 下面的面纱是两件不同的事——面纱管"整体曝光"，这条 mask 管"裁切位置
+ * 露出的那一小段要不要透出画布"，两层不冲突：mask 只在最上沿的 26% 里
+ * 渐隐，面纱在这个区间本来也是最薄的一段（深 .30 / 浅 .08），实测没有
+ * 重复压暗（P3 实拍见施工记录）。 */
 @media (max-width: 640px) {
-  .chat-backdrop-video {
+  .app-bg-video {
     mask-image: linear-gradient(to bottom, transparent 0%, black 26%);
     -webkit-mask-image: linear-gradient(to bottom, transparent 0%, black 26%);
   }
 }
 
-.chat-backdrop-doodle {
+/*
+ * 面纱：压在视频之上、内容之下。同一条"上薄下厚"的走向，深浅两个主题
+ * 压的方向相反——深色往黑里压，浅色往白里提（磨"象牙"，不是压黑）。
+ * 数值抄 design/app-restyle-hero.html §V6.3（已按 PALETTE.md 转暖）。
+ */
+.app-bg-veil {
   position: absolute;
   inset: 0;
-  width: 100%;
-  height: 100%;
-  opacity: var(--doodle-opacity);
+  transition: opacity var(--transition-normal);
+}
+.app-bg-dark .app-bg-veil {
+  background: linear-gradient(180deg, rgba(0, 0, 0, 0.3), rgba(0, 0, 0, 0.62) 42%, rgba(0, 0, 0, 0.8));
+}
+.app-bg-light .app-bg-veil {
+  background: linear-gradient(
+    180deg,
+    rgba(253, 249, 242, 0.08),
+    rgba(253, 249, 242, 0.48) 46%,
+    rgba(253, 249, 242, 0.76)
+  );
 }
 
-/* 简笔的描边配方集中在这一条：形状活在组件 SVG 里，颜色只活在令牌里 */
-.chat-backdrop-doodle path,
-.chat-backdrop-doodle circle {
-  fill: none;
-  stroke: var(--doodle-ink);
-  stroke-width: 1.7;
-  stroke-linecap: round;
-  stroke-linejoin: round;
+/* 空态这一屏没有正文要保护——面纱撤到最薄，让 hero 原片直接露脸
+   （design/app-restyle-hero.html「空态就是把外壳那段 hero 视频的 scrim
+   撤掉」）。data-view-pane="empty" 由 MainLayout.tsx 打在 .app-shell 上。 */
+.app-shell[data-view-pane='empty'] .app-bg-veil {
+  opacity: 0.28;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app-bg-video {
+    display: none;
+  }
 }
 
 .room-header {

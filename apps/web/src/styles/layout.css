@@ -14,6 +14,15 @@
   background: transparent;
 }
 
+/* v6 全站背景板（AppBackdrop.tsx）的直接容器定位：铺满外壳，压在
+   侧栏/主区之下。侧栏是真玻璃（backdrop-filter 自带新层叠上下文）、
+   主区自己有 position:relative——两者 DOM 序都在 .app-bg 之后，
+   z-index:0 足够稳，不需要再给它们额外加一层。 */
+.app-shell > .app-bg {
+  position: absolute;
+  z-index: 0;
+}
+
 /*
  * 公告横幅占位（2026-08-16）：MainLayout 外面套一层纵向 frame，
  * 横幅（AnnouncementBanner / UpdatePrompt 的弱提示）作为通栏行压在
@@ -178,17 +187,6 @@
 .app-main > * {
   position: relative;
   z-index: 1;
-}
-
-/*
- * 聊天背景板（ChatBackdrop：壁纸视频 + 涂鸦底纹，v5.1 桌面玻璃化）是
- * 上面那条"直接子级统一抬到内容层"的唯一例外——它就是背景，得按回
- * z-index:0、铺满主区。双类权重（0-2-0）压过上一条的通配（0-1-0）；
- * 层内样式（视频/底纹）在 room.css 的 .chat-backdrop 段。
- */
-.app-main > .chat-backdrop {
-  position: absolute;
-  z-index: 0;
 }
 
 /* ---- 空态：一张博物插画 + 衬线大标题 ---- */

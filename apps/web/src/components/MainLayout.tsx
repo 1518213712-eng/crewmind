@@ -9,7 +9,7 @@ import ModeSwitch from './workbench/ModeSwitch'
 import WorkbenchList from './workbench/WorkbenchList'
 import WorkbenchView from './workbench/WorkbenchView'
 import { useWorkspaceMode, setWorkspaceMode } from '../workspaceMode'
-import ChatBackdrop from './ChatBackdrop'
+import AppBackdrop from './AppBackdrop'
 import ErrorBanner from './ErrorBanner'
 import AnnouncementBanner from './AnnouncementBanner'
 import UpdatePrompt from './UpdatePrompt'
@@ -21,8 +21,7 @@ import SearchPanel from './SearchPanel'
 import { IconGauge, IconMoon, IconSun, IconThemeAuto } from './Icons'
 import { IconAdmin } from './admin/icons'
 import { goToAdmin } from './admin/adminRoute'
-import { artProps, artUrl, motionPosterKey, motionUrl } from '../avatars'
-import AmbientVideo from './AmbientMedia'
+import { artProps } from '../avatars'
 import { cycleThemePref, themeLabel, useThemePref } from '../theme'
 import { useResolvedTheme } from '../theme'
 import { useIsMobile } from '../utils/useIsMobile'
@@ -233,6 +232,14 @@ export default function MainLayout(): React.ReactElement {
 
       {isMobile ? (
         <div className="mstack">
+          {/*
+            v6 全站背景板——列表页这一份。手机页面栈两页同时挂载（手势
+            跟手要求），不能像桌面那样共用一份"透明见底"的实例：聊天页
+            盖上来的时候，它自己的空隙会露出这一份背后的列表页文字
+            （P3 施工时踩过这个坑，见下面聊天页里那一份的注释）。所以这里
+            只负责列表页在前时的观感，聊天页盖上来时暂停解码。
+          */}
+          <AppBackdrop paused={mobileScreen === 'room'} />
           <div className="mstack-page mstack-page-list">
             {/* 手机端没有侧栏放切换器（design/layout-route1-modes.html 顶注
                 第 5 条的代价）：改成贴在顶部、只在列表页出现的常驻分段条——
@@ -265,16 +272,18 @@ export default function MainLayout(): React.ReactElement {
               onTouchMove={swipe.handlers.onTouchMove}
               onTouchEnd={swipe.handlers.onTouchEnd}
             >
+              {/*
+                v6 全站背景板——聊天页这一份，自成一份实例（不是共用列表页
+                那份）：这一页自己的 `.app-bg` 打底是不透明的（--surface-canvas
+                兜底 + 视频 + 面纱铺满整页），所以它盖上来的时候能把列表页
+                彻底挡住，不会露出列表页的文字。列表页在前时暂停解码，
+                跟上面那份互斥——同屏永远只有一份在解码。
+              */}
+              <AppBackdrop paused={mobileScreen !== 'room'} />
               {showWorkbenchRoom ? (
                 <WorkbenchView key={state.currentRoomId!} roomId={state.currentRoomId!} onBack={() => setMobileScreen('list')} />
               ) : (
                 <>
-                  {/*
-                    聊天背景板（壁纸+底纹）挂在 RoomView **外面**：RoomView 按
-                    roomId 重挂，背景板挂里面的话切房就 remount 壁纸视频。
-                    页面栈把聊天页推出屏幕时（看列表页）暂停解码。
-                  */}
-                  <ChatBackdrop paused={mobileScreen !== 'room'} />
                   <RoomView
                     key={state.currentRoomId!}
                     roomId={state.currentRoomId!}
@@ -290,7 +299,11 @@ export default function MainLayout(): React.ReactElement {
           )}
         </div>
       ) : (
-        <div className="app-shell">
+        <div className="app-shell" data-view-pane={!showWorkbenchRoom && !showGroupRoom ? 'empty' : undefined}>
+          {/* v6 全站背景板：挂在侧栏与主区之外的第一个孩子，两边共享同一份
+              实例（见 AppBackdrop.tsx 文件头）。`data-view-pane="empty"`
+              让 layout.css 把面纱撤到最薄，空态直接露 hero 原片。 */}
+          <AppBackdrop />
           <div className="sidebar-wrap">
             {/* 侧栏顶部分段切换器——这条路线的成败关键（design/layout-route1-modes.html
                 顶注第 3 条）。放在两套列表内容之外：两边互斥挂载，切换器
@@ -333,40 +346,22 @@ export default function MainLayout(): React.ReactElement {
             {showWorkbenchRoom ? (
               <WorkbenchView key={state.currentRoomId!} roomId={state.currentRoomId!} />
             ) : showGroupRoom ? (
-              <>
-                {/* 背景板挂在 RoomView 外（同手机分支的道理）：切房只重建
-                    RoomView，壁纸视频不 remount。空态分支不挂它——空态有
-                    自己的 workspaceAmbient 视频，「每屏一段」预算互斥成立。 */}
-                <ChatBackdrop />
-                <RoomView key={state.currentRoomId!} roomId={state.currentRoomId!} />
-              </>
+              <RoomView key={state.currentRoomId!} roomId={state.currentRoomId!} />
             ) : (
               <div className="app-empty">
                 {/*
-                  空态是这个界面停留时间最长的一屏（还没选群的时候），
-                  所以它值得一段会呼吸的画面：中央一团缓慢旋涌的紫色光核
-                  （深）/ 极淡的紫色光晕缓慢呼吸漂移（浅），9.25s 无缝循环，
-                  MOTION.workspaceAmbient（MANIFEST 第六轮）。框固定 16:9，
-                  用 object-fit: cover 裁 —— 氛围镜头怎么裁都成立，版面纹丝不动。
-                  poster / reduced-motion 替身复用原来那张 empty-room 插画
-                  （跟 join 页 login 条目复用 heroLogin 同一约定）。见
-                  AmbientMedia.tsx 的四条视频规则；motionUrl 缺文件时整段回落
-                  成原来的静态插画，不留半个视频容器。
+                  v6：空态不再单独铺一段 workspaceAmbient 视频——它现在
+                  跟侧栏/主区共用同一段 AppBackdrop（挂在 .app-shell 最外
+                  层），空态这一屏靠"面纱撤到最薄"直接露出 hero 原片
+                  （见 layout.css `.app-shell[data-view-pane='empty']
+                  .app-bg-veil`），而不是"另铺一段素材再叠一层"——两条
+                  路都会在这一屏造出第二段视频，撞 §12.1「同屏最多一段」
+                  的硬规矩。这里只留静态插画版（reduced-motion 时原本就是
+                  这张图），不再接 AmbientVideo。
                 */}
                 <figure className="app-empty-figure">
                   <div className="app-empty-plate">
-                    {(() => {
-                      const workspaceVideoSrc = motionUrl('workspaceAmbient', theme)
-                      return workspaceVideoSrc ? (
-                        <AmbientVideo
-                          className="app-empty-media"
-                          src={workspaceVideoSrc}
-                          poster={artUrl(motionPosterKey('workspaceAmbient'), theme)}
-                        />
-                      ) : (
-                        <img {...artProps('emptyRoom', theme, 'app-empty-media')} alt="" draggable={false} />
-                      )
-                    })()}
+                    <img {...artProps('emptyRoom', theme, 'app-empty-media')} alt="" draggable={false} />
                   </div>
                 </figure>
                 {/* 装饰花纹：这一屏唯一的一处点缀，在图版与标题之间当分隔 */}
