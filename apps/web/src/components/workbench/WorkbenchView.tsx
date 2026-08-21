@@ -26,6 +26,12 @@ import { PortalMenu, PortalToast, type MenuAnchor, type MenuItem } from '../Port
 import { activityFor } from '../ColleagueRail'
 import ColleagueProfile from '../ColleagueProfile'
 import '../../styles/workbench.css'
+// 2026-08-21 用户实拍报障：人类消息气泡要和群聊同款（右对齐卡片气泡，不是
+// 全宽白色大卡）。不复制一份 CSS，直接引用群聊消息气泡（ChatMessageBubble.tsx）
+// 用的这份样式表，复用 .msg-human/.msg-card/.msg-prose 等既有类——跟落地页
+// 字体文件复用同一条"引用同一份，不复制"的纪律。Timeline.tsx 已经引用过
+// 这份表，这里是第二处引用，Vite 按 URL 去重，不会打包两份。
+import '../../styles/message.css'
 
 /*
  * 消息气泡的长按/右键菜单外壳——Timeline.tsx 的 SelectableRow 是这一套
@@ -310,28 +316,43 @@ export default function WorkbenchView({ roomId, onBack }: { roomId: string; onBa
                 )
               }
               const isUser = m.kind === 'user'
+              // 人类消息（isUser）复用群聊气泡的样式类（ChatMessageBubble.tsx
+              // "自己的消息：灰底胶囊卡"那一段的同一套类名：msg-human/
+              // msg-human-own/msg-human-main/msg-card/msg-prose），右对齐、
+              // 同一张宽度上限（82%）、同一套圆角配方——不是重新画一份视觉
+              // 相近但不同源的卡片。agent 消息维持工作台原有的 IM 平铺形态
+              // （wb-turn-avatar/wb-turn-text），不受这次改动影响。
+              if (isUser) {
+                return (
+                  <WbSelectableTurn
+                    key={block.entry.key}
+                    className="msg-human msg-human-own cm-enter"
+                    copyText={m.text}
+                  >
+                    <div className="msg-human-main">
+                      <div className="msg-meta">
+                        <span className="msg-meta-time">{formatClock(m.createdAt)}</span>
+                      </div>
+                      <div className="msg-card">
+                        <div className="msg-prose">{m.text}</div>
+                      </div>
+                    </div>
+                  </WbSelectableTurn>
+                )
+              }
               return (
-                <WbSelectableTurn
-                  key={block.entry.key}
-                  className={`wb-turn${isUser ? ' wb-turn-user' : ''}`}
-                  copyText={m.text}
-                >
-                  {!isUser &&
-                    (agent ? (
-                      <img className="wb-turn-avatar" src={avatarUrlForId(agent.id, theme)} alt="" draggable={false} />
-                    ) : (
-                      <span className="wb-turn-avatar wb-avatar-fallback">{humanInitial(name)}</span>
-                    ))}
+                <WbSelectableTurn key={block.entry.key} className="wb-turn" copyText={m.text}>
+                  {agent ? (
+                    <img className="wb-turn-avatar" src={avatarUrlForId(agent.id, theme)} alt="" draggable={false} />
+                  ) : (
+                    <span className="wb-turn-avatar wb-avatar-fallback">{humanInitial(name)}</span>
+                  )}
                   <div className="wb-turn-body">
                     <div className="wb-turn-meta">
-                      <b>{isUser ? m.senderName : name}</b>
+                      <b>{name}</b>
                       <span>{formatClock(m.createdAt)}</span>
                     </div>
-                    {isUser ? (
-                      <div className="wb-turn-bubble">{m.text}</div>
-                    ) : (
-                      <div className="wb-turn-text">{m.text}</div>
-                    )}
+                    <div className="wb-turn-text">{m.text}</div>
                   </div>
                 </WbSelectableTurn>
               )

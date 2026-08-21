@@ -388,9 +388,14 @@
  * messageSelect.css 里 .tl-row 的纪律：关掉 iOS 默认的文字选择/callout，
  * 交给我们自己的 PortalMenu/ActionSheet 接管，避免长按被系统手势抢先
  * 打断（提前 pointercancel，计时器读不到 500ms）。
+ * `.wb-stream .msg-human` 是人类消息气泡改用群聊样式类之后补的一条——
+ * WbSelectableTurn 现在给人类消息包的是 `msg-human msg-human-own`
+ * 而不是 `wb-turn`，选择器范围限定在 `.wb-stream` 下面，不影响
+ * message.css 在 Timeline.tsx（群聊）里对同一批类名的任何规则。
  */
 @media (max-width: 640px) {
-  .wb-turn {
+  .wb-turn,
+  .wb-stream .msg-human {
     -webkit-touch-callout: none;
     -webkit-user-select: none;
     user-select: none;
@@ -406,18 +411,14 @@
 .wb-turn-meta b { color: var(--ink-primary); font-weight: var(--font-weight-medium); font-size: var(--ui-sm); }
 .wb-turn-text { font-size: var(--ui-lg); color: var(--ink-primary); line-height: var(--line-height-normal); overflow-wrap: anywhere; }
 
-.wb-turn-user { justify-content: flex-end; }
-.wb-turn-user .wb-turn-bubble {
-  background: var(--surface-raised);
-  box-shadow: var(--shadow-hairline);
-  border-radius: var(--radius-card);
-  padding: 9px 13px;
-  font-size: var(--ui-lg);
-  color: var(--ink-primary);
-  max-width: 520px;
-  margin-left: auto;
-}
-.wb-turn-user .wb-turn-meta { justify-content: flex-end; }
+/*
+ * 2026-08-21 用户实拍报障退役：.wb-turn-user/.wb-turn-bubble 原来是工作台
+ * 自己另画的一套"人类消息"样式（全宽白卡，`max-width: 520px` 在手机窄屏上
+ * 形同虚设，视觉上跟群聊的右对齐小气泡不是一回事）。人类消息现在改用
+ * ChatMessageBubble.tsx 那一套 .msg-human/.msg-card/.msg-prose（见
+ * message.css + WorkbenchView.tsx 的引用注释），不再需要这份平行样式，
+ * 删除避免死代码误导下一个人以为工作台的人类气泡还是独立配方。
+ */
 
 /* ---------- composer ---------- */
 .wb-composer { flex-shrink: 0; padding: var(--space-3) var(--space-6) var(--space-4); border-top: 1px solid var(--rule-hairline); }
