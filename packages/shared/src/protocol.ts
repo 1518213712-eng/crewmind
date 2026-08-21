@@ -58,6 +58,14 @@ export interface ChatMessage {
   kind: MessageKind
   senderId: string // user id, or 'agent' for agent messages
   senderName: string
+  /**
+   * Which hired colleague actually said this (agent messages only). Added
+   * 2026-08-21: `senderId` stays the historical 'agent' placeholder for
+   * compatibility, but clients need the real member for avatars/profiles —
+   * M2 排查发现 web 只能靠翻 butler_plan 事件反查，属自愈不属正解。服务端
+   * 在 agent 任务回复落库时写入；管家（小柯）的消息不带此字段。
+   */
+  agentMemberId?: string
   text: string
   createdAt: number
   taskId?: string // present on agent messages produced by a task
