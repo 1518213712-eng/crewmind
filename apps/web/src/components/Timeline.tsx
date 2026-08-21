@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { AgentEvent, ChatMessage, MessageReactionGroup, ReactionEmoji } from '@shared/protocol'
 import { AGENT_SENDER_ID, AGENT_SENDER_NAME, RECALL_WINDOW_MS, REACTION_EMOJIS } from '@shared/protocol'
 import type { TimelineItem } from '../utils/timeline'
@@ -577,10 +577,12 @@ function typingLabel(names: string[]): string {
  * 兄弟组件）拿不到 Timeline 的组件树引用，事件总线让它们不需要关心
  * Timeline 挂在哪一层、甚至当前是不是就是这个房间。
  *
- * 只在**当前已加载的时间线窗口**内生效——`room_history` 目前固定给最近
- * 200 条（B1 历史分页的地基还没做），所以更早的消息在 DOM 里根本不存在，
- * 这时 Timeline 会退化成一条提示「更早的消息暂不支持定位」而不是静默
- * 什么也不做；等 B1 落地，这里不用改一行就自动打通全部历史。
+ * 目标不在**当前已加载的时间线窗口**内时（`room_history` 只给最近一页），
+ * 不再直接认输——Wave B1 落地后这里会顺着 `actions.loadOlderMessages`
+ * 逐页自动回溯（见下面 `locateWithBacktrack`，上限 `LOCATE_AUTOPAGE_LIMIT`
+ * 页），每翻一页就重新找一次目标行；翻到上限还没找到，或服务端已经确认
+ * 没有更早的了（`hasMoreHistory === false`），才退化成提示
+ * 「更早的消息暂不支持定位」——不静默无视一次定位请求。
  */
 export const LOCATE_MESSAGE_EVENT = 'crewmind:locate-message'
 
@@ -879,6 +881,9 @@ const MARK_READ_THROTTLE_MS = 1000
 /** A8：滚动容器离底部多近还算"贴底"——贴底才随新内容自动吸底。 */
 const STICK_BOTTOM_PX = 80
 
+/** A6 定位超窗自动回溯的页数上限——翻这么多页还没找到就认输，不无限翻下去。 */
+const LOCATE_AUTOPAGE_LIMIT = 5
+
 export default function Timeline({
   items,
   events = NO_EVENTS,
@@ -891,6 +896,8 @@ export default function Timeline({
 }: TimelineProps): React.ReactElement {
   const scrollRef = useRef<HTMLDivElement>(null)
   const bottomSentinelRef = useRef<HTMLDivElement>(null)
+  /** Wave B1 上翻加载：顶部哨兵，进视口即触发 actions.loadOlderMessages。 */
+  const topSentinelRef = useRef<HTMLDivElement>(null)
   const theme = useResolvedTheme()
   const { state, actions } = useApp()
   const roomData = useRoomData(roomId)
@@ -949,6 +956,67 @@ export default function Timeline({
   )
 
   /* ------------------------------------------------------------------
+   * Wave B1 · 上翻加载历史：前插的滚动位置补偿
+   * ------------------------------------------------------------------
+   * 顶部哨兵 + IntersectionObserver 触发 loadOlderMessages 的那部分代码在
+   * 本文件更靠下（挨着 A8 的 stickToBottomRef/evaluateBottomState——它们
+   * 之间有联动，见那边注释），这里先把"前插不许跳视觉位置"这件事独立
+   * 解决——两条 effect 都不关心是谁触发的前插（顶部哨兵还是 A6 定位回溯，
+   * 两者都走同一个 actions.loadOlderMessages），只认 roomData 本身的信号。
+   *
+   * 方案（实测踩过坑，记录下来）：
+   *   · 不是 CSS `overflow-anchor`——Chrome 默认打开，但跨浏览器不一致
+   *     （Safari 对这条时间线的深层动态内容——日期分隔线/合并分组/图片
+   *     高度变化——锚定常失效），实测在这个真实房间里会跳。
+   *   · 最初的写法是"每次 roomData.messages 变化都记一份滚动快照，前插
+   *     真正发生那一刻用**上一次**快照补偿"——这个"上一次"哪来的是坑：
+   *     快照只在 messages **引用变化**时才更新，而用户在等结果的这段
+   *     时间里只是纯滚动（scrollTop 变了，messages 没变），快照根本不会
+   *     跟着刷新。等前插真的落地时，"上一次"快照其实是老早以前（比如
+   *     房间刚进来、还在贴底）的陈旧位置，补偿量算出来的 scrollTop 直接
+   *     甩到几屏之外——实测复现：一路滚到顶再触发翻页，结果补偿把视图
+   *     怼回了底部附近。
+   *   · 现在的写法：不再"被动等下一次 messages 变化时顺手刷新"，改成
+   *     "请求真正发出的那一刻主动记一份快照"——`roomData.loadingOlder`
+   *     从 false 变 true 正是这个时机（LOAD_OLDER_START 落地的瞬间，
+   *     发请求前的最后一次同步机会，DOM 还没有任何未决变化，量出来的
+   *     一定是当下真实位置），下面这条 effect 专门盯这个跳变。前插真正
+   *     落地（最老消息 id 变了）时消费这份快照、用完即清，不会被后续
+   *     无关的 messages 变化污染。
+   * ------------------------------------------------------------------ */
+  const pendingLoadAnchorRef = useRef<{ scrollHeight: number; scrollTop: number } | null>(null)
+  const prevLoadingOlderRef = useRef(false)
+
+  useLayoutEffect(() => {
+    const el = scrollRef.current
+    const loadingOlder = roomData.loadingOlder
+    if (el && loadingOlder && !prevLoadingOlderRef.current) {
+      pendingLoadAnchorRef.current = { scrollHeight: el.scrollHeight, scrollTop: el.scrollTop }
+    }
+    prevLoadingOlderRef.current = loadingOlder
+  }, [roomData.loadingOlder])
+
+  const lastOldestRef = useRef<{ roomId: string | null; oldestId: string | null }>({ roomId: null, oldestId: null })
+
+  useLayoutEffect(() => {
+    const el = scrollRef.current
+    if (!el) return
+    const oldestId = roomId ? (roomData.messages.find((m) => !m.id.startsWith('local-'))?.id ?? null) : null
+    const prev = lastOldestRef.current
+    const anchor = pendingLoadAnchorRef.current
+    // 换房间/切到还没有过历史的房间时 prev.oldestId 是 null 或 prev.roomId
+    // 对不上——那不是"前插"，是"从头填充"，不该补偿（此刻内容本来就该
+    // 从顶部起，补偿反而会把它顶飞）。没有 pending 快照说明这次
+    // messages 变化不是上翻加载引起的（比如新消息到达底部），同样不补偿。
+    if (anchor && prev.roomId === roomId && prev.oldestId !== null && oldestId !== null && oldestId !== prev.oldestId) {
+      const heightDelta = el.scrollHeight - anchor.scrollHeight
+      if (heightDelta > 0) el.scrollTop = anchor.scrollTop + heightDelta
+      pendingLoadAnchorRef.current = null
+    }
+    lastOldestRef.current = { roomId, oldestId }
+  }, [roomId, roomData.messages])
+
+  /* ------------------------------------------------------------------
    * 进群定位未读：分隔线锚点在「进群 + 历史到达」那一刻定格（微信语义），
    * 之后的 mark_read 不移动它；切走再进才重算。
    * ------------------------------------------------------------------ */
@@ -996,35 +1064,94 @@ export default function Timeline({
 
   /* ------------------------------------------------------------------
    * A6：定位跳转的接收端。发起方调用 locateMessage()（本文件顶部导出），
-   * 这里只在**当前房间**响应，滚到目标行 + 1.2s 高亮；目标不在已加载的
-   * 时间线窗口里（DOM 里根本没有这一行）时改成一条提示，不静默无视。
+   * 这里只在**当前房间**响应，滚到目标行 + 1.2s 高亮。目标不在当前已加载
+   * 窗口内时（DOM 里还没有这一行）不直接认输——Wave B1：逐页调
+   * `actions.loadOlderMessages` 向上回溯，每页到位后重新找一次，最多试
+   * `LOCATE_AUTOPAGE_LIMIT` 页；服务端已确认没有更早的了
+   * （hasMoreHistory === false）或试满上限还没找到，才退化成提示
+   * 「更早的消息暂不支持定位」。
    * ------------------------------------------------------------------ */
   const [locateHighlightId, setLocateHighlightId] = useState<string | null>(null)
   const [locateToast, setLocateToast] = useState<string | null>(null)
   const locateHighlightTimerRef = useRef<number | null>(null)
+  // 定位回溯要读"这一刻"的 hasMoreHistory 判断还要不要再翻——不能用组件
+  // 渲染时闭包住的 state（那是发起定位那一刻的旧值），跟 AppContext 里
+  // stateRef 同一个理由。
+  const stateRef = useRef(state)
+  stateRef.current = state
+
+  const findRowEl = useCallback(
+    (messageId: string): HTMLElement | null =>
+      scrollRef.current?.querySelector<HTMLElement>(`[data-msg-id="${CSS.escape(messageId)}"]`) ?? null,
+    [],
+  )
+
+  const highlightRow = useCallback((el: HTMLElement, messageId: string) => {
+    el.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    if (locateHighlightTimerRef.current !== null) window.clearTimeout(locateHighlightTimerRef.current)
+    setLocateHighlightId(messageId)
+    locateHighlightTimerRef.current = window.setTimeout(() => {
+      setLocateHighlightId(null)
+      locateHighlightTimerRef.current = null
+    }, 1200)
+  }, [])
+
+  /**
+   * 前插到位后，目标行的 DOM 节点要等这次 state 更新走完渲染才会出现——
+   * 不是 loadOlderMessages 的 promise 一 resolve 就立刻能查到。轮询而不是
+   * 单次 rAF：React 什么时候把这次 commit 刷到 DOM 不是这里能精确掌握的
+   * 时机，30ms 一次、最多试 10 次（300ms）足够覆盖正常的渲染延迟，又不会
+   * 在真的没翻到目标时空等太久。
+   */
+  const waitForRowEl = useCallback(
+    (messageId: string): Promise<HTMLElement | null> =>
+      new Promise((resolve) => {
+        let tries = 0
+        const tick = (): void => {
+          const el = findRowEl(messageId)
+          if (el || tries >= 10) {
+            resolve(el)
+            return
+          }
+          tries += 1
+          window.setTimeout(tick, 30)
+        }
+        tick()
+      }),
+    [findRowEl],
+  )
+
+  const locateWithBacktrack = useCallback(
+    async (targetRoomId: string, messageId: string) => {
+      const immediate = findRowEl(messageId)
+      if (immediate) {
+        highlightRow(immediate, messageId)
+        return
+      }
+      for (let page = 0; page < LOCATE_AUTOPAGE_LIMIT; page++) {
+        const room = stateRef.current.roomData[targetRoomId]
+        if (!room || room.hasMoreHistory === false) break
+        await actions.loadOlderMessages(targetRoomId)
+        const el = await waitForRowEl(messageId)
+        if (el) {
+          highlightRow(el, messageId)
+          return
+        }
+      }
+      setLocateToast('更早的消息暂不支持定位')
+    },
+    [actions, findRowEl, highlightRow, waitForRowEl],
+  )
 
   useEffect(() => {
     function onLocate(e: Event): void {
       const detail = (e as CustomEvent<{ roomId: string; messageId: string }>).detail
       if (!detail || detail.roomId !== roomId) return
-      const el = scrollRef.current?.querySelector<HTMLElement>(
-        `[data-msg-id="${CSS.escape(detail.messageId)}"]`,
-      )
-      if (!el) {
-        setLocateToast('更早的消息暂不支持定位')
-        return
-      }
-      el.scrollIntoView({ behavior: 'smooth', block: 'center' })
-      if (locateHighlightTimerRef.current !== null) window.clearTimeout(locateHighlightTimerRef.current)
-      setLocateHighlightId(detail.messageId)
-      locateHighlightTimerRef.current = window.setTimeout(() => {
-        setLocateHighlightId(null)
-        locateHighlightTimerRef.current = null
-      }, 1200)
+      void locateWithBacktrack(detail.roomId, detail.messageId)
     }
     window.addEventListener(LOCATE_MESSAGE_EVENT, onLocate)
     return () => window.removeEventListener(LOCATE_MESSAGE_EVENT, onLocate)
-  }, [roomId])
+  }, [roomId, locateWithBacktrack])
 
   useEffect(() => {
     if (!locateToast) return
@@ -1139,6 +1266,60 @@ export default function Timeline({
     reportScrollEdge()
     evaluateBottomState()
   }, [reportScrollEdge, evaluateBottomState])
+
+  /*
+   * Wave B1 上翻加载的触发器：顶部哨兵进视口就喊一声
+   * actions.loadOlderMessages（防抖/终止条件的权威判定在 AppContext 那侧
+   * 用它自己的 stateRef，见那边实现旁的注释；这里的 hasMoreHistory /
+   * loadingOlder 只是"值不值得喊一声"的本地判断，读的是本组件已经订阅着
+   * 的 roomData，不是另一套判定）。
+   *
+   * 触发这一刻先同步校正一次 stickToBottomRef（联调实测踩过的坑，记录
+   * 下来别再犯）：最初的写法是在这里直接把 stickToBottomRef 摁成
+   * false，再等 loadOlderMessages 的 promise 收尾后调一次
+   * evaluateBottomState() "兜底校正"——结果那次收尾读到的是**前插提交
+   * 前**的 scrollTop/scrollHeight（React 把 dispatch 之后的重渲染/
+   * useLayoutEffect 补偿排到了这个 promise 继续执行之后才跑，一个真实的
+   * 提交时序坑，不是巧合），量出来的"离底距离"是提交前的旧值，一旦误判
+   * 成"贴底"就把 stickToBottomRef 错误地翻回 true——下面 A8 那条"贴底
+   * 才吸底"的效果在紧跟着的那次提交里读到这个错误的 true，把刚补偿好的
+   * scrollTop 直接怼回底部，前插等于白做。
+   *
+   * 现在的写法：不摁死、不等收尾校正，只在触发这一刻（发请求之前，DOM
+   * 还没有任何未决变化，量出来的一定是真实位置）同步调一次
+   * evaluateBottomState()。这一刻的距离就是"用户为了翻到这一页往上滚了
+   * 多远"——已经在顶附近才会触发，量出来天然是"离底很远"，不需要额外
+   * 摁死；短对话「一进房顶哨兵就已经在视口里、其实还贴着底」这种边界
+   * 情况也量得准（distance 本来就小，不会被误伤）。
+   */
+  const triggerLoadOlder = useCallback(() => {
+    // historyLoaded 这道门槛的权威判定在 AppContext 的 loadOlderMessages
+    // 里（同一份 stateRef，见那边注释——顶部哨兵在首屏历史还没落地时就
+    // 可能已经"在视口里"，真去翻页会撞上随后 WS room_history 帧整体替换
+    // messages 那一下，行数跳变会被 A8"贴底就跟随"误判成真的到底了）。
+    // 这里重复判一次纯粹是为了不做多余功：门槛不过就不用往下调
+    // evaluateBottomState()、不用发这次调用。
+    if (!roomId || !roomData.historyLoaded || !roomData.hasMoreHistory || roomData.loadingOlder) return
+    evaluateBottomState()
+    void actions.loadOlderMessages(roomId)
+  }, [roomId, roomData.historyLoaded, roomData.hasMoreHistory, roomData.loadingOlder, actions, evaluateBottomState])
+
+  useEffect(() => {
+    if (!roomId) return
+    const el = scrollRef.current
+    const sentinel = topSentinelRef.current
+    if (!el || !sentinel || typeof IntersectionObserver === 'undefined') return
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (entries[0]?.isIntersecting) triggerLoadOlder()
+      },
+      // 提前一点点触发（哨兵进视口前 160px），不用非等用户已经看见顶再补，
+      // 减少"翻到顶还得再等一次网络"的空窗。
+      { root: el, rootMargin: '160px 0px 0px 0px' },
+    )
+    io.observe(sentinel)
+    return () => io.disconnect()
+  }, [roomId, triggerLoadOlder])
 
   useEffect(() => {
     // 换房间时旧房间的滚动态 / 计数都不该带过来——新房间先当"贴底"，
@@ -1320,6 +1501,28 @@ export default function Timeline({
         onDrop={handleDrop}
       >
         <div className="timeline-column">
+          {/*
+            Wave B1 上翻加载：顶部哨兵（不可见，进视口即触发翻页）+ 提示行。
+            两条提示互斥：翻页请求进行中显示「正在加载」；服务端已经确认
+            没有更早的了（hasMoreHistory === false）且这个房间确实有过
+            消息（rows.length > 0——刚进一个空群没必要说"到最早了"）时显示
+            「已经到最早的消息了」且此后不再触发新请求（哨兵还在但
+            actions.loadOlderMessages 内部的 hasMoreHistory 检查会挡住）。
+          */}
+          {roomId && (
+            <>
+              <div ref={topSentinelRef} className="timeline-top-sentinel" aria-hidden />
+              {roomData.loadingOlder && (
+                <div className="timeline-history-hint" role="status" aria-live="polite">
+                  正在加载更早的消息…
+                </div>
+              )}
+              {!roomData.loadingOlder && roomData.hasMoreHistory === false && rows.length > 0 && (
+                <div className="timeline-history-hint timeline-history-hint-end">已经到最早的消息了</div>
+              )}
+            </>
+          )}
+
           {rows.length === 0 && (
             <div className="timeline-empty">
               <img {...artProps('emptyNewRoom', theme, 'timeline-empty-plate')} alt="" />

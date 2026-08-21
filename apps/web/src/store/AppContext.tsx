@@ -44,6 +44,19 @@ interface RoomData {
   events: AgentEvent[]
   presence: User[]
   historyLoaded: boolean
+  /**
+   * Wave B1 历史上翻：本端最老一页之前是否还有更早的消息。默认 `true`
+   * （乐观假设"还有"，第一次真正上翻时向服务端要一次就能拿到权威值）——
+   * 这样一次多余的网络请求换来实现上不用另设"未知"三态。一旦某次
+   * `before` 分页拿到 `hasMore: false`，就此钉死，Timeline 据此显示
+   * 「已经到最早的消息了」且不再触发新请求。
+   */
+  hasMoreHistory: boolean
+  /**
+   * 上翻加载请求进行中——Timeline 的顶部哨兵靠这个字段防抖（同一页请求
+   * 进行中不重发），也是「正在加载更早的消息…」提示行的开关。
+   */
+  loadingOlder: boolean
 }
 
 /** 发送中 / 失败的乐观消息（协议 clientMsgId 语义）。收到回执即从队列删除。 */
@@ -64,6 +77,13 @@ export interface PendingMessage {
 
 /** 无回执判定失败的等待窗口。 */
 const SEND_TIMEOUT_MS = 10_000
+
+/**
+ * Wave B1 上翻加载一页拿多少条。比首屏默认页（200）小很多——上翻是逐屏
+ * 触发的高频小动作，页越小前插越轻（DOM 增量小，滚动补偿的量也小），
+ * 不像首屏只需要拉这一次、宁可多拿一点减少"刚进群又要翻一页"的概率。
+ */
+const HISTORY_PAGE_SIZE = 60
 
 /** How long a boot-phase request (getMe / getBootstrapStatus) waits for a
  * response before treating the server as unreachable — see ServerDownScreen. */
@@ -207,8 +227,14 @@ type Action =
   | { type: 'SET_ROOMS'; rooms: RoomWithMeta[] }
   | { type: 'ADD_ROOM'; room: Room }
   | { type: 'SELECT_ROOM'; roomId: string }
-  | { type: 'PRELOAD_ROOM'; roomId: string; messages: ChatMessage[]; events: AgentEvent[] }
+  | { type: 'PRELOAD_ROOM'; roomId: string; messages: ChatMessage[]; events: AgentEvent[]; hasMore: boolean }
   | { type: 'ROOM_HISTORY'; roomId: string; messages: ChatMessage[]; events: AgentEvent[]; lastReadMessageId?: string | null }
+  /** Wave B1 上翻加载：请求已发出，Timeline 顶部哨兵防抖 + 「正在加载」提示行的开关。 */
+  | { type: 'LOAD_OLDER_START'; roomId: string }
+  /** 上一页的响应到达：前插消息/事件，落地权威的 hasMore。 */
+  | { type: 'LOAD_OLDER_DONE'; roomId: string; messages: ChatMessage[]; events: AgentEvent[]; hasMore: boolean }
+  /** 请求失败——只翻回 loadingOlder，hasMoreHistory 保持原值，不悲观地钉死。 */
+  | { type: 'LOAD_OLDER_FAILED'; roomId: string }
   | { type: 'ADD_MESSAGE'; message: ChatMessage }
   | { type: 'MESSAGE_RECALLED'; roomId: string; messageId: string; senderId: string; senderName: string; recalledAt: number }
   /** 表情回应（Wave A2）：`message_reactions` 帧是该消息的全量聚合，原位覆盖。 */
@@ -253,7 +279,7 @@ type Action =
   | { type: 'BOOT_RETRY' }
 
 function emptyRoomData(): RoomData {
-  return { messages: [], events: [], presence: [], historyLoaded: false }
+  return { messages: [], events: [], presence: [], historyLoaded: false, hasMoreHistory: true, loadingOlder: false }
 }
 
 function ensureRoom(state: AppState, roomId: string): Record<string, RoomData> {
@@ -341,7 +367,16 @@ function reducer(state: AppState, action: Action): AppState {
     case 'PRELOAD_ROOM': {
       const roomData = ensureRoom(state, action.roomId)
       const existing = roomData[action.roomId]!
-      if (existing.historyLoaded) return { ...state, roomData }
+      if (existing.historyLoaded) {
+        // 消息本身已经由 WS 的 room_history 帧到位了（两路并发拉取，见
+        // selectRoom 旁的注释），但这次 REST 响应仍然带着权威的 hasMore——
+        // room_history 帧本身没有这个字段（协议里没给），这是它唯一的
+        // 来源，白拿不丢。
+        return {
+          ...state,
+          roomData: { ...roomData, [action.roomId]: { ...existing, hasMoreHistory: action.hasMore } },
+        }
+      }
       return {
         ...state,
         roomData: {
@@ -350,6 +385,7 @@ function reducer(state: AppState, action: Action): AppState {
             ...existing,
             messages: dedupeMessages([...existing.messages, ...action.messages]),
             events: dedupeEvents([...existing.events, ...action.events]),
+            hasMoreHistory: action.hasMore,
           },
         },
       }
@@ -379,6 +415,38 @@ function reducer(state: AppState, action: Action): AppState {
           },
         },
       }
+    }
+    case 'LOAD_OLDER_START': {
+      const roomData = ensureRoom(state, action.roomId)
+      const existing = roomData[action.roomId]!
+      if (existing.loadingOlder) return { ...state, roomData }
+      return { ...state, roomData: { ...roomData, [action.roomId]: { ...existing, loadingOlder: true } } }
+    }
+    case 'LOAD_OLDER_DONE': {
+      const roomData = ensureRoom(state, action.roomId)
+      const existing = roomData[action.roomId]!
+      // 前插：更早的一页在前，本端已有的在后——两边各自内部已经是旧→新，
+      // 拼接后整体仍然旧→新。按 id 去重防边界重叠（`before` 是严格早于，
+      // 理论上不会重叠，留着是防御）；events 按唯一序去重——服务端给的是
+      // 本页的时间窗，可能与既有事件交叠（协议注释原话）。
+      return {
+        ...state,
+        roomData: {
+          ...roomData,
+          [action.roomId]: {
+            ...existing,
+            messages: dedupeMessages([...action.messages, ...existing.messages]),
+            events: dedupeEvents([...action.events, ...existing.events]),
+            hasMoreHistory: action.hasMore,
+            loadingOlder: false,
+          },
+        },
+      }
+    }
+    case 'LOAD_OLDER_FAILED': {
+      const roomData = ensureRoom(state, action.roomId)
+      const existing = roomData[action.roomId]!
+      return { ...state, roomData: { ...roomData, [action.roomId]: { ...existing, loadingOlder: false } } }
     }
     case 'ADD_MESSAGE': {
       const message = action.message
@@ -802,6 +870,8 @@ interface AppActions {
   startDm: (userId: string) => Promise<Room>
   /** Re-fetches the room list from the server. Used by the mobile list page's pull-to-refresh. */
   reloadRooms: () => Promise<void>
+  /** Wave B1：上翻加载一页更早的历史。自带防抖与终止条件，调用方直接喊就行——见实现旁的注释。 */
+  loadOlderMessages: (roomId: string) => Promise<void>
   /**
    * `threadId` addresses an existing task's agent; omit it to start a new task.
    * `replyTo`（Wave A1）：本地已知的引用信息，用于乐观 pending 气泡渲染引用条；
@@ -1307,8 +1377,8 @@ export function AppProvider({ children }: { children: React.ReactNode }): React.
       const token = stateRef.current.token
       if (!token) return
       try {
-        const { messages, events } = await api.listMessages(token, roomId)
-        dispatch({ type: 'PRELOAD_ROOM', roomId, messages, events })
+        const { messages, events, hasMore } = await api.listMessages(token, roomId)
+        dispatch({ type: 'PRELOAD_ROOM', roomId, messages, events, hasMore })
       } catch (err) {
         reportError(err)
       }
@@ -1353,6 +1423,47 @@ export function AppProvider({ children }: { children: React.ReactNode }): React.
     const { rooms } = await api.listRooms(token)
     dispatch({ type: 'SET_ROOMS', rooms })
   }, [])
+
+  /**
+   * Wave B1 上翻加载一页更早的历史（Timeline 顶部哨兵触发，或 A6 定位超窗
+   * 时逐页回溯）。防抖与终止条件全在这里、用 `stateRef`（永远最新，不依赖
+   * 调用方传对不对状态）判定，调用方只管"我想翻一页"，不用自己先查
+   * loadingOlder/hasMoreHistory/historyLoaded：
+   *   · 首屏历史还没落地（historyLoaded 为 false）→ 直接返回——联调实测
+   *     踩过的坑：顶部哨兵可能在首屏内容还很短时就已经"在视口里"了，这时
+   *     真去翻页会撞上随后 WS room_history 帧把 messages 整体换成完整
+   *     历史那一下（那不是前插，是首屏数据整体到位），细节见
+   *     Timeline.tsx `triggerLoadOlder` 旁那条更长的注释。
+   *   · 已经在翻这一页 → 直接返回（同一页请求进行中不重发）。
+   *   · 已确认没有更早的了 → 直接返回。
+   *   · 本端一条服务端消息都还没有（房间没进过/全是本地占位）→ 没有
+   *     `before` 游标可用，直接返回——首屏历史自会把这填上。
+   * `before` 取本端当前最老的一条**服务端**消息 id——本地乐观占位
+   * （`local-` 前缀，如乐观上传提示行）不是服务端认得的游标，会被拒
+   * 400，必须跳过。
+   */
+  const loadOlderMessages = useCallback(
+    async (roomId: string) => {
+      const token = stateRef.current.token
+      if (!token) return
+      const room = stateRef.current.roomData[roomId]
+      if (!room || !room.historyLoaded || room.loadingOlder || !room.hasMoreHistory) return
+      const oldest = room.messages.find((m) => !m.id.startsWith('local-'))
+      if (!oldest) return
+      dispatch({ type: 'LOAD_OLDER_START', roomId })
+      try {
+        const { messages, events, hasMore } = await api.listMessages(token, roomId, {
+          before: oldest.id,
+          limit: HISTORY_PAGE_SIZE,
+        })
+        dispatch({ type: 'LOAD_OLDER_DONE', roomId, messages, events, hasMore })
+      } catch (err) {
+        dispatch({ type: 'LOAD_OLDER_FAILED', roomId })
+        reportError(err)
+      }
+    },
+    [reportError],
+  )
 
   /* ------------------------------------------------------------------
    * 发送状态（协议 clientMsgId 语义）
@@ -1748,6 +1859,7 @@ export function AppProvider({ children }: { children: React.ReactNode }): React.
       createRoom,
       startDm,
       reloadRooms,
+      loadOlderMessages,
       sendMessage,
       retryPending,
       recallMessage,
@@ -1792,6 +1904,7 @@ export function AppProvider({ children }: { children: React.ReactNode }): React.
       createRoom,
       startDm,
       reloadRooms,
+      loadOlderMessages,
       sendMessage,
       retryPending,
       recallMessage,

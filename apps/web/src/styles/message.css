@@ -213,6 +213,34 @@
   flex-shrink: 0;
 }
 
+/* ---- Wave B1 上翻加载：顶部哨兵 + 提示行 ----
+ * 哨兵同 .timeline-bottom-sentinel 一个做法：零高度，只给
+ * IntersectionObserver 当锚点。提示行是「正在加载更早的消息…」/
+ * 「已经到最早的消息了」，跟 .timeline-sysline 同一支"居中小灰字"
+ * 语汇——这也是一句系统性的话，不是消息内容，不该抢视觉重量。 */
+
+.timeline-top-sentinel {
+  height: 1px;
+  flex-shrink: 0;
+}
+
+.timeline-history-hint {
+  align-self: center;
+  padding: var(--space-1) var(--space-3);
+  text-align: center;
+  font-family: var(--font-sans);
+  font-size: var(--ui-sm);
+  letter-spacing: var(--ui-tracking);
+  color: var(--ink-tertiary);
+  animation: cm-fade-in var(--dur-normal) var(--ease-out) both;
+}
+
+/* 「已经到最早的消息了」——终态提示，字号更小一档，读法上比"正在加载"更轻，
+   毕竟它此后会一直挂在最顶上（只要用户不划走），不该跟正在发生的动作抢注意力。 */
+.timeline-history-hint-end {
+  font-size: var(--ui-xs);
+}
+
 /* ---- 空态 ---- */
 
 .timeline-empty {

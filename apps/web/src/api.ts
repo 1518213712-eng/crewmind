@@ -490,12 +490,22 @@ export function removeRoomMember(token: string, roomId: string, userId: string):
   )
 }
 
+/**
+ * Wave B1 历史分页（protocol.ts GET /api/rooms/:id/messages 注释，服务端
+ * commit 77c6e5c）。不传 `before` = 最新一页（旧行为不变，只是多了
+ * `hasMore`）；传 `before`=某条消息 id，取严格更早的一页（不含该条本身），
+ * 服务端按 createdAt/rowid 倒序取够数量后正序（旧→新）返回，`events` 同页
+ * 带一个时间窗（本页最老到最新消息之间），调用方与既有事件按唯一序去重。
+ */
 export function listMessages(
   token: string,
   roomId: string,
-  limit = 200,
-): Promise<{ messages: ChatMessage[]; events: AgentEvent[] }> {
-  return request(`/api/rooms/${encodeURIComponent(roomId)}/messages?limit=${limit}`, {}, token)
+  opts?: { limit?: number; before?: string },
+): Promise<{ messages: ChatMessage[]; events: AgentEvent[]; hasMore: boolean }> {
+  const params = new URLSearchParams()
+  params.set('limit', String(opts?.limit ?? 200))
+  if (opts?.before) params.set('before', opts.before)
+  return request(`/api/rooms/${encodeURIComponent(roomId)}/messages?${params.toString()}`, {}, token)
 }
 
 export function listFiles(token: string, roomId: string): Promise<{ files: WorkspaceFile[] }> {
