@@ -607,8 +607,10 @@ export default function RoomList({ hiddenRoomIds, onManageMembers, onOpenAccount
   }
 
   const knownIds = new Set(state.rooms.map((r) => r.id))
+  // 路线 1 · 模式切换：工作台会话（kind:'workbench'）单独在 WorkbenchList
+  // 里列，这份群聊列表永远不显示它们——两份列表互斥，见 MainLayout.tsx。
   const visibleRooms = [...state.rooms, ...restoredRooms.filter((r) => !knownIds.has(r.id))].filter(
-    (room) => !hiddenRoomIds.has(room.id) && !locallyDeletedIds.has(room.id),
+    (room) => room.kind !== 'workbench' && !hiddenRoomIds.has(room.id) && !locallyDeletedIds.has(room.id),
   )
 
   // ---- 按文件夹分组：纯展示层，不影响 visibleRooms 本身的顺序 ----

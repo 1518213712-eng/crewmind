@@ -326,8 +326,19 @@ export function listRooms(token: string): Promise<{ rooms: RoomWithMeta[] }> {
   return request('/api/rooms', {}, token)
 }
 
-export function createRoom(token: string, name: string): Promise<{ room: Room }> {
-  return request('/api/rooms', { method: 'POST', body: JSON.stringify({ name }) }, token)
+/**
+ * `opts.kind: 'workbench'` creates a 路线 1 · 工作台会话 instead of a group
+ * room (protocol.ts Room.kind) — the server auto-hires the bound colleague;
+ * there is no "pick an existing colleague" path (an agent is scoped to the
+ * room it was hired into, and this room doesn't exist yet when the request
+ * is made), so no `agentMemberId` is ever sent from here.
+ */
+export function createRoom(token: string, name: string, opts?: { kind?: 'workbench' }): Promise<{ room: Room }> {
+  return request(
+    '/api/rooms',
+    { method: 'POST', body: JSON.stringify({ name, ...(opts?.kind ? { kind: opts.kind } : {}) }) },
+    token,
+  )
 }
 
 // --- Archived rooms ---

@@ -5,6 +5,10 @@ import ConflictDialog from './ConflictDialog'
 import CapabilityDialog from './CapabilityDialog'
 import RoomList from './RoomList'
 import RoomView from './RoomView'
+import ModeSwitch from './workbench/ModeSwitch'
+import WorkbenchList from './workbench/WorkbenchList'
+import WorkbenchView from './workbench/WorkbenchView'
+import { useWorkspaceMode, setWorkspaceMode } from '../workspaceMode'
 import ChatBackdrop from './ChatBackdrop'
 import ErrorBanner from './ErrorBanner'
 import AnnouncementBanner from './AnnouncementBanner'
@@ -55,6 +59,15 @@ export default function MainLayout(): React.ReactElement {
   const { state } = useApp()
   const theme = useResolvedTheme()
   const isMobile = useIsMobile()
+  /*
+   * 路线 1 · 模式切换（design/layout-route1-modes.html 是钦定参照）。
+   * mode 是纯 UI 偏好，模块级 store + localStorage，见 workspaceMode.ts——
+   * 不进 AppContext，理由跟 theme.ts 一样。
+   */
+  const mode = useWorkspaceMode()
+  const unreadGroupCount = state.rooms.filter(
+    (r) => r.kind !== 'workbench' && state.roomMeta[r.id]?.unreadMention,
+  ).length
   const [usageOpen, setUsageOpen] = useState(false)
   const [accountOpen, setAccountOpen] = useState(false)
   const [searchOpen, setSearchOpen] = useState(false)
@@ -136,7 +149,16 @@ export default function MainLayout(): React.ReactElement {
   }
 
   const currentRoomHidden = !!state.currentRoomId && hiddenRoomIds.has(state.currentRoomId)
+  const currentRoom = state.currentRoomId ? state.rooms.find((r) => r.id === state.currentRoomId) : undefined
   const showRoom = !!state.currentRoomId && !currentRoomHidden
+  /*
+   * currentRoomId 是两种模式共用的同一份"当前选中"状态（RoomList 与
+   * WorkbenchList 的行点击都调用 actions.selectRoom）。切模式时如果选中的
+   * 还是另一模式的房间，各自的空态分支要能分辨——不然工作台模式切过去
+   * 会尝试把一个 kind:'chat' 的房间塞进 WorkbenchView，或者反过来。
+   */
+  const showGroupRoom = mode === 'groupchat' && showRoom && currentRoom?.kind !== 'workbench'
+  const showWorkbenchRoom = mode === 'workbench' && showRoom && currentRoom?.kind === 'workbench'
 
   /*
    * 手机端页面栈：列表页 ⟷ 聊天页，取代上一版的侧栏抽屉（layout.css 里
@@ -152,8 +174,11 @@ export default function MainLayout(): React.ReactElement {
   }, [state.currentRoomId])
 
   useEffect(() => {
-    if (!showRoom) setMobileScreen('list')
-  }, [showRoom])
+    // 路线 1：切模式时如果当前选中的房间不属于新模式（比如工作台切到
+    // 群聊，选中的还是上次那个工作台会话），两边都是 false——退回列表页，
+    // 不能让 WorkbenchView/RoomView 顶着错的 kind 数据硬渲染。
+    if (!showGroupRoom && !showWorkbenchRoom) setMobileScreen('list')
+  }, [showGroupRoom, showWorkbenchRoom])
 
   function handleRoomDeletedOnMobile(roomId: string): void {
     hideRoomLocally(roomId)
@@ -187,14 +212,23 @@ export default function MainLayout(): React.ReactElement {
       {isMobile ? (
         <div className="mstack">
           <div className="mstack-page mstack-page-list">
-            <RoomList
-              hiddenRoomIds={hiddenRoomIds}
-              onManageMembers={(roomId) => openMemberSettings(roomId)}
-              onOpenAccount={() => setAccountOpen(true)}
-              onOpenSearch={() => setSearchOpen(true)}
-            />
+            {/* 手机端没有侧栏放切换器（design/layout-route1-modes.html 顶注
+                第 5 条的代价）：改成贴在顶部、只在列表页出现的常驻分段条——
+                切模式的动作本来就该在"看列表"这一屏做，不需要在会话详情
+                页里也常驻一份。 */}
+            <ModeSwitch mode={mode} onChange={setWorkspaceMode} unreadGroupCount={unreadGroupCount} variant="mobile" />
+            {mode === 'workbench' ? (
+              <WorkbenchList hiddenRoomIds={hiddenRoomIds} onOpenSearch={() => setSearchOpen(true)} onOpenAccount={() => setAccountOpen(true)} />
+            ) : (
+              <RoomList
+                hiddenRoomIds={hiddenRoomIds}
+                onManageMembers={(roomId) => openMemberSettings(roomId)}
+                onOpenAccount={() => setAccountOpen(true)}
+                onOpenSearch={() => setSearchOpen(true)}
+              />
+            )}
           </div>
-          {showRoom && (
+          {(showGroupRoom || showWorkbenchRoom) && (
             <div
               className={`mstack-page mstack-page-room${mobileScreen === 'room' ? ' mstack-page-room-active' : ''}${swipe.dragging ? ' mstack-page-dragging' : ''}`}
               style={swipe.dragging ? { transform: `translateX(${swipe.dragX}px)` } : undefined}
@@ -208,32 +242,46 @@ export default function MainLayout(): React.ReactElement {
               onTouchMove={swipe.handlers.onTouchMove}
               onTouchEnd={swipe.handlers.onTouchEnd}
             >
-              {/*
-                聊天背景板（壁纸+底纹）挂在 RoomView **外面**：RoomView 按
-                roomId 重挂，背景板挂里面的话切房就 remount 壁纸视频。
-                页面栈把聊天页推出屏幕时（看列表页）暂停解码。
-              */}
-              <ChatBackdrop paused={mobileScreen !== 'room'} />
-              <RoomView
-                key={state.currentRoomId!}
-                roomId={state.currentRoomId!}
-                onBack={() => setMobileScreen('list')}
-                onOpenMemberSettings={openMemberSettings}
-                onRoomDeleted={handleRoomDeletedOnMobile}
-              />
+              {showWorkbenchRoom ? (
+                <WorkbenchView key={state.currentRoomId!} roomId={state.currentRoomId!} onBack={() => setMobileScreen('list')} />
+              ) : (
+                <>
+                  {/*
+                    聊天背景板（壁纸+底纹）挂在 RoomView **外面**：RoomView 按
+                    roomId 重挂，背景板挂里面的话切房就 remount 壁纸视频。
+                    页面栈把聊天页推出屏幕时（看列表页）暂停解码。
+                  */}
+                  <ChatBackdrop paused={mobileScreen !== 'room'} />
+                  <RoomView
+                    key={state.currentRoomId!}
+                    roomId={state.currentRoomId!}
+                    onBack={() => setMobileScreen('list')}
+                    onOpenMemberSettings={openMemberSettings}
+                    onRoomDeleted={handleRoomDeletedOnMobile}
+                  />
+                </>
+              )}
             </div>
           )}
         </div>
       ) : (
         <div className="app-shell">
           <div className="sidebar-wrap">
+            {/* 侧栏顶部分段切换器——这条路线的成败关键（design/layout-route1-modes.html
+                顶注第 3 条）。放在两套列表内容之外：两边互斥挂载，切换器
+                本身不属于任何一边。 */}
+            <ModeSwitch mode={mode} onChange={setWorkspaceMode} unreadGroupCount={unreadGroupCount} variant="desktop" />
             <div className="sidebar-wrap-rooms">
-              <RoomList
-                hiddenRoomIds={hiddenRoomIds}
-                onManageMembers={(roomId) => openMemberSettings(roomId)}
-                onOpenAccount={() => setAccountOpen(true)}
-                onOpenSearch={() => setSearchOpen(true)}
-              />
+              {mode === 'workbench' ? (
+                <WorkbenchList hiddenRoomIds={hiddenRoomIds} onOpenSearch={() => setSearchOpen(true)} onOpenAccount={() => setAccountOpen(true)} />
+              ) : (
+                <RoomList
+                  hiddenRoomIds={hiddenRoomIds}
+                  onManageMembers={(roomId) => openMemberSettings(roomId)}
+                  onOpenAccount={() => setAccountOpen(true)}
+                  onOpenSearch={() => setSearchOpen(true)}
+                />
+              )}
             </div>
             {/* 深色反转带：聊天侧唯一一处 #141413 面，把侧栏收口，
                 也把"工具"和"对话"在视觉上分成两个世界。
@@ -257,7 +305,9 @@ export default function MainLayout(): React.ReactElement {
             </nav>
           </div>
           <main className="app-main">
-            {showRoom ? (
+            {showWorkbenchRoom ? (
+              <WorkbenchView key={state.currentRoomId!} roomId={state.currentRoomId!} />
+            ) : showGroupRoom ? (
               <>
                 {/* 背景板挂在 RoomView 外（同手机分支的道理）：切房只重建
                     RoomView，壁纸视频不 remount。空态分支不挂它——空态有
@@ -295,7 +345,15 @@ export default function MainLayout(): React.ReactElement {
                   </div>
                 </figure>
                 {/* 装饰花纹：这一屏唯一的一处点缀，在图版与标题之间当分隔 */}
-                {currentRoomHidden ? (
+                {mode === 'workbench' ? (
+                  <>
+                    <h2 className="app-empty-title">选择一个工作台会话</h2>
+                    <p className="app-empty-subtitle">
+                      点左侧「新会话」，服务器给你配一位同事，一对一深度干活。
+                      改主意了随时打断重说一遍，不用像群聊那样等确认。
+                    </p>
+                  </>
+                ) : currentRoomHidden ? (
                   <>
                     <h2 className="app-empty-title">你已退出该群聊</h2>
                     <p className="app-empty-subtitle">在左侧选择其他群聊，或新建一个继续协作。</p>

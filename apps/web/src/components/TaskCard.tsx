@@ -70,7 +70,12 @@ function unwrapShell(command: string): string {
   return match?.[2]?.trim() || command
 }
 
-function describeTool(tool: string, summary: string): { verb: string; object: string } {
+/**
+ * 路线 1 · 工作台的 ToolChip（components/workitems/）复用这份翻译——同一枚
+ * 工具调用在群聊「过程」章和工作台 chip 流里必须读成同一句人话，导出而不是
+ * 抄一份，见 DESIGN.md 里对这三件小工具的引用。
+ */
+export function describeTool(tool: string, summary: string): { verb: string; object: string } {
   const verb = TOOL_VERB[tool] ?? tool
   const raw = (summary ?? '').trim()
   if (!raw) return { verb, object: '' }

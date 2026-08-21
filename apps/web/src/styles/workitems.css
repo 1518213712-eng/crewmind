@@ -1,0 +1,218 @@
+/*
+ * 过程渲染件——ToolChip / TerminalBlock / DiffCard / ApprovalCard /
+ * ProcessTimeline（components/workitems/）共用样式。
+ *
+ * 取值照抄 design/layout-route1-modes.html 的选型稿（用户钦定的路线 1
+ * 参照），类名换成 `wi-` 前缀避免跟侧栏 `sidebar-*` / 群聊 `room-*` /
+ * 任务卡 `task-*` 撞车。全部用 tokens.css 的语义层，零颜色字面量、零
+ * [data-theme] 分支，两个主题自动成立（DESIGN.md 铁律 §1.4/§1.6）。
+ */
+
+.wi-timeline {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+/* ---------- chip 流 ---------- */
+.wi-chip-stream {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.wi-chip-wrap {
+  border-radius: var(--radius-outline-btn);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-hairline);
+  overflow: hidden;
+}
+
+.wi-chip {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  text-align: left;
+}
+
+.wi-chip-verb {
+  font-size: var(--ui-sm);
+  color: var(--ink-secondary);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.wi-chip-obj {
+  font-family: var(--font-mono);
+  font-size: var(--ui-sm);
+  color: var(--ink-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.wi-chip-state {
+  margin-left: auto;
+  flex-shrink: 0;
+  font-size: 10.5px;
+  color: var(--ink-tertiary);
+  white-space: nowrap;
+}
+
+.wi-chip-state-running { color: var(--state-running); }
+.wi-chip-state-done { color: var(--state-done); }
+.wi-chip-state-error { color: var(--state-error); }
+
+.wi-chip-caret {
+  color: var(--ink-tertiary);
+  flex-shrink: 0;
+  transition: transform var(--transition-normal);
+}
+.wi-chip-wrap-expanded .wi-chip-caret { transform: rotate(90deg); }
+
+.wi-chip-raw {
+  padding: 10px 12px 12px 32px;
+  border-top: 1px solid var(--rule-hairline);
+  background: var(--surface-sunken);
+}
+.wi-chip-raw pre {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--ink-secondary);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* 紧凑档位（未来群聊「过程」章复用）：字号/内边距收一档，其余结构不变。 */
+.wi-density-compact .wi-chip { padding: 5px 8px; }
+.wi-density-compact .wi-chip-verb,
+.wi-density-compact .wi-chip-obj { font-size: 12px; }
+
+/* ---------- 终端输出块 ---------- */
+.wi-term {
+  border-radius: var(--radius-outline-btn);
+  background: var(--surface-sunken);
+  box-shadow: var(--shadow-hairline);
+  padding: 10px 12px;
+  max-height: 160px;
+  overflow-y: auto;
+}
+.wi-term pre {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--ink-secondary);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* ---------- diff 卡 ---------- */
+.wi-diff {
+  border-radius: var(--radius-outline-btn);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-hairline);
+  overflow: hidden;
+}
+.wi-diff-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 11px;
+  border-bottom: 1px solid var(--rule-hairline);
+  font-family: var(--font-mono);
+  font-size: var(--ui-sm);
+  color: var(--ink-primary);
+}
+.wi-diff-head svg { color: var(--ink-tertiary); flex-shrink: 0; }
+.wi-diff-path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.wi-diff-stat { margin-left: auto; display: flex; gap: 8px; flex-shrink: 0; font-size: 11.5px; }
+.wi-diff-stat-add { color: var(--color-green); }
+.wi-diff-stat-del { color: var(--color-red); }
+.wi-diff-running { margin-left: 8px; color: var(--state-running); font-size: 11.5px; flex-shrink: 0; }
+
+.wi-diff-body { font-family: var(--font-mono); font-size: 12px; line-height: 1.7; max-height: 260px; overflow-y: auto; }
+.wi-diff-line { display: flex; padding: 0 11px; white-space: pre; overflow-x: auto; }
+.wi-diff-line-add { background: var(--color-green-tint); color: var(--ink-primary); }
+.wi-diff-line-del { background: var(--color-red-tint); color: var(--ink-primary); }
+.wi-diff-line-ctx { color: var(--ink-tertiary); }
+.wi-diff-sign { width: 16px; flex-shrink: 0; opacity: 0.7; }
+.wi-diff-empty { padding: 10px 11px; font-size: var(--ui-sm); color: var(--ink-tertiary); }
+
+/* ---------- 审批卡 ---------- */
+.wi-approval {
+  border-radius: var(--radius-card);
+  background: var(--color-orange-tint);
+  box-shadow: var(--shadow-hairline);
+  padding: var(--space-3) var(--space-4);
+}
+.wi-approval.wi-approval-accepted { background: var(--color-green-tint); }
+.wi-approval.wi-approval-voided { background: var(--surface-sunken); }
+
+.wi-approval-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: var(--ui-sm);
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-orange);
+}
+.wi-approval.wi-approval-accepted .wi-approval-head { color: var(--color-green); }
+.wi-approval.wi-approval-voided .wi-approval-head { color: var(--ink-tertiary); }
+.wi-approval-head svg { flex-shrink: 0; }
+
+.wi-approval-desc {
+  margin-top: 5px;
+  font-size: var(--ui-md);
+  color: var(--ink-primary);
+  line-height: var(--line-height-normal);
+}
+.wi-approval-detail {
+  margin: 6px 0 0;
+  padding: 8px 10px;
+  border-radius: var(--radius-outline-btn);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-hairline);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--ink-secondary);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.wi-approval-actions { display: flex; gap: 8px; margin-top: 10px; }
+.wi-approval-approve,
+.wi-approval-reject {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 14px;
+  border: none;
+  border-radius: var(--radius-fill-btn);
+  font-size: var(--ui-sm);
+  font-weight: var(--font-weight-medium);
+  cursor: pointer;
+  box-shadow: var(--shadow-btn);
+}
+.wi-approval-approve { background: var(--action-primary); color: var(--ink-on-clay); }
+.wi-approval-approve:hover:not(:disabled) { background: var(--action-primary-hover); }
+.wi-approval-reject { background: var(--surface-raised); color: var(--ink-secondary); }
+.wi-approval-reject:hover:not(:disabled) { background: var(--state-hover); }
+.wi-approval-approve:disabled,
+.wi-approval-reject:disabled { opacity: 0.6; cursor: default; }
+
+.wi-approval-note {
+  margin-top: 9px;
+  font-size: var(--ui-sm);
+  color: var(--ink-secondary);
+}

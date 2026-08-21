@@ -2,6 +2,7 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
 import type {
   AgentEvent,
   Announcement,
+  ApprovalDecision,
   ChatMessage,
   ConflictChoice,
   ModelChoice,
@@ -109,6 +110,14 @@ interface AppState {
    */
   resolvedCapabilityInfo: Record<string, { accepted: boolean; resolvedBy: string | null }>
   /**
+   * 路线 1 · 工作台：正在运行的 item 的累积流式文本，按 itemId 索引。
+   * WS-only（item_delta 从不落库）——item_started 到达时清掉旧条目，
+   * item_completed 到达后也清掉（渲染改信 item 自己的 outputTail/diff）。
+   * 断线重连 / 中途加入的客户端永远看不到半截 delta，只会等到下一条
+   * item_completed 直接呈现终态，这是协议注释里写明的降级路径。
+   */
+  itemDeltas: Record<string, string>
+  /**
    * Per-room 群列表 meta（微信式预览）：最近一条摘要 + 本人的未读数。
    * 权威来源是 GET /api/rooms 的 RoomWithMeta 与 room_preview 帧；
    * 服务端帧没到位时由本地 message 帧尽力推导，帧一到就整体覆盖。
@@ -192,6 +201,13 @@ type Action =
   | { type: 'PENDING_ADD'; message: PendingMessage }
   | { type: 'PENDING_STATUS'; roomId: string; clientMsgId: string; status: PendingMessage['status'] }
   | { type: 'ADD_EVENT'; event: AgentEvent }
+  /**
+   * 路线 1 · 工作台：一条 `item_delta` 帧（WS-only，不落库，见 protocol.ts
+   * "Work items & approvals"）。按 itemId 累加文本；item_started/item_completed
+   * 到达时清空对应条目（ADD_EVENT 里做），过程视图收到 completed 之后就该信
+   * 权威的 item.outputTail/diff，不再信累积中的 delta。
+   */
+  | { type: 'ITEM_DELTA'; itemId: string; delta: string }
   | { type: 'SET_PRESENCE'; roomId: string; users: User[] }
   /** Folds users into the id→User directory. Never removes: absent ≠ gone, just not in this frame. */
   | { type: 'MERGE_USERS'; users: User[] }
@@ -274,6 +290,7 @@ function reducer(state: AppState, action: Action): AppState {
         resolvedConflictInfo: {},
         activeCapabilityPrompts: [],
         resolvedCapabilityInfo: {},
+        itemDeltas: {},
         roomMeta: {},
         lastReadAtJoin: {},
         historyStamp: {},
@@ -462,7 +479,16 @@ function reducer(state: AppState, action: Action): AppState {
       let resolvedConflictInfo = state.resolvedConflictInfo
       let activeCapabilityPrompts = state.activeCapabilityPrompts
       let resolvedCapabilityInfo = state.resolvedCapabilityInfo
-      if (event.type === 'conflict_prompt') {
+      let itemDeltas = state.itemDeltas
+      if (event.type === 'item_started' || event.type === 'item_completed') {
+        // started 清掉可能残留的旧 delta（防御性重置）；completed 之后渲染
+        // 改信 item 自己的终态字段，累积中的 delta 不再需要。
+        if (itemDeltas[event.item.itemId] !== undefined) {
+          const next = { ...itemDeltas }
+          delete next[event.item.itemId]
+          itemDeltas = next
+        }
+      } else if (event.type === 'conflict_prompt') {
         // Only the person asked to decide sees the modal; dedupe on promptId
         // in case a reconnect replays room history.
         if (state.user && event.askedOfId === state.user.id && !activeConflicts.some((c) => c.promptId === event.promptId)) {
@@ -506,8 +532,13 @@ function reducer(state: AppState, action: Action): AppState {
         resolvedConflictInfo,
         activeCapabilityPrompts,
         resolvedCapabilityInfo,
+        itemDeltas,
         roomData: { ...roomData, [roomId]: { ...existing, events: [...existing.events, event] } },
       }
+    }
+    case 'ITEM_DELTA': {
+      const prev = state.itemDeltas[action.itemId] ?? ''
+      return { ...state, itemDeltas: { ...state.itemDeltas, [action.itemId]: prev + action.delta } }
     }
     case 'SET_PRESENCE': {
       const roomData = ensureRoom(state, action.roomId)
@@ -690,6 +721,7 @@ function initialState(): AppState {
     resolvedConflictInfo: {},
     activeCapabilityPrompts: [],
     resolvedCapabilityInfo: {},
+    itemDeltas: {},
     roomMeta: {},
     lastReadAtJoin: {},
     historyStamp: {},
@@ -721,7 +753,7 @@ interface AppActions {
   register: (name: string, password: string, inviteCode?: string) => Promise<boolean>
   logout: () => void
   selectRoom: (roomId: string) => Promise<void>
-  createRoom: (name: string) => Promise<Room>
+  createRoom: (name: string, opts?: { kind?: 'workbench' }) => Promise<Room>
   /** Re-fetches the room list from the server. Used by the mobile list page's pull-to-refresh. */
   reloadRooms: () => Promise<void>
   /** `threadId` addresses an existing task's agent; omit it to start a new task. */
@@ -746,6 +778,12 @@ interface AppActions {
   dismissCapabilityPrompt: (promptId: string) => void
   /** Consumes the transient "how did this ask resolve" note once CapabilityDialog has shown it. */
   clearResolvedCapabilityInfo: (promptId: string) => void
+  /**
+   * 路线 1 · 工作台：应答一条 approval_prompt。乐观发送，权威回声是
+   * `approval_resolved`（已经落进 roomData.events，ApprovalCard 直接从
+   * 事件流读终态，这里不需要额外维护"待处理"列表）。
+   */
+  resolveApproval: (approvalId: string, decision: ApprovalDecision) => void
   uploadFile: (file: File) => Promise<void>
   /** Rename and/or pick a preset avatar. Rejects with ApiError(409) on a name collision. */
   updateProfile: (patch: { name?: string; avatar?: string | null }) => Promise<User>
@@ -955,6 +993,9 @@ export function AppProvider({ children }: { children: React.ReactNode }): React.
         case 'agent_event':
           dispatch({ type: 'ADD_EVENT', event: frame.event })
           maybeNotifyForEvent(frame.event)
+          break
+        case 'item_delta':
+          dispatch({ type: 'ITEM_DELTA', itemId: frame.itemId, delta: frame.delta })
           break
         case 'presence':
           dispatch({ type: 'SET_PRESENCE', roomId: frame.roomId, users: frame.users })
@@ -1193,12 +1234,12 @@ export function AppProvider({ children }: { children: React.ReactNode }): React.
     [reportError],
   )
 
-  const createRoom = useCallback(async (name: string) => {
+  const createRoom = useCallback(async (name: string, opts?: { kind?: 'workbench' }) => {
     const token = stateRef.current.token
     if (!token) throw new Error('未登录')
     const trimmed = name.trim()
-    if (!trimmed) throw new Error('请输入群名称')
-    const { room } = await api.createRoom(token, trimmed)
+    if (!trimmed) throw new Error(opts?.kind === 'workbench' ? '请输入会话名称' : '请输入群名称')
+    const { room } = await api.createRoom(token, trimmed, opts)
     dispatch({ type: 'ADD_ROOM', room })
     return room
   }, [])
@@ -1382,6 +1423,17 @@ export function AppProvider({ children }: { children: React.ReactNode }): React.
   }, [])
 
   /**
+   * 路线 1 · 工作台：应答一条 approval_prompt。走 sendClientFrame（同
+   * resolveCapability 的理由，见 utils/clientFrames.ts 顶注）——不乐观改本地
+   * 状态，approval_resolved 回声一到就已经在 roomData.events 里了
+   * （ADD_EVENT 对所有 AgentEvent 一视同仁地追加），ApprovalCard 直接从那
+   * 读，不需要这里维护一份影子状态。
+   */
+  const resolveApproval = useCallback((approvalId: string, decision: ApprovalDecision) => {
+    sendClientFrame(socketRef.current, { type: 'resolve_approval', approvalId, decision })
+  }, [])
+
+  /**
    * Uploading is now message-first: the server turns the upload into a real
    * `ChatMessage` carrying `file` and broadcasts it (see the upload route), so
    * the sender gets the same file message as everybody else, over the socket,
@@ -1554,6 +1606,7 @@ export function AppProvider({ children }: { children: React.ReactNode }): React.
       resolveCapability,
       dismissCapabilityPrompt,
       clearResolvedCapabilityInfo,
+      resolveApproval,
       uploadFile,
       updateProfile,
       uploadAvatar,
@@ -1592,6 +1645,7 @@ export function AppProvider({ children }: { children: React.ReactNode }): React.
       resolveCapability,
       dismissCapabilityPrompt,
       clearResolvedCapabilityInfo,
+      resolveApproval,
       uploadFile,
       updateProfile,
       uploadAvatar,
