@@ -475,6 +475,30 @@ export function createWsHub(server: HttpServer, deps: WsHubDeps): WsHub {
             ? frame.clientMsgId.slice(0, 200)
             : undefined
 
+        // 结构化提及 (Wave B): the field's mere PRESENCE on the outgoing
+        // message is what flips a reader's judgment from the legacy
+        // substring scan to structured-only (see db.ts's ensureColumn +
+        // getRoomListMeta comments) — so this is built only when the client
+        // actually sent a `mentions` object, never synthesized. `userIds` is
+        // validated against `room.memberIds`, which is the room's HUMAN
+        // member list (agents live in a separate roster, never in
+        // room_members) — an id outside it is silently dropped rather than
+        // erroring, per spec ("越界的静默剔除"). `all` is normalized to a
+        // bare `true`/absent so a client-sent `false` never gets persisted
+        // as a truthy-looking key.
+        let mentions: NonNullable<ChatMessage['mentions']> | undefined
+        if (frame.mentions && typeof frame.mentions === 'object') {
+          const memberSet = new Set(room.memberIds)
+          const rawIds = Array.isArray(frame.mentions.userIds) ? frame.mentions.userIds : []
+          const validIds = [
+            ...new Set(rawIds.filter((id): id is string => typeof id === 'string' && memberSet.has(id))),
+          ]
+          const all = frame.mentions.all === true
+          mentions = {}
+          if (validIds.length > 0) mentions.userIds = validIds
+          if (all) mentions.all = true
+        }
+
         const message: ChatMessage = {
           id: nanoid(),
           roomId: frame.roomId,
@@ -486,6 +510,7 @@ export function createWsHub(server: HttpServer, deps: WsHubDeps): WsHub {
           ...(clientMsgId ? { clientMsgId } : {}),
           ...(frame.threadId ? { threadId: frame.threadId, taskId: frame.threadId } : {}),
           ...(replyTo ? { replyTo } : {}),
+          ...(mentions ? { mentions } : {}),
         }
         db.insertMessage(message)
         // One's own message is read the moment it is sent — advancing the

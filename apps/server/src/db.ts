@@ -385,6 +385,22 @@ export function openDb(dbPath: string) {
   ensureColumn('messages', 'reply_to_message_id', 'TEXT')
   ensureColumn('messages', 'reply_to_sender_name', 'TEXT')
   ensureColumn('messages', 'reply_to_digest', 'TEXT')
+  // 结构化提及 (Wave B, 2026-08-22, see protocol.ts ChatMessage.mentions):
+  // JSON-serialized `{ userIds?: string[]; all?: boolean }`, written once at
+  // send time by wsHub.ts's send_message handler after validating every id
+  // against the room's HUMAN member list (out-of-room ids are silently
+  // dropped, never stored). NULL on every pre-existing row and on every
+  // message a client sends without the field — messageRowToChatMessage()
+  // below turns that NULL into `mentions: undefined`, and this is the exact
+  // signal getRoomListMeta() below uses to pick judge: NULL -> fall back to
+  // the legacy display-name substring scan (unchanged, still needed for
+  // every message that predates this column); non-NULL -> trust ONLY the
+  // structured ids here, never re-scan the text. This dual-track split is
+  // deliberate and NOT meant to be permanent — see the retirement note on
+  // getRoomListMeta() for when the substring branch can finally go.
+  // Migration verified against a copy of the real dev db before landing
+  // here (see report).
+  ensureColumn('messages', 'mentions_json', 'TEXT')
 
   // Real accounts. Added as nullable columns so every pre-existing user row
   // survives the upgrade untouched: a legacy user simply has no credential and
@@ -688,17 +704,17 @@ export function openDb(dbPath: string) {
 
   // --- messages ---
   const insertMessageStmt = sqlite.prepare(
-    `INSERT INTO messages (id, room_id, kind, sender_id, sender_name, text, task_id, thread_id, forward_json, file_json, created_at, agent_member_id, reply_to_message_id, reply_to_sender_name, reply_to_digest)
-     VALUES (@id, @roomId, @kind, @senderId, @senderName, @text, @taskId, @threadId, @forwardJson, @fileJson, @createdAt, @agentMemberId, @replyToMessageId, @replyToSenderName, @replyToDigest)`
+    `INSERT INTO messages (id, room_id, kind, sender_id, sender_name, text, task_id, thread_id, forward_json, file_json, created_at, agent_member_id, reply_to_message_id, reply_to_sender_name, reply_to_digest, mentions_json)
+     VALUES (@id, @roomId, @kind, @senderId, @senderName, @text, @taskId, @threadId, @forwardJson, @fileJson, @createdAt, @agentMemberId, @replyToMessageId, @replyToSenderName, @replyToDigest, @mentionsJson)`
   )
   const listRecentMessagesStmt = sqlite.prepare(
     `SELECT * FROM (
-       SELECT id, room_id, kind, sender_id, sender_name, text, task_id, thread_id, forward_json, file_json, recalled_at, created_at, agent_member_id, reply_to_message_id, reply_to_sender_name, reply_to_digest
+       SELECT id, room_id, kind, sender_id, sender_name, text, task_id, thread_id, forward_json, file_json, recalled_at, created_at, agent_member_id, reply_to_message_id, reply_to_sender_name, reply_to_digest, mentions_json
        FROM messages WHERE room_id = ? ORDER BY created_at DESC LIMIT ?
      ) ORDER BY created_at ASC`
   )
   const getMessageByIdStmt = sqlite.prepare(
-    `SELECT id, room_id, kind, sender_id, sender_name, text, task_id, thread_id, forward_json, file_json, recalled_at, created_at, agent_member_id, reply_to_message_id, reply_to_sender_name, reply_to_digest
+    `SELECT id, room_id, kind, sender_id, sender_name, text, task_id, thread_id, forward_json, file_json, recalled_at, created_at, agent_member_id, reply_to_message_id, reply_to_sender_name, reply_to_digest, mentions_json
      FROM messages WHERE room_id = ? AND id = ?`
   )
   // The WHERE clause is the whole recall policy at the storage layer: only a
@@ -717,7 +733,7 @@ export function openDb(dbPath: string) {
   function getMessagesByIdsStmt(count: number) {
     const placeholders = Array(count).fill('?').join(', ')
     return sqlite.prepare(
-      `SELECT id, room_id, kind, sender_id, sender_name, text, task_id, thread_id, forward_json, file_json, recalled_at, created_at, agent_member_id, reply_to_message_id, reply_to_sender_name, reply_to_digest
+      `SELECT id, room_id, kind, sender_id, sender_name, text, task_id, thread_id, forward_json, file_json, recalled_at, created_at, agent_member_id, reply_to_message_id, reply_to_sender_name, reply_to_digest, mentions_json
        FROM messages WHERE room_id = ? AND id IN (${placeholders})`
     )
   }
@@ -783,7 +799,7 @@ export function openDb(dbPath: string) {
   // asks for `limit + 1` rows so "does another page exist beyond this one"
   // can be read off the result without a second round-trip.
   const listMessagesBeforeStmt = sqlite.prepare(
-    `SELECT id, room_id, kind, sender_id, sender_name, text, task_id, thread_id, forward_json, file_json, recalled_at, created_at, agent_member_id, reply_to_message_id, reply_to_sender_name, reply_to_digest
+    `SELECT id, room_id, kind, sender_id, sender_name, text, task_id, thread_id, forward_json, file_json, recalled_at, created_at, agent_member_id, reply_to_message_id, reply_to_sender_name, reply_to_digest, mentions_json
      FROM messages
      WHERE room_id = ? AND (created_at < ? OR (created_at = ? AND rowid < ?))
      ORDER BY created_at DESC, rowid DESC
@@ -895,17 +911,59 @@ export function openDb(dbPath: string) {
      WHERE room_id = @roomId
        AND rowid > COALESCE((SELECT rowid FROM messages WHERE id = @lastReadId AND room_id = @roomId), 0)`
   )
-  // Recalled messages are excluded: their content is gone, so they can no
-  // longer summon anyone. The empty-needle guard mirrors getUnreadCountsStmt.
-  const unreadMentionStmt = sqlite.prepare(
+  // 提及判定，双轨 (Wave B, 2026-08-22 — see the ensureColumn('messages',
+  // 'mentions_json', ...) comment above for the full rationale). Recalled
+  // messages are excluded from both: their content is gone, so they can no
+  // longer summon anyone.
+  //
+  // TRACK 1 — legacy substring (unchanged behavior, scoped to OLD messages
+  // only via `mentions_json IS NULL`): the empty-needle guard mirrors
+  // getUnreadCountsStmt. This track is what every message sent before this
+  // column existed will use forever — their content is frozen, there is
+  // nothing to backfill structured ids onto.
+  const unreadMentionLegacyStmt = sqlite.prepare(
     `SELECT 1 AS x FROM messages
      WHERE room_id = @roomId
        AND rowid > COALESCE((SELECT rowid FROM messages WHERE id = @lastReadId AND room_id = @roomId), 0)
        AND recalled_at IS NULL
+       AND mentions_json IS NULL
        AND @needle != ''
        AND text LIKE '%' || @needle || '%'
      LIMIT 1`
   )
+  // TRACK 2 — structured (any message that HAS a mentions_json, i.e. was
+  // sent through the @ picker once Composer.tsx starts populating
+  // send_message.mentions): fetched raw and judged in JS by
+  // messageMentionsUser() below, never by re-scanning `text`. The row count
+  // here is bounded by how many unread structured-mention messages exist in
+  // the room, which is small in practice (unread counts are capped at 99
+  // for display for the same reason).
+  const unreadMentionsStructuredStmt = sqlite.prepare(
+    `SELECT mentions_json FROM messages
+     WHERE room_id = @roomId
+       AND rowid > COALESCE((SELECT rowid FROM messages WHERE id = @lastReadId AND room_id = @roomId), 0)
+       AND recalled_at IS NULL
+       AND mentions_json IS NOT NULL`
+  )
+  /**
+   * Judges one already-fetched `mentions_json` string against `userId`.
+   * `all` means "every human member" (never agents — mentions.all is a
+   * human-only concept per protocol.ts), which is exactly the audience
+   * getRoomListMeta() is already computing FOR (a specific human room
+   * member), so no further membership check is needed here. Malformed JSON
+   * degrades to "does not mention" rather than throwing — same
+   * degrade-not-crash convention as messageRowToChatMessage()'s
+   * forward_json/file_json/mentions_json parsing.
+   */
+  function messageMentionsUser(mentionsJson: string, userId: string): boolean {
+    try {
+      const parsed = JSON.parse(mentionsJson) as { userIds?: string[]; all?: boolean }
+      if (parsed.all) return true
+      return Array.isArray(parsed.userIds) && parsed.userIds.includes(userId)
+    } catch {
+      return false
+    }
+  }
   const lastMessageStmt = sqlite.prepare(
     `SELECT id, room_id, kind, sender_id, sender_name, text, task_id, thread_id, forward_json, file_json, recalled_at, created_at, agent_member_id
      FROM messages WHERE room_id = ? ORDER BY rowid DESC LIMIT 1`
@@ -990,6 +1048,7 @@ export function openDb(dbPath: string) {
     reply_to_message_id: string | null
     reply_to_sender_name: string | null
     reply_to_digest: string | null
+    mentions_json: string | null
   }
 
   /**
@@ -1048,7 +1107,10 @@ export function openDb(dbPath: string) {
     // return too: a recalled message's own quote-in / reaction aggregation
     // are gone from every serialization exit the same way text/file/forward
     // are (recall_message in wsHub.ts actively clears the reactions rows;
-    // replyTo simply isn't populated below).
+    // replyTo simply isn't populated below). `mentions` (Wave B) joins that
+    // list for the same reason: it describes the now-hidden text (who it
+    // summoned), so a recalled bubble reads as a clean withdrawal with no
+    // leftover metadata about content nobody can see anymore.
     if (row.recalled_at !== null && row.recalled_at !== undefined) {
       message.text = ''
       message.recalledAt = row.recalled_at
@@ -1069,6 +1131,17 @@ export function openDb(dbPath: string) {
       } catch (err) {
         // Same degrade-not-crash treatment as forward_json above.
         console.error(`[db] failed to parse file_json for message ${row.id}:`, err)
+      }
+    }
+    // 结构化提及 (Wave B): same degrade-not-crash treatment as forward_json/
+    // file_json above. Presence of this field (vs. undefined) is exactly the
+    // signal getRoomListMeta() below branches on — see the ensureColumn
+    // comment on `mentions_json` for the full dual-track rationale.
+    if (row.mentions_json) {
+      try {
+        message.mentions = JSON.parse(row.mentions_json) as ChatMessage['mentions']
+      } catch (err) {
+        console.error(`[db] failed to parse mentions_json for message ${row.id}:`, err)
       }
     }
     // 引用回复 (Wave A1): the three columns are the frozen send-time snapshot
@@ -1615,6 +1688,7 @@ export function openDb(dbPath: string) {
         replyToMessageId: message.replyTo?.messageId ?? null,
         replyToSenderName: message.replyTo?.senderName ?? null,
         replyToDigest: message.replyTo?.digest ?? null,
+        mentionsJson: message.mentions ? JSON.stringify(message.mentions) : null,
       })
     },
 
@@ -1897,6 +1971,26 @@ export function openDb(dbPath: string) {
      * This user's room-list view of one room: latest-message digest, unread
      * count (capped at 99 per protocol), and whether any unread message
      * @-mentions them. Strictly per-user — never broadcast the result.
+     *
+     * 双轨判定 (Wave B): an unread message with a structured `mentions_json`
+     * is judged ONLY by messageMentionsUser() — id membership or `all`,
+     * never a text scan. An unread message WITHOUT one (every message sent
+     * before this feature, and — until Composer.tsx starts populating
+     * send_message.mentions — every message sent today) still falls back to
+     * the legacy `@<displayName>` substring scan via
+     * unreadMentionLegacyStmt. This is what drives the room-list badge, the
+     * `@` notification sound and RoomListMeta.unreadMention alike — they all
+     * read this one field, so there is exactly one judgment source, just two
+     * tracks feeding it depending on which era the message is from.
+     *
+     * RETIREMENT: the substring track can be deleted once (a) the web
+     * Composer always sends structured `mentions` on every send (no more
+     * plain-text @typing) AND (b) enough time has passed that no room's
+     * unread window can still contain a pre-migration message (in practice:
+     * once nobody has an unread backlog old enough to predate this column —
+     * conservatively, once every account has read past this deploy at least
+     * once). Until both hold, deleting it would silently stop badging older
+     * unread mentions that are still sitting unread.
      */
     getRoomListMeta(roomId: string, userId: string): RoomListMeta {
       const lastReadId =
@@ -1907,10 +2001,15 @@ export function openDb(dbPath: string) {
       // The needle includes the '@': the badge is about being summoned, not
       // about any passing use of the name. LIKE is ASCII-case-insensitive,
       // matching the existing case-insensitive mention convention (CJK names
-      // have no case).
+      // have no case). Track 1 only — track 2 never touches text.
       const needle = user?.name ? `@${user.name}` : ''
-      const mentioned =
-        unreadMentionStmt.get({ roomId, lastReadId, needle }) !== undefined
+      let mentioned = unreadMentionLegacyStmt.get({ roomId, lastReadId, needle }) !== undefined
+      if (!mentioned) {
+        const structuredRows = unreadMentionsStructuredStmt.all({ roomId, lastReadId }) as {
+          mentions_json: string
+        }[]
+        mentioned = structuredRows.some((r) => messageMentionsUser(r.mentions_json, userId))
+      }
       const meta: RoomListMeta = {
         unreadCount: Math.min(unread, 99),
         unreadMention: mentioned,
