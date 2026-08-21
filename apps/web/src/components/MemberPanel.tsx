@@ -16,8 +16,9 @@
 
 import React, { useEffect, useMemo, useState } from 'react'
 import type { McpServer, Room, SkillPack, User } from '@shared/protocol'
-import { useApp } from '../store/AppContext'
+import { useApp, useRoomData } from '../store/AppContext'
 import * as api from '../api'
+import * as agentApi from '../agentApi'
 import * as adminApi from '../adminApi'
 import RoomMemoryPanel from './RoomMemoryPanel'
 import SchedulePanel from './SchedulePanel'
@@ -25,9 +26,10 @@ import ModelPicker, { type ModelPickerValue } from './ModelPicker'
 import UserAvatar from './UserAvatar'
 import { OriginBadge } from './admin/AdminCapabilitiesPage'
 import { Toggle } from './panelKit'
-import { IconClose } from './Icons'
+import { IconClose, IconTrash } from './Icons'
 import { openRoomColleagues } from './ColleagueRail'
 import { useIsMobile } from '../utils/useIsMobile'
+import { dmCounterpartId } from '../utils/dm'
 import '../styles/memberPanel.css'
 
 interface MemberPanelProps {
@@ -242,6 +244,8 @@ export default function MemberPanel({ roomId, onClose, onSelfLeave, initialTab }
   const token = state.token
   const currentUserId = state.user?.id ?? null
   const isMobile = useIsMobile()
+  const roomData = useRoomData(roomId)
+  const onlineIds = useMemo(() => new Set(roomData.presence.map((u) => u.id)), [roomData.presence])
 
   // Membership mutations return the fresh room straight from the server, so
   // this panel tracks its own copy rather than relying on the global room
@@ -310,6 +314,36 @@ export default function MemberPanel({ roomId, onClose, onSelfLeave, initialTab }
 
   const memberIds = room?.memberIds ?? []
   const isPersonal = !!room?.isPersonal
+  const isDm = room?.kind === 'dm'
+  const dmCounterpartUserId = room ? dmCounterpartId(room, currentUserId) : null
+  const dmCounterpart = dmCounterpartUserId ? (state.users[dmCounterpartUserId] ?? userMap.get(dmCounterpartUserId)) : undefined
+  const dmDisplayName = dmCounterpart?.name ?? room?.name ?? '私聊'
+  const dmOnline = dmCounterpartUserId ? onlineIds.has(dmCounterpartUserId) : undefined
+
+  // dm 房「退出即归档」——见 protocol.ts POST /api/dm 语义与 W2 任务书：DELETE
+  // /api/rooms/:id/members/:userId 对 dm 房一律 400（服务端矩阵已验），所以
+  // 群聊那套"移除自己=退群"的 handleRemove 在这里走不通，改用跟 RoomList
+  // 「删除群聊」/RoomDetailPage「危险区」同一个既有机制：DELETE /api/rooms/:id
+  // 归档整间房（不是清空消息——聊天记录、工作区文件都留着，可从「已归档」恢复）。
+  const [dmLeaveConfirm, setDmLeaveConfirm] = useState(false)
+  const [dmLeaveBusy, setDmLeaveBusy] = useState(false)
+  const [dmLeaveError, setDmLeaveError] = useState<string | null>(null)
+
+  async function handleDmLeave(): Promise<void> {
+    if (!token || dmLeaveBusy) return
+    setDmLeaveBusy(true)
+    setDmLeaveError(null)
+    try {
+      await agentApi.deleteRoom(token, roomId)
+      setDmLeaveConfirm(false)
+      onSelfLeave(roomId)
+      onClose()
+    } catch (err) {
+      setDmLeaveError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setDmLeaveBusy(false)
+    }
+  }
 
   const candidates = useMemo(() => {
     const q = search.trim().toLowerCase()
@@ -367,6 +401,91 @@ export default function MemberPanel({ roomId, onClose, onSelfLeave, initialTab }
     } finally {
       setModelSaving(false)
     }
+  }
+
+  /*
+   * 私聊详情（W2）—— dm 房没有成员管理/同事/能力/定时任务这些群概念
+   * （见 protocol.ts Room.kind 'dm' 语义），群设置那套页签式弹窗在这里
+   * 整个不适用，換成三块：对方资料 / 共享文件 / 退出（危险区）。复用同一个
+   * mp-overlay/mp-panel 外壳，只是内容换了一份，省得再挂一个独立组件、
+   * 在 MainLayout 里多开一条入口。
+   */
+  if (room && isDm) {
+    return (
+      <div className="mp-overlay" onClick={handleOverlayClick}>
+        <div className="mp-panel mp-panel-dm" role="dialog" aria-modal="true" aria-label="私聊详情">
+          <div className="mp-header">
+            <h2 className="mp-title">私聊详情</h2>
+            <button className="mp-close" onClick={onClose} aria-label="关闭">
+              <IconClose size={16} />
+            </button>
+          </div>
+
+          <div className="mp-body mp-body-dm">
+            <div className="mp-dm-profile">
+              <UserAvatar
+                name={dmDisplayName}
+                avatar={dmCounterpart?.avatar}
+                className="mp-dm-avatar"
+                initialClassName="mp-dm-avatar-initial"
+              />
+              <div className="mp-dm-name">{dmDisplayName}</div>
+              {dmOnline !== undefined && (
+                <div className={`mp-dm-status${dmOnline ? ' mp-dm-status-online' : ''}`}>
+                  <span className="mp-dm-status-dot" aria-hidden />
+                  {dmOnline ? '在线' : '离线'}
+                </div>
+              )}
+            </div>
+
+            <div className="mp-section">
+              <div className="cm-label mp-section-title">共享文件</div>
+              <p className="mp-model-desc">这段私聊里互相发过的文件都在这儿——跟聊天页顶部的「文件」是同一份。</p>
+              <button
+                type="button"
+                className="mp-btn mp-btn-outline"
+                onClick={() => {
+                  void actions.selectRoom(roomId)
+                  onClose()
+                }}
+              >
+                打开这段私聊查看
+              </button>
+            </div>
+
+            <div className="mp-section">
+              <div className="cm-label mp-section-title">危险区</div>
+              {dmLeaveError && <div className="mp-error">{dmLeaveError}</div>}
+              {!dmLeaveConfirm ? (
+                <button
+                  type="button"
+                  className="mp-btn mp-btn-outline mp-btn-danger"
+                  onClick={() => {
+                    setDmLeaveError(null)
+                    setDmLeaveConfirm(true)
+                  }}
+                >
+                  <IconTrash size={14} />
+                  退出私聊
+                </button>
+              ) : (
+                <span className="mp-confirm-row">
+                  <span className="mp-confirm-text">
+                    退出即归档：从列表消失，聊天记录与文件都保留，可从电脑端「已归档」恢复。确认退出？
+                  </span>
+                  <button className="mp-btn mp-btn-solid" onClick={() => void handleDmLeave()} disabled={dmLeaveBusy}>
+                    {dmLeaveBusy ? '退出中…' : '确认'}
+                  </button>
+                  <button className="mp-btn mp-btn-outline" onClick={() => setDmLeaveConfirm(false)} disabled={dmLeaveBusy}>
+                    取消
+                  </button>
+                </span>
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
+    )
   }
 
   return (
@@ -428,6 +547,9 @@ export default function MemberPanel({ roomId, onClose, onSelfLeave, initialTab }
                                 avatar={state.users[id]?.avatar ?? u?.avatar}
                                 className="mp-avatar"
                                 initialClassName="mp-avatar-initial"
+                                clickable
+                                userId={id}
+                                online={onlineIds.has(id)}
                               />
                               <span className="mp-member-name">{u?.name ?? id}</span>
                               {isSelf && <span className="mp-badge-you">你</span>}

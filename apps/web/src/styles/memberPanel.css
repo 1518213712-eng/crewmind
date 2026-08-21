@@ -454,6 +454,78 @@
   border-color: var(--action-solid-hover);
 }
 
+.mp-btn-danger:hover:not(:disabled) {
+  background: var(--state-error-surface);
+  color: var(--state-error);
+  border-color: var(--state-error);
+}
+
+/* ---- 私聊详情（W2）：对方资料 ---- */
+
+.mp-body-dm {
+  gap: var(--space-6);
+}
+
+.mp-dm-profile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-4) 0 var(--space-2);
+}
+
+.mp-dm-avatar,
+.mp-dm-avatar-initial {
+  width: 56px;
+  height: 56px;
+  border-radius: var(--radius-pill);
+  object-fit: cover;
+  border: 1px solid var(--rule-hairline);
+  background: var(--surface-sunken);
+}
+
+.mp-dm-avatar-initial {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-sans);
+  font-size: var(--text-title);
+  font-weight: var(--font-weight-semibold);
+  color: var(--ink-secondary);
+}
+
+.mp-dm-name {
+  font-family: var(--font-sans);
+  font-size: var(--text-body);
+  font-weight: var(--font-weight-medium);
+  color: var(--ink-primary);
+}
+
+.mp-dm-status {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-family: var(--font-sans);
+  font-size: var(--ui-sm);
+  letter-spacing: var(--ui-tracking);
+  color: var(--ink-tertiary);
+}
+
+.mp-dm-status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: var(--radius-pill);
+  background: var(--ink-tertiary);
+}
+
+.mp-dm-status-online {
+  color: var(--color-green);
+}
+
+.mp-dm-status-online .mp-dm-status-dot {
+  background: var(--color-green);
+}
+
 @media (max-width: 900px) {
   .mp-overlay {
     padding: var(--space-3);
