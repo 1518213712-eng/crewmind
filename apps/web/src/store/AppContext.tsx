@@ -800,6 +800,8 @@ interface AppActions {
   deleteProvider: (id: string) => Promise<void>
   testProvider: (id: string) => Promise<ProviderTestResult>
   updateRoomModel: (roomId: string, providerId: string | null, model: string | null) => Promise<Room>
+  /** PATCH /api/rooms/:id（体验补全 F1）。服务端按 room.kind 分流权限/system 消息，见 api.ts renameRoom。 */
+  renameRoom: (roomId: string, name: string) => Promise<Room>
   loadFolders: () => Promise<void>
   createFolder: (name: string) => Promise<RoomFolder>
   renameFolder: (id: string, name: string) => Promise<RoomFolder>
@@ -1554,6 +1556,14 @@ export function AppProvider({ children }: { children: React.ReactNode }): React.
     [],
   )
 
+  const renameRoomAction = useCallback(async (roomId: string, name: string) => {
+    const token = stateRef.current.token
+    if (!token) throw new Error('未登录')
+    const { room } = await api.renameRoom(token, roomId, name)
+    dispatch({ type: 'UPDATE_ROOM', room })
+    return room
+  }, [])
+
   const loadFolders = useCallback(async () => {
     const token = stateRef.current.token
     if (!token) return
@@ -1636,6 +1646,7 @@ export function AppProvider({ children }: { children: React.ReactNode }): React.
       deleteProvider: deleteProviderAction,
       testProvider: testProviderAction,
       updateRoomModel: updateRoomModelAction,
+      renameRoom: renameRoomAction,
       loadFolders,
       createFolder: createFolderAction,
       renameFolder: renameFolderAction,
@@ -1676,6 +1687,7 @@ export function AppProvider({ children }: { children: React.ReactNode }): React.
       deleteProviderAction,
       testProviderAction,
       updateRoomModelAction,
+      renameRoomAction,
       loadFolders,
       createFolderAction,
       renameFolderAction,

@@ -388,8 +388,30 @@
     color: #fff;
   }
 
+  /* 非破坏性确认（改名等）—— 同一套壳子，换成墨色实心而不是危险红。 */
+  .mk-confirm-btn-solid-neutral {
+    background: var(--action-solid);
+    color: var(--action-solid-ink, #fff);
+  }
+
   .mk-confirm-btn:disabled {
     opacity: 0.55;
+  }
+
+  /* 改名输入框——跟确认框同一张卡片里，风格照 mp-title-input（桌面群设置）。 */
+  .mk-confirm-input {
+    font-family: var(--font-sans);
+    font-size: var(--ui-md);
+    color: var(--ink-primary);
+    background: var(--surface-sunken);
+    border: 1px solid var(--rule-hairline);
+    border-radius: var(--radius-sm);
+    padding: var(--space-2) var(--space-3);
+  }
+
+  .mk-confirm-input:focus {
+    outline: none;
+    border-color: var(--ink-tertiary);
   }
 }
 

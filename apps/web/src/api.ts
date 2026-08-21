@@ -342,6 +342,15 @@ export function createRoom(token: string, name: string, opts?: { kind?: 'workben
 }
 
 /**
+ * 房间重命名（protocol.ts PATCH /api/rooms/:id，体验补全 F1）。语义按
+ * room.kind 在服务端分流——chat 全员可改+落一条 system 消息，workbench
+ * 仅会话唯一成员可改，dm 一律 400——这层只是薄封装，判断留给服务端。
+ */
+export function renameRoom(token: string, roomId: string, name: string): Promise<{ room: Room }> {
+  return request(`/api/rooms/${encodeURIComponent(roomId)}`, { method: 'PATCH', body: JSON.stringify({ name }) }, token)
+}
+
+/**
  * 成员私聊（protocol.ts Room.kind 'dm'，POST /api/dm 注释里的完整语义）。
  * 幂等：同一对成员重复调用返回既有 dm 房而不是新建一间——调用方不需要
  * 自己先查一遍"是不是已经聊过"，直接调就是"打开/创建这段私聊"这一个动作。

@@ -27,6 +27,7 @@ import UserAvatar from './UserAvatar'
 import { OriginBadge } from './admin/AdminCapabilitiesPage'
 import { Toggle } from './panelKit'
 import { IconClose, IconTrash } from './Icons'
+import { IconPencil } from './CollabIcons'
 import { openRoomColleagues } from './ColleagueRail'
 import { useIsMobile } from '../utils/useIsMobile'
 import { dmCounterpartId } from '../utils/dm'
@@ -267,6 +268,41 @@ export default function MemberPanel({ roomId, onClose, onSelfLeave, initialTab }
   const [modelSaving, setModelSaving] = useState(false)
   const [modelError, setModelError] = useState<string | null>(null)
 
+  // 群名行内改名（体验补全 F1，PATCH /api/rooms/:id）——点标题进入编辑态，
+  // Enter/失焦保存，Esc 取消。dm 房没有这条（早于此渲染的 isDm 分支已经
+  // return 掉了，看不到下面这段）。
+  const [titleEditing, setTitleEditing] = useState(false)
+  const [titleValue, setTitleValue] = useState('')
+  const [titleBusy, setTitleBusy] = useState(false)
+  const [titleError, setTitleError] = useState<string | null>(null)
+
+  function startTitleEdit(): void {
+    if (!room) return
+    setTitleValue(room.name)
+    setTitleError(null)
+    setTitleEditing(true)
+  }
+
+  async function commitTitleEdit(): Promise<void> {
+    if (!room) return
+    const name = titleValue.trim()
+    if (!name || name === room.name) {
+      setTitleEditing(false)
+      return
+    }
+    setTitleBusy(true)
+    setTitleError(null)
+    try {
+      const updated = await actions.renameRoom(room.id, name)
+      setRoom(updated)
+      setTitleEditing(false)
+    } catch (err) {
+      setTitleError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setTitleBusy(false)
+    }
+  }
+
   // Lock body scroll while the modal is open.
   useEffect(() => {
     const prev = document.body.style.overflow
@@ -492,11 +528,42 @@ export default function MemberPanel({ roomId, onClose, onSelfLeave, initialTab }
     <div className="mp-overlay" onClick={handleOverlayClick}>
       <div className="mp-panel" role="dialog" aria-modal="true" aria-label="群设置">
         <div className="mp-header">
-          <h2 className="mp-title">{room?.name ?? '群聊'}</h2>
+          {room && titleEditing ? (
+            <input
+              className="mp-title-input"
+              value={titleValue}
+              maxLength={60}
+              autoFocus
+              disabled={titleBusy}
+              onChange={(e) => setTitleValue(e.target.value)}
+              onBlur={() => void commitTitleEdit()}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault()
+                  void commitTitleEdit()
+                } else if (e.key === 'Escape') {
+                  e.preventDefault()
+                  setTitleEditing(false)
+                }
+              }}
+            />
+          ) : (
+            <button
+              type="button"
+              className="mp-title-btn"
+              onClick={startTitleEdit}
+              disabled={!room}
+              title="点击改群名"
+            >
+              <h2 className="mp-title">{room?.name ?? '群聊'}</h2>
+              {room && <IconPencil size={13} className="mp-title-edit-icon" />}
+            </button>
+          )}
           <button className="mp-close" onClick={onClose} aria-label="关闭">
             <IconClose size={16} />
           </button>
         </div>
+        {titleError && <div className="mp-error mp-title-error">{titleError}</div>}
 
         <div className="mp-tabs" role="tablist">
           {TABS.map((t) => (

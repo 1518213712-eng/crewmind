@@ -19,6 +19,7 @@ import * as agentApi from '../../agentApi'
 import { useApp } from '../../store/AppContext'
 import type { TabKey } from '../MemberPanel'
 import { IconBook, IconFolder, IconSliders, IconTask, IconTrash, IconUsers } from '../Icons'
+import { IconPencil } from '../CollabIcons'
 import { MobileGroupedRow, MobileGroupedSection, MobilePage } from './MobileKit'
 import UserAvatar from '../UserAvatar'
 import { dmCounterpartId } from '../../utils/dm'
@@ -68,7 +69,7 @@ export default function RoomDetailPage({
   onOpenMemberTab,
   onDeleted,
 }: RoomDetailPageProps): React.ReactElement {
-  const { state } = useApp()
+  const { state, actions } = useApp()
   const isPersonal = !!room?.isPersonal
   const isDm = room?.kind === 'dm'
   const dmCounterpartUserId = room ? dmCounterpartId(room, state.user?.id ?? null) : null
@@ -78,6 +79,37 @@ export default function RoomDetailPage({
   const [confirmOpen, setConfirmOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+
+  // 改群名（体验补全 F1，PATCH /api/rooms/:id）—— dm 房没有这行（协议
+  // 400，isDm 分支根本不渲染这一段）。跟「删除群聊」同一套 mk-confirm-*
+  // 卡片壳子，只是换成一个输入框而不是纯确认文案。
+  const [renameOpen, setRenameOpen] = useState(false)
+  const [renameValue, setRenameValue] = useState('')
+  const [renameBusy, setRenameBusy] = useState(false)
+  const [renameError, setRenameError] = useState<string | null>(null)
+
+  async function handleConfirmRename(): Promise<void> {
+    if (!room || renameBusy) return
+    const name = renameValue.trim()
+    if (!name) {
+      setRenameError('群名不能为空')
+      return
+    }
+    if (name === room.name) {
+      setRenameOpen(false)
+      return
+    }
+    setRenameBusy(true)
+    setRenameError(null)
+    try {
+      await actions.renameRoom(room.id, name)
+      setRenameOpen(false)
+    } catch (err) {
+      setRenameError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setRenameBusy(false)
+    }
+  }
 
   async function handleConfirmDelete(): Promise<void> {
     if (!state.token || busy) return
@@ -177,6 +209,17 @@ export default function RoomDetailPage({
     <MobilePage title="群详情" onBack={onBack}>
       <MobileGroupedSection label="这个群里">
         <MobileGroupedRow
+          icon={<IconPencil size={17} />}
+          label="群名"
+          value={room?.name}
+          onClick={() => {
+            if (!room) return
+            setRenameValue(room.name)
+            setRenameError(null)
+            setRenameOpen(true)
+          }}
+        />
+        <MobileGroupedRow
           icon={<IconUsers size={17} />}
           label="同事"
           value={`${presenceCount} 人在线`}
@@ -219,6 +262,52 @@ export default function RoomDetailPage({
             }}
           />
         </MobileGroupedSection>
+      )}
+
+      {renameOpen && (
+        <div
+          className="mk-confirm-overlay"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !renameBusy) setRenameOpen(false)
+          }}
+        >
+          <div className="mk-confirm-card" role="dialog" aria-modal="true" aria-label="改群名">
+            <h3 className="mk-confirm-title">改群名</h3>
+            <input
+              className="mk-confirm-input"
+              value={renameValue}
+              maxLength={60}
+              autoFocus
+              disabled={renameBusy}
+              onChange={(e) => setRenameValue(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault()
+                  void handleConfirmRename()
+                }
+              }}
+            />
+            {renameError && <p className="mk-confirm-error">{renameError}</p>}
+            <div className="mk-confirm-actions">
+              <button
+                type="button"
+                className="mk-confirm-btn mk-confirm-btn-outline"
+                onClick={() => setRenameOpen(false)}
+                disabled={renameBusy}
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                className="mk-confirm-btn mk-confirm-btn-solid-neutral"
+                onClick={() => void handleConfirmRename()}
+                disabled={renameBusy}
+              >
+                {renameBusy ? '保存中…' : '保存'}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {confirmOpen && (
