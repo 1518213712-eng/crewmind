@@ -27,6 +27,15 @@ export interface Room {
    * like any other room but starts with a single member and its own name.
    */
   isPersonal?: boolean
+  /**
+   * 路线 1 · 模式切换 (2026-08-21)。'workbench' = 个人工作台会话：一个人 ×
+   * 一位同事，深度干活，item 流全量渲染（见 Work items 一节）。缺省 = 'chat'
+   * （普通群聊，包括 isPersonal 的老个人工作台——那是一个"只有自己的群"，
+   * 不是 workbench）。workbench 会话在侧栏「工作台」分区列出，权重高于群聊。
+   */
+  kind?: 'chat' | 'workbench'
+  /** workbench only: 本会话绑定的那位同事。整个会话只有这一个 agent。 */
+  boundAgentMemberId?: string
 }
 
 export type MessageKind = 'user' | 'agent' | 'system'
@@ -388,6 +397,85 @@ export type AgentEvent =
   | { type: 'capability_prompt'; promptId: string; taskId: string; roomId: string; askedOfId: string; kind: 'skill' | 'mcp'; capabilityId: string; capabilityName: string; reason: string; expiresAt: number; createdAt: number }
   /** Resolution of a `capability_prompt`, human-chosen or expired. */
   | { type: 'capability_resolved'; promptId: string; taskId: string; roomId: string; accepted: boolean; resolvedBy: string | null; createdAt: number }
+  // --- Harness process stream (codex app-server 对齐, 2026-08-21) — see the
+  // --- "Work items & approvals" section below for the vocabulary. ---
+  /** An item began. Persisted; history replays rebuild the process view from these. */
+  | { type: 'item_started'; taskId: string; roomId: string; item: WorkItem; createdAt: number }
+  /** The item finished (ok or not). Carries the item's final state — same itemId. */
+  | { type: 'item_completed'; taskId: string; roomId: string; item: WorkItem; createdAt: number }
+  /**
+   * The agent wants to do something gated by policy (run a command, write a
+   * patch, touch the network) and is asking a human first. No expiry and no
+   * auto-accept: the task shows "等待批准" until someone resolves it or the
+   * task is cancelled. In a workbench session the asked user is the session
+   * owner; in a group room it is the task requester.
+   */
+  | { type: 'approval_prompt'; approvalId: string; taskId: string; roomId: string; askedOfId: string; action: 'command' | 'patch' | 'network'; summary: string; detail?: string; createdAt: number }
+  /** Resolution of an `approval_prompt`. Always attributed — approving is visible. */
+  | { type: 'approval_resolved'; approvalId: string; taskId: string; roomId: string; decision: ApprovalDecision; resolvedBy: string | null; createdAt: number }
+
+// ===========================================================================
+// Work items & approvals — codex app-server 对齐 (2026-08-21)
+// ===========================================================================
+//
+// 定版原则（用户 2026-08-21）：群聊与个人工作台的 agent 工作方式一致，都遵循
+// codex harness 的 thread / turn / item / approval 语义。本节命名逐一对齐
+// app-server（协议文档: codex-rs/app-server/README.md），不再自造词汇：
+//   - 我们的 task 对应 harness 的 thread（一个任务 = 一条 thread）
+//   - cancel_task 对应 turn/interrupt
+//   - 冲突仲裁选 'merge' 的实现就是 turn/steer（往进行中的 turn 追加指令）；
+//     workbench 房间里不存在多人冲突，send_message 带运行中任务的 threadId
+//     即直接 steer，不弹 conflict_prompt
+//   - agent 干活的过程 = item 流；危险动作 = approval 门控
+//
+// 两种模式吃同一条 item 流，只是渲染密度不同：
+//   - 群聊：折叠进任务卡的「过程」章（现有形态不变，tool_use 事件继续兼容）
+//   - 工作台：全量实时渲染（chip / 终端块 / diff 卡），approval 置顶常驻
+//
+// item_delta 是高频帧：只走 WebSocket、不落库。历史回放由 item_started /
+// item_completed 重建——丢 delta 只丢“打字机效果”，不丢正确性。
+// 顺序契约（experiments/codex-bridge/FINDINGS.md 的头号教训）：delta 必须在
+// started 之后、completed 之前；服务端保序，客户端遇到乱序 delta 丢弃不报错。
+
+export type WorkItemKind =
+  /** 模型的思考摘要（harness: reasoning）。工作台默认折叠，点开看。 */
+  | 'reasoning'
+  /** 终端命令执行（harness: commandExecution）。 */
+  | 'command'
+  /** 文件修改补丁（harness: fileChange）。 */
+  | 'patch'
+  /** MCP / 内建工具调用（harness: mcpToolCall 等）。 */
+  | 'tool'
+  /** agent 对人说的话（harness: agentMessage）。同时落一条 ChatMessage，此
+   *  item 只为过程视图的时间线完整性存在，渲染以消息为准。 */
+  | 'message'
+
+export type ApprovalDecision = 'accept' | 'reject'
+
+export interface WorkItem {
+  itemId: string
+  taskId: string
+  roomId: string
+  kind: WorkItemKind
+  /** 一句话人话摘要。群聊折叠态和工作台 chip 都渲染它。 */
+  summary: string
+  createdAt: number
+  completedAt?: number
+  /** absent while running; set on completion. */
+  ok?: boolean
+  // --- kind: 'command' ---
+  command?: string
+  exitCode?: number
+  /** stdout+stderr 合流的**尾部**，服务端截断（完整输出进任务档案，不进协议）。 */
+  outputTail?: string
+  // --- kind: 'patch' ---
+  relPath?: string
+  diffStat?: { added: number; removed: number }
+  /** unified diff。超过服务端上限则省略，只留 diffStat——UI 按需再取。 */
+  diff?: string
+  // --- kind: 'tool' ---
+  toolName?: string
+}
 
 // --- WebSocket frames ---
 export type ClientFrame =
@@ -427,6 +515,12 @@ export type ClientFrame =
    * moves backwards.
    */
   | { type: 'mark_read'; roomId: string; messageId: string }
+  /**
+   * Answer an `approval_prompt`. Only `askedOfId` may resolve it; anyone in
+   * the room may cancel the task instead (existing rule). Idempotent: a second
+   * resolve of the same approvalId is ignored with an `error` frame.
+   */
+  | { type: 'resolve_approval'; approvalId: string; decision: ApprovalDecision }
 
 export type ServerFrame =
   | { type: 'authed'; user: User }
@@ -463,6 +557,13 @@ export type ServerFrame =
   | { type: 'room_preview'; roomId: string; meta: RoomListMeta }
   /** A new site-wide announcement went live (owner-posted). */
   | { type: 'announcement'; announcement: Announcement }
+  /**
+   * High-frequency streaming append to a running item's text (reasoning
+   * summary, command output tail, agent message). WS-only, never persisted;
+   * ordering contract in the Work-items section header. Clients that joined
+   * mid-item render from the next item_completed instead.
+   */
+  | { type: 'item_delta'; roomId: string; taskId: string; itemId: string; delta: string }
   | { type: 'error'; error: string }
 
 // --- REST endpoints (JSON unless noted). Auth: `Authorization: Bearer <token>` from /api/join. ---
