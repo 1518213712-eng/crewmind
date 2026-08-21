@@ -16,12 +16,13 @@
 //   approval_prompt          item/commandExecution|fileChange/requestApproval
 //
 // ROUTING: nothing reaches this file unless CREWMIND_HARNESS is on AND the room
-// is a workbench AND its provider is DeepSeek (providers/resolve.ts). Default
-// off — an untouched deployment behaves exactly as it did before.
+// is a workbench AND the bridge has an adapter for its provider — DeepSeek
+// (chat/completions) or Anthropic (Messages API), see providers/resolve.ts.
+// Default off — an untouched deployment behaves exactly as it did before.
 
 import { estimateCostUsd } from '../../providers/pricing'
 import { BRIDGE_PROVIDER_ID, getAppServer, type AppServerClient } from '../../harness/appServer'
-import { harnessAvailability } from '../../harness/config'
+import { harnessAvailability, harnessDialect } from '../../harness/config'
 import { buildBaseInstructions } from '../../harness/instructions'
 import { mapThreadItem } from '../../harness/items'
 import type { ApprovalDecision, TokenUsage } from '../../../../../packages/shared/src/protocol'
@@ -68,7 +69,20 @@ export function createHarnessRuntime(deps: HarnessRuntimeDeps = {}): AgentRuntim
     if (!provider.apiKey) {
       return fail(`模型来源「${provider.name}」还没有填 API Key。`)
     }
-    if (!provider.baseUrl) {
+    // Which adapter this provider maps onto. Undefined means routing sent us a
+    // provider the bridge has no translation for — a bug in resolve.ts, not a
+    // user error, so it says so rather than blaming the room's configuration.
+    const dialect = harnessDialect(provider.wire, provider.baseUrl)
+    if (!dialect) {
+      return fail(
+        `模型来源「${provider.name}」的接口类型 harness 桥接还不支持（目前只支持 DeepSeek 与 Anthropic）。`,
+      )
+    }
+    // An Anthropic provider legitimately has an EMPTY base URL — that is the
+    // documented way to say "the vendor's own endpoint" (providers/presets.ts),
+    // and the bridge fills in api.anthropic.com. Only the chat dialect needs
+    // one, because there is no default to fall back to.
+    if (dialect === 'chat' && !provider.baseUrl) {
       return fail(`模型来源「${provider.name}」没有 base URL，harness 桥接无法确定上游地址。`)
     }
 
@@ -90,9 +104,10 @@ export function createHarnessRuntime(deps: HarnessRuntimeDeps = {}): AgentRuntim
 
     // Credentials go in HERE and nowhere else — in memory, keyed by thread.
     client.bridge.register(threadId, {
-      baseUrl: provider.baseUrl,
+      baseUrl: provider.baseUrl ?? '',
       apiKey: provider.apiKey,
       model: provider.model || '',
+      dialect,
     })
     params.onSessionId(threadId)
 

@@ -8,7 +8,7 @@ import type { ProviderKind, Room } from '../../../../packages/shared/src/protoco
 import type { ResolvedProvider } from '../agent/runtimes/types'
 import { config } from '../config'
 import type { Db } from '../db'
-import { harnessRoutingEnabled, isDeepSeekEndpoint } from '../harness/config'
+import { harnessDialect, harnessRoutingEnabled } from '../harness/config'
 import type { StoredProvider } from './types'
 
 /** Runtime keys, matching each AgentRuntime's `name`. */
@@ -66,9 +66,13 @@ function runtimeForProvider(p: StoredProvider): RuntimeName {
  *      harness's value (live item stream, approval cards, sandbox) is what the
  *      workbench was designed around, and a group room's folded task card would
  *      show none of it while paying the new code's risk.
- *   3. The provider is DeepSeek. The translation layer has been run against
- *      exactly one vendor dialect (experiments/codex-bridge/FINDINGS.md §5);
- *      every other provider keeps its current path until somebody tests it.
+ *   3. The bridge has an adapter for the provider's dialect — today DeepSeek
+ *      (`wire: 'openai'` on api.deepseek.com) or Anthropic (`wire: 'anthropic'`
+ *      on api.anthropic.com, which an empty base URL also means). Everything
+ *      else keeps its current path. Moonshot / GLM / OpenRouter are recognised
+ *      by `chatVendorOf` but deliberately not routed: they are chat/completions
+ *      dialects the adapter has never been run against
+ *      (experiments/codex-bridge/FINDINGS.md §5 budgets 0.5–1 day each).
  *
  * Deliberately NOT a fallback: when the harness is switched on but unusable
  * (binary missing), the runtime reports that as a task error. Silently routing
@@ -78,8 +82,8 @@ export function shouldUseHarness(room: Room | null | undefined, stored: StoredPr
   if (!room) return false
   if (!harnessRoutingEnabled()) return false
   if (room.kind !== 'workbench') return false
-  if (stored.kind !== 'api' || stored.wire !== 'openai') return false
-  return isDeepSeekEndpoint(stored.baseUrl)
+  if (stored.kind !== 'api') return false
+  return harnessDialect(stored.wire, stored.baseUrl) !== undefined
 }
 
 /** The pre-provider behavior, kept so an untouched .env still runs. */
