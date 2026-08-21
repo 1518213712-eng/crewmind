@@ -11,6 +11,13 @@
 // is missing, the runtime reports "not configured" as a normal task failure —
 // it never throws at import time and never takes the server down.
 //
+// Three more, all optional, all Anthropic-only and all default-OFF (see
+// anthropic.ts for what each one costs and why none of them is on by default):
+//
+//   CREWMIND_HARNESS_ANTHROPIC_THINKING=1   — ask for extended thinking
+//   CREWMIND_HARNESS_ANTHROPIC_CACHE=1      — cache_control on the system prompt
+//   CREWMIND_HARNESS_ANTHROPIC_MAX_TOKENS=N — override the invented max_tokens
+//
 // See experiments/codex-bridge/FINDINGS.md for what this bridges to and why.
 
 import fs from 'node:fs'
@@ -83,21 +90,121 @@ export function harnessAvailability(): HarnessAvailability {
   return { available: true }
 }
 
+/** Env switch for extended thinking on the Anthropic line. Default OFF. */
+export const ANTHROPIC_THINKING_ENV = 'CREWMIND_HARNESS_ANTHROPIC_THINKING'
+/** Env switch for a `cache_control` breakpoint on the system prompt. Default OFF. */
+export const ANTHROPIC_CACHE_ENV = 'CREWMIND_HARNESS_ANTHROPIC_CACHE'
+/** Env override for the invented `max_tokens` (Anthropic requires one). */
+export const ANTHROPIC_MAX_TOKENS_ENV = 'CREWMIND_HARNESS_ANTHROPIC_MAX_TOKENS'
+
+function envFlag(name: string): boolean {
+  const raw = (process.env[name] ?? '').trim().toLowerCase()
+  return raw === '1' || raw === 'true' || raw === 'yes' || raw === 'on'
+}
+
+/** Whether to ask Anthropic for extended thinking. See anthropic.ts's header. */
+export function anthropicThinkingEnabled(): boolean {
+  return envFlag(ANTHROPIC_THINKING_ENV)
+}
+
+/** Whether to place a prompt-cache breakpoint on the system prompt. */
+export function anthropicCacheEnabled(): boolean {
+  return envFlag(ANTHROPIC_CACHE_ENV)
+}
+
+/** Operator override for `max_tokens`, or undefined to use the model table. */
+export function anthropicMaxTokensOverride(): number | undefined {
+  const raw = Number(process.env[ANTHROPIC_MAX_TOKENS_ENV])
+  return Number.isFinite(raw) && raw > 0 ? Math.floor(raw) : undefined
+}
+
 /**
- * A DeepSeek endpoint? Routing to the harness is deliberately narrow for now:
- * the translation layer has only ever been run against DeepSeek's
- * chat/completions dialect (FINDINGS §5), so every other vendor keeps its
- * existing runtime until somebody has actually tested it here.
+ * Which upstream dialect a base URL speaks. `undefined` means "not a vendor the
+ * bridge has an adapter for", which is also the answer that keeps a provider on
+ * its existing runtime.
  *
  * Matched on the ENDPOINT rather than the provider's display name, because the
  * name is free text a user can rename to anything.
  */
-export function isDeepSeekEndpoint(baseUrl: string | undefined): boolean {
-  if (!baseUrl) return false
+export type HarnessVendor = 'deepseek' | 'anthropic' | 'moonshot' | 'zhipu' | 'openrouter'
+
+/** Which translation module handles a vendor. */
+export type HarnessDialect = 'chat' | 'anthropic'
+
+function hostOf(baseUrl: string | undefined): string | null {
+  if (!baseUrl) return null
   try {
-    const host = new URL(baseUrl).hostname.toLowerCase()
-    return host === 'deepseek.com' || host.endsWith('.deepseek.com')
+    return new URL(baseUrl).hostname.toLowerCase()
   } catch {
-    return false
+    return null
   }
+}
+
+function hostMatches(host: string, domain: string): boolean {
+  return host === domain || host.endsWith(`.${domain}`)
+}
+
+/**
+ * A DeepSeek endpoint? Routing to the harness started deliberately narrow: the
+ * translation layer had only ever been run against DeepSeek's chat/completions
+ * dialect (FINDINGS §5). Kept as its own predicate because it is the one
+ * vendor with an end-to-end real-model verification behind it.
+ */
+export function isDeepSeekEndpoint(baseUrl: string | undefined): boolean {
+  const host = hostOf(baseUrl)
+  return host !== null && hostMatches(host, 'deepseek.com')
+}
+
+/**
+ * An Anthropic endpoint?
+ *
+ * An EMPTY base URL counts. That is not sloppiness: for `wire: 'anthropic'`
+ * providers the empty string is the documented way to say "the vendor's own
+ * endpoint" (providers/presets.ts), and api.anthropic.com is what the bridge
+ * then dials.
+ *
+ * An Anthropic-COMPATIBLE relay on someone else's domain (z.ai and friends)
+ * deliberately does NOT match. It speaks a dialect of the Messages API that
+ * nobody has tested here, and the cost of guessing wrong is a broken room
+ * rather than a broken request.
+ */
+export function isAnthropicEndpoint(baseUrl: string | undefined): boolean {
+  const trimmed = (baseUrl ?? '').trim()
+  if (!trimmed) return true
+  const host = hostOf(trimmed)
+  return host !== null && hostMatches(host, 'anthropic.com')
+}
+
+/**
+ * Vendor for an OpenAI-compatible (`wire: 'openai'`) endpoint.
+ *
+ * Moonshot / GLM / OpenRouter are recognised but NOT routed to the harness —
+ * see `harnessDialect` and providers/resolve.ts. They are here so the wiring
+ * exists and the difference between "we do not know this vendor" and "we know
+ * it and have chosen not to route it" is written down rather than implied.
+ */
+export function chatVendorOf(baseUrl: string | undefined): HarnessVendor | undefined {
+  const host = hostOf(baseUrl)
+  if (!host) return undefined
+  if (hostMatches(host, 'deepseek.com')) return 'deepseek'
+  if (hostMatches(host, 'moonshot.cn') || hostMatches(host, 'moonshot.ai')) return 'moonshot'
+  if (hostMatches(host, 'bigmodel.cn')) return 'zhipu'
+  if (hostMatches(host, 'openrouter.ai')) return 'openrouter'
+  return undefined
+}
+
+/**
+ * The dialect for a provider, or undefined when the bridge has no adapter.
+ * `wire` decides which family; the endpoint decides which vendor inside it.
+ */
+export function harnessDialect(
+  wire: string | undefined,
+  baseUrl: string | undefined,
+): HarnessDialect | undefined {
+  if (wire === 'anthropic') return isAnthropicEndpoint(baseUrl) ? 'anthropic' : undefined
+  if (wire !== 'openai') return undefined
+  // Only DeepSeek is switched on. The other three are one line away (drop them
+  // into this check) but none has been run against a real endpoint, and
+  // FINDINGS §5 budgets 0.5–1 day each for exactly that verification.
+  return chatVendorOf(baseUrl) === 'deepseek' ? 'chat' : undefined
 }
