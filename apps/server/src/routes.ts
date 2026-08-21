@@ -101,6 +101,16 @@ export interface RouteDeps {
    * immediately; offline users simply see it on their next GET /api/rooms.
    */
   sendRoomUpsert?: (userId: string, roomId: string) => void
+  /**
+   * Hires a colleague for a room that has none yet, exactly like a room's
+   * first `@agent` mention does — same shared AgentMemberService instance
+   * (index.ts), same naming/system-message side effect. Used by workbench
+   * room creation when the caller doesn't hand in an existing agentMemberId.
+   * Optional so this module keeps compiling before index.ts wires it.
+   */
+  hireDefaultAgent?: (roomId: string, invitedBy: string) => { id: string; name: string } | null
+  /** Looks up one hired colleague by id, for validating a workbench room's `agentMemberId`. */
+  getAgentMember?: (agentMemberId: string) => { id: string; roomId: string; status: string } | null
 }
 
 function requireAuth(db: Db, request: FastifyRequest, reply: FastifyReply) {
@@ -175,6 +185,8 @@ export function registerRoutes(app: FastifyInstance, deps: RouteDeps) {
     broadcastMessage,
     refreshUserPresence,
     sendRoomUpsert,
+    hireDefaultAgent,
+    getAgentMember,
   } = deps
 
   const authLimiter = createRateLimiter(AUTH_RATE_LIMIT)
@@ -541,15 +553,71 @@ export function registerRoutes(app: FastifyInstance, deps: RouteDeps) {
   app.post('/api/rooms', async (request, reply) => {
     const user = requireAuth(db, request, reply)
     if (!user) return
-    const body = request.body as { name?: unknown } | undefined
+    const body = request.body as { name?: unknown; kind?: unknown; agentMemberId?: unknown } | undefined
     const name = typeof body?.name === 'string' ? body.name.trim() : ''
     if (!name) {
       reply.code(400)
       return { error: 'name is required' }
     }
-    const room = db.createRoom(name, user.id)
+    const kind = body?.kind === 'workbench' ? 'workbench' : undefined
+
+    if (kind !== 'workbench') {
+      const room = db.createRoom(name, user.id)
+      ensureRoomWorkspace(workspacesDir, room.id)
+      postWelcomeMessage(room.id, GROUP_WELCOME_TEXT)
+      return { room }
+    }
+
+    // 路线 1 · 工作台 (2026-08-21, protocol.ts Room.kind): one person × one
+    // colleague. `createRoom` already makes the caller the room's only member
+    // (memberIds: [creatorId]) — that alone is the single-member guarantee;
+    // POST /api/rooms/:id/members additionally refuses to add a second one.
+    let room = db.createRoom(name, user.id, false, { kind: 'workbench' })
     ensureRoomWorkspace(workspacesDir, room.id)
-    postWelcomeMessage(room.id, GROUP_WELCOME_TEXT)
+
+    const requestedAgentId =
+      typeof body?.agentMemberId === 'string' ? body.agentMemberId.trim() : ''
+    let boundAgentId: string | null = null
+    let boundAgentName: string | null = null
+
+    if (requestedAgentId) {
+      // Must be a colleague ALREADY hired into THIS room — an id from another
+      // room is refused rather than silently rebinding it, which would leave
+      // agent_members.room_id and the workbench's bound_agent_member_id
+      // pointing at two different rooms (agents/service.ts: an agent member
+      // belongs to exactly one room for its whole life).
+      const agent = getAgentMember?.(requestedAgentId)
+      if (!agent || agent.roomId !== room.id || agent.status !== 'active') {
+        reply.code(400)
+        return { error: '指定的 agentMemberId 不存在，或不属于这个刚创建的工作台。' }
+      }
+      boundAgentId = agent.id
+    } else {
+      //缺省：给这个工作台雇一位同事，走既有雇佣逻辑（与 @agent 首次触发自动雇佣共用同一实现）。
+      const hired = hireDefaultAgent?.(room.id, user.name) ?? null
+      if (!hired) {
+        console.error(`[routes] failed to hire a default colleague for workbench room ${room.id}`)
+      } else {
+        boundAgentId = hired.id
+        boundAgentName = hired.name
+      }
+    }
+
+    if (boundAgentId) {
+      db.setRoomBoundAgent(room.id, boundAgentId)
+      room = { ...room, boundAgentMemberId: boundAgentId }
+    }
+
+    if (boundAgentName) {
+      // hireDefaultAgent already posted its own "刚雇了一位…" system message
+      // (agents/service.ts) — this adds the workbench-flavored welcome on top,
+      // symmetric with GROUP_WELCOME_TEXT for a plain chat room.
+      postWelcomeMessage(
+        room.id,
+        `这是你和${boundAgentName}的工作台，就你们两个。有什么活直接说，改主意了也可以随时打断 TA 重新说一遍——不用像群聊那样等确认。`,
+      )
+    }
+
     return { room }
   })
 
@@ -658,6 +726,13 @@ export function registerRoutes(app: FastifyInstance, deps: RouteDeps) {
     if (room.isPersonal) {
       reply.code(400)
       return { error: 'Cannot add members to a personal workspace' }
+    }
+    // 路线 1 · 工作台: one person × one colleague, for the room's whole life —
+    // see Room.kind in the protocol. Enforced here too, not just at creation,
+    // so the invariant survives someone hitting this endpoint directly.
+    if (room.kind === 'workbench') {
+      reply.code(400)
+      return { error: 'Cannot add members to a workbench session' }
     }
 
     const body = request.body as { userId?: unknown } | undefined

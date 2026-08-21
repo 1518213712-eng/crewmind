@@ -3,6 +3,7 @@
 // how to actually run one prompt to completion.
 
 import type {
+  ApprovalDecision,
   ProviderKind,
   SubscriptionRuntime,
   TokenUsage,
@@ -80,6 +81,27 @@ export interface RunTaskParams {
    * leaves it unset, and the manager falls back to a templated acknowledgement.
    */
   onAssistantText?: (text: string) => void
+  /**
+   * Ask a human before doing something gated by policy (run a command, write a
+   * patch, touch the network) — see `approval_prompt` in the protocol. The
+   * manager resolves the promise when a human calls `resolve_approval`, or
+   * force-resolves it to 'reject' (resolvedBy null) if the task is cancelled
+   * while it is pending. NO TIMEOUT and NO AUTO-ACCEPT: a runtime that calls
+   * this and never gets a reply hangs the turn exactly as long as it takes for
+   * someone to answer or cancel — that is deliberate (protocol.ts says so).
+   *
+   * NOT CALLED BY ANY RUNTIME TODAY (2026-08-21). None of claude/codex/openai
+   * currently gate anything behind approval — this is the seam a future
+   * harness bridge (see experiments/codex-bridge/FINDINGS.md) hangs off of.
+   * The manager wires it regardless so the plumbing (approvals table,
+   * approval_prompt/approval_resolved events, resolve_approval over the
+   * websocket) is real and testable via a fake runtime override today.
+   */
+  onApprovalRequest?: (
+    action: 'command' | 'patch' | 'network',
+    summary: string,
+    detail?: string,
+  ) => Promise<ApprovalDecision>
   /**
    * The provider this task runs against. When set, the runtime uses its
    * endpoint/credentials/model INSTEAD OF the ambient environment. When

@@ -141,11 +141,21 @@ export interface ThreadMessageInput {
   prompt: string
   runPrompt: string
   requestedBy: User
+  /**
+   * 路线 1 · workbench steer (2026-08-21, protocol.ts "Work items &
+   * approvals" section header): in a workbench room, a message carrying the
+   * running task's threadId is injected directly — the merge implementation
+   * (mergeTurn below), skipping conflict arbitration entirely. There is only
+   * ever one person in a workbench room, so "who gets asked" never arises.
+   * Group rooms leave this unset/false and keep the existing conflict_prompt
+   * behavior. The caller (manager.ts) decides this from `Room.kind`.
+   */
+  directMerge?: boolean
 }
 
 export type ThreadMessageResult =
   | { ok: true; outcome: 'conflict'; promptId: string }
-  | { ok: true; outcome: 'queued-behind-start' | 'resumed' }
+  | { ok: true; outcome: 'queued-behind-start' | 'resumed' | 'merged' }
   | { ok: false; reason: 'not_found' }
 
 /** What `startTask` did, so the caller can explain it in the room. */
@@ -834,6 +844,20 @@ export function createTaskScheduler(deps: SchedulerDeps): TaskScheduler {
 
     // Only a RUNNING task has an instruction in flight to conflict with.
     if (entry.status === 'running') {
+      // workbench steer: inject directly via the merge implementation, no
+      // conflict_prompt. See the note on ThreadMessageInput.directMerge.
+      if (input.directMerge) {
+        const merged = mergeTurn(entry, next)
+        entry.restart = merged
+        postSystemMessage(
+          entry.roomId,
+          `已将新指令追加进当前任务：${entry.agentName ?? 'agent'} 正在执行的指令被中止，` +
+            '并以「原指令 + 追加要求」在同一任务线程中重新执行。',
+          entry.taskId,
+        )
+        entry.abort?.abort()
+        return { ok: true, outcome: 'merged' }
+      }
       const promptId = openConflict(entry, next, input.requestedBy)
       return { ok: true, outcome: 'conflict', promptId }
     }

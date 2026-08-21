@@ -100,6 +100,12 @@ async function main() {
     broadcastMessage: (roomId, message) => hub.broadcastMessage(roomId, message),
     refreshUserPresence: (userId) => hub.refreshUserPresence(userId),
     sendRoomUpsert: (userId, roomId) => hub.sendRoomUpsert(userId, roomId),
+    // 路线 1 · 工作台 room creation (POST /api/rooms { kind: 'workbench' }):
+    // reuses the SAME agent-member service instance hiring-over-REST and
+    // `@agent` mentions already share, so a workbench's bound colleague is a
+    // real hired member with the usual bookkeeping, not a special case.
+    hireDefaultAgent: (roomId, invitedBy) => agents.hireDefaultAgent(roomId, invitedBy),
+    getAgentMember: (agentMemberId) => agents.get(agentMemberId),
   })
   registerScheduleRoutes(app, { db, runner: scheduleRunner })
   // Each feature area owns its own route module so they can be built in parallel.
@@ -146,6 +152,7 @@ async function main() {
     broadcastEvent: (roomId, event) => hub.broadcastEvent(roomId, event),
     broadcastMessage: (roomId, message) => hub.broadcastMessage(roomId, message),
     broadcastTaskUpdate: (task) => hub.broadcastTaskUpdate(task),
+    broadcastItemDelta: (roomId, taskId, itemId, delta) => hub.broadcastItemDelta(roomId, taskId, itemId, delta),
   })
   hub = createWsHub(app.server, {
     db,
@@ -161,6 +168,7 @@ async function main() {
     onCancelTask: (roomId, taskId, by) => agentManager.cancelTask(roomId, taskId, by),
     onResolveConflict: (promptId, choice, by) => agentManager.resolveConflict(promptId, choice, by),
     onResolveCapability: (promptId, accept, by) => agentManager.resolveCapability(promptId, accept, by),
+    onResolveApproval: (approvalId, decision, by) => agentManager.resolveApproval(approvalId, decision, by),
     listRoomTasks: (roomId) => agentManager.listRoomTasks(roomId),
   })
   listRoomTasksRef = (roomId) => agentManager.listRoomTasks(roomId)

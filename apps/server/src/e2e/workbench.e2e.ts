@@ -1,0 +1,496 @@
+// E2E: 路线 1 · workbench / WorkItem / approval 契约的服务端落地 — 2026-08-21.
+//
+// Run:  npx tsx apps/server/src/e2e/workbench.e2e.ts   (from repo root)
+//
+// Same discipline as capabilityPrompt.e2e.ts / ownerAndCapabilities.e2e.ts:
+// throwaway SQLite databases in a temp dir, ALL THREE runtimes pinned to an
+// in-process fake (routing does not read CREWMIND_RUNTIME, so overriding only
+// one would risk calling a real vendor), no websocket, no model ever
+// contacted, no money spent. `process.env.CREWMIND_RUNTIME` is pinned before
+// any server module import for the same reason the brief calls out — belt and
+// suspenders alongside the runtimeOverrides below, which are what actually
+// guarantee no real runtime is ever selected.
+//
+// What is covered:
+//   [1] REST: POST /api/rooms { kind: 'workbench' } — single member, a hired
+//       bound colleague, invalid agentMemberId rejected, member-add refused
+//   [2] item stream ordering guard (tasks/itemStream.ts), pure unit coverage
+//   [3] tool_use -> item_started/item_completed ('tool') mapping, same itemId,
+//       tool_use itself still fires unchanged (manager.ts onToolUse)
+//   [4] approval round trip: request -> accept; request -> reject; idempotent
+//       double-resolve; non-asked user refused
+//   [5] cancelling a task voids its pending approval (decision 'reject',
+//       resolvedBy null)
+//   [6] workbench steer: send_message into a running task injects directly
+//       (no conflict_prompt); group room keeps the conflict_prompt behavior
+//   [7] migration idempotency: reopening a db that already has the new
+//       schema is a clean no-op (the real-db-copy verification for THIS
+//       change was done manually against apps/server/crewmind.db and is not
+//       repeated here — see the hand-off report)
+
+process.env.CREWMIND_RUNTIME = 'claude'
+
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import fastify from 'fastify'
+import type { AgentEvent, ApprovalDecision, ChatMessage, User } from '../../../../packages/shared/src/protocol'
+import { createAgentManager } from '../agent/manager'
+import type { AgentRuntime, RunTaskParams, RunTaskResult } from '../agent/runtimes/types'
+import { createAgentMemberService } from '../agents'
+import { openDb } from '../db'
+import { registerRoutes } from '../routes'
+import { createItemStreamTracker } from '../tasks/itemStream'
+
+// --- tiny harness ----------------------------------------------------------
+
+let passed = 0
+let failed = 0
+function assert(cond: unknown, label: string) {
+  if (cond) {
+    passed++
+    console.log(`  ok  ${label}`)
+  } else {
+    failed++
+    console.error(`FAIL  ${label}`)
+  }
+}
+
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
+
+async function waitFor<T>(fn: () => T | undefined, what: string, timeoutMs = 4000): Promise<T> {
+  const start = Date.now()
+  for (;;) {
+    const v = fn()
+    if (v !== undefined) return v
+    if (Date.now() - start > timeoutMs) throw new Error(`timed out waiting for: ${what}`)
+    await sleep(10)
+  }
+}
+
+async function main() {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'crewmind-workbench-e2e-'))
+
+  // ===========================================================================
+  // [2] item stream ordering guard — pure unit coverage, no server needed.
+  // ===========================================================================
+  console.log('\n[2] item 流顺序契约（tasks/itemStream.ts）')
+  {
+    const tracker = createItemStreamTracker()
+    assert(tracker.isOpen('t1', 'i1') === false, '未 open 的 item 不算 open')
+    tracker.open('t1', 'i1')
+    assert(tracker.isOpen('t1', 'i1') === true, 'open 之后 isOpen 为 true —— delta 允许通过')
+    assert(tracker.isOpen('t1', 'i2') === false, '同任务下另一个未 open 的 itemId 仍不算 open')
+    tracker.close('t1', 'i1')
+    assert(tracker.isOpen('t1', 'i1') === false, 'close（completed）之后 isOpen 变回 false —— 之后的 delta 会被丢')
+    // clearTask drops everything still open for a task at once (turn ended).
+    tracker.open('t2', 'ia')
+    tracker.open('t2', 'ib')
+    tracker.clearTask('t2')
+    assert(tracker.isOpen('t2', 'ia') === false && tracker.isOpen('t2', 'ib') === false, 'clearTask 一次性丢弃任务下所有未完成 item')
+    // Independent tasks don't leak into each other.
+    tracker.open('t3', 'ix')
+    assert(tracker.isOpen('t4', 'ix') === false, '不同 taskId 下相同 itemId 互不影响')
+  }
+
+  // ===========================================================================
+  // Shared fake runtime for the manager-level tests ([3][4][5][6]).
+  //
+  // Behavior is selected by a marker substring in the prompt so one fake can
+  // drive every scenario without a side channel — same trick
+  // capabilityPrompt.e2e.ts uses for skill ids.
+  // ===========================================================================
+  const HOLD_MARKERS = ['WB_HOLD', 'GROUP_HOLD'] as const
+  const holdGates = new Map<string, Array<() => void>>()
+  function holdOn(marker: string): Promise<void> {
+    return new Promise<void>((resolve) => {
+      let list = holdGates.get(marker)
+      if (!list) {
+        list = []
+        holdGates.set(marker, list)
+      }
+      list.push(resolve)
+    })
+  }
+  function release(marker: string) {
+    const list = holdGates.get(marker) ?? []
+    holdGates.set(marker, [])
+    for (const r of list) r()
+  }
+
+  const approvalDecisions: ApprovalDecision[] = []
+
+  const fakeRuntime: AgentRuntime = {
+    name: 'fake',
+    async runTask(params: RunTaskParams): Promise<RunTaskResult> {
+      const { prompt } = params
+      if (prompt.includes('TOOLUSE')) {
+        params.onToolUse('bash', '运行了一个命令')
+      }
+      if (prompt.includes('APPROVAL_ACCEPT')) {
+        const decision = await params.onApprovalRequest!('command', '要跑一条命令', '细节：echo hi')
+        approvalDecisions.push(decision)
+        if (decision !== 'accept') return { ok: false, resultText: '', costUsd: null, durationMs: 1, error: 'approval rejected' }
+      }
+      if (prompt.includes('APPROVAL_REJECT')) {
+        const decision = await params.onApprovalRequest!('patch', '要写一个补丁', undefined)
+        approvalDecisions.push(decision)
+        if (decision !== 'accept') return { ok: false, resultText: '', costUsd: null, durationMs: 1, error: 'approval rejected' }
+      }
+      if (prompt.includes('APPROVAL_CANCEL')) {
+        const decision = await params.onApprovalRequest!('network', '要访问网络', undefined)
+        approvalDecisions.push(decision)
+        return { ok: false, resultText: '', costUsd: null, durationMs: 1, error: 'aborted' }
+      }
+      for (const marker of HOLD_MARKERS) {
+        if (prompt.includes(marker)) await holdOn(marker)
+      }
+      if (params.abortSignal.aborted) return { ok: false, resultText: '', costUsd: null, durationMs: 1, error: 'aborted' }
+      return { ok: true, resultText: '完成了。', costUsd: null, durationMs: 5 }
+    },
+  }
+
+  const db2 = openDb(path.join(tmp, 'manager.db'))
+  const workspacesDir2 = path.join(tmp, 'workspaces2')
+  fs.mkdirSync(workspacesDir2, { recursive: true })
+
+  const accountA = db2.createAccount({ name: '甲', passwordHash: 'x', salt: 'x', isAdmin: true })
+  const userA: User = { id: accountA.id, name: accountA.name }
+  const accountB = db2.createAccount({ name: '乙', passwordHash: 'x', salt: 'x' })
+  const userB: User = { id: accountB.id, name: accountB.name }
+
+  const events: AgentEvent[] = []
+  const messages: ChatMessage[] = []
+
+  const agents = createAgentMemberService({
+    db: db2,
+    broadcastEvent: (_roomId, event) => events.push(event),
+    broadcastMessage: (_roomId, message) => messages.push(message),
+    // Room memory (agents/memory.ts) injects prior tasks' PROMPT TEXT into
+    // every later task's composed prompt, unconditionally, room-wide (see
+    // manager.ts composeInitialPrompt: `sections.roomMemory` is not gated by
+    // chatContextMessages). Several scenarios below reuse the same agent/room
+    // and their marker substrings (APPROVAL_ACCEPT, TOOLUSE, ...) would
+    // otherwise bleed into later prompts and make the fake runtime take the
+    // wrong branch. Zeroing the window is the test-only fix; production keeps
+    // the default.
+    roomMemoryEntries: 0,
+  })
+
+  const manager = createAgentManager({
+    db: db2,
+    workspacesDir: workspacesDir2,
+    agents,
+    broadcastEvent: (_roomId, event) => events.push(event),
+    broadcastMessage: (_roomId, message) => messages.push(message),
+    broadcastItemDelta: () => {}, // nothing streams deltas yet — see the note in manager.ts
+    maxParallelTasks: 4,
+    conflictTimeoutMs: 800,
+    injectKnowledge: false,
+    chatContextMessages: 0,
+    runtimeOverrides: { claude: fakeRuntime, codex: fakeRuntime, openai: fakeRuntime },
+  })
+
+  const groupRoom = db2.createRoom('普通群', userA.id)
+  const groupAgentHire = agents.hire(groupRoom.id, { name: '群同事' }, userA.id)
+  if (!groupAgentHire.ok) throw new Error('setup: failed to hire group agent')
+  const groupAgentId = groupAgentHire.agent.id
+
+  const workbenchRoom = db2.createRoom('测试工作台', userA.id, false, { kind: 'workbench' })
+  const wbAgentHire = agents.hire(workbenchRoom.id, { name: '工作台同事' }, userA.id)
+  if (!wbAgentHire.ok) throw new Error('setup: failed to hire workbench agent')
+  const wbAgentId = wbAgentHire.agent.id
+  db2.setRoomBoundAgent(workbenchRoom.id, wbAgentId)
+
+  const eventsOfType = <T extends AgentEvent['type']>(type: T) =>
+    events.filter((e): e is Extract<AgentEvent, { type: T }> => e.type === type)
+  const taskIdOf = (prompt: string) => {
+    const started = events.find(
+      (e): e is Extract<AgentEvent, { type: 'task_started' }> => e.type === 'task_started' && e.prompt === prompt,
+    )
+    return started?.taskId
+  }
+
+  // ===========================================================================
+  // [3] tool_use -> item_started/item_completed('tool') mapping
+  // ===========================================================================
+  console.log('\n[3] tool_use -> item_started/item_completed 映射（manager.ts onToolUse）')
+  {
+    const before = events.length
+    const ok = manager.startTaskForAgent(groupRoom.id, groupAgentId, 'TOOLUSE 请跑个命令', userA)
+    assert(ok === true, 'startTaskForAgent 接受了任务')
+    await waitFor(() => (eventsOfType('task_done').length > 0 ? true : undefined), 'TOOLUSE task done')
+    const slice = events.slice(before)
+    const toolUseEvents = slice.filter((e): e is Extract<AgentEvent, { type: 'tool_use' }> => e.type === 'tool_use')
+    const startedEvents = slice.filter(
+      (e): e is Extract<AgentEvent, { type: 'item_started' }> => e.type === 'item_started' && e.item.kind === 'tool',
+    )
+    const completedEvents = slice.filter(
+      (e): e is Extract<AgentEvent, { type: 'item_completed' }> => e.type === 'item_completed' && e.item.kind === 'tool',
+    )
+    assert(toolUseEvents.length === 1, 'tool_use 事件继续照发（协议兼容）')
+    assert(startedEvents.length === 1 && completedEvents.length === 1, '同时发出一条 item_started + item_completed')
+    assert(
+      startedEvents[0]!.item.itemId === completedEvents[0]!.item.itemId,
+      'started/completed 共享同一个 itemId',
+    )
+    assert(completedEvents[0]!.item.ok === true, 'completed item 标记 ok:true')
+    assert(completedEvents[0]!.item.toolName === 'bash' && completedEvents[0]!.item.summary === '运行了一个命令', 'item 携带 toolName/summary（沿用现有人话摘要）')
+    const startedIdx = slice.indexOf(startedEvents[0]!)
+    const completedIdx = slice.indexOf(completedEvents[0]!)
+    assert(startedIdx < completedIdx, 'item_started 先于 item_completed 出现在事件流里')
+  }
+
+  // ===========================================================================
+  // [4] approval round trip
+  // ===========================================================================
+  console.log('\n[4] approval 全流程：问 -> 批 / 拒 -> 幂等 -> 非本人拒绝')
+  {
+    // --- accept ---------------------------------------------------------------
+    manager.startTaskForAgent(groupRoom.id, groupAgentId, 'APPROVAL_ACCEPT 请求批准', userA)
+    const promptEvt = await waitFor(
+      () => eventsOfType('approval_prompt').find((e) => e.summary === '要跑一条命令'),
+      'approval_prompt(accept case)',
+    )
+    assert(promptEvt.action === 'command' && promptEvt.detail === '细节：echo hi', 'approval_prompt 携带 action/summary/detail')
+    assert(promptEvt.askedOfId === userA.id, '群聊房里问的是任务发起人')
+    const persisted = db2.getApproval(promptEvt.approvalId)
+    assert(persisted !== null && persisted.decision === null, 'approval 落库，decision 初始为 null（待批）')
+
+    assert(manager.resolveApproval(promptEvt.approvalId, 'accept', userB) === false, '非 askedOfId 的用户不能批准')
+    assert(manager.resolveApproval(promptEvt.approvalId, 'accept', userA) === true, 'askedOfId 本人批准成功')
+    const resolvedEvt = await waitFor(
+      () => eventsOfType('approval_resolved').find((e) => e.approvalId === promptEvt.approvalId),
+      'approval_resolved(accept)',
+    )
+    assert(resolvedEvt.decision === 'accept' && resolvedEvt.resolvedBy === userA.name, 'approval_resolved 帧带 decision/resolvedBy')
+    assert(db2.getApproval(promptEvt.approvalId)?.decision === 'accept', '落库 decision 改为 accept')
+    assert(manager.resolveApproval(promptEvt.approvalId, 'accept', userA) === false, '二次 resolve 同一 approvalId 返回 false（幂等）')
+    await waitFor(
+      () => (approvalDecisions.includes('accept') ? true : undefined),
+      'fake runtime observed accept',
+    )
+
+    // --- reject -----------------------------------------------------------
+    manager.startTaskForAgent(groupRoom.id, groupAgentId, 'APPROVAL_REJECT 请求批准', userA)
+    const rejectPrompt = await waitFor(
+      () => eventsOfType('approval_prompt').find((e) => e.summary === '要写一个补丁'),
+      'approval_prompt(reject case)',
+    )
+    assert(rejectPrompt.action === 'patch', 'reject 用例的 action 正确')
+    assert(manager.resolveApproval(rejectPrompt.approvalId, 'reject', userA) === true, '本人拒绝成功')
+    const rejectResolved = await waitFor(
+      () => eventsOfType('approval_resolved').find((e) => e.approvalId === rejectPrompt.approvalId),
+      'approval_resolved(reject)',
+    )
+    assert(rejectResolved.decision === 'reject' && rejectResolved.resolvedBy === userA.name, 'reject 也走同一条 resolvedBy 记录路径')
+    const taskId = taskIdOf('APPROVAL_REJECT 请求批准')
+    await waitFor(
+      () => (eventsOfType('task_error').find((e) => e.taskId === taskId) ? true : undefined),
+      'rejected task ends in error (fake runtime honors the decision)',
+    )
+  }
+
+  // ===========================================================================
+  // [5] cancelling a task voids its pending approval
+  // ===========================================================================
+  console.log('\n[5] cancel 任务时挂起的 approval 一并作废')
+  {
+    manager.startTaskForAgent(groupRoom.id, groupAgentId, 'APPROVAL_CANCEL 请求批准', userA)
+    const cancelPrompt = await waitFor(
+      () => eventsOfType('approval_prompt').find((e) => e.summary === '要访问网络'),
+      'approval_prompt(cancel case)',
+    )
+    const taskId = cancelPrompt.taskId
+    assert(manager.cancelTask(groupRoom.id, taskId, userA) === true, '取消任务成功')
+    const cancelResolved = await waitFor(
+      () => eventsOfType('approval_resolved').find((e) => e.approvalId === cancelPrompt.approvalId),
+      'approval_resolved(cancel case)',
+    )
+    assert(cancelResolved.decision === 'reject' && cancelResolved.resolvedBy === null, 'cancel 触发的作废：decision reject，resolvedBy null')
+    assert(db2.getApproval(cancelPrompt.approvalId)?.decision === 'reject', '落库同步更新')
+    assert(manager.resolveApproval(cancelPrompt.approvalId, 'accept', userA) === false, '作废之后这个 approvalId 不能再被人为 resolve')
+    await waitFor(() => (approvalDecisions.includes('reject') ? true : undefined), 'fake runtime observed the forced reject')
+  }
+
+  // ===========================================================================
+  // [6] workbench steer vs group-room conflict_prompt
+  // ===========================================================================
+  console.log('\n[6] workbench steer 直接注入，不弹 conflict_prompt；群聊房行为不变')
+  {
+    // --- workbench: direct merge, no conflict_prompt --------------------------
+    const conflictsBefore = eventsOfType('conflict_prompt').length
+    const ok = manager.startTaskForAgent(workbenchRoom.id, wbAgentId, 'WB_HOLD 先做第一件事', userA)
+    assert(ok === true, 'workbench 任务已下发')
+    await sleep(30) // let the turn actually enter runTask and start waiting on the hold gate
+    const wbTaskId = await waitFor(() => taskIdOf('WB_HOLD 先做第一件事'), 'workbench task_started')
+    const steered = manager.sendToThread(workbenchRoom.id, wbTaskId, '追加要求：顺便也把这个也做了', userA)
+    assert(steered === true, 'sendToThread 在 workbench 房间里成功')
+    assert(eventsOfType('conflict_prompt').length === conflictsBefore, 'workbench 房间没有弹出新的 conflict_prompt')
+    const steerMsg = await waitFor(
+      () => messages.find((m) => m.roomId === workbenchRoom.id && m.text.includes('已将新指令追加进当前任务')),
+      'workbench 合并系统消息',
+    )
+    assert(steerMsg.taskId === wbTaskId, '合并系统消息挂在同一个 taskId 下')
+    // Releasing once unblocks the ABORTED first attempt (its prompt still
+    // contains the WB_HOLD marker). The merge then restarts the turn with a
+    // combined prompt that STILL embeds the original "WB_HOLD 先做第一件事"
+    // text inside its 「原指令」section (see mergeTurn in tasks/scheduler.ts),
+    // so the restarted attempt re-enters the same hold and needs a second
+    // release.
+    release('WB_HOLD')
+    await sleep(30)
+    release('WB_HOLD')
+    await waitFor(
+      () => (eventsOfType('task_done').find((e) => e.taskId === wbTaskId && e.resultText === '完成了。') ? true : undefined),
+      'workbench merged turn finished',
+    )
+
+    // --- group room: conflict_prompt still fires, unchanged -------------------
+    const ok2 = manager.startTaskForAgent(groupRoom.id, groupAgentId, 'GROUP_HOLD 先做第一件事', userA)
+    assert(ok2 === true, '群聊任务已下发')
+    await sleep(30)
+    const groupTaskId = await waitFor(() => taskIdOf('GROUP_HOLD 先做第一件事'), 'group task_started')
+    const conflictsBefore2 = eventsOfType('conflict_prompt').length
+    const sent = manager.sendToThread(groupRoom.id, groupTaskId, '追加要求', userA)
+    assert(sent === true, 'sendToThread 在群聊房间里也返回成功（走 conflict 分支）')
+    const conflict = await waitFor(
+      () => eventsOfType('conflict_prompt').find((e) => e.taskId === groupTaskId),
+      '群聊房间弹出 conflict_prompt（行为回归，未被 workbench 改动影响）',
+    )
+    assert(eventsOfType('conflict_prompt').length === conflictsBefore2 + 1, '恰好新增一条 conflict_prompt')
+    assert(manager.resolveConflict(conflict.promptId, 'queue', userA) === true, 'resolveConflict 仍然可用')
+    release('GROUP_HOLD')
+    await waitFor(
+      () => (eventsOfType('task_done').find((e) => e.taskId === groupTaskId) ? true : undefined),
+      'group task finished',
+    )
+  }
+
+  db2.sqlite.close()
+
+  // ===========================================================================
+  // [1] REST: POST /api/rooms { kind: 'workbench' }
+  // ===========================================================================
+  console.log('\n[1] REST：POST /api/rooms workbench 扩展')
+  {
+    const db1 = openDb(path.join(tmp, 'rest.db'))
+    const workspacesDir1 = path.join(tmp, 'workspaces1')
+    fs.mkdirSync(workspacesDir1, { recursive: true })
+    const restAgents = createAgentMemberService({
+      db: db1,
+      broadcastEvent: () => {},
+      broadcastMessage: () => {},
+    })
+    const app = fastify({ logger: false })
+    registerRoutes(app, {
+      db: db1,
+      workspacesDir: workspacesDir1,
+      listRoomTasks: () => [],
+      hireDefaultAgent: (roomId, invitedBy) => restAgents.hireDefaultAgent(roomId, invitedBy),
+      getAgentMember: (agentMemberId) => restAgents.get(agentMemberId),
+    })
+    await app.ready()
+
+    const reg = await app.inject({
+      method: 'POST',
+      url: '/api/auth/register',
+      payload: { name: '工作台测试用户', password: 'password123' },
+    })
+    const { token } = JSON.parse(reg.body) as { token: string }
+    const authHeader = { authorization: `Bearer ${token}` }
+
+    // -- plain chat room: regression, kind stays unset --------------------
+    const plainRes = await app.inject({
+      method: 'POST',
+      url: '/api/rooms',
+      headers: authHeader,
+      payload: { name: '普通群' },
+    })
+    const plainBody = JSON.parse(plainRes.body) as { room: { kind?: string; memberIds: string[] } }
+    assert(plainRes.statusCode === 200, '普通建群请求仍然 200')
+    assert(plainBody.room.kind === undefined, '不带 kind 的房间 kind 缺省（不是 workbench）')
+
+    // -- workbench room, no agentMemberId: server hires one ----------------
+    const wbRes = await app.inject({
+      method: 'POST',
+      url: '/api/rooms',
+      headers: authHeader,
+      payload: { name: '我的工作台', kind: 'workbench' },
+    })
+    assert(wbRes.statusCode === 200, 'workbench 建房请求 200')
+    const wbBody = JSON.parse(wbRes.body) as {
+      room: { id: string; kind?: string; boundAgentMemberId?: string; memberIds: string[] }
+    }
+    assert(wbBody.room.kind === 'workbench', 'room.kind 落地为 workbench')
+    assert(wbBody.room.memberIds.length === 1, 'workbench 房强制单人成员')
+    assert(typeof wbBody.room.boundAgentMemberId === 'string' && wbBody.room.boundAgentMemberId.length > 0, '缺省 agentMemberId 时服务端自动雇了一位并绑定')
+    const boundAgent = restAgents.get(wbBody.room.boundAgentMemberId!)
+    assert(boundAgent !== null && boundAgent.roomId === wbBody.room.id && boundAgent.status === 'active', '绑定的 agent 真实存在、属于这个房间、状态 active')
+
+    // -- adding a second member to a workbench room is refused -------------
+    // Registration after bootstrap requires an invite code (accounts/service.ts)
+    // — irrelevant to what this test is checking, so the second user is
+    // created directly against the db rather than through the invite flow.
+    const otherAccount = db1.createAccount({ name: '路人', passwordHash: 'x', salt: 'x' })
+    const addMemberRes = await app.inject({
+      method: 'POST',
+      url: `/api/rooms/${wbBody.room.id}/members`,
+      headers: authHeader,
+      payload: { userId: otherAccount.id },
+    })
+    assert(addMemberRes.statusCode === 400, 'workbench 房间拒绝添加第二个成员')
+
+    // -- invalid agentMemberId is rejected, not silently ignored -----------
+    const badAgentRes = await app.inject({
+      method: 'POST',
+      url: '/api/rooms',
+      headers: authHeader,
+      payload: { name: '另一个工作台', kind: 'workbench', agentMemberId: 'bogus-agent-id' },
+    })
+    assert(badAgentRes.statusCode === 400, '不存在/不属于本房间的 agentMemberId 被拒绝而不是静默忽略')
+
+    db1.sqlite.close()
+  }
+
+  // ===========================================================================
+  // [7] migration idempotency
+  // ===========================================================================
+  console.log('\n[7] 迁移幂等（临时库；真库副本验证结果见交接报告）')
+  {
+    const migPath = path.join(tmp, 'migration.db')
+    const first = openDb(migPath)
+    const room = first.createRoom('迁移测试群', first.createAccount({ name: '迁移用户', passwordHash: 'x', salt: 'x' }).id, false, {
+      kind: 'workbench',
+    })
+    first.sqlite.close()
+
+    // Reopening the SAME db file simulates a second server boot against an
+    // already-migrated database — every ensureColumn/CREATE TABLE IF NOT
+    // EXISTS call must be a clean no-op.
+    const second = openDb(migPath)
+    const reread = second.getRoomByIdIncludingArchived(room.id)
+    assert(reread?.kind === 'workbench', '二次打开后 workbench 房间的 kind 读回正确')
+    const cols = second.sqlite.prepare('PRAGMA table_info(rooms)').all() as { name: string }[]
+    assert(
+      cols.some((c) => c.name === 'kind') && cols.some((c) => c.name === 'bound_agent_member_id'),
+      '二次打开后 rooms 表列仍然存在（未重复添加导致报错）',
+    )
+    const approvalsCols = second.sqlite.prepare('PRAGMA table_info(approvals)').all() as { name: string }[]
+    assert(approvalsCols.length === 11, 'approvals 表结构在二次打开后保持 11 列')
+    second.sqlite.close()
+
+    // Third open: byte-for-byte nothing should error even with no changes at all.
+    const third = openDb(migPath)
+    assert(third.getRoomByIdIncludingArchived(room.id)?.kind === 'workbench', '三次打开仍然读回一致')
+    third.sqlite.close()
+  }
+
+  console.log(`\n${passed} passed, ${failed} failed`)
+  if (failed > 0) process.exit(1)
+}
+
+main().catch((err) => {
+  console.error(err)
+  process.exit(1)
+})

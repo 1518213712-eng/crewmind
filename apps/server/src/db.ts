@@ -48,6 +48,26 @@ export interface NewProviderInput {
   runtime?: SubscriptionRuntime
 }
 
+/**
+ * A row of the `approvals` table (路线 1 · 工作台). `decision: null` means
+ * still pending — see protocol.ts `ApprovalDecision` / `approval_prompt` for
+ * the semantics (no timeout, no auto-accept).
+ */
+export interface ApprovalRecord {
+  approvalId: string
+  taskId: string
+  roomId: string
+  askedOfId: string
+  action: 'command' | 'patch' | 'network'
+  summary: string
+  detail?: string
+  decision: 'accept' | 'reject' | null
+  /** Display name of whoever resolved it; null for a cancel-triggered auto-reject. */
+  resolvedBy: string | null
+  createdAt: number
+  resolvedAt: number | null
+}
+
 /** Fields accepted on PATCH. `undefined` means "leave unchanged". */
 export interface ProviderPatch {
   name?: string
@@ -192,6 +212,27 @@ export function openDb(dbPath: string) {
     );
     CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions (user_id);
     CREATE INDEX IF NOT EXISTS idx_sessions_expires ON sessions (expires_at);
+
+    -- 路线 1 · 工作台 approvals (2026-08-21, see protocol.ts "Work items &
+    -- approvals"). One row per approval_prompt. 'decision' is NULL while
+    -- pending — that is the idempotency guard resolve_approval checks against
+    -- (a second resolve of an already-decided row is rejected) and what a
+    -- cancelled task's pending approvals get flipped away from. Never queried
+    -- by anything but approvalId/taskId, so no extra indexes beyond those.
+    CREATE TABLE IF NOT EXISTS approvals (
+      id TEXT PRIMARY KEY,
+      task_id TEXT NOT NULL,
+      room_id TEXT NOT NULL,
+      asked_of_id TEXT NOT NULL,
+      action TEXT NOT NULL,
+      summary TEXT NOT NULL,
+      detail TEXT,
+      decision TEXT,
+      resolved_by TEXT,
+      created_at INTEGER NOT NULL,
+      resolved_at INTEGER
+    );
+    CREATE INDEX IF NOT EXISTS idx_approvals_task ON approvals (task_id);
   `)
 
   // --- migrations ---------------------------------------------------------
@@ -211,6 +252,13 @@ export function openDb(dbPath: string) {
   // way, so an irreversible DELETE would be a disaster with no upside. Every
   // read path below treats a non-null `archived_at` as "gone".
   ensureColumn('rooms', 'archived_at', 'INTEGER')
+  // 路线 1 · 模式切换 (2026-08-21): NULL/'chat' = ordinary group room (the
+  // default every pre-existing row reads as); 'workbench' = a one-person ×
+  // one-colleague deep-work session (Room.kind in the protocol). The bound
+  // colleague rides alongside on the same row — a workbench session has
+  // exactly one agent for its whole life, so there is nothing to join against.
+  ensureColumn('rooms', 'kind', 'TEXT')
+  ensureColumn('rooms', 'bound_agent_member_id', 'TEXT')
   // Task threads: a message with thread_id belongs to that task's agent rather
   // than the main chat flow. Without persisting it, threads collapse on reload.
   ensureColumn('messages', 'thread_id', 'TEXT')
@@ -447,25 +495,29 @@ export function openDb(dbPath: string) {
 
   // --- rooms ---
   const insertRoomStmt = sqlite.prepare(
-    `INSERT INTO rooms (id, name, session_id, is_personal, created_at)
-     VALUES (@id, @name, @sessionId, @isPersonal, @createdAt)`
+    `INSERT INTO rooms (id, name, session_id, is_personal, kind, bound_agent_member_id, created_at)
+     VALUES (@id, @name, @sessionId, @isPersonal, @kind, @boundAgentMemberId, @createdAt)`
   )
   const listRoomsForUserStmt = sqlite.prepare(
-    `SELECT r.id, r.name, r.session_id, r.provider_id, r.model, r.is_personal, r.archived_at, r.created_at
+    `SELECT r.id, r.name, r.session_id, r.provider_id, r.model, r.is_personal, r.archived_at,
+            r.kind, r.bound_agent_member_id, r.created_at
      FROM rooms r
      JOIN room_members m ON m.room_id = r.id
      WHERE m.user_id = ? AND r.archived_at IS NULL
      ORDER BY r.created_at ASC`
   )
   const listArchivedRoomsForUserStmt = sqlite.prepare(
-    `SELECT r.id, r.name, r.session_id, r.provider_id, r.model, r.is_personal, r.archived_at, r.created_at
+    `SELECT r.id, r.name, r.session_id, r.provider_id, r.model, r.is_personal, r.archived_at,
+            r.kind, r.bound_agent_member_id, r.created_at
      FROM rooms r
      JOIN room_members m ON m.room_id = r.id
      WHERE m.user_id = ? AND r.archived_at IS NOT NULL
      ORDER BY r.archived_at DESC`
   )
   const getRoomByIdStmt = sqlite.prepare(
-    `SELECT id, name, session_id, provider_id, model, is_personal, archived_at, created_at FROM rooms WHERE id = ?`
+    `SELECT id, name, session_id, provider_id, model, is_personal, archived_at,
+            kind, bound_agent_member_id, created_at
+     FROM rooms WHERE id = ?`
   )
   const archiveRoomStmt = sqlite.prepare(
     `UPDATE rooms SET archived_at = ? WHERE id = ? AND archived_at IS NULL`
@@ -474,6 +526,9 @@ export function openDb(dbPath: string) {
     `UPDATE rooms SET archived_at = NULL WHERE id = ? AND archived_at IS NOT NULL`
   )
   const updateRoomSessionIdStmt = sqlite.prepare(`UPDATE rooms SET session_id = ? WHERE id = ?`)
+  const updateRoomBoundAgentStmt = sqlite.prepare(
+    `UPDATE rooms SET bound_agent_member_id = ? WHERE id = ?`
+  )
   const updateRoomModelStmt = sqlite.prepare(
     `UPDATE rooms SET provider_id = ?, model = ? WHERE id = ?`
   )
@@ -547,6 +602,20 @@ export function openDb(dbPath: string) {
   )
   const listAgentEventsStmt = sqlite.prepare(
     `SELECT json FROM agent_events WHERE room_id = ? ORDER BY created_at ASC`
+  )
+
+  // --- approvals (路线 1 · 工作台) ---
+  const insertApprovalStmt = sqlite.prepare(
+    `INSERT INTO approvals (id, task_id, room_id, asked_of_id, action, summary, detail, decision, resolved_by, created_at, resolved_at)
+     VALUES (@id, @taskId, @roomId, @askedOfId, @action, @summary, @detail, NULL, NULL, @createdAt, NULL)`
+  )
+  const getApprovalStmt = sqlite.prepare(`SELECT * FROM approvals WHERE id = ?`)
+  const resolveApprovalStmt = sqlite.prepare(
+    `UPDATE approvals SET decision = @decision, resolved_by = @resolvedBy, resolved_at = @resolvedAt
+     WHERE id = @id AND decision IS NULL`
+  )
+  const listPendingApprovalsForTaskStmt = sqlite.prepare(
+    `SELECT * FROM approvals WHERE task_id = ? AND decision IS NULL`
   )
 
   // --- room_reads / unread counts ---
@@ -648,7 +717,22 @@ export function openDb(dbPath: string) {
     model: string | null
     is_personal: number | null
     archived_at: number | null
+    kind: string | null
+    bound_agent_member_id: string | null
     created_at: number
+  }
+  type ApprovalRow = {
+    id: string
+    task_id: string
+    room_id: string
+    asked_of_id: string
+    action: string
+    summary: string
+    detail: string | null
+    decision: string | null
+    resolved_by: string | null
+    created_at: number
+    resolved_at: number | null
   }
   type ProviderRow = {
     id: string
@@ -787,7 +871,25 @@ export function openDb(dbPath: string) {
     if (row.provider_id) room.providerId = row.provider_id
     if (row.model) room.model = row.model
     if (row.is_personal) room.isPersonal = true
+    if (row.kind === 'workbench') room.kind = 'workbench'
+    if (row.bound_agent_member_id) room.boundAgentMemberId = row.bound_agent_member_id
     return room
+  }
+
+  function approvalRowToApproval(row: ApprovalRow): ApprovalRecord {
+    return {
+      approvalId: row.id,
+      taskId: row.task_id,
+      roomId: row.room_id,
+      askedOfId: row.asked_of_id,
+      action: row.action as 'command' | 'patch' | 'network',
+      summary: row.summary,
+      detail: row.detail ?? undefined,
+      decision: row.decision === 'accept' || row.decision === 'reject' ? row.decision : null,
+      resolvedBy: row.resolved_by,
+      createdAt: row.created_at,
+      resolvedAt: row.resolved_at,
+    }
   }
 
   function providerRowToStored(row: ProviderRow): StoredProvider {
@@ -1044,17 +1146,42 @@ export function openDb(dbPath: string) {
       updateUserAvatarStmt.run(avatar, userId)
     },
 
-    /** Creates a room and adds `creatorId` as its first (and, for personal workspaces, only) member. */
-    createRoom(name: string, creatorId: string, isPersonal = false): Room {
+    /**
+     * Creates a room and adds `creatorId` as its first (and, for personal
+     * workspaces and workbench sessions, only) member.
+     *
+     * `options.kind: 'workbench'` + `boundAgentMemberId` land the 路线 1
+     * 工作台 room in one write — see Room.kind in the protocol. The bound
+     * agent must already exist (hired by the caller first, same as any other
+     * agent_joined flow); this layer just records the id, it does not hire.
+     */
+    createRoom(
+      name: string,
+      creatorId: string,
+      isPersonal = false,
+      options?: { kind?: 'workbench'; boundAgentMemberId?: string },
+    ): Room {
       const id = nanoid()
       const createdAt = Date.now()
+      const kind = options?.kind ?? null
+      const boundAgentMemberId = options?.boundAgentMemberId ?? null
       const tx = sqlite.transaction(() => {
-        insertRoomStmt.run({ id, name, sessionId: null, isPersonal: isPersonal ? 1 : 0, createdAt })
+        insertRoomStmt.run({
+          id,
+          name,
+          sessionId: null,
+          isPersonal: isPersonal ? 1 : 0,
+          kind,
+          boundAgentMemberId,
+          createdAt,
+        })
         addRoomMemberStmt.run(id, creatorId, createdAt)
       })
       tx()
       const room: Room = { id, name, createdAt, memberIds: [creatorId] }
       if (isPersonal) room.isPersonal = true
+      if (kind === 'workbench') room.kind = 'workbench'
+      if (boundAgentMemberId) room.boundAgentMemberId = boundAgentMemberId
       return room
     },
 
@@ -1140,6 +1267,16 @@ export function openDb(dbPath: string) {
       updateRoomModelStmt.run(providerId, model, id)
     },
 
+    /**
+     * Binds a workbench session to its one colleague, once hiring finishes.
+     * `createRoom`'s `options.kind` sets `kind` at creation time; the bound
+     * agent is set here, one call later, because a fresh room has to exist
+     * before an agent can be hired INTO it (see agents/service.ts `hire`).
+     */
+    setRoomBoundAgent(id: string, agentMemberId: string) {
+      updateRoomBoundAgentStmt.run(agentMemberId, id)
+    },
+
     insertMessage(message: ChatMessage) {
       insertMessageStmt.run({
         id: message.id,
@@ -1188,6 +1325,58 @@ export function openDb(dbPath: string) {
     listAgentEvents(roomId: string): AgentEvent[] {
       const rows = listAgentEventsStmt.all(roomId) as { json: string }[]
       return rows.map((r) => JSON.parse(r.json) as AgentEvent)
+    },
+
+    // --- approvals (路线 1 · 工作台) ---------------------------------------
+
+    /** Records a fresh `approval_prompt`. Storage only — emitting the event is the manager's job. */
+    insertApproval(input: {
+      approvalId: string
+      taskId: string
+      roomId: string
+      askedOfId: string
+      action: 'command' | 'patch' | 'network'
+      summary: string
+      detail?: string
+      createdAt: number
+    }): void {
+      insertApprovalStmt.run({
+        id: input.approvalId,
+        taskId: input.taskId,
+        roomId: input.roomId,
+        askedOfId: input.askedOfId,
+        action: input.action,
+        summary: input.summary,
+        detail: input.detail ?? null,
+        createdAt: input.createdAt,
+      })
+    },
+
+    getApproval(approvalId: string): ApprovalRecord | null {
+      const row = getApprovalStmt.get(approvalId) as ApprovalRow | undefined
+      return row ? approvalRowToApproval(row) : null
+    },
+
+    /**
+     * Flips a pending approval to a decision. The `decision IS NULL` guard in
+     * the UPDATE is what makes this idempotent: a second resolve of the same
+     * row (double-click, race between two tabs, or a cancel racing a human's
+     * answer) simply changes nothing and reports false — the caller (manager)
+     * turns that into the `error` frame documented on `resolve_approval`.
+     */
+    resolveApproval(
+      approvalId: string,
+      decision: 'accept' | 'reject',
+      resolvedBy: string | null,
+      resolvedAt: number = Date.now(),
+    ): boolean {
+      return resolveApprovalStmt.run({ id: approvalId, decision, resolvedBy, resolvedAt }).changes > 0
+    },
+
+    /** Every still-pending approval for a task — what `cancelTask` must void. */
+    listPendingApprovalsForTask(taskId: string): ApprovalRecord[] {
+      const rows = listPendingApprovalsForTaskStmt.all(taskId) as ApprovalRow[]
+      return rows.map(approvalRowToApproval)
     },
 
     /** Advances `userId`'s read cursor for `roomId` to `at` (default now). Never moves it backwards. */

@@ -2,12 +2,14 @@ import { nanoid } from 'nanoid'
 import { AGENT_SENDER_ID, AGENT_SENDER_NAME, BUTLER_DISPLAY_NAME } from '../../../../packages/shared/src/protocol'
 import type {
   AgentEvent,
+  ApprovalDecision,
   ChatMessage,
   ConflictChoice,
   ModelChoice,
   TaskPlan,
   TaskSummary,
   User,
+  WorkItem,
 } from '../../../../packages/shared/src/protocol'
 import {
   createAgentMemberService,
@@ -38,6 +40,7 @@ import {
   type TurnDisposition,
   type TurnOutcome,
 } from '../tasks/scheduler'
+import { createItemStreamTracker } from '../tasks/itemStream'
 import { createTaskStore, type TaskStore } from '../tasks/store'
 import {
   createRoomCapabilityStore,
@@ -293,6 +296,13 @@ export interface AgentManagerDeps {
   broadcastMessage: (roomId: string, message: ChatMessage) => void
   /** Pushes a single changed task to the room. Optional so index.ts can wire it later. */
   broadcastTaskUpdate?: (task: TaskSummary) => void
+  /**
+   * Sends an `item_delta` frame — WS-only, never persisted (see protocol.ts,
+   * "Work items & approvals"). Optional so index.ts can wire it once WsHub
+   * grows the method; a manager built without it simply never streams deltas
+   * (item_started/item_completed still work — they ride `broadcastEvent`).
+   */
+  broadcastItemDelta?: (roomId: string, taskId: string, itemId: string, delta: string) => void
   /** Overrides for tests; production reads config.ts. Server-wide, not per room. */
   maxParallelTasks?: number
   chatContextMessages?: number
@@ -386,6 +396,15 @@ export interface AgentManager {
   sendToThread(roomId: string, taskId: string, prompt: string, requestedBy: User): boolean
   cancelTask(roomId: string, taskId: string, by: User): boolean
   resolveConflict(promptId: string, choice: ConflictChoice, by: User): boolean
+  /**
+   * Answers an `approval_prompt`. Only `askedOfId` may resolve it (checked
+   * against the stored row, not the event — the row is the idempotency
+   * guard). Returns false when the approval is unknown, already resolved, or
+   * the caller is not the asked user — the ws layer turns that into the
+   * generic `error` frame documented on `resolve_approval` so the reply never
+   * leaks which case it was.
+   */
+  resolveApproval(approvalId: string, decision: ApprovalDecision, by: User): boolean
   /**
    * Answers a `capability_prompt` (管家询问式能力加载). Only the user the
    * question was addressed to (`askedOfId`) may answer; anybody else gets
@@ -492,6 +511,139 @@ export function createAgentManager(deps: AgentManagerDeps): AgentManager {
       console.error(`[agent] failed to persist event in room ${roomId}:`, err)
     }
     broadcastEvent(roomId, event)
+  }
+
+  // --- item stream (路线 1 · 工作台 harness 对齐, 2026-08-21) ----------------
+  //
+  // See protocol.ts "Work items & approvals" for the vocabulary and the
+  // ordering contract this enforces. `emitItemStarted`/`emitItemCompleted` are
+  // persisted AgentEvents (same emit() path as everything else); `emitItemDelta`
+  // is WS-only and gated on the item actually being open — an out-of-order
+  // delta is dropped with a warning rather than forwarded or persisted, which
+  // is the whole point of `itemStream` (see tasks/itemStream.ts for why this
+  // matters even though nothing streaming exists yet).
+  const itemStream = createItemStreamTracker()
+
+  function emitItemStarted(roomId: string, taskId: string, item: WorkItem) {
+    itemStream.open(taskId, item.itemId)
+    emit(roomId, { type: 'item_started', taskId, roomId, item, createdAt: item.createdAt })
+  }
+
+  function emitItemCompleted(roomId: string, taskId: string, item: WorkItem) {
+    if (!itemStream.isOpen(taskId, item.itemId)) {
+      console.warn(
+        `[agent] item_completed for item ${item.itemId} (task ${taskId}) had no matching ` +
+          'item_started — emitting anyway since it carries the item\'s final state, but this ' +
+          'indicates a runtime bug (an item must always be started before it completes).',
+      )
+    }
+    itemStream.close(taskId, item.itemId)
+    emit(roomId, { type: 'item_completed', taskId, roomId, item, createdAt: item.completedAt ?? Date.now() })
+  }
+
+  function emitItemDelta(roomId: string, taskId: string, itemId: string, delta: string) {
+    if (!itemStream.isOpen(taskId, itemId)) {
+      console.warn(
+        `[agent] dropping out-of-order item_delta for item ${itemId} (task ${taskId}): ` +
+          'no active item_started for it. See tasks/itemStream.ts.',
+      )
+      return
+    }
+    deps.broadcastItemDelta?.(roomId, taskId, itemId, delta)
+  }
+
+  // --- approvals (路线 1 · 工作台) -------------------------------------------
+  //
+  // `requestApproval` is what a runtime calls (via RunTaskParams.onApprovalRequest,
+  // see runtimes/types.ts) to gate something behind a human decision. NO
+  // runtime does this yet (2026-08-21) — this is the seam a future harness
+  // bridge hangs off of; today it is exercised only by test fakes. No timeout,
+  // no auto-accept: the returned promise resolves only when `resolveApproval`
+  // is called for this id, or when the owning task is cancelled (which force-
+  // resolves every pending approval to 'reject', resolvedBy null).
+  const pendingApprovals = new Map<string, { taskId: string; resolve: (decision: ApprovalDecision) => void }>()
+  /** Which pending approvalIds belong to a task, so cancelTask can void them all. */
+  const approvalsByTask = new Map<string, Set<string>>()
+
+  function requestApproval(
+    roomId: string,
+    taskId: string,
+    requestedBy: User,
+    action: 'command' | 'patch' | 'network',
+    summary: string,
+    detail?: string,
+  ): Promise<ApprovalDecision> {
+    const room = db.getRoomById(roomId)
+    // workbench: the session owner (its one human member) is asked. Group
+    // room: the task's own requester — see the note on `approval_prompt` in
+    // the protocol.
+    const askedOfId =
+      room?.kind === 'workbench' && room.memberIds.length > 0 ? room.memberIds[0]! : requestedBy.id
+    const approvalId = nanoid()
+    const createdAt = Date.now()
+    try {
+      db.insertApproval({ approvalId, taskId, roomId, askedOfId, action, summary, detail, createdAt })
+    } catch (err) {
+      console.error(`[agent] failed to persist approval request for task ${taskId}:`, err)
+    }
+    emit(roomId, { type: 'approval_prompt', approvalId, taskId, roomId, askedOfId, action, summary, detail, createdAt })
+    let set = approvalsByTask.get(taskId)
+    if (!set) {
+      set = new Set()
+      approvalsByTask.set(taskId, set)
+    }
+    set.add(approvalId)
+    return new Promise<ApprovalDecision>((resolve) => {
+      pendingApprovals.set(approvalId, { taskId, resolve })
+    })
+  }
+
+  function resolveApproval(approvalId: string, decision: ApprovalDecision, by: User): boolean {
+    const row = db.getApproval(approvalId)
+    if (!row || row.decision !== null) return false
+    // Only the asked user may resolve it.
+    if (row.askedOfId !== by.id) return false
+    const resolvedAt = Date.now()
+    if (!db.resolveApproval(approvalId, decision, by.name, resolvedAt)) return false
+    emit(row.roomId, {
+      type: 'approval_resolved',
+      approvalId,
+      taskId: row.taskId,
+      roomId: row.roomId,
+      decision,
+      resolvedBy: by.name,
+      createdAt: resolvedAt,
+    })
+    approvalsByTask.get(row.taskId)?.delete(approvalId)
+    const pending = pendingApprovals.get(approvalId)
+    pendingApprovals.delete(approvalId)
+    pending?.resolve(decision)
+    return true
+  }
+
+  /** Voids every still-pending approval of a cancelled task: decision 'reject', resolvedBy null. */
+  function cancelPendingApprovalsForTask(taskId: string) {
+    const set = approvalsByTask.get(taskId)
+    approvalsByTask.delete(taskId)
+    if (!set || set.size === 0) return
+    for (const approvalId of set) {
+      const row = db.getApproval(approvalId)
+      if (!row || row.decision !== null) continue
+      const resolvedAt = Date.now()
+      if (!db.resolveApproval(approvalId, 'reject', null, resolvedAt)) continue
+      emit(row.roomId, {
+        type: 'approval_resolved',
+        approvalId,
+        taskId,
+        roomId: row.roomId,
+        decision: 'reject',
+        resolvedBy: null,
+        createdAt: resolvedAt,
+      })
+      const pending = pendingApprovals.get(approvalId)
+      pendingApprovals.delete(approvalId)
+      pending?.resolve('reject')
+    }
   }
 
   function postSystemMessage(roomId: string, text: string, threadId?: string) {
@@ -756,6 +908,9 @@ export function createAgentManager(deps: AgentManagerDeps): AgentManager {
       // colleague who acknowledges and then works, not one who narrates.
       onAssistantText: (text) => publishAck(ctx, text),
       onToolUse: (tool, summary, meta) => {
+        // The existing, protocol-compatible event — kept exactly as before
+        // (protocol.ts: "tool_use 事件继续兼容"). Group-room task cards fold
+        // this into the collapsed 「过程」章; nothing about it changes here.
         emit(ctx.roomId, {
           type: 'tool_use',
           taskId: ctx.taskId,
@@ -764,6 +919,30 @@ export function createAgentManager(deps: AgentManagerDeps): AgentManager {
           summary,
           createdAt: Date.now(),
         })
+        // 路线 1 · item 流 (2026-08-21): the SAME report, additionally shaped
+        // as a WorkItem so a workbench session can render it in the process
+        // timeline. None of the three runtimes report a tool call until it has
+        // already finished, so there is no real "in progress" moment to show —
+        // started and completed fire back to back with the same itemId rather
+        // than fabricating a gap that doesn't exist. Only `kind: 'tool'` is
+        // populated: command/patch/reasoning granularity is what a real
+        // harness bridge would add (see runtimes/types.ts onApprovalRequest
+        // for the matching note on approvals), not something to fake here.
+        const itemId = nanoid()
+        const itemAt = Date.now()
+        const item: WorkItem = {
+          itemId,
+          taskId: ctx.taskId,
+          roomId: ctx.roomId,
+          kind: 'tool',
+          summary,
+          toolName: tool,
+          createdAt: itemAt,
+          completedAt: itemAt,
+          ok: true,
+        }
+        emitItemStarted(ctx.roomId, ctx.taskId, item)
+        emitItemCompleted(ctx.roomId, ctx.taskId, item)
         if (meta?.filePath) {
           const relPath = normalizeRelPath(meta.filePath, workspaceDir)
           scheduler.noteFileTouch(ctx.roomId, ctx.taskId, relPath)
@@ -776,6 +955,8 @@ export function createAgentManager(deps: AgentManagerDeps): AgentManager {
           noteWriteToLockedFile(ctx, relPath)
         }
       },
+      onApprovalRequest: (action, summary, detail) =>
+        requestApproval(ctx.roomId, ctx.taskId, ctx.requestedBy, action, summary, detail),
     }
     if (plan) {
       // The runtimes take resolved objects (a skill's on-disk path, an MCP
@@ -824,6 +1005,11 @@ export function createAgentManager(deps: AgentManagerDeps): AgentManager {
     const target = targets.get(ctx.taskId)
     const ackText = ackTextByTask.get(ctx.taskId)
     ackTextByTask.delete(ctx.taskId)
+
+    // A turn that ends — for whatever reason — leaves no item legitimately
+    // "still open". A restarted turn gets a clean slate for its next attempt
+    // rather than carrying phantom open items across the restart boundary.
+    itemStream.clearTask(ctx.taskId)
 
     // Files are scanned on EVERY disposition: work a cancelled or restarted
     // turn already wrote to disk is real and belongs to the room.
@@ -2025,7 +2211,22 @@ export function createAgentManager(deps: AgentManagerDeps): AgentManager {
   function sendToThread(roomId: string, taskId: string, prompt: string, requestedBy: User): boolean {
     // No context injection on a threaded message: the thread's session already
     // holds everything said inside it.
-    const result = scheduler.sendToThread({ roomId, taskId, prompt, runPrompt: prompt, requestedBy })
+    //
+    // 路线 1 · workbench steer: a workbench room has exactly one member, so a
+    // threaded message there is always this person continuing to talk to
+    // their one colleague — inject it straight into the running turn instead
+    // of asking a conflict question nobody but them could answer anyway.
+    // Group rooms (kind unset/'chat') keep the existing conflict_prompt path.
+    const room = db.getRoomById(roomId)
+    const directMerge = room?.kind === 'workbench'
+    const result = scheduler.sendToThread({
+      roomId,
+      taskId,
+      prompt,
+      runPrompt: prompt,
+      requestedBy,
+      directMerge,
+    })
     return result.ok
   }
 
@@ -2036,8 +2237,16 @@ export function createAgentManager(deps: AgentManagerDeps): AgentManager {
     startScheduledTask,
     cancelRoomTasks,
     sendToThread,
-    cancelTask: (roomId, taskId, by) => scheduler.cancelTask(roomId, taskId, by),
+    cancelTask: (roomId, taskId, by) => {
+      const ok = scheduler.cancelTask(roomId, taskId, by)
+      // Cancelling voids whatever the task was waiting on a human for — a
+      // suspended approval must not keep dangling once the task it belongs to
+      // no longer exists to receive the answer.
+      if (ok) cancelPendingApprovalsForTask(taskId)
+      return ok
+    },
     resolveConflict: (promptId, choice, by) => scheduler.resolveConflict(promptId, choice, by),
+    resolveApproval,
     resolveCapability,
     listRoomTasks: (roomId) => scheduler.listRoomTasks(roomId),
     listActiveAgents: (roomId) => agents.listActive(roomId).map((a) => ({ id: a.id, name: a.name })),

@@ -11,6 +11,7 @@ import {
 import type {
   AgentEvent,
   Announcement,
+  ApprovalDecision,
   ChatMessage,
   ClientFrame,
   ConflictChoice,
@@ -67,6 +68,12 @@ export interface WsHub {
    * room-scoped content, so it does not go through broadcastToRoom.
    */
   broadcastAnnouncement(announcement: Announcement): void
+  /**
+   * Sends `item_delta` to a room — WS-only, never persisted (protocol.ts,
+   * "Work items & approvals"). A joiner mid-item simply sees nothing until
+   * the next item_completed; there is no history to replay for this frame.
+   */
+  broadcastItemDelta(roomId: string, taskId: string, itemId: string, delta: string): void
 }
 
 export interface WsHubDeps {
@@ -120,6 +127,14 @@ export interface WsHubDeps {
    * whether a prompt id exists.
    */
   onResolveCapability?: (promptId: string, accept: boolean, by: User) => boolean
+  /**
+   * Answers an `approval_prompt`. The manager enforces that only the asked
+   * user (`askedOfId`, from the stored approval row) may answer and that a
+   * second resolve of the same id is rejected — both collapse to `false` here
+   * so the reply never leaks which case it was, same pattern as
+   * `onResolveCapability`.
+   */
+  onResolveApproval?: (approvalId: string, decision: ApprovalDecision, by: User) => boolean
   /** Full task list for a room, sent on join. */
   listRoomTasks?: (roomId: string) => TaskSummary[]
 }
@@ -238,6 +253,7 @@ export function createWsHub(server: HttpServer, deps: WsHubDeps): WsHub {
     onCancelTask,
     onResolveConflict,
     onResolveCapability,
+    onResolveApproval,
     listRoomTasks,
   } = deps
   const wss = new WebSocketServer({ server, path: '/ws' })
@@ -577,6 +593,25 @@ export function createWsHub(server: HttpServer, deps: WsHubDeps): WsHub {
         return
       }
 
+      case 'resolve_approval': {
+        if (!state.user) {
+          send(ws, { type: 'error', error: 'Not authenticated' })
+          return
+        }
+        if (frame.decision !== 'accept' && frame.decision !== 'reject') {
+          send(ws, { type: 'error', error: 'Invalid approval decision' })
+          return
+        }
+        const resolved = onResolveApproval?.(frame.approvalId, frame.decision, state.user) ?? false
+        if (!resolved) {
+          // Same opacity as resolve_capability: "unknown / already resolved /
+          // not addressed to you" all collapse to one message (protocol.ts:
+          // resolve_approval is idempotent, a second resolve is an error).
+          send(ws, { type: 'error', error: '该审批已被处理，或这个请求不是问你的。' })
+        }
+        return
+      }
+
       case 'recall_message': {
         if (!state.user) {
           send(ws, { type: 'error', error: 'Not authenticated' })
@@ -745,6 +780,9 @@ export function createWsHub(server: HttpServer, deps: WsHubDeps): WsHub {
       for (const [ws, state] of states) {
         if (state.user) send(ws, { type: 'announcement', announcement })
       }
+    },
+    broadcastItemDelta(roomId, taskId, itemId, delta) {
+      broadcastToRoom(roomId, { type: 'item_delta', roomId, taskId, itemId, delta })
     },
   }
 }
