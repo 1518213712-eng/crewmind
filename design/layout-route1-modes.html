@@ -1,0 +1,2410 @@
+<!--
+  Crewmind 布局选型稿 · 路线 1「模式切换」
+  ============================================================================
+  主张：工作台（单 agent）和群聊（多人协作）是两种信息密度相反的形态，
+  不硬找一套能同时伺候两边的骨架——侧栏顶部放一个显眼的分段切换器
+  「工作台 / 群聊」，切过去就是完全不同的一套布局，各自拉满自己的密度。
+
+  设计取舍（做了什么、为什么）
+  ----------------------------------------------------------------------------
+  1. 工作台默认打开（不是群聊）——因为这次改版把"单 agent 独立入口"提到了
+     比群聊更高的权重，登录后第一眼看到的应该是它。
+  2. 工作台模式坚决只做两栏（侧栏 + 主区），"本次会话"信息面板做成从右侧
+     滑出的抽屉、默认关闭，而不是常驻第三栏——这条路线的任务就是证明
+     "两栏也能装下专业软件的密度"，一旦默认三栏就和路线 3 撞车，比较就
+     失真了。
+  3. 模式切换器本身不用强调色（紫）当激活态——沿用站内既有的分段控件语言
+     （墨色反白，参照 style-preview-v5.html 的主题切换器），只在「群聊」
+     一侧挂一枚未读 @ 徽章时才用紫，这是 DESIGN.md §1 里明确批准的强调色
+     用途之一，没有为了"抢眼"破例。
+  4. 群聊模式原样照抄 apps/web 里 RoomView.tsx + room.css 已经定稿的
+     "IM 拟真"哲学：过程默认折叠进「过程」章和同事栏，主流只剩人的话、
+     agent 的话、文件消息、系统小字四种——刻意和工作台反着来，工作台里
+     摊开的工具调用流、审批卡、终端输出、中断按钮，在群聊里全部收起来，
+     这正是这条路线要验证的"互不妥协"。
+  5. 移动端没有侧栏可以放模式切换器——改成贴在顶部状态栏下方、常驻可见的
+     分段控制器；切下去之后是"列表→详情"两级导航（先看会话/群聊列表，
+     点进去才是详情），这是移动端为了这条路线多付的一层代价，报告里会
+     诚实写出来。
+  6. 头像用语义 tint 令牌（--accent-tint / --color-green-tint 等）的色相
+     区分不同同事，没有另开一套装饰色令牌——这些底色本来就为"状态提示"
+     以外的场合留了余地（tint 是浅色块，不代表状态），复用它们比新增一套
+     "纯装饰用色"令牌更克制。除此之外全文零新增令牌，tokens.css 现成的
+     语义层完全够用。
+
+  最大的优点
+  ----------------------------------------------------------------------------
+  两种形态可以真的拉到各自的极限：工作台这一屏一眼就是"专业软件"——
+  工具调用流、文件 diff、终端输出、审批卡、中断按钮、上下文用量表都摆在
+  台面上，不用担心"群里还有别人说话，密度太高会吵"；群聊那一屏依然是
+  一个安静、有活人感的聊天软件，不必为了给工作台的密度让位而在群里塞
+  一堆过程 chip。用户心里对"这是什么App"的预期在切换的一瞬间也跟着换了，
+  不会出现"这个按钮在这个场景是干嘛的"这类语义混淆。
+
+  最大的代价
+  ----------------------------------------------------------------------------
+  产品在认知上被切成了两个东西：用户要自己维护"我现在在哪个模式"这个心智
+  状态，一次任务如果同时牵涉"自己盯一个 agent 干活"又想"喊团队一起看"，
+  中间要手动切换、上下文没法在两种视图间连续。移动端尤其吃亏——侧栏没有
+  容身之处，模式切换器只能叠成顶部常驻的第二层导航，等于比桌面端多一次
+  "我在哪个模式、这个模式又在哪一页"的判断成本。而且两套布局分别维护，
+  长期看"任务过程/审批/文件"这类横跨两种形态的通用概念要分别在两套 UI
+  语言里各实现一次，一改都要改两处，容易走形——这是本文档最后会诚实
+  承认、也是相比"路线 3：统一三栏骨架"最吃亏的一点。
+  ============================================================================
+-->
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Crewmind 路线1 · 模式切换选型稿</title>
+<link rel="stylesheet" href="../apps/web/src/styles/tokens.css" />
+<style>
+  /* ==========================================================================
+   * 本文件不新增任何颜色令牌——tokens.css 的语义层（表面/文字/线/行动/状态/
+   * 三支语义色/五级阴影）足够覆盖这份样板页的全部用色。头像的区分色直接
+   * 复用现成的 *-tint 令牌（accent-tint / color-green-tint / color-orange-tint /
+   * color-red-tint / state-running-surface / surface-sunken），理由见文件顶部
+   * 注释第 6 条：这些底色本来就是"浅色块"，不代表任何状态，拿来给不同
+   * 同事的头像分个色不算破坏"状态色只报告状态"的纪律。
+   * ========================================================================== */
+
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+
+  body {
+    background: var(--surface-feature);
+    color: var(--ink-primary);
+    font-family: var(--font-sans);
+    font-size: var(--text-body);
+    line-height: var(--line-height-normal);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .mono {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+
+  button { font-family: inherit; }
+
+  /* -------------------------------------------------------------------
+   * 顶部工具条
+   * ------------------------------------------------------------------- */
+  .toolbar {
+    position: sticky;
+    top: 0;
+    z-index: 50;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-4);
+    padding: 12px var(--space-6);
+    background: var(--surface-raised);
+    box-shadow: var(--shadow-btn);
+  }
+
+  .toolbar-lead {
+    display: flex;
+    align-items: baseline;
+    gap: var(--space-3);
+    min-width: 0;
+  }
+
+  .toolbar-title {
+    font-size: var(--text-subtitle);
+    font-weight: var(--font-weight-semibold);
+    white-space: nowrap;
+  }
+
+  .toolbar-desc {
+    font-size: var(--ui-sm);
+    color: var(--ink-tertiary);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    min-width: 0;
+  }
+
+  .toolbar-controls {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    flex-shrink: 0;
+  }
+
+  .segctl {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 3px;
+    border-radius: var(--radius-pill);
+    background: var(--surface-sunken);
+    box-shadow: var(--shadow-hairline);
+    flex-shrink: 0;
+  }
+
+  .segctl button {
+    appearance: none;
+    border: none;
+    background: transparent;
+    color: var(--ink-tertiary);
+    font-size: var(--ui-sm);
+    font-weight: var(--font-weight-medium);
+    padding: 6px 13px;
+    border-radius: var(--radius-pill);
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background-color var(--transition-crisp), color var(--transition-crisp);
+  }
+
+  .segctl button.active {
+    background: var(--ink-primary);
+    color: var(--ink-inverted);
+  }
+
+  .segctl button:not(.active):hover {
+    background: var(--state-hover);
+    color: var(--ink-secondary);
+  }
+
+  .notes-btn {
+    appearance: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    border: none;
+    border-radius: var(--radius-outline-btn);
+    background: var(--surface-raised);
+    box-shadow: var(--shadow-btn);
+    color: var(--ink-secondary);
+    font-size: var(--ui-sm);
+    font-weight: var(--font-weight-medium);
+    padding: 7px 12px;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: box-shadow var(--transition-crisp), background-color var(--transition-crisp);
+  }
+  .notes-btn:hover { background: var(--state-hover); box-shadow: var(--shadow-raised); }
+
+  /* -------------------------------------------------------------------
+   * 论点/代价 悬浮卡
+   * ------------------------------------------------------------------- */
+  .notes-panel {
+    position: fixed;
+    right: var(--space-6);
+    top: 74px;
+    width: 340px;
+    max-height: calc(100vh - 100px);
+    overflow-y: auto;
+    background: var(--surface-raised);
+    border-radius: var(--radius-card);
+    box-shadow: var(--shadow-overlay);
+    padding: var(--space-5);
+    z-index: 60;
+    animation: fadeIn var(--dur-normal) var(--ease-out) both;
+  }
+  .notes-panel[hidden] { display: none; }
+  .notes-panel h3 {
+    margin: 0 0 var(--space-2);
+    font-size: var(--ui-md);
+    font-weight: var(--font-weight-semibold);
+  }
+  .notes-panel h3 + h3 { margin-top: var(--space-4); }
+  .notes-panel ul { margin: 0; padding-left: 18px; }
+  .notes-panel li {
+    font-size: var(--ui-sm);
+    color: var(--ink-secondary);
+    line-height: var(--line-height-normal);
+    margin-bottom: 6px;
+  }
+  .notes-panel .tag-good { color: var(--color-green); font-weight: var(--font-weight-semibold); }
+  .notes-panel .tag-bad { color: var(--color-red); font-weight: var(--font-weight-semibold); }
+  .notes-close {
+    position: absolute;
+    top: 10px;
+    right: 10px;
+    width: 22px;
+    height: 22px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border: none;
+    background: transparent;
+    color: var(--ink-tertiary);
+    border-radius: var(--radius-sm);
+    cursor: pointer;
+  }
+  .notes-close:hover { background: var(--state-hover); color: var(--ink-primary); }
+
+  @keyframes fadeIn {
+    from { opacity: 0; transform: translateY(-4px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  /* -------------------------------------------------------------------
+   * 舞台 —— 承载两个设备画框
+   * ------------------------------------------------------------------- */
+  .stage {
+    display: flex;
+    justify-content: center;
+    padding: 44px 24px 80px;
+  }
+
+  .frame-wrap { display: none; }
+  .frame-wrap.active { display: block; }
+
+  /* 桌面画框：像一扇缩小的浏览器窗口 */
+  .desktop-chrome {
+    width: 1280px;
+    max-width: 100%;
+    border-radius: 16px;
+    overflow: hidden;
+    box-shadow: var(--shadow-overlay);
+    background: var(--surface-canvas);
+  }
+  .desktop-chrome-bar {
+    height: 34px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 0 14px;
+    background: var(--surface-raised);
+    border-bottom: 1px solid var(--rule-hairline);
+  }
+  .desktop-chrome-dot {
+    width: 9px;
+    height: 9px;
+    border-radius: var(--radius-pill);
+    background: var(--rule-strong);
+  }
+  .frame-desktop {
+    width: 1280px;
+    height: 800px;
+    max-width: 100%;
+    background: var(--surface-canvas);
+    overflow: hidden;
+  }
+
+  /* 手机画框：黑色边框模拟机身 */
+  .mobile-chrome {
+    width: 375px;
+    padding: 14px 10px 22px;
+    border-radius: 46px;
+    background: var(--ink-primary);
+    box-shadow: var(--shadow-overlay);
+  }
+  .mobile-notch {
+    width: 90px;
+    height: 22px;
+    margin: 0 auto 8px;
+    border-radius: var(--radius-pill);
+    background: var(--surface-inverted);
+    opacity: 0.001;
+  }
+  .frame-mobile {
+    width: 355px;
+    height: 812px;
+    border-radius: 32px;
+    background: var(--surface-canvas);
+    overflow: hidden;
+    position: relative;
+  }
+
+  /* ==========================================================================
+   * 应用外壳（桌面）
+   * ========================================================================== */
+  .app-shell {
+    display: flex;
+    height: 100%;
+    min-height: 0;
+  }
+
+  /* ---------- 侧栏 ---------- */
+  .app-sidebar {
+    width: var(--layout-sidebar-width);
+    flex-shrink: 0;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    border-right: 1px solid var(--rule-hairline);
+    background: var(--surface-canvas);
+  }
+
+  .sb-brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: var(--space-4);
+    border-bottom: 1px solid var(--rule-hairline);
+  }
+  .sb-brand-mark {
+    width: 26px;
+    height: 26px;
+    border-radius: 8px;
+    background: var(--ink-primary);
+    color: var(--ink-inverted);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+  .sb-brand-mark svg { width: 15px; height: 15px; }
+  .sb-brand-name {
+    font-size: var(--ui-lg);
+    font-weight: var(--font-weight-semibold);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    min-width: 0;
+  }
+  .sb-brand-conn {
+    margin-left: auto;
+    width: 7px;
+    height: 7px;
+    border-radius: var(--radius-pill);
+    background: var(--state-done);
+    flex-shrink: 0;
+  }
+
+  /* ---------- 模式切换器：这条路线的成败关键 ---------- */
+  .mode-switch-wrap {
+    padding: var(--space-4) var(--space-3) var(--space-3);
+    border-bottom: 1px solid var(--rule-hairline);
+  }
+  .mode-switch {
+    display: flex;
+    gap: 4px;
+    padding: 4px;
+    border-radius: var(--radius-card);
+    background: var(--surface-sunken);
+    box-shadow: var(--shadow-hairline);
+  }
+  .mode-switch-btn {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    padding: 10px 6px 9px;
+    border: none;
+    border-radius: 10px;
+    background: transparent;
+    color: var(--ink-tertiary);
+    cursor: pointer;
+    position: relative;
+    transition: background-color var(--transition-crisp-md), color var(--transition-crisp-md), box-shadow var(--transition-crisp-md);
+  }
+  .mode-switch-btn svg { width: 18px; height: 18px; }
+  .mode-switch-btn-label {
+    font-size: var(--ui-sm);
+    font-weight: var(--font-weight-medium);
+    white-space: nowrap;
+  }
+  .mode-switch-btn.active {
+    background: var(--surface-raised);
+    color: var(--ink-primary);
+    box-shadow: var(--shadow-btn);
+  }
+  .mode-switch-btn:not(.active):hover {
+    color: var(--ink-secondary);
+    background: var(--state-hover);
+  }
+  .mode-switch-badge {
+    position: absolute;
+    top: 4px;
+    right: 14px;
+    min-width: 15px;
+    height: 15px;
+    padding: 0 4px;
+    border-radius: var(--radius-pill);
+    background: var(--action-primary);
+    color: var(--ink-on-clay);
+    font-size: 10px;
+    font-weight: var(--font-weight-semibold);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+  .mode-switch-hint {
+    margin: 8px 2px 0;
+    font-size: var(--ui-xs);
+    color: var(--ink-tertiary);
+    line-height: 1.5;
+  }
+
+  /* ---------- 侧栏搜索 / CTA ---------- */
+  .sb-search {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: var(--space-3);
+    padding: 7px 10px;
+    border-radius: var(--radius-outline-btn);
+    background: var(--surface-field);
+    box-shadow: var(--shadow-hairline);
+    color: var(--ink-tertiary);
+    font-size: var(--ui-sm);
+    cursor: pointer;
+  }
+  .sb-search svg { width: 14px; height: 14px; flex-shrink: 0; }
+  .sb-search span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sb-search kbd {
+    margin-left: auto;
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    padding: 1px 5px;
+    border-radius: 4px;
+    background: var(--surface-raised);
+    box-shadow: var(--shadow-hairline);
+    color: var(--ink-tertiary);
+    flex-shrink: 0;
+  }
+
+  .sb-cta {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    margin: 0 var(--space-3) var(--space-3);
+    padding: 8px 10px;
+    border: none;
+    border-radius: var(--radius-fill-btn);
+    background: var(--action-solid);
+    color: var(--ink-inverted);
+    font-size: var(--ui-sm);
+    font-weight: var(--font-weight-medium);
+    cursor: pointer;
+    box-shadow: var(--shadow-btn);
+    transition: background-color var(--transition-crisp);
+  }
+  .sb-cta:hover { background: var(--action-solid-hover); }
+  .sb-cta svg { width: 14px; height: 14px; }
+
+  .sb-section-label {
+    padding: 0 var(--space-4);
+    margin-bottom: 4px;
+    font-size: var(--ui-xs);
+    font-weight: var(--font-weight-semibold);
+    letter-spacing: var(--ui-tracking-wide);
+    text-transform: uppercase;
+    color: var(--ink-tertiary);
+    white-space: nowrap;
+  }
+
+  .sb-list {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 0 8px 8px;
+  }
+
+  /* ---------- 会话行（工作台）与群聊行共用骨架 ---------- */
+  .sb-row {
+    position: relative;
+    display: flex;
+    align-items: flex-start;
+    gap: 9px;
+    padding: 8px 10px 8px 14px;
+    border-radius: var(--radius-outline-btn);
+    cursor: pointer;
+    margin-bottom: 2px;
+    transition: background-color var(--transition-fast);
+  }
+  .sb-row:hover { background: var(--state-hover); }
+  .sb-row.active { background: var(--surface-sunken); }
+  .sb-row.active::before {
+    content: '';
+    position: absolute;
+    left: 3px;
+    top: 8px;
+    bottom: 8px;
+    width: 2px;
+    border-radius: var(--radius-pill);
+    background: var(--ink-primary);
+  }
+  .sb-avatar {
+    width: 30px;
+    height: 30px;
+    border-radius: var(--radius-pill);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: var(--ui-sm);
+    font-weight: var(--font-weight-semibold);
+    color: var(--ink-primary);
+    flex-shrink: 0;
+    box-shadow: var(--shadow-hairline);
+  }
+  .sb-row-body { min-width: 0; flex: 1; }
+  .sb-row-top {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .sb-row-name {
+    font-size: var(--ui-md);
+    font-weight: var(--font-weight-medium);
+    color: var(--ink-primary);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    min-width: 0;
+  }
+  .sb-row-time {
+    margin-left: auto;
+    font-size: 10.5px;
+    color: var(--ink-tertiary);
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+  .sb-row-sub {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    margin-top: 2px;
+    font-size: var(--ui-sm);
+    color: var(--ink-tertiary);
+  }
+  .sb-row-task {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    min-width: 0;
+  }
+  .status-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: var(--radius-pill);
+    flex-shrink: 0;
+  }
+  .status-dot.running { background: var(--state-running); animation: breathe 1.9s ease-in-out infinite; }
+  .status-dot.wait { background: var(--color-orange); }
+  .status-dot.done { background: var(--state-done); }
+  .status-dot.idle { background: var(--state-idle); }
+  .status-dot.error { background: var(--state-error); }
+  @keyframes breathe {
+    0%, 100% { opacity: 0.45; }
+    50% { opacity: 1; }
+  }
+  .sb-row-unread {
+    flex-shrink: 0;
+    min-width: 16px;
+    height: 16px;
+    padding: 0 4px;
+    border-radius: var(--radius-pill);
+    background: var(--action-primary);
+    color: var(--ink-on-clay);
+    font-size: 10px;
+    font-weight: var(--font-weight-semibold);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    white-space: nowrap;
+  }
+
+  /* ---------- 侧栏底部身份行 ---------- */
+  .sb-footer {
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: var(--space-3) var(--space-4);
+    border-top: 1px solid var(--rule-hairline);
+    background: var(--surface-band);
+    cursor: pointer;
+  }
+  .sb-footer:hover { background: var(--surface-band-hover); }
+  .sb-footer-avatar {
+    width: 26px;
+    height: 26px;
+    border-radius: var(--radius-pill);
+    background: var(--surface-sunken);
+    box-shadow: var(--shadow-hairline);
+    flex-shrink: 0;
+  }
+  .sb-footer-name {
+    font-size: var(--ui-sm);
+    font-weight: var(--font-weight-medium);
+    color: var(--ink-on-band);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .sb-footer-meta {
+    font-size: var(--ui-xs);
+    color: var(--ink-on-band-dim);
+  }
+  .sb-footer-icon {
+    margin-left: auto;
+    color: var(--ink-on-band-dim);
+    flex-shrink: 0;
+  }
+  .sb-footer-icon svg { width: 15px; height: 15px; }
+
+  /* ==========================================================================
+   * 主区通用
+   * ========================================================================== */
+  .app-main {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    position: relative;
+  }
+
+  /* -------------------------------------------------------------------
+   * 工作台模式
+   * ------------------------------------------------------------------- */
+  .wb-header {
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    gap: var(--space-4);
+    min-height: var(--layout-header-height);
+    padding: var(--space-3) var(--space-5);
+    border-bottom: 1px solid var(--rule-hairline);
+  }
+  .wb-header-avatar {
+    width: 34px;
+    height: 34px;
+    border-radius: var(--radius-pill);
+    background: var(--accent-tint);
+    color: var(--ink-primary);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-weight: var(--font-weight-semibold);
+    box-shadow: var(--shadow-hairline);
+    flex-shrink: 0;
+  }
+  .wb-header-titles { min-width: 0; }
+  .wb-header-top { display: flex; align-items: center; gap: 8px; }
+  .wb-header-name {
+    font-size: var(--ui-lg);
+    font-weight: var(--font-weight-semibold);
+    white-space: nowrap;
+  }
+  .wb-status-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 2px 8px 2px 6px;
+    border-radius: var(--radius-pill);
+    font-size: var(--ui-xs);
+    font-weight: var(--font-weight-medium);
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+  .wb-status-pill.running { background: var(--state-running-surface); color: var(--state-running); }
+  .wb-status-pill.wait { background: var(--color-orange-tint); color: var(--color-orange); }
+  .wb-status-pill.idle { background: var(--state-idle-surface); color: var(--state-idle); }
+  .wb-header-task {
+    margin-top: 2px;
+    font-size: var(--ui-sm);
+    color: var(--ink-tertiary);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    max-width: 480px;
+  }
+
+  .wb-header-right {
+    margin-left: auto;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+  }
+
+  .ctx-meter {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding: 6px 10px;
+    border-radius: var(--radius-outline-btn);
+    background: var(--surface-raised);
+    box-shadow: var(--shadow-hairline);
+  }
+  .ctx-meter-track {
+    width: 52px;
+    height: 5px;
+    border-radius: var(--radius-pill);
+    background: var(--rule-hairline);
+    overflow: hidden;
+  }
+  .ctx-meter-fill {
+    height: 100%;
+    border-radius: var(--radius-pill);
+    background: var(--color-orange);
+  }
+  .ctx-meter-text {
+    font-size: var(--ui-xs);
+    font-family: var(--font-mono);
+    color: var(--ink-tertiary);
+    white-space: nowrap;
+  }
+
+  .model-chip {
+    display: inline-flex;
+    align-items: center;
+    padding: var(--chip-pad-y) var(--chip-pad-x);
+    border-radius: var(--radius-chip);
+    background: var(--surface-raised);
+    box-shadow: var(--shadow-hairline);
+    color: var(--ink-secondary);
+    font-family: var(--font-mono);
+    font-size: var(--ui-xs);
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+
+  .btn-outline {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 7px 12px;
+    border: none;
+    border-radius: var(--radius-outline-btn);
+    background: var(--surface-raised);
+    box-shadow: var(--shadow-btn);
+    color: var(--ink-secondary);
+    font-size: var(--ui-sm);
+    font-weight: var(--font-weight-medium);
+    cursor: pointer;
+    white-space: nowrap;
+    transition: box-shadow var(--transition-crisp), background-color var(--transition-crisp), color var(--transition-crisp);
+  }
+  .btn-outline:hover:not(:disabled) { background: var(--state-hover); box-shadow: var(--shadow-raised); }
+  .btn-outline:active:not(:disabled) { box-shadow: var(--shadow-hairline); transform: translateY(1px); }
+  .btn-outline svg { width: 14px; height: 14px; }
+  .btn-outline:disabled { opacity: 0.5; cursor: default; }
+
+  .btn-icon {
+    width: 32px;
+    height: 32px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border: none;
+    border-radius: var(--radius-outline-btn);
+    background: var(--surface-raised);
+    box-shadow: var(--shadow-btn);
+    color: var(--ink-secondary);
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: box-shadow var(--transition-crisp), background-color var(--transition-crisp);
+  }
+  .btn-icon:hover { background: var(--state-hover); box-shadow: var(--shadow-raised); }
+  .btn-icon.active { background: var(--surface-sunken); box-shadow: var(--shadow-hairline); color: var(--ink-primary); }
+  .btn-icon svg { width: 16px; height: 16px; }
+
+  /* -------------------------------------------------------------------
+   * 会话流
+   * ------------------------------------------------------------------- */
+  .wb-stream {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: var(--space-5) var(--space-6) var(--space-4);
+  }
+  .stream-col { max-width: 760px; margin: 0 auto; display: flex; flex-direction: column; gap: var(--space-4); }
+
+  .turn { display: flex; gap: 10px; }
+  .turn-avatar {
+    width: 26px;
+    height: 26px;
+    border-radius: var(--radius-pill);
+    flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 11px;
+    font-weight: var(--font-weight-semibold);
+    box-shadow: var(--shadow-hairline);
+  }
+  .turn-body { min-width: 0; flex: 1; }
+  .turn-meta {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 3px;
+    font-size: var(--ui-xs);
+    color: var(--ink-tertiary);
+  }
+  .turn-meta b { color: var(--ink-primary); font-weight: var(--font-weight-medium); font-size: var(--ui-sm); }
+
+  .turn-user { justify-content: flex-end; }
+  .turn-user .turn-bubble {
+    background: var(--surface-raised);
+    box-shadow: var(--shadow-hairline);
+    border-radius: var(--radius-card);
+    padding: 9px 13px;
+    font-size: var(--ui-lg);
+    color: var(--ink-primary);
+    max-width: 520px;
+    margin-left: auto;
+  }
+  .turn-user .turn-meta { justify-content: flex-end; }
+
+  .turn-text {
+    font-size: var(--ui-lg);
+    color: var(--ink-primary);
+    line-height: var(--line-height-normal);
+    overflow-wrap: anywhere;
+  }
+
+  /* 工具调用 chip 流 */
+  .tool-stream {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    margin-top: 6px;
+  }
+  .tool-chip-wrap {
+    border-radius: var(--radius-outline-btn);
+    background: var(--surface-raised);
+    box-shadow: var(--shadow-hairline);
+    overflow: hidden;
+  }
+  .tool-chip {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 7px 10px;
+    cursor: pointer;
+    user-select: none;
+  }
+  .tool-chip svg { width: 14px; height: 14px; color: var(--ink-tertiary); flex-shrink: 0; }
+  .tool-chip-verb { font-size: var(--ui-sm); color: var(--ink-secondary); white-space: nowrap; flex-shrink: 0; }
+  .tool-chip-obj {
+    font-family: var(--font-mono);
+    font-size: var(--ui-sm);
+    color: var(--ink-primary);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    min-width: 0;
+  }
+  .tool-chip-state {
+    margin-left: auto;
+    flex-shrink: 0;
+    font-size: 10.5px;
+    color: var(--ink-tertiary);
+    white-space: nowrap;
+  }
+  .tool-chip-state.running { color: var(--state-running); }
+  .tool-chip-state.done { color: var(--state-done); }
+  .tool-chip-caret { color: var(--ink-tertiary); flex-shrink: 0; transition: transform var(--transition-normal); }
+  .tool-chip-wrap.expanded .tool-chip-caret { transform: rotate(90deg); }
+  .tool-chip-raw {
+    display: none;
+    padding: 10px 12px 12px 32px;
+    border-top: 1px solid var(--rule-hairline);
+    background: var(--surface-sunken);
+  }
+  .tool-chip-wrap.expanded .tool-chip-raw { display: block; }
+  .tool-chip-raw pre {
+    margin: 0;
+    font-family: var(--font-mono);
+    font-size: 12px;
+    color: var(--ink-secondary);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .tool-chip-wrap.stopped .tool-chip-verb,
+  .tool-chip-wrap.stopped .tool-chip-obj { color: var(--ink-tertiary); text-decoration: line-through; text-decoration-color: var(--rule-strong); }
+
+  /* 终端输出 */
+  .term-block {
+    margin-top: 6px;
+    border-radius: var(--radius-outline-btn);
+    background: var(--surface-sunken);
+    box-shadow: var(--shadow-hairline);
+    padding: 10px 12px;
+    max-height: 160px;
+    overflow-y: auto;
+  }
+  .term-block pre {
+    margin: 0;
+    font-family: var(--font-mono);
+    font-size: 12px;
+    line-height: 1.6;
+    color: var(--ink-secondary);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .term-block .term-ok { color: var(--state-done); }
+  .term-block .term-path { color: var(--ink-primary); }
+
+  /* 文件 diff */
+  .diff-card {
+    margin-top: 6px;
+    border-radius: var(--radius-outline-btn);
+    background: var(--surface-raised);
+    box-shadow: var(--shadow-hairline);
+    overflow: hidden;
+  }
+  .diff-head {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding: 8px 11px;
+    border-bottom: 1px solid var(--rule-hairline);
+    font-family: var(--font-mono);
+    font-size: var(--ui-sm);
+    color: var(--ink-primary);
+  }
+  .diff-head svg { width: 14px; height: 14px; color: var(--ink-tertiary); flex-shrink: 0; }
+  .diff-body { font-family: var(--font-mono); font-size: 12px; line-height: 1.7; }
+  .diff-line { display: flex; padding: 0 11px; white-space: pre; overflow-x: auto; }
+  .diff-line.add { background: var(--color-green-tint); color: var(--ink-primary); }
+  .diff-line.del { background: var(--color-red-tint); color: var(--ink-primary); }
+  .diff-line.ctx { color: var(--ink-tertiary); }
+  .diff-sign { width: 16px; flex-shrink: 0; opacity: 0.7; }
+
+  /* 审批卡 */
+  .approval-card {
+    margin-top: 8px;
+    border-radius: var(--radius-card);
+    background: var(--color-orange-tint);
+    box-shadow: var(--shadow-hairline);
+    padding: var(--space-3) var(--space-4);
+  }
+  .approval-card.resolved-approve { background: var(--color-green-tint); }
+  .approval-card.resolved-reject { background: var(--surface-sunken); }
+  .approval-head {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    font-size: var(--ui-sm);
+    font-weight: var(--font-weight-semibold);
+    color: var(--color-orange);
+  }
+  .approval-card.resolved-approve .approval-head { color: var(--color-green); }
+  .approval-card.resolved-reject .approval-head { color: var(--ink-tertiary); }
+  .approval-head svg { width: 15px; height: 15px; flex-shrink: 0; }
+  .approval-desc {
+    margin-top: 5px;
+    font-size: var(--ui-md);
+    color: var(--ink-primary);
+    line-height: var(--line-height-normal);
+  }
+  .approval-desc code {
+    font-family: var(--font-mono);
+    font-size: 12.5px;
+    background: rgba(0, 0, 0, 0.05);
+    padding: 1px 4px;
+    border-radius: 4px;
+  }
+  .approval-actions { display: flex; gap: 8px; margin-top: 10px; }
+  .btn-approve {
+    padding: 6px 14px;
+    border: none;
+    border-radius: var(--radius-fill-btn);
+    background: var(--action-primary);
+    color: var(--ink-on-clay);
+    font-size: var(--ui-sm);
+    font-weight: var(--font-weight-medium);
+    cursor: pointer;
+    box-shadow: var(--shadow-btn);
+  }
+  .btn-approve:hover { background: var(--action-primary-hover); }
+  .btn-reject {
+    padding: 6px 14px;
+    border: none;
+    border-radius: var(--radius-outline-btn);
+    background: var(--surface-raised);
+    color: var(--ink-secondary);
+    font-size: var(--ui-sm);
+    font-weight: var(--font-weight-medium);
+    cursor: pointer;
+    box-shadow: var(--shadow-btn);
+  }
+  .btn-reject:hover { background: var(--state-hover); }
+  .approval-resolved-note {
+    display: none;
+    margin-top: 9px;
+    font-size: var(--ui-sm);
+    color: var(--ink-secondary);
+  }
+  .approval-card.resolved-approve .approval-resolved-note.for-approve,
+  .approval-card.resolved-reject .approval-resolved-note.for-reject { display: block; }
+  .approval-card.resolved-approve .approval-actions,
+  .approval-card.resolved-reject .approval-actions { display: none; }
+
+  /* 文件产出 */
+  .file-card {
+    margin-top: 6px;
+    display: inline-flex;
+    align-items: center;
+    gap: 9px;
+    padding: 8px 12px;
+    border-radius: var(--radius-outline-btn);
+    background: var(--surface-raised);
+    box-shadow: var(--shadow-hairline);
+  }
+  .file-badge {
+    width: 30px;
+    height: 30px;
+    border-radius: 7px;
+    background: var(--color-green-tint);
+    color: var(--color-green);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+  .file-badge svg { width: 15px; height: 15px; }
+  .file-meta-name { font-size: var(--ui-sm); font-weight: var(--font-weight-medium); color: var(--ink-primary); white-space: nowrap; }
+  .file-meta-sub { font-size: var(--ui-xs); color: var(--ink-tertiary); white-space: nowrap; margin-top: 1px; }
+
+  .sys-line {
+    text-align: center;
+    font-size: var(--ui-xs);
+    color: var(--ink-tertiary);
+    margin: 4px 0;
+  }
+
+  /* -------------------------------------------------------------------
+   * 工作台 composer
+   * ------------------------------------------------------------------- */
+  .wb-composer {
+    flex-shrink: 0;
+    padding: var(--space-3) var(--space-6) var(--space-4);
+    border-top: 1px solid var(--rule-hairline);
+  }
+  .composer-col { max-width: 760px; margin: 0 auto; }
+  .composer-box {
+    display: flex;
+    align-items: flex-end;
+    gap: 8px;
+    padding: 9px 9px 9px 14px;
+    border-radius: var(--radius-composer);
+    background: var(--surface-raised);
+    box-shadow: var(--shadow-card);
+  }
+  .composer-input {
+    flex: 1;
+    min-width: 0;
+    border: none;
+    outline: none;
+    background: transparent;
+    font-family: var(--font-sans);
+    font-size: var(--ui-lg);
+    color: var(--ink-primary);
+    resize: none;
+    padding: 6px 0;
+  }
+  .composer-input::placeholder { color: var(--ink-tertiary); }
+  .composer-icon-btn {
+    width: 30px;
+    height: 30px;
+    flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border: none;
+    background: transparent;
+    color: var(--ink-tertiary);
+    border-radius: var(--radius-sm);
+    cursor: pointer;
+  }
+  .composer-icon-btn:hover { background: var(--state-hover); color: var(--ink-secondary); }
+  .composer-icon-btn svg { width: 16px; height: 16px; }
+  .composer-send {
+    width: 32px;
+    height: 32px;
+    flex-shrink: 0;
+    border: none;
+    border-radius: var(--radius-send);
+    background: var(--action-primary);
+    color: var(--ink-on-clay);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+  }
+  .composer-send:hover { background: var(--action-primary-hover); }
+  .composer-send svg { width: 15px; height: 15px; }
+  .composer-hint {
+    margin-top: 7px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: var(--ui-xs);
+    color: var(--ink-tertiary);
+  }
+  .composer-hint .interrupt-note {
+    display: none;
+    color: var(--color-red);
+    font-weight: var(--font-weight-medium);
+  }
+  .interrupt-note.show { display: inline; }
+
+  /* -------------------------------------------------------------------
+   * 会话信息抽屉（从右侧滑出，不是常驻第三栏 —— 见文件头注释第 2 条）
+   * ------------------------------------------------------------------- */
+  .info-drawer {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: 280px;
+    background: var(--surface-raised);
+    box-shadow: var(--shadow-overlay);
+    border-left: 1px solid var(--rule-hairline);
+    transform: translateX(100%);
+    transition: transform var(--dur-normal) var(--ease-out);
+    z-index: 20;
+    display: flex;
+    flex-direction: column;
+  }
+  .info-drawer.open { transform: translateX(0); }
+  .info-drawer-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: var(--space-4);
+    border-bottom: 1px solid var(--rule-hairline);
+  }
+  .info-drawer-head h4 { margin: 0; font-size: var(--ui-md); font-weight: var(--font-weight-semibold); }
+  .info-drawer-body { padding: var(--space-4); overflow-y: auto; display: flex; flex-direction: column; gap: var(--space-4); }
+  .info-stat { display: flex; align-items: center; justify-content: space-between; font-size: var(--ui-sm); }
+  .info-stat-label { color: var(--ink-tertiary); }
+  .info-stat-value { color: var(--ink-primary); font-family: var(--font-mono); font-weight: var(--font-weight-medium); }
+  .info-divider { height: 1px; background: var(--rule-hairline); }
+  .info-file-row { display: flex; align-items: center; gap: 8px; font-size: var(--ui-sm); color: var(--ink-secondary); }
+  .info-file-row svg { width: 13px; height: 13px; color: var(--ink-tertiary); flex-shrink: 0; }
+  .info-file-row span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+
+  /* ==========================================================================
+   * 群聊模式（照抄 RoomView.tsx / room.css 既有的 IM 拟真骨架）
+   * ========================================================================== */
+  .rc-header {
+    flex-shrink: 0;
+    min-height: var(--layout-header-height);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-4);
+    padding: var(--space-3) var(--space-6);
+    border-bottom: 1px solid var(--rule-hairline);
+  }
+  .rc-header-title { display: flex; align-items: baseline; gap: var(--space-4); min-width: 0; }
+  .rc-header-name { font-size: var(--text-title); font-weight: var(--font-weight-normal); color: var(--ink-primary); white-space: nowrap; }
+  .rc-header-meta { display: flex; align-items: center; gap: 8px; font-size: var(--ui-sm); color: var(--ink-tertiary); white-space: nowrap; }
+  .rc-header-dot { width: 3px; height: 3px; border-radius: var(--radius-pill); background: var(--ink-tertiary); }
+  .rc-header-running { color: var(--ink-secondary); }
+  .rc-header-actions { display: flex; gap: 8px; flex-shrink: 0; }
+  .rc-header-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 11px;
+    border: none;
+    border-radius: var(--radius-outline-btn);
+    background: transparent;
+    color: var(--ink-tertiary);
+    font-size: var(--ui-sm);
+    cursor: pointer;
+  }
+  .rc-header-btn:hover { background: var(--state-hover); color: var(--ink-secondary); }
+  .rc-header-btn.active { background: var(--surface-sunken); color: var(--ink-primary); }
+  .rc-header-btn svg { width: 14px; height: 14px; }
+
+  .rc-body { flex: 1; min-height: 0; display: flex; }
+  .rc-main { flex: 1; min-width: 0; display: flex; flex-direction: column; min-height: 0; }
+  .rc-stream { flex: 1; min-height: 0; overflow-y: auto; padding: var(--space-5) var(--space-6); }
+  .rc-col { max-width: var(--layout-reading-column); margin: 0 auto; display: flex; flex-direction: column; gap: var(--space-3); }
+
+  .msg-row { display: flex; gap: 10px; }
+  .msg-avatar {
+    width: 32px;
+    height: 32px;
+    border-radius: var(--radius-pill);
+    flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 12px;
+    font-weight: var(--font-weight-semibold);
+    box-shadow: var(--shadow-hairline);
+  }
+  .msg-body { min-width: 0; flex: 1; }
+  .msg-meta { display: flex; align-items: center; gap: 6px; margin-bottom: 3px; }
+  .msg-meta-name { font-size: var(--ui-sm); font-weight: var(--font-weight-medium); color: var(--ink-primary); white-space: nowrap; }
+  .msg-meta-time { font-size: 10.5px; color: var(--ink-tertiary); white-space: nowrap; flex-shrink: 0; }
+  .msg-task-stamp {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    padding: 1px 7px;
+    border-radius: var(--radius-pill);
+    background: var(--surface-sunken);
+    color: var(--ink-tertiary);
+    font-size: 10.5px;
+    white-space: nowrap;
+    flex-shrink: 0;
+    cursor: pointer;
+  }
+  .msg-task-stamp:hover { background: var(--state-hover-2); color: var(--ink-secondary); }
+  .msg-text { font-size: var(--ui-lg); color: var(--ink-primary); line-height: var(--line-height-normal); overflow-wrap: anywhere; }
+
+  .msg-row.user { flex-direction: row-reverse; }
+  .msg-row.user .msg-body { display: flex; flex-direction: column; align-items: flex-end; }
+  .msg-row.user .msg-meta { flex-direction: row-reverse; }
+  .msg-row.user .msg-text-bubble {
+    background: var(--surface-raised);
+    box-shadow: var(--shadow-hairline);
+    border-radius: var(--radius-card);
+    padding: 9px 13px;
+    max-width: 440px;
+  }
+
+  .msg-file-card {
+    display: inline-flex;
+    align-items: center;
+    gap: 9px;
+    padding: 8px 12px;
+    border-radius: var(--radius-outline-btn);
+    background: var(--surface-raised);
+    box-shadow: var(--shadow-hairline);
+  }
+
+  .typing-row { display: flex; gap: 10px; align-items: center; }
+  .typing-bubble {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 9px 13px;
+    border-radius: var(--radius-card);
+    background: var(--surface-raised);
+    box-shadow: var(--shadow-hairline);
+  }
+  .typing-dot { width: 5px; height: 5px; border-radius: var(--radius-pill); background: var(--ink-tertiary); animation: dotPulse 1.25s infinite ease-in-out; }
+  .typing-dot:nth-child(2) { animation-delay: 0.15s; }
+  .typing-dot:nth-child(3) { animation-delay: 0.3s; }
+  @keyframes dotPulse { 0%, 60%, 100% { opacity: 0.3; transform: translateY(0); } 30% { opacity: 1; transform: translateY(-2px); } }
+  .typing-label { font-size: var(--ui-sm); color: var(--ink-tertiary); margin-left: 4px; }
+
+  .rc-date { text-align: center; font-size: var(--ui-xs); color: var(--ink-tertiary); margin: 2px 0 6px; }
+
+  .rc-composer { flex-shrink: 0; padding: var(--space-3) var(--space-6) var(--space-4); border-top: 1px solid var(--rule-hairline); }
+
+  /* ---------- 同事栏 ---------- */
+  .colleague-rail {
+    width: 232px;
+    flex-shrink: 0;
+    border-left: 1px solid var(--rule-hairline);
+    background: var(--surface-canvas);
+    overflow-y: auto;
+    transition: width var(--transition-normal);
+  }
+  .colleague-rail.collapsed { width: 0; overflow: hidden; border-left: none; }
+  .cr-section-label {
+    padding: var(--space-4) var(--space-4) 6px;
+    font-size: var(--ui-xs);
+    font-weight: var(--font-weight-semibold);
+    letter-spacing: var(--ui-tracking-wide);
+    text-transform: uppercase;
+    color: var(--ink-tertiary);
+    white-space: nowrap;
+  }
+  .cr-row {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 7px var(--space-4);
+    cursor: pointer;
+  }
+  .cr-row:hover { background: var(--state-hover); }
+  .cr-avatar {
+    width: 28px;
+    height: 28px;
+    border-radius: var(--radius-pill);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 11px;
+    font-weight: var(--font-weight-semibold);
+    flex-shrink: 0;
+    box-shadow: var(--shadow-hairline);
+    position: relative;
+  }
+  .cr-avatar .status-dot { position: absolute; right: -1px; bottom: -1px; border: 2px solid var(--surface-canvas); }
+  .cr-name { font-size: var(--ui-sm); color: var(--ink-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .cr-sub { font-size: var(--ui-xs); color: var(--ink-tertiary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  /* ==========================================================================
+   * 手机视图
+   * ========================================================================== */
+  .m-shell { display: flex; flex-direction: column; height: 100%; }
+  .m-status {
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 8px 20px 2px;
+    font-size: 13px;
+    font-weight: var(--font-weight-semibold);
+    color: var(--ink-primary);
+  }
+  .m-status-icons { display: flex; align-items: center; gap: 4px; }
+  .m-status-bars { display: flex; align-items: flex-end; gap: 1.5px; }
+  .m-status-bar { width: 2.5px; background: var(--ink-primary); border-radius: 1px; }
+  .m-status-batt { width: 20px; height: 10px; border: 1.3px solid var(--ink-primary); border-radius: 3px; position: relative; margin-left: 3px; }
+  .m-status-batt::after { content: ''; position: absolute; inset: 1.5px; right: 3px; background: var(--ink-primary); border-radius: 1px; }
+
+  .m-topbar {
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 14px 8px;
+  }
+  .m-topbar-mark {
+    width: 22px; height: 22px; border-radius: 7px;
+    background: var(--ink-primary); color: var(--ink-inverted);
+    display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
+  }
+  .m-topbar-mark svg { width: 12px; height: 12px; }
+  .m-topbar-name { font-size: 15px; font-weight: var(--font-weight-semibold); }
+  .m-topbar-conn { width: 6px; height: 6px; border-radius: var(--radius-pill); background: var(--state-done); }
+  .m-topbar-avatar {
+    margin-left: auto; width: 26px; height: 26px; border-radius: var(--radius-pill);
+    background: var(--surface-sunken); box-shadow: var(--shadow-hairline); flex-shrink: 0;
+  }
+
+  .m-mode-switch {
+    flex-shrink: 0;
+    display: flex;
+    gap: 4px;
+    margin: 2px 14px 10px;
+    padding: 3px;
+    border-radius: var(--radius-pill);
+    background: var(--surface-sunken);
+    box-shadow: var(--shadow-hairline);
+  }
+  .m-mode-switch button {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    padding: 7px 6px;
+    border: none;
+    border-radius: var(--radius-pill);
+    background: transparent;
+    color: var(--ink-tertiary);
+    font-size: 12.5px;
+    font-weight: var(--font-weight-medium);
+    cursor: pointer;
+    position: relative;
+    white-space: nowrap;
+  }
+  .m-mode-switch button svg { width: 14px; height: 14px; }
+  .m-mode-switch button.active { background: var(--surface-raised); color: var(--ink-primary); box-shadow: var(--shadow-btn); }
+  .m-mode-switch .badge-dot {
+    position: absolute; top: 3px; right: 16px;
+    width: 7px; height: 7px; border-radius: var(--radius-pill); background: var(--action-primary);
+  }
+
+  .m-content { flex: 1; min-height: 0; position: relative; overflow: hidden; }
+  .m-view { position: absolute; inset: 0; overflow-y: auto; }
+  .m-view[hidden] { display: none; }
+
+  /* 手机列表行 */
+  .m-list-head {
+    padding: 4px 16px 8px;
+    font-size: 12px;
+    color: var(--ink-tertiary);
+  }
+  .m-list-row {
+    display: flex; align-items: flex-start; gap: 10px;
+    padding: 10px 16px;
+    border-bottom: 1px solid var(--rule-hairline);
+    cursor: pointer;
+  }
+  .m-list-row:active { background: var(--state-hover); }
+  .m-list-row .sb-avatar { width: 40px; height: 40px; font-size: var(--ui-md); }
+  .m-list-body { flex: 1; min-width: 0; }
+  .m-list-top { display: flex; align-items: center; gap: 6px; }
+  .m-list-name { font-size: var(--ui-lg); font-weight: var(--font-weight-medium); color: var(--ink-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .m-list-time { margin-left: auto; font-size: 11px; color: var(--ink-tertiary); white-space: nowrap; flex-shrink: 0; }
+  .m-list-sub { display: flex; align-items: center; gap: 5px; margin-top: 3px; font-size: var(--ui-sm); color: var(--ink-tertiary); }
+  .m-list-sub span:not(.status-dot) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+
+  /* 手机详情页 */
+  .m-detail-header {
+    display: flex; align-items: center; gap: 10px;
+    padding: 8px 12px;
+    border-bottom: 1px solid var(--rule-hairline);
+    position: sticky; top: 0;
+    background: var(--surface-canvas);
+    z-index: 5;
+  }
+  .m-back {
+    width: 30px; height: 30px; flex-shrink: 0;
+    display: inline-flex; align-items: center; justify-content: center;
+    border: none; background: transparent; color: var(--ink-primary);
+    border-radius: var(--radius-sm); cursor: pointer;
+  }
+  .m-back:hover { background: var(--state-hover); }
+  .m-back svg { width: 18px; height: 18px; }
+  .m-detail-title { min-width: 0; flex: 1; }
+  .m-detail-name { font-size: var(--ui-lg); font-weight: var(--font-weight-semibold); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .m-detail-sub { font-size: 11.5px; color: var(--ink-tertiary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: flex; align-items: center; gap: 5px; }
+  .m-detail-action { width: 30px; height: 30px; flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; border: none; background: transparent; color: var(--ink-secondary); border-radius: var(--radius-sm); cursor: pointer; }
+  .m-detail-action svg { width: 16px; height: 16px; }
+
+  .m-stream { padding: var(--space-4) 14px 90px; display: flex; flex-direction: column; gap: var(--space-4); }
+  .m-turn { display: flex; gap: 8px; }
+  .m-turn-avatar { width: 24px; height: 24px; border-radius: var(--radius-pill); flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; font-size: 10.5px; font-weight: var(--font-weight-semibold); box-shadow: var(--shadow-hairline); }
+  .m-turn-body { min-width: 0; flex: 1; }
+  .m-turn-meta { display: flex; align-items: center; gap: 5px; margin-bottom: 2px; font-size: 11px; color: var(--ink-tertiary); }
+  .m-turn-meta b { color: var(--ink-primary); font-weight: var(--font-weight-medium); font-size: 12.5px; }
+  .m-turn-text { font-size: var(--ui-md); color: var(--ink-primary); line-height: var(--line-height-normal); overflow-wrap: anywhere; }
+  .m-turn.user { flex-direction: row-reverse; }
+  .m-turn.user .m-turn-body { display: flex; flex-direction: column; align-items: flex-end; }
+  .m-turn.user .m-turn-meta { flex-direction: row-reverse; }
+  .m-turn.user .m-turn-bubble { background: var(--surface-raised); box-shadow: var(--shadow-hairline); border-radius: var(--radius-card); padding: 8px 12px; max-width: 250px; }
+
+  .m-tool-chip {
+    display: flex; align-items: center; gap: 6px;
+    padding: 6px 9px; margin-top: 4px;
+    border-radius: var(--radius-outline-btn);
+    background: var(--surface-raised); box-shadow: var(--shadow-hairline);
+    font-size: 12px;
+  }
+  .m-tool-chip svg { width: 12px; height: 12px; color: var(--ink-tertiary); flex-shrink: 0; }
+  .m-tool-chip .m-tool-obj { font-family: var(--font-mono); color: var(--ink-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+
+  .m-approval { margin-top: 6px; border-radius: var(--radius-card); background: var(--color-orange-tint); padding: 10px 12px; }
+  .m-approval-head { display: flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: var(--font-weight-semibold); color: var(--color-orange); }
+  .m-approval-head svg { width: 14px; height: 14px; }
+  .m-approval-desc { margin-top: 4px; font-size: 12.5px; color: var(--ink-primary); }
+  .m-approval-actions { display: flex; gap: 6px; margin-top: 8px; }
+  .m-approval-actions button { flex: 1; padding: 7px; border: none; border-radius: var(--radius-fill-btn); font-size: 12.5px; font-weight: var(--font-weight-medium); cursor: pointer; }
+  .m-approval-actions .a-yes { background: var(--action-primary); color: var(--ink-on-clay); }
+  .m-approval-actions .a-no { background: var(--surface-raised); color: var(--ink-secondary); box-shadow: var(--shadow-hairline); }
+
+  .m-file-card { display: inline-flex; align-items: center; gap: 8px; margin-top: 4px; padding: 7px 10px; border-radius: var(--radius-outline-btn); background: var(--surface-raised); box-shadow: var(--shadow-hairline); }
+
+  .m-typing { display: flex; align-items: center; gap: 8px; }
+  .m-typing-bubble { display: inline-flex; align-items: center; gap: 3px; padding: 8px 11px; border-radius: var(--radius-card); background: var(--surface-raised); box-shadow: var(--shadow-hairline); }
+
+  .m-composer-wrap { position: sticky; bottom: 0; padding: 8px 12px 14px; background: linear-gradient(to top, var(--surface-canvas) 60%, transparent); }
+  .m-composer {
+    display: flex; align-items: center; gap: 6px;
+    padding: 6px 6px 6px 12px;
+    border-radius: var(--radius-composer);
+    background: var(--surface-raised);
+    box-shadow: var(--shadow-card);
+  }
+  .m-composer input { flex: 1; min-width: 0; border: none; outline: none; background: transparent; font-family: var(--font-sans); font-size: 14px; color: var(--ink-primary); }
+  .m-composer input::placeholder { color: var(--ink-tertiary); }
+  .m-composer-send { width: 28px; height: 28px; flex-shrink: 0; border: none; border-radius: var(--radius-send); background: var(--action-primary); color: var(--ink-on-clay); display: inline-flex; align-items: center; justify-content: center; }
+  .m-composer-send svg { width: 13px; height: 13px; }
+
+  .m-interrupt-bar {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    margin: 0 12px 8px; padding: 8px 12px;
+    border-radius: var(--radius-card);
+    background: var(--surface-raised); box-shadow: var(--shadow-raised);
+  }
+  .m-interrupt-bar-text { font-size: 12.5px; color: var(--ink-secondary); display: flex; align-items: center; gap: 6px; }
+  .m-interrupt-bar-dot { width: 6px; height: 6px; border-radius: var(--radius-pill); background: var(--state-running); animation: breathe 1.9s ease-in-out infinite; flex-shrink: 0; }
+  .m-interrupt-btn { display: inline-flex; align-items: center; gap: 4px; border: none; background: transparent; color: var(--ink-secondary); font-size: 12.5px; font-weight: var(--font-weight-medium); padding: 5px 9px; border-radius: var(--radius-outline-btn); box-shadow: var(--shadow-hairline); cursor: pointer; }
+  .m-interrupt-btn svg { width: 12px; height: 12px; }
+
+  /* -------------------------------------------------------------------
+   * 图标（内联 sprite，24 视窗，1.8 描边，圆头圆角，currentColor —— 照抄
+   * apps/web/src/components/Icons.tsx 的 svgProps() 规格，见 DESIGN.md §11）
+   * ------------------------------------------------------------------- */
+  .sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
+  svg.icon { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; display: block; }
+</style>
+</head>
+<body>
+
+  <!-- ===================== 图标 sprite ===================== -->
+  <svg class="sprite" xmlns="http://www.w3.org/2000/svg">
+    <defs>
+      <symbol id="i-mark" viewBox="0 0 24 24"><rect x="3" y="3" width="12" height="12" rx="4"/><rect x="9" y="9" width="12" height="12" rx="4"/></symbol>
+      <symbol id="i-workbench" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M7 10l3 3-3 3"/><line x1="12" y1="16" x2="16" y2="16"/></symbol>
+      <symbol id="i-chat" viewBox="0 0 24 24"><path d="M4 5h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H9l-4 4v-4H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z"/></symbol>
+      <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><circle cx="17" cy="9" r="2.4"/><path d="M15.5 14.2c2.6.4 4.5 2.6 4.5 5.8"/></symbol>
+      <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z"/></symbol>
+      <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><line x1="19" y1="19" x2="15.2" y2="15.2"/></symbol>
+      <symbol id="i-plus" viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></symbol>
+      <symbol id="i-send" viewBox="0 0 24 24"><line x1="12" y1="19" x2="12" y2="6"/><path d="M6 11l6-6 6 6"/></symbol>
+      <symbol id="i-chevron-right" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></symbol>
+      <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.3" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.3" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.3" fill="currentColor" stroke="none"/></symbol>
+      <symbol id="i-close" viewBox="0 0 24 24"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></symbol>
+      <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7"/></symbol>
+      <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3l9 16H3z"/><line x1="12" y1="10" x2="12" y2="14"/><circle cx="12" cy="17.3" r="0.9" fill="currentColor" stroke="none"/></symbol>
+      <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/></symbol>
+      <symbol id="i-paperclip" viewBox="0 0 24 24"><path d="M8 12.5V7a4 4 0 1 1 8 0v9a2.5 2.5 0 1 1-5 0V8.5"/></symbol>
+      <symbol id="i-file" viewBox="0 0 24 24"><path d="M6 3h8l5 5v13a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z"/><path d="M14 3v5h5"/></symbol>
+      <symbol id="i-gauge" viewBox="0 0 24 24"><path d="M4 15a8 8 0 1 1 16 0"/><line x1="12" y1="15" x2="15.5" y2="10.5"/><circle cx="12" cy="15" r="1" fill="currentColor" stroke="none"/></symbol>
+      <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11"/><path d="M7.5 11L12 15.5 16.5 11"/><path d="M5 19h14"/></symbol>
+      <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></symbol>
+      <symbol id="i-terminal" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M7 10l3 3-3 3"/><line x1="12" y1="16" x2="16" y2="16"/></symbol>
+      <symbol id="i-diff" viewBox="0 0 24 24"><path d="M6 3h8l5 5v13a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z"/><path d="M14 3v5h5"/><line x1="8" y1="13" x2="14" y2="13"/><line x1="8" y1="16" x2="12" y2="16"/></symbol>
+      <symbol id="i-panel" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="15" y1="4" x2="15" y2="20"/></symbol>
+    </defs>
+  </svg>
+
+  <!-- ===================== 顶部工具条 ===================== -->
+  <header class="toolbar">
+    <div class="toolbar-lead">
+      <span class="toolbar-title">路线 1 · 模式切换</span>
+      <span class="toolbar-desc">侧栏顶部一个分段切换器，工作台 / 群聊各自拉满密度，互不妥协</span>
+    </div>
+    <div class="toolbar-controls">
+      <button class="notes-btn" id="notesToggle" type="button">
+        <svg class="icon" width="14" height="14"><use href="#i-alert"/></svg>
+        论点与代价
+      </button>
+      <div class="segctl" id="viewportCtl">
+        <button data-viewport="desktop" class="active" type="button">桌面 1280×800</button>
+        <button data-viewport="mobile" type="button">手机 375×812</button>
+      </div>
+      <div class="segctl" id="themeCtl">
+        <button data-theme-choice="light" class="active" type="button">浅色</button>
+        <button data-theme-choice="dark" type="button">深色</button>
+      </div>
+    </div>
+  </header>
+
+  <!-- ===================== 论点/代价 悬浮卡 ===================== -->
+  <aside class="notes-panel" id="notesPanel" hidden>
+    <button class="notes-close" id="notesClose" type="button" aria-label="关闭">
+      <svg class="icon" width="14" height="14"><use href="#i-close"/></svg>
+    </button>
+    <h3>主张</h3>
+    <ul>
+      <li>工作台（单 agent）与群聊（多人）信息密度天生相反，不硬凑一套骨架——侧栏顶部一个切换器，切过去是完全不同的布局。</li>
+      <li>工作台默认打开：单 agent 是这次改版权重更高的入口。</li>
+    </ul>
+    <h3><span class="tag-good">优点</span></h3>
+    <ul>
+      <li>工作台可以摆满工具流、diff、终端、审批、中断、上下文用量——不用担心"群里有人在说话"。</li>
+      <li>群聊保持 IM 拟真的克制——不用为了工作台的密度在群里塞过程 chip。</li>
+      <li>用户对"这是什么软件"的心智预期随切换同步切换，不会出现语义混淆的控件。</li>
+    </ul>
+    <h3><span class="tag-bad">代价</span></h3>
+    <ul>
+      <li>产品认知一分为二，用户要自己记住"我在哪个模式"，两种形态之间没有连续上下文。</li>
+      <li>手机端没有侧栏放切换器，只能叠成顶部常驻的第二层导航，比桌面多一次"我在哪"的判断。</li>
+      <li>两套布局分别维护——审批卡/文件消息这类跨形态概念要在两套 UI 语言里各实现一次。</li>
+    </ul>
+  </aside>
+
+  <!-- ===================== 舞台 ===================== -->
+  <div class="stage">
+
+    <!-- ---------- 桌面画框 ---------- -->
+    <div class="frame-wrap active" id="wrapDesktop">
+      <div class="desktop-chrome">
+        <div class="desktop-chrome-bar">
+          <span class="desktop-chrome-dot"></span><span class="desktop-chrome-dot"></span><span class="desktop-chrome-dot"></span>
+        </div>
+        <div class="frame-desktop" id="frameDesktop" data-mode="workbench">
+
+          <div class="app-shell">
+            <!-- ============ 侧栏 ============ -->
+            <div class="app-sidebar">
+              <div class="sb-brand">
+                <span class="sb-brand-mark"><svg class="icon" width="15" height="15"><use href="#i-mark"/></svg></span>
+                <span class="sb-brand-name">Crewmind</span>
+                <span class="sb-brand-conn" title="已连接"></span>
+              </div>
+
+              <div class="mode-switch-wrap">
+                <div class="mode-switch" data-frame="desktop">
+                  <button class="mode-switch-btn active" data-mode-btn="workbench" type="button">
+                    <svg class="icon" width="18" height="18"><use href="#i-workbench"/></svg>
+                    <span class="mode-switch-btn-label">工作台</span>
+                  </button>
+                  <button class="mode-switch-btn" data-mode-btn="groupchat" type="button">
+                    <svg class="icon" width="18" height="18"><use href="#i-chat"/></svg>
+                    <span class="mode-switch-btn-label">群聊</span>
+                    <span class="mode-switch-badge">1</span>
+                  </button>
+                </div>
+                <p class="mode-switch-hint" data-hint-for="workbench">工作台：一位同事，专注一件事，你全程盯着</p>
+                <p class="mode-switch-hint" data-hint-for="groupchat" style="display:none;">群聊：团队一起讨论，agent 像同事一样发消息</p>
+              </div>
+
+              <!-- ---- 工作台侧栏内容：会话列表 ---- -->
+              <div class="only-workbench">
+                <div class="sb-search"><svg class="icon" width="14" height="14"><use href="#i-search"/></svg><span>搜索会话</span><kbd>⌘K</kbd></div>
+                <button class="sb-cta" type="button"><svg class="icon" width="14" height="14"><use href="#i-plus"/></svg>新会话</button>
+                <div class="sb-section-label">进行中</div>
+                <div class="sb-list">
+                  <div class="sb-row active">
+                    <span class="sb-avatar" style="background:var(--accent-tint);">陈</span>
+                    <div class="sb-row-body">
+                      <div class="sb-row-top"><span class="sb-row-name">陈墨</span><span class="sb-row-time">正在进行</span></div>
+                      <div class="sb-row-sub"><span class="status-dot running"></span><span class="sb-row-task" title="把三份合同的违约条款抽成对照表">把三份合同的违约条款抽成对照表</span></div>
+                    </div>
+                  </div>
+                  <div class="sb-row">
+                    <span class="sb-avatar" style="background:var(--color-orange-tint);">林</span>
+                    <div class="sb-row-body">
+                      <div class="sb-row-top"><span class="sb-row-name">林知遥</span><span class="sb-row-time">6 分钟前</span></div>
+                      <div class="sb-row-sub"><span class="status-dot wait"></span><span class="sb-row-task" title="把新版 API 文档译成中文并核对术语">等你批准 · 译新版 API 文档</span></div>
+                    </div>
+                  </div>
+                  <div class="sb-section-label" style="margin-top:10px;">最近</div>
+                  <div class="sb-row">
+                    <span class="sb-avatar" style="background:var(--color-green-tint);">苏</span>
+                    <div class="sb-row-body">
+                      <div class="sb-row-top"><span class="sb-row-name">苏晴</span><span class="sb-row-time">14 分钟前</span></div>
+                      <div class="sb-row-sub"><span class="status-dot done"></span><span class="sb-row-task" title="跑一遍回归测试并把失败用例分类">回归测试 · 失败用例已分类</span></div>
+                    </div>
+                  </div>
+                  <div class="sb-row">
+                    <span class="sb-avatar" style="background:var(--surface-sunken);">周</span>
+                    <div class="sb-row-body">
+                      <div class="sb-row-top"><span class="sb-row-name">周扬</span><span class="sb-row-time">昨天</span></div>
+                      <div class="sb-row-sub"><span class="status-dot idle"></span><span class="sb-row-task" title="整理上周客服工单为常见问题库">已中断 · 客服工单整理</span></div>
+                    </div>
+                  </div>
+                  <div class="sb-row">
+                    <span class="sb-avatar" style="background:var(--color-red-tint);">沈</span>
+                    <div class="sb-row-body">
+                      <div class="sb-row-top"><span class="sb-row-name">沈工</span><span class="sb-row-time">2 天前</span></div>
+                      <div class="sb-row-sub"><span class="status-dot error"></span><span class="sb-row-task" title="把部署脚本迁到新集群">部署脚本迁移失败</span></div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- ---- 群聊侧栏内容：房间列表 ---- -->
+              <div class="only-groupchat" style="display:none;">
+                <div class="sb-search"><svg class="icon" width="14" height="14"><use href="#i-search"/></svg><span>搜索群聊</span><kbd>⌘K</kbd></div>
+                <button class="sb-cta" type="button"><svg class="icon" width="14" height="14"><use href="#i-plus"/></svg>新建群聊</button>
+                <div class="sb-section-label">群聊</div>
+                <div class="sb-list">
+                  <div class="sb-row active">
+                    <span class="sb-avatar" style="background:var(--accent-tint);">产</span>
+                    <div class="sb-row-body">
+                      <div class="sb-row-top"><span class="sb-row-name">产品预备组</span><span class="sb-row-time">2 分钟前</span></div>
+                      <div class="sb-row-sub"><span class="sb-row-task" title="陈墨：对照表做好了，合同-B 违约金比例明显偏高">陈墨：对照表做好了，合同-B 违约金比例…</span><span class="sb-row-unread">1</span></div>
+                    </div>
+                  </div>
+                  <div class="sb-row">
+                    <span class="sb-avatar" style="background:var(--color-green-tint);">客</span>
+                    <div class="sb-row-body">
+                      <div class="sb-row-top"><span class="sb-row-name">客服知识库整理</span><span class="sb-row-time">1 小时前</span></div>
+                      <div class="sb-row-sub"><span class="sb-row-task" title="苏晴：常见问题库第一版整理完了">苏晴：常见问题库第一版整理完了</span></div>
+                    </div>
+                  </div>
+                  <div class="sb-row">
+                    <span class="sb-avatar" style="background:var(--surface-sunken);">测</span>
+                    <div class="sb-row-body">
+                      <div class="sb-row-top"><span class="sb-row-name">测试与发布</span><span class="sb-row-time">昨天</span></div>
+                      <div class="sb-row-sub"><span class="sb-row-task" title="小柯：本周没有排期，先归档">小柯：本周没有排期，先归档</span></div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="sb-footer">
+                <span class="sb-footer-avatar"></span>
+                <div style="min-width:0;">
+                  <div class="sb-footer-name">Calvin</div>
+                  <div class="sb-footer-meta">已连接</div>
+                </div>
+                <span class="sb-footer-icon"><svg class="icon" width="15" height="15"><use href="#i-more"/></svg></span>
+              </div>
+            </div>
+
+            <!-- ============ 主区 ============ -->
+            <div class="app-main">
+
+              <!-- ---- 工作台主区 ---- -->
+              <div class="only-workbench" style="display:flex; flex-direction:column; min-height:0; flex:1;">
+                <div class="wb-header">
+                  <span class="wb-header-avatar">陈</span>
+                  <div class="wb-header-titles">
+                    <div class="wb-header-top">
+                      <span class="wb-header-name">陈墨</span>
+                      <span class="wb-status-pill running" id="wbStatusPill"><span class="status-dot running" style="background:currentColor;"></span>运行中</span>
+                    </div>
+                    <div class="wb-header-task" title="把三份合同的违约条款抽成对照表，重点看赔偿金额和终止条件">把三份合同的违约条款抽成对照表</div>
+                  </div>
+                  <div class="wb-header-right">
+                    <div class="ctx-meter" title="上下文用量">
+                      <svg class="icon" width="13" height="13" style="color:var(--ink-tertiary);"><use href="#i-gauge"/></svg>
+                      <span class="ctx-meter-track"><span class="ctx-meter-fill" style="width:62%;"></span></span>
+                      <span class="ctx-meter-text">62%</span>
+                    </div>
+                    <span class="model-chip">claude-opus-4-6</span>
+                    <button class="btn-outline" id="wbInterruptBtn" type="button">
+                      <svg class="icon" width="14" height="14"><use href="#i-stop"/></svg>
+                      中断
+                    </button>
+                    <button class="btn-icon" id="wbInfoToggle" type="button" title="本次会话信息">
+                      <svg class="icon" width="16" height="16"><use href="#i-panel"/></svg>
+                    </button>
+                  </div>
+                </div>
+
+                <div class="wb-stream">
+                  <div class="stream-col">
+
+                    <div class="sys-line">今天 14:02</div>
+
+                    <div class="turn turn-user">
+                      <div class="turn-body">
+                        <div class="turn-meta"><b>你</b><span>14:02</span></div>
+                        <div class="turn-bubble">帮我把这三份合同的违约条款抽出来做个对照表，重点看赔偿金额和终止条件。</div>
+                      </div>
+                    </div>
+
+                    <div class="turn">
+                      <span class="turn-avatar" style="background:var(--accent-tint);color:var(--ink-primary);">陈</span>
+                      <div class="turn-body">
+                        <div class="turn-meta"><b>陈墨</b><span>14:02</span></div>
+                        <div class="turn-text">收到。我先读三份合同定位违约条款段落，再抽赔偿金额、通知期、终止条件三项，最后整理成表格给你。</div>
+                        <div class="tool-stream">
+                          <div class="tool-chip-wrap tool-toggle">
+                            <div class="tool-chip">
+                              <svg class="icon" width="14" height="14"><use href="#i-file"/></svg>
+                              <span class="tool-chip-verb">读取</span>
+                              <span class="tool-chip-obj" title="合同/合同-A-采购框架协议.pdf">合同-A-采购框架协议.pdf</span>
+                              <span class="tool-chip-state done">0.4s</span>
+                              <svg class="icon tool-chip-caret" width="12" height="12"><use href="#i-chevron-right"/></svg>
+                            </div>
+                            <div class="tool-chip-raw"><pre>read_file("合同/合同-A-采购框架协议.pdf")
+→ 提取文本 14,208 字，命中「违约责任」第 9 条</pre></div>
+                          </div>
+                          <div class="tool-chip-wrap tool-toggle">
+                            <div class="tool-chip">
+                              <svg class="icon" width="14" height="14"><use href="#i-file"/></svg>
+                              <span class="tool-chip-verb">读取</span>
+                              <span class="tool-chip-obj" title="合同/合同-B-独家代理协议.pdf">合同-B-独家代理协议.pdf</span>
+                              <span class="tool-chip-state done">0.3s</span>
+                              <svg class="icon tool-chip-caret" width="12" height="12"><use href="#i-chevron-right"/></svg>
+                            </div>
+                            <div class="tool-chip-raw"><pre>read_file("合同/合同-B-独家代理协议.pdf")
+→ 提取文本 9,542 字，命中「违约与解除」第 11 条</pre></div>
+                          </div>
+                          <div class="tool-chip-wrap tool-toggle">
+                            <div class="tool-chip">
+                              <svg class="icon" width="14" height="14"><use href="#i-file"/></svg>
+                              <span class="tool-chip-verb">读取</span>
+                              <span class="tool-chip-obj" title="合同/合同-C-补充协议.pdf">合同-C-补充协议.pdf</span>
+                              <span class="tool-chip-state done">0.2s</span>
+                              <svg class="icon tool-chip-caret" width="12" height="12"><use href="#i-chevron-right"/></svg>
+                            </div>
+                            <div class="tool-chip-raw"><pre>read_file("合同/合同-C-补充协议.pdf")
+→ 提取文本 3,120 字，命中「违约条款」第 5 条</pre></div>
+                          </div>
+                          <div class="tool-chip-wrap tool-toggle expanded">
+                            <div class="tool-chip">
+                              <svg class="icon" width="14" height="14"><use href="#i-terminal"/></svg>
+                              <span class="tool-chip-verb">运行</span>
+                              <span class="tool-chip-obj" title="python build_compare_table.py">python build_compare_table.py</span>
+                              <span class="tool-chip-state running">进行中…</span>
+                              <svg class="icon tool-chip-caret" width="12" height="12"><use href="#i-chevron-right"/></svg>
+                            </div>
+                            <div class="tool-chip-raw">
+                              <pre>$ python build_compare_table.py
+读取 3 份合同抽取结果…
+定位「违约条款」章节：3/3
+抽取字段：赔偿金额、通知期、终止条件
+正在写入 违约条款对照表.xlsx …</pre>
+                            </div>
+                          </div>
+                        </div>
+
+                        <div class="term-block">
+                          <pre>[14:02:41] contract-parser v0.9 已启动
+[14:02:41] 命中关键词「违约金」「解除合同」「赔偿」共 7 处
+[14:02:42] 合同-B 违约金比例 <span class="term-path">15%</span>，高于合同-A/合同-C 的 8%/10%
+[14:02:42] <span class="term-ok">✓</span> 对照表结构已生成，等待写入确认</pre>
+                        </div>
+
+                        <div class="approval-card" id="approvalCard">
+                          <div class="approval-head">
+                            <svg class="icon" width="15" height="15"><use href="#i-alert"/></svg>
+                            请求批准
+                          </div>
+                          <div class="approval-desc">
+                            陈墨想要写入 <code>合同/违约条款对照表.xlsx</code>，该文件已存在同名版本（v1，2 天前），这次会覆盖。
+                          </div>
+                          <div class="approval-actions">
+                            <button class="btn-approve" id="approveBtn" type="button">批准覆盖写入</button>
+                            <button class="btn-reject" id="rejectBtn" type="button">拒绝，另存新版</button>
+                          </div>
+                          <div class="approval-resolved-note for-approve">已由 Calvin 批准 · 14:03 · 陈墨将继续覆盖写入</div>
+                          <div class="approval-resolved-note for-reject">已拒绝 · 陈墨会改成另存为 违约条款对照表-v2.xlsx</div>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div class="turn">
+                      <span class="turn-avatar" style="background:var(--accent-tint);color:var(--ink-primary);">陈</span>
+                      <div class="turn-body">
+                        <div class="turn-meta"><b>陈墨</b><span>14:03</span></div>
+                        <div class="turn-text">对照表做好了，合同-B 的违约金比例明显偏高（15% vs 8%/10%），已经在表里标黄；终止条件三份都要求提前 30 天书面通知，只有合同-B 额外加了"单方违约立即解除"条款，建议重点核对。</div>
+                        <div class="diff-card">
+                          <div class="diff-head"><svg class="icon" width="14" height="14"><use href="#i-diff"/></svg>违约条款对照表.xlsx · Sheet1</div>
+                          <div class="diff-body">
+                            <div class="diff-line ctx"><span class="diff-sign"> </span>| 合同 | 赔偿金额 | 通知期 |</div>
+                            <div class="diff-line del"><span class="diff-sign">−</span>| 合同-B | (待核实) | (待核实) |</div>
+                            <div class="diff-line add"><span class="diff-sign">+</span>| 合同-B | 15% 违约金 | 30 天，另可单方立即解除 |</div>
+                            <div class="diff-line add"><span class="diff-sign">+</span>| 合同-C | 10% 违约金 | 30 天书面通知 |</div>
+                          </div>
+                        </div>
+                        <div class="file-card">
+                          <span class="file-badge"><svg class="icon" width="15" height="15"><use href="#i-file"/></svg></span>
+                          <div>
+                            <div class="file-meta-name">违约条款对照表.xlsx</div>
+                            <div class="file-meta-sub">18 KB · v2 · 陈墨</div>
+                          </div>
+                          <span class="btn-icon" style="width:26px;height:26px;box-shadow:none;background:transparent;"><svg class="icon" width="14" height="14"><use href="#i-download"/></svg></span>
+                        </div>
+                      </div>
+                    </div>
+
+                  </div>
+                </div>
+
+                <div class="wb-composer">
+                  <div class="composer-col">
+                    <div class="composer-box">
+                      <button class="composer-icon-btn" type="button"><svg class="icon" width="16" height="16"><use href="#i-paperclip"/></svg></button>
+                      <textarea class="composer-input" rows="1" placeholder="给陈墨发消息、或者插一句纠偏…"></textarea>
+                      <button class="composer-send" type="button"><svg class="icon" width="15" height="15"><use href="#i-send"/></svg></button>
+                    </div>
+                    <div class="composer-hint">
+                      <span>Enter 发送，Shift+Enter 换行——发送时不会打断陈墨正在跑的步骤</span>
+                      <span class="interrupt-note" id="interruptNote">· 已发送中断请求，陈墨会在当前工具调用结束后停下</span>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- 会话信息抽屉（右滑出，默认关闭） -->
+                <div class="info-drawer" id="infoDrawer">
+                  <div class="info-drawer-head">
+                    <h4>本次会话</h4>
+                    <button class="btn-icon" id="infoDrawerClose" style="box-shadow:none;background:transparent;" type="button">
+                      <svg class="icon" width="15" height="15"><use href="#i-close"/></svg>
+                    </button>
+                  </div>
+                  <div class="info-drawer-body">
+                    <div class="info-stat"><span class="info-stat-label">已用工具</span><span class="info-stat-value">6 次</span></div>
+                    <div class="info-stat"><span class="info-stat-label">读取文件</span><span class="info-stat-value">3 个</span></div>
+                    <div class="info-stat"><span class="info-stat-label">耗时</span><span class="info-stat-value">4:12</span></div>
+                    <div class="info-stat"><span class="info-stat-label">模型</span><span class="info-stat-value">opus-4.6</span></div>
+                    <div class="info-stat"><span class="info-stat-label">上下文</span><span class="info-stat-value">62%</span></div>
+                    <div class="info-divider"></div>
+                    <div class="sb-section-label" style="padding:0;">涉及文件</div>
+                    <div class="info-file-row"><svg class="icon" width="13" height="13"><use href="#i-file"/></svg><span title="合同-A-采购框架协议.pdf">合同-A-采购框架协议.pdf</span></div>
+                    <div class="info-file-row"><svg class="icon" width="13" height="13"><use href="#i-file"/></svg><span title="合同-B-独家代理协议.pdf">合同-B-独家代理协议.pdf</span></div>
+                    <div class="info-file-row"><svg class="icon" width="13" height="13"><use href="#i-file"/></svg><span title="合同-C-补充协议.pdf">合同-C-补充协议.pdf</span></div>
+                    <div class="info-file-row"><svg class="icon" width="13" height="13"><use href="#i-file"/></svg><span title="违约条款对照表.xlsx（新建）">违约条款对照表.xlsx（新建）</span></div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- ---- 群聊主区 ---- -->
+              <div class="only-groupchat" style="display:none; flex-direction:column; min-height:0; flex:1;">
+                <div class="rc-header">
+                  <div class="rc-header-title">
+                    <span class="rc-header-name">产品预备组</span>
+                    <span class="rc-header-meta">
+                      <span>5 人在线</span><span class="rc-header-dot"></span><span class="rc-header-running">1 个运行中</span>
+                    </span>
+                  </div>
+                  <div class="rc-header-actions">
+                    <button class="rc-header-btn active" type="button"><svg class="icon" width="14" height="14"><use href="#i-users"/></svg>同事</button>
+                    <button class="rc-header-btn" type="button"><svg class="icon" width="14" height="14"><use href="#i-folder"/></svg>文件</button>
+                  </div>
+                </div>
+                <div class="rc-body">
+                  <div class="rc-main">
+                    <div class="rc-stream">
+                      <div class="rc-col">
+                        <div class="rc-date">今天</div>
+
+                        <div class="msg-row user">
+                          <span class="msg-avatar" style="background:var(--surface-sunken);"></span>
+                          <div class="msg-body">
+                            <div class="msg-meta"><span class="msg-meta-name">Calvin</span><span class="msg-meta-time">14:01</span></div>
+                            <div class="msg-text-bubble">@小柯 帮忙把这三份合同的违约条款抽成对照表，重点看赔偿金额和终止条件</div>
+                          </div>
+                        </div>
+
+                        <div class="msg-row">
+                          <span class="msg-avatar" style="background:var(--surface-sunken);">柯</span>
+                          <div class="msg-body">
+                            <div class="msg-meta"><span class="msg-meta-name">小柯</span><span class="msg-meta-time">14:01</span></div>
+                            <div class="msg-text">收到，我这就安排陈墨去处理，完成后在这里汇报。</div>
+                          </div>
+                        </div>
+
+                        <div class="msg-row">
+                          <span class="msg-avatar" style="background:var(--accent-tint);">陈</span>
+                          <div class="msg-body">
+                            <div class="msg-meta"><span class="msg-meta-name">陈墨</span><span class="msg-meta-time">14:03</span><span class="msg-task-stamp" title="查看这次任务的完整过程"><svg class="icon" width="10" height="10"><use href="#i-workbench"/></svg>任务</span></div>
+                            <div class="msg-text">对照表做好了，合同-B 的违约金比例明显偏高（15% vs 8%/10%），已经在表里标黄，终止条件那栏也建议你重点看一下。</div>
+                          </div>
+                        </div>
+
+                        <div class="msg-row">
+                          <span class="msg-avatar" style="background:var(--accent-tint);">陈</span>
+                          <div class="msg-body">
+                            <div class="msg-meta"><span class="msg-meta-name">陈墨</span><span class="msg-meta-time">14:03</span></div>
+                            <div class="msg-file-card">
+                              <span class="file-badge" style="width:28px;height:28px;"><svg class="icon" width="14" height="14"><use href="#i-file"/></svg></span>
+                              <div><div class="file-meta-name">违约条款对照表.xlsx</div><div class="file-meta-sub">18 KB · v2</div></div>
+                            </div>
+                          </div>
+                        </div>
+
+                        <div class="msg-row user">
+                          <span class="msg-avatar" style="background:var(--surface-sunken);"></span>
+                          <div class="msg-body">
+                            <div class="msg-meta"><span class="msg-meta-name">Calvin</span><span class="msg-meta-time">14:05</span></div>
+                            <div class="msg-file-card">
+                              <span class="file-badge" style="width:28px;height:28px;background:var(--color-orange-tint);color:var(--color-orange);"><svg class="icon" width="14" height="14"><use href="#i-file"/></svg></span>
+                              <div><div class="file-meta-name">合同-C-补充协议-修订版.pdf</div><div class="file-meta-sub">640 KB</div></div>
+                            </div>
+                          </div>
+                        </div>
+
+                        <div class="rc-date" style="margin-top:2px;">苏晴 加入了群聊</div>
+
+                        <div class="typing-row">
+                          <span class="msg-avatar" style="background:var(--color-green-tint);">苏</span>
+                          <div class="typing-bubble"><span class="typing-dot"></span><span class="typing-dot"></span><span class="typing-dot"></span></div>
+                          <span class="typing-label">苏晴正在输入…</span>
+                        </div>
+                      </div>
+                    </div>
+                    <div class="rc-composer">
+                      <div class="composer-col" style="max-width:var(--layout-reading-column);">
+                        <div class="composer-box">
+                          <button class="composer-icon-btn" type="button"><svg class="icon" width="16" height="16"><use href="#i-paperclip"/></svg></button>
+                          <textarea class="composer-input" rows="1" placeholder="发消息给群聊，@ 一位同事派活…"></textarea>
+                          <button class="composer-send" type="button"><svg class="icon" width="15" height="15"><use href="#i-send"/></svg></button>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div class="colleague-rail" id="colleagueRail">
+                    <div class="cr-section-label">同事 · 4</div>
+                    <div class="cr-row">
+                      <span class="cr-avatar" style="background:var(--surface-sunken);">柯<span class="status-dot idle"></span></span>
+                      <div style="min-width:0;"><div class="cr-name">小柯</div><div class="cr-sub">待命</div></div>
+                    </div>
+                    <div class="cr-row">
+                      <span class="cr-avatar" style="background:var(--accent-tint);">陈<span class="status-dot running"></span></span>
+                      <div style="min-width:0;"><div class="cr-name">陈墨</div><div class="cr-sub">运行中 · 对照表</div></div>
+                    </div>
+                    <div class="cr-row">
+                      <span class="cr-avatar" style="background:var(--color-orange-tint);">林<span class="status-dot wait"></span></span>
+                      <div style="min-width:0;"><div class="cr-name">林知遥</div><div class="cr-sub">排队中</div></div>
+                    </div>
+                    <div class="cr-row">
+                      <span class="cr-avatar" style="background:var(--color-green-tint);">苏<span class="status-dot idle"></span></span>
+                      <div style="min-width:0;"><div class="cr-name">苏晴</div><div class="cr-sub">空闲</div></div>
+                    </div>
+                    <div class="cr-section-label">群成员 · 1</div>
+                    <div class="cr-row">
+                      <span class="cr-avatar" style="background:var(--surface-sunken);"></span>
+                      <div style="min-width:0;"><div class="cr-name">Calvin</div><div class="cr-sub">在线</div></div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+            </div>
+          </div>
+
+        </div>
+      </div>
+    </div>
+
+    <!-- ---------- 手机画框 ---------- -->
+    <div class="frame-wrap" id="wrapMobile">
+      <div class="mobile-chrome">
+        <div class="frame-mobile" id="frameMobile" data-mode="workbench" data-view="list">
+          <div class="m-shell">
+
+            <div class="m-status">
+              <span>9:41</span>
+              <span class="m-status-icons">
+                <span class="m-status-bars">
+                  <span class="m-status-bar" style="height:4px;"></span>
+                  <span class="m-status-bar" style="height:6px;"></span>
+                  <span class="m-status-bar" style="height:8px;"></span>
+                  <span class="m-status-bar" style="height:10px;"></span>
+                </span>
+                <span class="m-status-batt"></span>
+              </span>
+            </div>
+
+            <div class="m-topbar">
+              <span class="m-topbar-mark"><svg class="icon" width="12" height="12"><use href="#i-mark"/></svg></span>
+              <span class="m-topbar-name">Crewmind</span>
+              <span class="m-topbar-conn"></span>
+              <span class="m-topbar-avatar"></span>
+            </div>
+
+            <div class="m-mode-switch" data-frame="mobile">
+              <button class="active" data-mode-btn="workbench" type="button">
+                <svg class="icon" width="14" height="14"><use href="#i-workbench"/></svg>工作台
+              </button>
+              <button data-mode-btn="groupchat" type="button">
+                <svg class="icon" width="14" height="14"><use href="#i-chat"/></svg>群聊
+                <span class="badge-dot"></span>
+              </button>
+            </div>
+
+            <div class="m-content">
+
+              <!-- ===== 工作台：会话列表 ===== -->
+              <div class="m-view only-workbench" data-view-name="list">
+                <div class="m-list-head">进行中 · 2</div>
+                <div class="m-list-row" data-open-detail="workbench">
+                  <span class="sb-avatar" style="background:var(--accent-tint);">陈</span>
+                  <div class="m-list-body">
+                    <div class="m-list-top"><span class="m-list-name">陈墨</span><span class="m-list-time">正在进行</span></div>
+                    <div class="m-list-sub"><span class="status-dot running"></span><span title="把三份合同的违约条款抽成对照表">把三份合同的违约条款抽成对照表</span></div>
+                  </div>
+                </div>
+                <div class="m-list-row">
+                  <span class="sb-avatar" style="background:var(--color-orange-tint);">林</span>
+                  <div class="m-list-body">
+                    <div class="m-list-top"><span class="m-list-name">林知遥</span><span class="m-list-time">6 分钟前</span></div>
+                    <div class="m-list-sub"><span class="status-dot wait"></span><span title="等你批准 · 译新版 API 文档">等你批准 · 译新版 API 文档</span></div>
+                  </div>
+                </div>
+                <div class="m-list-head">最近</div>
+                <div class="m-list-row">
+                  <span class="sb-avatar" style="background:var(--color-green-tint);">苏</span>
+                  <div class="m-list-body">
+                    <div class="m-list-top"><span class="m-list-name">苏晴</span><span class="m-list-time">14 分钟前</span></div>
+                    <div class="m-list-sub"><span class="status-dot done"></span><span title="回归测试 · 失败用例已分类">回归测试 · 失败用例已分类</span></div>
+                  </div>
+                </div>
+                <div class="m-list-row">
+                  <span class="sb-avatar" style="background:var(--color-red-tint);">沈</span>
+                  <div class="m-list-body">
+                    <div class="m-list-top"><span class="m-list-name">沈工</span><span class="m-list-time">2 天前</span></div>
+                    <div class="m-list-sub"><span class="status-dot error"></span><span title="部署脚本迁移失败">部署脚本迁移失败</span></div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- ===== 工作台：会话详情 ===== -->
+              <div class="m-view only-workbench" data-view-name="detail" hidden>
+                <div class="m-detail-header">
+                  <button class="m-back" data-back type="button"><svg class="icon" width="18" height="18"><use href="#i-back"/></svg></button>
+                  <span class="sb-avatar" style="background:var(--accent-tint); width:30px;height:30px;">陈</span>
+                  <div class="m-detail-title">
+                    <div class="m-detail-name">陈墨</div>
+                    <div class="m-detail-sub"><span class="status-dot running"></span>运行中 · 上下文 62%</div>
+                  </div>
+                  <button class="m-detail-action" type="button"><svg class="icon" width="16" height="16"><use href="#i-more"/></svg></button>
+                </div>
+                <div class="m-stream">
+                  <div class="m-turn user">
+                    <div class="m-turn-body">
+                      <div class="m-turn-meta"><b>你</b><span>14:02</span></div>
+                      <div class="m-turn-bubble">帮我把这三份合同的违约条款抽出来做个对照表，重点看赔偿金额和终止条件。</div>
+                    </div>
+                  </div>
+                  <div class="m-turn">
+                    <span class="m-turn-avatar" style="background:var(--accent-tint);">陈</span>
+                    <div class="m-turn-body">
+                      <div class="m-turn-meta"><b>陈墨</b><span>14:02</span></div>
+                      <div class="m-turn-text">我先读三份合同，再抽赔偿金额、通知期、终止条件，整理成表格。</div>
+                      <div class="m-tool-chip"><svg class="icon" width="12" height="12"><use href="#i-file"/></svg><span class="m-tool-obj" title="合同-A-采购框架协议.pdf">读取 合同-A-采购框架协议.pdf</span></div>
+                      <div class="m-tool-chip"><svg class="icon" width="12" height="12"><use href="#i-file"/></svg><span class="m-tool-obj" title="合同-B-独家代理协议.pdf">读取 合同-B-独家代理协议.pdf</span></div>
+                      <div class="m-tool-chip"><svg class="icon" width="12" height="12"><use href="#i-terminal"/></svg><span class="m-tool-obj" title="python build_compare_table.py">运行 build_compare_table.py</span></div>
+                      <div class="m-approval" id="mApprovalCard">
+                        <div class="m-approval-head"><svg class="icon" width="14" height="14"><use href="#i-alert"/></svg>请求批准</div>
+                        <div class="m-approval-desc">覆盖写入 违约条款对照表.xlsx（已存在同名文件）</div>
+                        <div class="m-approval-actions">
+                          <button class="a-yes" id="mApproveBtn" type="button">批准</button>
+                          <button class="a-no" id="mRejectBtn" type="button">拒绝</button>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+                <div class="m-interrupt-bar" id="mInterruptBar">
+                  <span class="m-interrupt-bar-text"><span class="m-interrupt-bar-dot"></span>陈墨正在运行工具</span>
+                  <button class="m-interrupt-btn" id="mInterruptBtn" type="button"><svg class="icon" width="12" height="12"><use href="#i-stop"/></svg>中断</button>
+                </div>
+                <div class="m-composer-wrap">
+                  <div class="m-composer">
+                    <input type="text" placeholder="给陈墨发消息…" />
+                    <span class="m-composer-send"><svg class="icon" width="13" height="13"><use href="#i-send"/></svg></span>
+                  </div>
+                </div>
+              </div>
+
+              <!-- ===== 群聊：房间列表 ===== -->
+              <div class="m-view only-groupchat" data-view-name="list" hidden>
+                <div class="m-list-head">群聊 · 3</div>
+                <div class="m-list-row" data-open-detail="groupchat">
+                  <span class="sb-avatar" style="background:var(--accent-tint);">产</span>
+                  <div class="m-list-body">
+                    <div class="m-list-top"><span class="m-list-name">产品预备组</span><span class="m-list-time">2 分钟前</span></div>
+                    <div class="m-list-sub"><span title="陈墨：对照表做好了">陈墨：对照表做好了，合同-B 违约金比例…</span></div>
+                  </div>
+                </div>
+                <div class="m-list-row">
+                  <span class="sb-avatar" style="background:var(--color-green-tint);">客</span>
+                  <div class="m-list-body">
+                    <div class="m-list-top"><span class="m-list-name">客服知识库整理</span><span class="m-list-time">1 小时前</span></div>
+                    <div class="m-list-sub"><span title="苏晴：常见问题库第一版整理完了">苏晴：常见问题库第一版整理完了</span></div>
+                  </div>
+                </div>
+                <div class="m-list-row">
+                  <span class="sb-avatar" style="background:var(--surface-sunken);">测</span>
+                  <div class="m-list-body">
+                    <div class="m-list-top"><span class="m-list-name">测试与发布</span><span class="m-list-time">昨天</span></div>
+                    <div class="m-list-sub"><span title="小柯：本周没有排期，先归档">小柯：本周没有排期，先归档</span></div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- ===== 群聊：房间详情 ===== -->
+              <div class="m-view only-groupchat" data-view-name="detail" hidden>
+                <div class="m-detail-header">
+                  <button class="m-back" data-back type="button"><svg class="icon" width="18" height="18"><use href="#i-back"/></svg></button>
+                  <div class="m-detail-title">
+                    <div class="m-detail-name">产品预备组</div>
+                    <div class="m-detail-sub">5 人在线 · 1 个运行中</div>
+                  </div>
+                  <button class="m-detail-action" type="button"><svg class="icon" width="16" height="16"><use href="#i-users"/></svg></button>
+                </div>
+                <div class="m-stream">
+                  <div class="m-turn user">
+                    <div class="m-turn-body">
+                      <div class="m-turn-meta"><b>Calvin</b><span>14:01</span></div>
+                      <div class="m-turn-bubble">@小柯 帮忙把三份合同的违约条款抽成对照表</div>
+                    </div>
+                  </div>
+                  <div class="m-turn">
+                    <span class="m-turn-avatar" style="background:var(--surface-sunken);">柯</span>
+                    <div class="m-turn-body">
+                      <div class="m-turn-meta"><b>小柯</b><span>14:01</span></div>
+                      <div class="m-turn-text">收到，安排陈墨处理，完成后汇报。</div>
+                    </div>
+                  </div>
+                  <div class="m-turn">
+                    <span class="m-turn-avatar" style="background:var(--accent-tint);">陈</span>
+                    <div class="m-turn-body">
+                      <div class="m-turn-meta"><b>陈墨</b><span>14:03</span></div>
+                      <div class="m-turn-text">对照表做好了，合同-B 的违约金比例明显偏高，已经标黄。</div>
+                      <div class="m-file-card">
+                        <span class="file-badge" style="width:24px;height:24px;"><svg class="icon" width="12" height="12"><use href="#i-file"/></svg></span>
+                        <div><div class="file-meta-name" style="font-size:12.5px;">违约条款对照表.xlsx</div></div>
+                      </div>
+                    </div>
+                  </div>
+                  <div class="m-typing">
+                    <span class="m-turn-avatar" style="background:var(--color-green-tint);">苏</span>
+                    <div class="m-typing-bubble"><span class="typing-dot"></span><span class="typing-dot"></span><span class="typing-dot"></span></div>
+                  </div>
+                </div>
+                <div class="m-composer-wrap">
+                  <div class="m-composer">
+                    <input type="text" placeholder="发消息给群聊…" />
+                    <span class="m-composer-send"><svg class="icon" width="13" height="13"><use href="#i-send"/></svg></span>
+                  </div>
+                </div>
+              </div>
+
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+  </div>
+
+<script>
+  // ---------------- 主题切换 ----------------
+  document.getElementById('themeCtl').addEventListener('click', function (e) {
+    var btn = e.target.closest('button[data-theme-choice]');
+    if (!btn) return;
+    document.documentElement.setAttribute('data-theme', btn.dataset.themeChoice);
+    this.querySelectorAll('button').forEach(function (b) { b.classList.toggle('active', b === btn); });
+  });
+
+  // ---------------- 视口切换 ----------------
+  document.getElementById('viewportCtl').addEventListener('click', function (e) {
+    var btn = e.target.closest('button[data-viewport]');
+    if (!btn) return;
+    var isDesktop = btn.dataset.viewport === 'desktop';
+    document.getElementById('wrapDesktop').classList.toggle('active', isDesktop);
+    document.getElementById('wrapMobile').classList.toggle('active', !isDesktop);
+    this.querySelectorAll('button').forEach(function (b) { b.classList.toggle('active', b === btn); });
+  });
+
+  // ---------------- 论点面板 ----------------
+  var notesPanel = document.getElementById('notesPanel');
+  document.getElementById('notesToggle').addEventListener('click', function () { notesPanel.hidden = !notesPanel.hidden; });
+  document.getElementById('notesClose').addEventListener('click', function () { notesPanel.hidden = true; });
+
+  // ---------------- 模式切换（桌面 + 手机共用一套逻辑）----------------
+  // 每个 .only-workbench / .only-groupchat 块要恢复的 display 值不一样：
+  // .app-main 直属的两块是 flex 容器（侧栏内容、手机 .m-view 除外），
+  // 提前记一次，setMode 只负责在 flex/block/none 之间切，不用猜。
+  document.querySelectorAll('.app-main > .only-workbench, .app-main > .only-groupchat').forEach(function (el) {
+    el.dataset.flexDisplay = 'flex';
+  });
+
+  function setMode(frameEl, mode) {
+    frameEl.setAttribute('data-mode', mode);
+    ['only-workbench', 'only-groupchat'].forEach(function (cls) {
+      var show = (cls === 'only-workbench') === (mode === 'workbench');
+      frameEl.querySelectorAll('.' + cls).forEach(function (el) {
+        if (el.classList.contains('m-view')) {
+          el.hidden = !show;
+        } else {
+          el.style.display = show ? (el.dataset.flexDisplay || 'block') : 'none';
+        }
+      });
+    });
+    frameEl.querySelectorAll('.mode-switch-hint').forEach(function (el) {
+      el.style.display = el.dataset.hintFor === mode ? 'block' : 'none';
+    });
+  }
+
+  function bindModeSwitch(root, frameEl) {
+    root.querySelectorAll('[data-mode-btn]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var mode = btn.dataset.modeBtn;
+        root.querySelectorAll('[data-mode-btn]').forEach(function (b) { b.classList.toggle('active', b === btn); });
+        setMode(frameEl, mode);
+      });
+    });
+  }
+  bindModeSwitch(document.querySelector('.mode-switch[data-frame="desktop"]'), document.getElementById('frameDesktop'));
+  bindModeSwitch(document.querySelector('.m-mode-switch[data-frame="mobile"]'), document.getElementById('frameMobile'));
+
+  // ---------------- 工具调用 chip 展开/收起 ----------------
+  document.querySelectorAll('.tool-chip-wrap .tool-chip').forEach(function (chip) {
+    chip.addEventListener('click', function () {
+      chip.parentElement.classList.toggle('expanded');
+    });
+  });
+
+  // ---------------- 审批卡（桌面） ----------------
+  var approvalCard = document.getElementById('approvalCard');
+  document.getElementById('approveBtn').addEventListener('click', function () { approvalCard.classList.add('resolved-approve'); });
+  document.getElementById('rejectBtn').addEventListener('click', function () { approvalCard.classList.add('resolved-reject'); });
+
+  // ---------------- 审批卡（手机） ----------------
+  var mApprovalCard = document.getElementById('mApprovalCard');
+  document.getElementById('mApproveBtn').addEventListener('click', function () {
+    mApprovalCard.innerHTML = '<div class="m-approval-head" style="color:var(--color-green);"><svg class="icon" width="14" height="14"><use href="#i-check"/></svg>已批准</div><div class="m-approval-desc">陈墨将继续覆盖写入</div>';
+  });
+  document.getElementById('mRejectBtn').addEventListener('click', function () {
+    mApprovalCard.innerHTML = '<div class="m-approval-head" style="color:var(--ink-tertiary);"><svg class="icon" width="14" height="14"><use href="#i-close"/></svg>已拒绝</div><div class="m-approval-desc">陈墨会改成另存为新版本</div>';
+  });
+
+  // ---------------- 中断（桌面） ----------------
+  var interrupted = false;
+  document.getElementById('wbInterruptBtn').addEventListener('click', function () {
+    if (interrupted) return;
+    interrupted = true;
+    document.getElementById('interruptNote').classList.add('show');
+    var pill = document.getElementById('wbStatusPill');
+    pill.className = 'wb-status-pill idle';
+    pill.innerHTML = '<span class="status-dot idle" style="background:currentColor;"></span>已中断';
+    document.getElementById('wbInterruptBtn').disabled = true;
+    document.querySelectorAll('.tool-chip-state.running').forEach(function (el) {
+      el.textContent = '已停止';
+      el.classList.remove('running');
+      el.closest('.tool-chip-wrap').classList.add('stopped');
+    });
+  });
+
+  // ---------------- 中断（手机） ----------------
+  document.getElementById('mInterruptBtn').addEventListener('click', function () {
+    var bar = document.getElementById('mInterruptBar');
+    bar.innerHTML = '<span class="m-interrupt-bar-text" style="color:var(--ink-tertiary);">已中断，陈墨已停下</span>';
+  });
+
+  // ---------------- 会话信息抽屉 ----------------
+  var infoDrawer = document.getElementById('infoDrawer');
+  document.getElementById('wbInfoToggle').addEventListener('click', function () {
+    infoDrawer.classList.toggle('open');
+    this.classList.toggle('active');
+  });
+  document.getElementById('infoDrawerClose').addEventListener('click', function () {
+    infoDrawer.classList.remove('open');
+    document.getElementById('wbInfoToggle').classList.remove('active');
+  });
+
+  // ---------------- 同事栏折叠 ----------------
+  var rail = document.getElementById('colleagueRail');
+  document.querySelector('.rc-header-actions .rc-header-btn.active').addEventListener('click', function () {
+    rail.classList.toggle('collapsed');
+    this.classList.toggle('active');
+  });
+
+  // ---------------- 侧栏行 / 手机列表行点选 ----------------
+  document.querySelectorAll('.sb-list').forEach(function (list) {
+    list.addEventListener('click', function (e) {
+      var row = e.target.closest('.sb-row');
+      if (!row) return;
+      list.querySelectorAll('.sb-row').forEach(function (r) { r.classList.toggle('active', r === row); });
+    });
+  });
+
+  // ---------------- 手机：列表 → 详情 ----------------
+  var mFrame = document.getElementById('frameMobile');
+  document.querySelectorAll('[data-open-detail]').forEach(function (row) {
+    row.addEventListener('click', function () {
+      mFrame.setAttribute('data-view', 'detail');
+      mFrame.querySelectorAll('.m-view[data-view-name="list"]').forEach(function (v) { v.hidden = true; });
+      mFrame.querySelectorAll('.m-view[data-view-name="detail"]').forEach(function (v) {
+        var isActiveMode = (v.classList.contains('only-workbench') && mFrame.dataset.mode === 'workbench') ||
+                            (v.classList.contains('only-groupchat') && mFrame.dataset.mode === 'groupchat');
+        v.hidden = !isActiveMode;
+      });
+    });
+  });
+  mFrame.querySelectorAll('[data-back]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      mFrame.setAttribute('data-view', 'list');
+      mFrame.querySelectorAll('.m-view[data-view-name="detail"]').forEach(function (v) { v.hidden = true; });
+      mFrame.querySelectorAll('.m-view[data-view-name="list"]').forEach(function (v) {
+        var isActiveMode = (v.classList.contains('only-workbench') && mFrame.dataset.mode === 'workbench') ||
+                            (v.classList.contains('only-groupchat') && mFrame.dataset.mode === 'groupchat');
+        v.hidden = !isActiveMode;
+      });
+    });
+  });
+
+  // 手机端切模式时，若当前在详情页，一并退回列表页（模式和详情不共享）
+  document.querySelectorAll('.m-mode-switch[data-frame="mobile"] [data-mode-btn]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      mFrame.setAttribute('data-view', 'list');
+      mFrame.querySelectorAll('.m-view[data-view-name="detail"]').forEach(function (v) { v.hidden = true; });
+    });
+  });
+</script>
+</body>
+</html>

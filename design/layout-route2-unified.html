@@ -1,0 +1,1755 @@
+<!--
+  ============================================================================
+  Crewmind 布局选型稿 · 路线 2 ——「统一群聊隐喻」
+  ============================================================================
+
+  【主张】
+  不做第二套布局。单 agent 就是"一个只有你和它的群"——复用现有的个人工作台
+  形态（现在挂在群聊壳子里的那一套：侧栏 + 居中消息流 + composer），把
+  IM 拟真规则里"默认折叠"的「过程」章，在单 agent 场景下升级成常驻展开的
+  工作区。一套隐喻、一套组件、一条学习曲线：侧栏、消息行、chip、审批卡，
+  群聊和工作台long用的是同一批 CSS 类，只是默认展开状态不同。
+
+  【这条路线要解决的核心难题】
+  聊天气泡是装高频工具事件的糟糕容器——几十条工具调用、一个文件 diff、
+  一段终端输出、一张审批卡，全塞进"一条消息 = 一个气泡"的模型只会刷屏。
+  这份样板页的做法（细节见文件内注释与页面上的编号说明①-⑨）：
+
+    ① 工具事件合并成一条可展开的"轨道"——连续的搜索/读取/编辑/运行不再
+       各占一条消息，而是挂在同一条 agent 消息下面的一行 chip，默认收起，
+       点开只展开这一条工具调用的细节，其余仍然是一行摘要。
+    ② 文件 diff 用宽出气泡的全宽块——挂在 agent 消息下面，不是消息本身，
+       宽度吃满消息列（人类气泡限宽 65%，diff/终端块占满剩余宽度），
+       "需要密度的时候才占地方"。
+    ③ 终端输出同理，默认只显示关键行，折叠长日志。
+    ④ 审批卡钉在流底部，不插进对话中间——结构上是 composer 上方一个独立
+       的常驻区（.r2-approval-dock），不是时间线里的第 N 条消息，滚动
+       不会把它冲走，也不会在追加新消息时被挤到看不见的地方。
+    ⑤ agent 消息有一个"活的"进行态——运行中的呼吸点 + 已运行计时 +
+       就地一个「中断」按钮，不需要跳到别的地方才能打断。
+
+  【设计取舍】
+    · 单 agent 没有"同事栏"这种可以把任务操作藏起来的地方（那是群聊多人
+      场景才需要的容器）——所以中断按钮显式留在消息本身，而群聊沿用现有
+      产品既定纪律：终止操作在同事栏，不进主流。同一套组件在两个场景里
+      各自服从各自场景的显隐规则，这是刻意的不对称，不是漏做。
+    · 侧栏保留、且两个场景共用同一份「工作台／群聊」两段式导航——工作台
+      在上、字号更大、默认展开，直观地体现"单 agent 入口权重更高"这条
+      产品决定，不需要额外的页面结构来表达它。
+    · 没有加第三栏——主区永远只有一条流，宽出气泡的 diff/终端块也仍然
+      画在这条流所在的那一栏里，没有借用侧边空间。
+    · 审批卡在群聊场景里同样复用（不是只在工作台才有），用来证明"同一
+      组件，两种密度"这句话不是文案，是真的同一份 CSS 类在两处生效。
+
+  【我认为它最大的优点】
+    学习成本几乎为零——用户在群聊里已经建立的心智（谁在说话、气泡是谁
+    发的、"过程"章可以点开）在单 agent 场景里原样成立，只是内容更密。
+    工程量也最小：不需要再维护一套独立的"工作台专属布局"，侧栏/消息行/
+    chip/审批卡的样式改一处，两个场景一起换皮。
+
+  【我认为它最大的代价】
+    单 agent 场景被迫长成"群聊的形状"——侧栏、居中限宽的消息列、气泡
+    这些为多人对话设计的元素，在只有你和一个 agent 的场景里有一部分是
+    冗余的（比如"合并转发""@提醒"这类群聊专属操作在这里没有对应物，
+    但整套外壳看起来随时可能要长出这些按钮）。更实质的代价是**信息密度
+    的天花板**：即使 diff/终端块能宽出气泡，它们仍然被限制在"一条消息
+    的附属物"这个从属地位里——用户没法把"当前这个 diff"和"我正在说的
+    话"并排摆在屏幕上同时看，一旦真的需要"聊天 + 常驻工作区"同时可见
+    （比如 Claude Code 里一边看着文件树/diff 一边继续对话），这条路线
+    只能靠"消息流里插入更大的块"来逼近，逼近不到"双栏一直在场"的体验。
+    这正是它相对"三栏统一骨架"（如果那条路线存在）会输的地方。
+
+  【与视觉规范的关系】
+  颜色/圆角/阴影/字体全部通过 <link> 引入的真实 apps/web/src/styles/
+  tokens.css 语义令牌获取，本文件顶部 :root 没有定义任何新令牌——现有
+  的 --surface-* / --ink-* / --action-* / --state-* / --color-green/
+  -orange/-red / --radius-* / --shadow-* 已经够用。手机端相框（.stage-
+  bezel）复用 --surface-inverted（"小块浮层永远反色"那条规则本来就
+  允许它在浅/深主题下颜色互换）。图标沿用 Icons.tsx 当前实现的路子：
+  物件类图标（同事/文件夹/终端/审批盾牌）做成双层 duotone（低透明度
+  底形 + 实色主形，均为 currentColor），记号类图标（箭头/关闭/勾选/
+  加号/箭头）保持单层线条——本页手绘了这批图标的简化版本，不是逐字节
+  抄自 Phosphor 源文件，但遵循同一套双层约定。
+  ============================================================================
+-->
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Crewmind 布局选型 · 路线2 统一群聊隐喻</title>
+<link rel="stylesheet" href="../apps/web/src/styles/tokens.css" />
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+
+  body {
+    background: var(--surface-feature);
+    color: var(--ink-primary);
+    font-family: var(--font-sans);
+    font-size: var(--text-body);
+    line-height: var(--line-height-normal);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .mono {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+
+  svg.icon { width: 1em; height: 1em; display: inline-block; vertical-align: -0.15em; flex-shrink: 0; }
+
+  /* ==========================================================================
+   * 顶部工具条
+   * ========================================================================== */
+  .r2-page-head {
+    max-width: 1320px;
+    margin: 0 auto;
+    padding: 22px 24px 4px;
+  }
+  .r2-page-head h1 {
+    font-size: var(--text-subtitle);
+    font-weight: var(--font-weight-semibold);
+    margin: 0 0 3px;
+  }
+  .r2-page-head p {
+    margin: 0;
+    font-size: var(--ui-sm);
+    color: var(--ink-tertiary);
+    max-width: 62rem;
+  }
+
+  .r2-toolbar {
+    max-width: 1320px;
+    margin: 14px auto 0;
+    padding: 0 24px 18px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    position: sticky;
+    top: 0;
+    z-index: 20;
+    background: var(--surface-feature);
+    padding-top: 10px;
+  }
+  .r2-toolbar-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 3px;
+    border-radius: var(--radius-pill);
+    background: var(--surface-raised);
+    box-shadow: var(--shadow-btn);
+  }
+  .r2-toolbar-group button {
+    appearance: none;
+    border: none;
+    background: transparent;
+    color: var(--ink-tertiary);
+    font: inherit;
+    font-size: var(--ui-sm);
+    font-weight: var(--font-weight-medium);
+    padding: 6px 13px;
+    border-radius: var(--radius-pill);
+    cursor: pointer;
+    transition: var(--transition-crisp);
+    white-space: nowrap;
+  }
+  .r2-toolbar-group button.active {
+    background: var(--ink-primary);
+    color: var(--ink-inverted);
+  }
+  .r2-toolbar-group button:not(.active):hover {
+    background: var(--state-hover);
+    color: var(--ink-secondary);
+  }
+  .r2-toolbar-sep {
+    width: 1px;
+    height: 20px;
+    background: var(--rule-strong);
+    margin: 0 2px;
+  }
+  .r2-toolbar-label {
+    font-size: var(--ui-xs);
+    color: var(--ink-tertiary);
+    text-transform: uppercase;
+    letter-spacing: var(--ui-tracking-wide);
+    margin-right: -4px;
+  }
+  .r2-stage-caption {
+    font-size: var(--ui-sm);
+    color: var(--ink-tertiary);
+    margin-left: auto;
+  }
+  .r2-stage-caption .mono { color: var(--ink-secondary); }
+
+  /* ==========================================================================
+   * 舞台（桌面/手机相框）
+   * ========================================================================== */
+  .stage-outer {
+    display: flex;
+    justify-content: center;
+    padding: 8px 16px 12px;
+    overflow-x: auto;
+  }
+  .stage-frame {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+  }
+  .stage {
+    position: relative;
+    overflow: hidden;
+    background: var(--surface-canvas);
+    box-shadow: var(--shadow-overlay);
+    flex-shrink: 0;
+  }
+  .stage[data-device='desktop'] {
+    width: 1280px;
+    height: 800px;
+    border-radius: var(--radius-card);
+  }
+  .stage[data-device='mobile'] {
+    width: 375px;
+    height: 812px;
+    border-radius: 46px;
+    padding: 14px;
+    background: var(--surface-inverted);
+  }
+  .stage[data-device='mobile'] .stage-screen {
+    width: 100%;
+    height: 100%;
+    border-radius: 32px;
+    overflow: hidden;
+    background: var(--surface-canvas);
+    position: relative;
+  }
+  .stage[data-device='desktop'] .stage-screen {
+    width: 100%;
+    height: 100%;
+  }
+  .stage-notch {
+    position: absolute;
+    top: 14px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 90px;
+    height: 22px;
+    border-radius: var(--radius-pill);
+    background: var(--surface-inverted);
+    z-index: 5;
+  }
+  .stage[data-device='desktop'] .stage-notch { display: none; }
+
+  .scene { width: 100%; height: 100%; }
+  .scene[data-active='false'] { display: none; }
+  .layout { width: 100%; height: 100%; }
+  .stage[data-device='desktop'] .layout-mobile { display: none; }
+  .stage[data-device='mobile'] .layout-desktop { display: none; }
+
+  /* ==========================================================================
+   * 说明脚注（编号说明 + 图例）
+   * ========================================================================== */
+  .r2-legend-wrap {
+    max-width: 1320px;
+    margin: 0 auto;
+    padding: 4px 24px 64px;
+  }
+  .r2-legend {
+    display: none;
+    background: var(--surface-raised);
+    border-radius: var(--radius-card);
+    box-shadow: var(--shadow-card);
+    padding: 20px 24px;
+  }
+  .r2-legend[data-active='true'] { display: block; }
+  .r2-legend h2 {
+    font-size: var(--ui-lg);
+    font-weight: var(--font-weight-semibold);
+    margin: 0 0 10px;
+  }
+  .r2-legend ol {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 8px 28px;
+  }
+  @media (max-width: 900px) {
+    .r2-legend ol { grid-template-columns: 1fr; }
+  }
+  .r2-legend li {
+    display: flex;
+    gap: 10px;
+    font-size: var(--ui-sm);
+    color: var(--ink-secondary);
+    line-height: 1.5;
+  }
+  .r2-badge {
+    flex-shrink: 0;
+    width: 20px;
+    height: 20px;
+    border-radius: var(--radius-pill);
+    background: var(--accent-tint);
+    color: var(--action-primary);
+    font-size: var(--ui-xs);
+    font-weight: var(--font-weight-semibold);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .r2-badge-inline {
+    display: inline-flex;
+    width: 16px;
+    height: 16px;
+    font-size: 9.5px;
+    margin-right: 4px;
+    vertical-align: 1px;
+  }
+
+  /* ==========================================================================
+   * 通用外壳：侧栏 + 主区（+ 群聊场景的同事栏）
+   * ========================================================================== */
+  .r2-shell {
+    display: flex;
+    height: 100%;
+    min-width: 0;
+    background: var(--surface-canvas);
+  }
+  .r2-sidebar {
+    width: 232px;
+    flex-shrink: 0;
+    border-right: 1px solid var(--rule-hairline);
+    display: flex;
+    flex-direction: column;
+    padding: var(--space-4) var(--space-3);
+    gap: var(--space-5);
+    overflow-y: auto;
+  }
+  .r2-sidebar-top {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 0 4px;
+    margin-bottom: 2px;
+  }
+  .r2-brand-mark {
+    width: 22px;
+    height: 22px;
+    border-radius: var(--radius-sm);
+    background: var(--action-primary);
+    color: var(--ink-on-clay);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 11px;
+    font-weight: var(--font-weight-semibold);
+    flex-shrink: 0;
+  }
+  .r2-brand-name {
+    font-size: var(--ui-md);
+    font-weight: var(--font-weight-semibold);
+    color: var(--ink-primary);
+  }
+
+  .r2-sidebar-section { display: flex; flex-direction: column; gap: 2px; position: relative; }
+  .r2-sidebar-heading {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 8px;
+    font-size: var(--ui-xs);
+    font-weight: var(--font-weight-semibold);
+    text-transform: uppercase;
+    letter-spacing: var(--ui-tracking-wide);
+    color: var(--ink-tertiary);
+    white-space: nowrap;
+  }
+  .r2-sidebar-section-primary .r2-sidebar-heading {
+    font-size: var(--ui-sm);
+    color: var(--ink-primary);
+    text-transform: none;
+    letter-spacing: normal;
+    font-weight: var(--font-weight-semibold);
+  }
+  .r2-sidebar-item {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 7px 8px;
+    border-radius: var(--radius-outline-btn);
+    cursor: pointer;
+    min-width: 0;
+    transition: var(--transition-crisp);
+  }
+  .r2-sidebar-item:hover { background: var(--state-hover); }
+  .r2-sidebar-item.active { background: var(--accent-tint); }
+  .r2-sidebar-item.active .r2-sidebar-item-title { color: var(--action-primary); font-weight: var(--font-weight-semibold); }
+  .r2-sidebar-item-avatar {
+    width: 26px; height: 26px; border-radius: var(--radius-pill);
+    background: var(--surface-feature);
+    color: var(--ink-secondary);
+    display: inline-flex; align-items: center; justify-content: center;
+    font-size: 11px; font-weight: var(--font-weight-semibold);
+    flex-shrink: 0;
+  }
+  .r2-sidebar-item-body { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 1px; }
+  .r2-sidebar-item-title {
+    font-size: var(--ui-sm);
+    color: var(--ink-primary);
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0;
+  }
+  .r2-sidebar-item-meta {
+    font-size: var(--ui-xs);
+    color: var(--ink-tertiary);
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0;
+  }
+  .r2-run-dot {
+    width: 6px; height: 6px; border-radius: var(--radius-pill);
+    background: var(--state-running);
+    flex-shrink: 0;
+    animation: r2-breathe 1.9s ease-in-out infinite;
+  }
+  .r2-unread {
+    flex-shrink: 0;
+    min-width: 16px; height: 16px; padding: 0 4px;
+    border-radius: var(--radius-pill);
+    background: var(--action-primary);
+    color: var(--ink-on-clay);
+    font-size: 10px; font-weight: var(--font-weight-semibold);
+    display: inline-flex; align-items: center; justify-content: center;
+    white-space: nowrap;
+  }
+  .r2-sidebar-new {
+    display: flex; align-items: center; gap: 8px;
+    padding: 7px 8px; border-radius: var(--radius-outline-btn);
+    color: var(--ink-tertiary); font-size: var(--ui-sm);
+    cursor: pointer;
+  }
+  .r2-sidebar-new:hover { background: var(--state-hover); color: var(--ink-secondary); }
+
+  .r2-sidebar-tools {
+    margin-top: auto;
+    background: var(--surface-band);
+    border-radius: var(--radius-sm);
+    padding: 8px 10px;
+    display: flex; align-items: center; gap: 8px;
+    font-size: var(--ui-xs);
+    color: var(--ink-on-band-dim);
+  }
+  .r2-sidebar-tools strong { color: var(--ink-on-band); font-weight: var(--font-weight-medium); }
+
+  /* ---- 主区 ---- */
+  .r2-main {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .r2-header {
+    min-height: 58px;
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-4);
+    padding: 0 24px;
+    border-bottom: 1px solid var(--rule-hairline);
+  }
+  .r2-header-id { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .r2-avatar {
+    width: 34px; height: 34px; border-radius: var(--radius-pill);
+    background: var(--surface-feature);
+    color: var(--ink-secondary);
+    display: inline-flex; align-items: center; justify-content: center;
+    font-size: 13px; font-weight: var(--font-weight-semibold);
+    flex-shrink: 0;
+  }
+  .r2-header-title { min-width: 0; }
+  .r2-header-name {
+    font-size: var(--text-subtitle);
+    font-weight: var(--font-weight-normal);
+    color: var(--ink-primary);
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    display: flex; align-items: center; gap: 7px;
+  }
+  .r2-header-meta {
+    display: flex; align-items: center; gap: 7px;
+    font-size: var(--ui-sm); color: var(--ink-tertiary);
+    white-space: nowrap; margin-top: 1px;
+  }
+  .r2-header-dot { width: 3px; height: 3px; border-radius: var(--radius-pill); background: var(--ink-tertiary); flex-shrink: 0; }
+  .r2-header-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+  .r2-icon-btn {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 6px 11px;
+    border-radius: var(--radius-outline-btn);
+    background: var(--surface-raised);
+    box-shadow: var(--shadow-btn);
+    color: var(--ink-secondary);
+    font-size: var(--ui-sm);
+    border: none;
+    cursor: pointer;
+    transition: var(--transition-crisp);
+    white-space: nowrap;
+  }
+  .r2-icon-btn:hover { background: var(--state-hover); box-shadow: var(--shadow-raised); }
+  .r2-icon-btn:active { transform: translateY(1px); box-shadow: var(--shadow-hairline); }
+  .r2-icon-btn.active { background: var(--accent-tint); color: var(--action-primary); box-shadow: var(--shadow-hairline); }
+
+  /* ---- 消息流 ---- */
+  .r2-msglist {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 20px 32px 24px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+  .r2-msglist::-webkit-scrollbar { width: 8px; }
+  .r2-msglist::-webkit-scrollbar-thumb { background: var(--scrollbar-thumb); border-radius: var(--radius-pill); }
+  .r2-msglist::-webkit-scrollbar-thumb:hover { background: var(--scrollbar-thumb-hover); }
+
+  .r2-dateline {
+    text-align: center;
+    font-size: var(--ui-xs);
+    color: var(--ink-tertiary);
+    margin: 2px 0;
+  }
+  .r2-sysline {
+    text-align: center;
+    font-size: var(--ui-xs);
+    color: var(--ink-tertiary);
+  }
+
+  .r2-msg-row {
+    display: flex;
+    gap: 14px;
+    min-width: 0;
+    max-width: 680px;
+  }
+  .r2-msg-row-gutter {
+    width: 34px;
+    flex-shrink: 0;
+    padding-top: 1px;
+  }
+  .r2-msg-body { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 5px; }
+  .r2-msg-meta {
+    display: flex; align-items: baseline; gap: 7px;
+    font-size: var(--ui-sm);
+  }
+  .r2-msg-name { font-weight: var(--font-weight-semibold); color: var(--ink-primary); white-space: nowrap; flex-shrink: 0; }
+  .r2-msg-role { color: var(--ink-tertiary); font-size: var(--ui-xs); white-space: nowrap; flex-shrink: 0; }
+  .r2-msg-time { color: var(--ink-tertiary); font-size: var(--ui-xs); white-space: nowrap; flex-shrink: 0; margin-left: 1px; }
+  .r2-msg-stamp {
+    display: inline-flex; align-items: center; gap: 3px;
+    padding: 1px 6px;
+    border-radius: var(--radius-chip-sm);
+    box-shadow: var(--ring-hairline);
+    color: var(--ink-tertiary);
+    font-size: var(--ui-xs);
+    white-space: nowrap; flex-shrink: 0;
+    cursor: pointer;
+  }
+  .r2-msg-stamp:hover { color: var(--ink-secondary); box-shadow: var(--ring); }
+  .r2-msg-prose { color: var(--ink-primary); font-size: var(--text-body); overflow-wrap: anywhere; }
+  .r2-msg-prose + .r2-msg-prose { margin-top: 2px; }
+
+  .r2-msg-running .r2-msg-name::after { content: ''; }
+  .r2-live-status {
+    display: inline-flex; align-items: center; gap: 6px;
+    color: var(--state-running);
+    font-size: var(--ui-xs);
+    font-weight: var(--font-weight-medium);
+    white-space: nowrap;
+  }
+  .r2-interrupt-btn {
+    display: inline-flex; align-items: center; gap: 5px;
+    padding: 3px 9px 3px 7px;
+    border-radius: var(--radius-pill);
+    box-shadow: var(--ring-hairline);
+    background: var(--surface-raised);
+    color: var(--ink-secondary);
+    font-size: var(--ui-xs);
+    font-weight: var(--font-weight-medium);
+    border: none;
+    cursor: pointer;
+    margin-left: 2px;
+    transition: var(--transition-crisp);
+    white-space: nowrap;
+  }
+  .r2-interrupt-btn:hover { box-shadow: var(--ring); color: var(--color-red); background: var(--color-red-tint); }
+  .r2-interrupt-btn:active { transform: scale(0.97); }
+
+  /* 人类消息气泡 */
+  .r2-msg-human { justify-content: flex-start; }
+  .r2-msg-human.self { justify-content: flex-end; }
+  .r2-msg-human.self .r2-msg-row-gutter { display: none; }
+  .r2-msg-human.self .r2-msg-body { align-items: flex-end; }
+  .r2-bubble {
+    display: inline-block;
+    max-width: 100%;
+    background: var(--surface-raised);
+    box-shadow: var(--shadow-hairline);
+    border-radius: var(--radius-card);
+    padding: 9px 13px;
+    color: var(--ink-primary);
+    font-size: var(--text-body);
+    overflow-wrap: anywhere;
+  }
+  .r2-msg-human.self .r2-bubble { background: var(--accent-tint); }
+
+  /* 文件消息 */
+  .r2-filecard {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    background: var(--surface-raised);
+    box-shadow: var(--shadow-hairline);
+    border-radius: var(--radius-card);
+    padding: 9px 13px;
+    max-width: 340px;
+  }
+  .r2-filebadge {
+    flex-shrink: 0;
+    width: 34px; height: 34px;
+    border-radius: var(--radius-sm);
+    display: inline-flex; align-items: center; justify-content: center;
+    font-size: 9.5px; font-weight: var(--font-weight-semibold);
+    letter-spacing: 0.02em;
+    background: var(--color-green-tint); color: var(--color-green);
+  }
+  .r2-filebadge.ts { background: var(--accent-tint); color: var(--action-primary); }
+  .r2-file-info { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+  .r2-file-name { font-size: var(--ui-sm); color: var(--ink-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+  .r2-file-meta { font-size: var(--ui-xs); color: var(--ink-tertiary); white-space: nowrap; }
+  .r2-file-dl {
+    margin-left: 4px; flex-shrink: 0;
+    width: 26px; height: 26px; border-radius: var(--radius-pill);
+    display: inline-flex; align-items: center; justify-content: center;
+    color: var(--ink-tertiary); background: transparent; border: none; cursor: pointer;
+  }
+  .r2-file-dl:hover { background: var(--state-hover); color: var(--ink-secondary); }
+
+  /* 打字指示 */
+  .r2-typing { display: flex; gap: 14px; }
+  .r2-typing-bubble {
+    display: inline-flex; align-items: center; gap: 3px;
+    padding: 9px 13px;
+    border-radius: var(--radius-card);
+    background: var(--surface-raised);
+    box-shadow: var(--shadow-hairline);
+  }
+  .r2-typing-dot { width: 5px; height: 5px; border-radius: var(--radius-pill); background: var(--ink-tertiary); animation: r2-pulse-dot 1.25s ease-in-out infinite; }
+  .r2-typing-dot:nth-child(2) { animation-delay: .15s; }
+  .r2-typing-dot:nth-child(3) { animation-delay: .3s; }
+  .r2-typing-label { font-size: var(--ui-xs); color: var(--ink-tertiary); margin-left: 8px; align-self: center; }
+
+  /* ---- ① 工具轨道 ---- */
+  .r2-tool-track { display: flex; flex-direction: column; gap: 6px; margin-top: 2px; }
+  .r2-tool-track-head {
+    display: flex; align-items: center; gap: 6px;
+    font-size: var(--ui-xs); color: var(--ink-tertiary);
+  }
+  .r2-tool-chiprow { display: flex; flex-wrap: wrap; gap: 6px; }
+  .r2-tool-chip {
+    display: inline-flex; align-items: center; gap: 5px;
+    padding: var(--chip-pad-y) var(--chip-pad-x);
+    border-radius: var(--radius-chip);
+    box-shadow: var(--ring-hairline);
+    background: var(--surface-raised);
+    font-size: var(--chip-font);
+    color: var(--ink-secondary);
+    cursor: pointer;
+    border: none;
+    white-space: nowrap;
+    flex-shrink: 0;
+    transition: var(--transition-crisp);
+  }
+  .r2-tool-chip:hover { box-shadow: var(--ring); background: var(--state-hover); }
+  .r2-tool-chip[data-open='true'] { box-shadow: var(--ring); background: var(--state-hover-2); color: var(--ink-primary); }
+  .r2-tool-chip .obj { font-family: var(--font-mono); color: var(--ink-primary); }
+  .r2-tool-chip .chev { transition: transform var(--transition-crisp); opacity: .6; }
+  .r2-tool-chip[data-open='true'] .chev { transform: rotate(90deg); }
+  .r2-tool-detail[hidden] { display: none; }
+  .r2-tool-detail {
+    margin-top: 2px;
+  }
+
+  /* ② diff 全宽块 / ③ 终端块：共用容器语言 */
+  .r2-block {
+    width: 100%;
+    border-radius: var(--radius-card);
+    box-shadow: var(--shadow-hairline);
+    overflow: hidden;
+    background: var(--surface-raised);
+  }
+  .r2-block-head {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 10px;
+    padding: 8px 12px;
+    border-bottom: 1px solid var(--rule-hairline);
+    background: var(--surface-raised);
+  }
+  .r2-block-head-left { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .r2-block-path {
+    font-family: var(--font-mono);
+    font-size: var(--ui-sm);
+    color: var(--ink-primary);
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0;
+  }
+  .r2-block-stat { font-size: var(--ui-xs); font-family: var(--font-mono); white-space: nowrap; flex-shrink: 0; }
+  .r2-block-stat .add { color: var(--color-green); }
+  .r2-block-stat .del { color: var(--color-red); margin-left: 4px; }
+  .r2-block-toggle {
+    flex-shrink: 0;
+    background: transparent; border: none; cursor: pointer;
+    color: var(--ink-tertiary); font-size: var(--ui-xs);
+    display: inline-flex; align-items: center; gap: 3px;
+    padding: 3px 7px;
+    border-radius: var(--radius-chip-sm);
+  }
+  .r2-block-toggle:hover { background: var(--state-hover); color: var(--ink-secondary); }
+  .r2-block-status {
+    display: inline-flex; align-items: center; gap: 5px;
+    font-size: var(--ui-xs); font-weight: var(--font-weight-medium);
+    padding: 1px 7px;
+    border-radius: var(--radius-pill);
+    white-space: nowrap; flex-shrink: 0;
+  }
+  .r2-block-status.done { background: var(--color-green-tint); color: var(--color-green); }
+  .r2-block-status.error { background: var(--color-red-tint); color: var(--color-red); }
+
+  .r2-diff-body { font-family: var(--font-mono); font-size: 12.5px; background: var(--surface-sunken); }
+  .r2-diff-body[data-collapsed='true'] .r2-diff-line.extra { display: none; }
+  .r2-diff-line { display: flex; padding: 1.5px 12px; gap: 10px; white-space: pre; }
+  .r2-diff-marker { width: 12px; flex-shrink: 0; text-align: center; opacity: .8; }
+  .r2-diff-line--add { background: var(--color-green-tint); color: var(--ink-primary); }
+  .r2-diff-line--add .r2-diff-marker { color: var(--color-green); }
+  .r2-diff-line--del { background: var(--color-red-tint); color: var(--ink-primary); }
+  .r2-diff-line--del .r2-diff-marker { color: var(--color-red); }
+  .r2-diff-line--ctx { color: var(--ink-tertiary); }
+  .r2-diff-line--ctx .r2-diff-marker { color: var(--ink-tertiary); }
+
+  .r2-term-body {
+    font-family: var(--font-mono); font-size: 12.5px;
+    background: var(--surface-band);
+    color: var(--ink-on-band-dim);
+    padding: 10px 14px;
+  }
+  .r2-term-body[data-collapsed='true'] .r2-term-line.extra { display: none; }
+  .r2-term-line { padding: 1.5px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .r2-term-line.hi { color: var(--ink-on-band); font-weight: var(--font-weight-medium); }
+  .r2-term-line.ok { color: var(--color-green); }
+
+  /* ④ 审批卡 */
+  .r2-approval-dock {
+    flex-shrink: 0;
+    border-top: 1px solid var(--rule-hairline);
+    padding: 14px 32px;
+    background: var(--surface-feature);
+  }
+  .r2-approval-card {
+    max-width: 680px;
+    margin: 0 auto;
+    display: flex;
+    gap: 12px;
+    align-items: flex-start;
+  }
+  .r2-approval-icon {
+    flex-shrink: 0;
+    width: 32px; height: 32px;
+    border-radius: var(--radius-pill);
+    background: var(--color-orange-tint);
+    color: var(--color-orange);
+    display: inline-flex; align-items: center; justify-content: center;
+  }
+  .r2-approval-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+  .r2-approval-title { font-size: var(--ui-md); font-weight: var(--font-weight-semibold); color: var(--ink-primary); }
+  .r2-approval-desc { font-size: var(--ui-sm); color: var(--ink-secondary); line-height: 1.5; }
+  .r2-approval-meta {
+    display: inline-flex; align-items: center; gap: 4px; align-self: flex-start;
+    font-size: var(--ui-xs); color: var(--color-orange);
+    background: var(--color-orange-tint);
+    padding: 1px 7px; border-radius: var(--radius-chip-sm);
+    margin-top: 2px; white-space: nowrap;
+  }
+  .r2-approval-actions { display: flex; gap: 8px; margin-top: 6px; }
+  .r2-btn {
+    appearance: none; border: none; cursor: pointer;
+    font: inherit; font-size: var(--ui-sm); font-weight: var(--font-weight-medium);
+    padding: 7px 14px;
+    border-radius: var(--radius-fill-btn);
+    box-shadow: var(--shadow-btn);
+    transition: var(--transition-crisp);
+    white-space: nowrap;
+  }
+  .r2-btn:active { transform: translateY(1px); box-shadow: var(--shadow-hairline); }
+  .r2-btn-primary { background: var(--action-primary); color: var(--ink-on-clay); }
+  .r2-btn-primary:hover { background: var(--action-primary-hover); box-shadow: var(--shadow-raised); }
+  .r2-btn-outline { background: var(--surface-raised); color: var(--ink-secondary); }
+  .r2-btn-outline:hover { background: var(--state-hover); box-shadow: var(--shadow-raised); }
+  .r2-approval-resolved {
+    display: none;
+    align-items: center; gap: 8px;
+    font-size: var(--ui-sm); color: var(--color-green); font-weight: var(--font-weight-medium);
+  }
+  .r2-approval-live { display: flex; gap: 12px; width: 100%; }
+  .r2-approval-live-sm { gap: 10px; }
+  .r2-approval-card[data-resolved='true'] .r2-approval-live { display: none; }
+  .r2-approval-card[data-resolved='true'] .r2-approval-resolved { display: flex; }
+
+  /* 工具暴露条 */
+  .r2-scope-bar {
+    flex-shrink: 0;
+    display: flex; align-items: center; gap: 8px;
+    padding: 8px 32px;
+    font-size: var(--ui-xs);
+    color: var(--ink-tertiary);
+    border-top: 1px solid var(--rule-hairline);
+  }
+  .r2-scope-bar .icon { color: var(--ink-tertiary); }
+  .r2-scope-chip {
+    display: inline-flex; align-items: center; gap: 4px;
+    padding: 1px 7px;
+    border-radius: var(--radius-chip-sm);
+    box-shadow: var(--ring-hairline);
+    white-space: nowrap;
+  }
+  .r2-scope-gear { margin-left: auto; color: var(--ink-tertiary); cursor: pointer; display: inline-flex; }
+  .r2-scope-gear:hover { color: var(--ink-secondary); }
+
+  /* composer */
+  .r2-composer {
+    flex-shrink: 0;
+    padding: 12px 32px 18px;
+    display: flex;
+    align-items: flex-end;
+    gap: 8px;
+  }
+  .r2-composer-field {
+    flex: 1;
+    min-width: 0;
+    background: var(--surface-field);
+    border-radius: var(--radius-composer);
+    box-shadow: var(--shadow-inset-field);
+    padding: 10px 14px;
+    color: var(--ink-tertiary);
+    font-size: var(--text-body);
+    display: flex;
+    align-items: center;
+  }
+  .r2-composer-plus {
+    flex-shrink: 0;
+    width: 38px; height: 38px;
+    border-radius: var(--radius-pill);
+    background: var(--surface-raised);
+    box-shadow: var(--shadow-btn);
+    color: var(--ink-tertiary);
+    display: inline-flex; align-items: center; justify-content: center;
+    border: none; cursor: pointer;
+  }
+  .r2-composer-plus:hover { background: var(--state-hover); }
+  .r2-composer-send {
+    flex-shrink: 0;
+    width: 38px; height: 38px;
+    border-radius: var(--radius-send);
+    background: var(--action-primary);
+    color: var(--ink-on-clay);
+    display: inline-flex; align-items: center; justify-content: center;
+    border: none; cursor: pointer;
+    box-shadow: var(--shadow-btn);
+  }
+  .r2-composer-send:hover { background: var(--action-primary-hover); }
+  .r2-composer-send:active { transform: scale(0.97); }
+
+  /* ---- 群聊：同事栏 ---- */
+  .r2-rail {
+    width: 196px;
+    flex-shrink: 0;
+    border-left: 1px solid var(--rule-hairline);
+    padding: var(--space-4) var(--space-3);
+    overflow-y: auto;
+    display: flex; flex-direction: column; gap: 4px;
+  }
+  .r2-rail-heading {
+    font-size: var(--ui-xs); font-weight: var(--font-weight-semibold);
+    text-transform: uppercase; letter-spacing: var(--ui-tracking-wide);
+    color: var(--ink-tertiary);
+    padding: 4px 6px 8px;
+  }
+  .r2-rail-item {
+    display: flex; align-items: center; gap: 8px;
+    padding: 6px;
+    border-radius: var(--radius-outline-btn);
+    min-width: 0;
+  }
+  .r2-rail-item:hover { background: var(--state-hover); }
+  .r2-rail-avatar {
+    position: relative;
+    width: 26px; height: 26px; border-radius: var(--radius-pill);
+    background: var(--surface-feature); color: var(--ink-secondary);
+    display: inline-flex; align-items: center; justify-content: center;
+    font-size: 11px; font-weight: var(--font-weight-semibold);
+    flex-shrink: 0;
+  }
+  .r2-rail-status-dot {
+    position: absolute; right: -1px; bottom: -1px;
+    width: 8px; height: 8px; border-radius: var(--radius-pill);
+    background: var(--state-idle);
+    box-shadow: 0 0 0 2px var(--surface-canvas);
+  }
+  .r2-rail-status-dot.running { background: var(--state-running); animation: r2-breathe 1.9s ease-in-out infinite; }
+  .r2-rail-status-dot.online { background: var(--color-green); }
+  .r2-rail-body { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 0; }
+  .r2-rail-name { font-size: var(--ui-sm); color: var(--ink-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+  .r2-rail-role { font-size: var(--ui-xs); color: var(--ink-tertiary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+  .r2-rail-stop {
+    flex-shrink: 0;
+    font-size: var(--ui-xs);
+    color: var(--color-red);
+    background: var(--color-red-tint);
+    padding: 2px 7px;
+    border-radius: var(--radius-chip-sm);
+    border: none; cursor: pointer;
+    white-space: nowrap;
+  }
+  .r2-rail-stop:hover { background: var(--color-red); color: var(--ink-inverted); }
+
+  /* ---- 手机端：页眉 + 底部 tab bar ---- */
+  .r2-mheader {
+    min-height: 52px;
+    flex-shrink: 0;
+    display: flex; align-items: center; gap: 10px;
+    padding: 0 12px;
+    border-bottom: 1px solid var(--rule-hairline);
+  }
+  .r2-mback {
+    width: 30px; height: 30px; border-radius: var(--radius-pill);
+    display: inline-flex; align-items: center; justify-content: center;
+    color: var(--ink-secondary); background: transparent; border: none; cursor: pointer;
+    flex-shrink: 0;
+  }
+  .r2-mback:hover { background: var(--state-hover); }
+  .r2-mheader-title { min-width: 0; flex: 1; }
+  .r2-mheader-name { font-size: var(--ui-lg); font-weight: var(--font-weight-semibold); color: var(--ink-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .r2-mheader-meta { font-size: var(--ui-xs); color: var(--ink-tertiary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .r2-mheader-avatar { flex-shrink: 0; }
+
+  .r2-tabbar {
+    flex-shrink: 0;
+    display: flex;
+    border-top: 1px solid var(--rule-hairline);
+    background: var(--surface-canvas);
+  }
+  .r2-tab {
+    flex: 1;
+    display: flex; flex-direction: column; align-items: center; gap: 2px;
+    padding: 7px 0 10px;
+    color: var(--ink-tertiary);
+    font-size: 10.5px;
+    border-top: 2px solid transparent;
+    cursor: pointer;
+  }
+  .r2-tab.active { color: var(--action-primary); border-top-color: var(--action-primary); }
+  .r2-tab svg.icon { width: 19px; height: 19px; }
+
+  .r2-mobile-body { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+  .r2-mobile-main { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+
+  /* 手机端消息列/composer 内距收紧 */
+  .layout-mobile .r2-msglist { padding: 14px 14px 16px; gap: 13px; }
+  .layout-mobile .r2-composer { padding: 8px 12px 12px; }
+  .layout-mobile .r2-scope-bar { padding: 6px 14px; flex-wrap: wrap; }
+  .layout-mobile .r2-approval-dock { padding: 10px 14px; }
+  .layout-mobile .r2-msg-row { max-width: 100%; gap: 10px; }
+  .layout-mobile .r2-msg-row-gutter { width: 28px; }
+  .layout-mobile .r2-avatar, .layout-mobile .r2-sidebar-item-avatar { width: 28px; height: 28px; font-size: 11px; }
+
+  /* ==========================================================================
+   * 动效
+   * ========================================================================== */
+  @keyframes r2-breathe { 0%, 100% { opacity: .4; } 50% { opacity: 1; } }
+  @keyframes r2-pulse-dot { 0%, 60%, 100% { opacity: .35; transform: translateY(0); } 30% { opacity: 1; transform: translateY(-1px); } }
+</style>
+</head>
+<body>
+
+  <div class="r2-page-head">
+    <h1>Crewmind 布局选型 · 路线 2 ——「统一群聊隐喻」</h1>
+    <p>不做第二套布局：单 agent 就是"一个只有你和它的群"，复用现有群聊的侧栏 + 居中消息流 + composer，把折叠的「过程」章升级成常驻展开的工作区。同一套组件同时撑起「个人工作台」（默认入口）与「团队群聊」两个场景——用下面的切换器对照着看。</p>
+  </div>
+
+  <div class="r2-toolbar">
+    <span class="r2-toolbar-label">场景</span>
+    <div class="r2-toolbar-group" id="scene-toggle">
+      <button type="button" data-scene="workspace" class="active">个人工作台</button>
+      <button type="button" data-scene="room">团队群聊</button>
+    </div>
+    <div class="r2-toolbar-sep"></div>
+    <span class="r2-toolbar-label">设备</span>
+    <div class="r2-toolbar-group" id="device-toggle">
+      <button type="button" data-device="desktop" class="active">桌面 1280×800</button>
+      <button type="button" data-device="mobile">手机 375×812</button>
+    </div>
+    <div class="r2-toolbar-sep"></div>
+    <span class="r2-toolbar-label">主题</span>
+    <div class="r2-toolbar-group" id="theme-toggle">
+      <button type="button" data-theme-btn="light" class="active">浅色</button>
+      <button type="button" data-theme-btn="dark">深色</button>
+    </div>
+    <span class="r2-stage-caption">当前：<span class="mono" id="stage-caption-text">个人工作台 · 桌面 · 浅色</span></span>
+  </div>
+
+  <!-- ============================== 图标 defs ============================== -->
+  <svg width="0" height="0" style="position:absolute">
+    <defs>
+      <symbol id="i-send" viewBox="0 0 24 24"><path d="M12 19V6M6 11l6-6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+      <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+      <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+      <symbol id="i-chevron-right" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+      <symbol id="i-chevron-down" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+      <symbol id="i-stop" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor"/></symbol>
+      <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11M7 11l5 5 5-5M5 20h14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+      <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M20 20l-4.6-4.6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+      <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M12 3v2.2M12 18.8V21M21 12h-2.2M5.2 12H3M18.4 5.6l-1.6 1.6M7.2 16.8l-1.6 1.6M18.4 18.4l-1.6-1.6M7.2 7.2 5.6 5.6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></symbol>
+      <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+      <symbol id="i-users" viewBox="0 0 24 24">
+        <path d="M8.2 12.4a3.6 3.6 0 1 0 0-7.2 3.6 3.6 0 0 0 0 7.2Zm8 .8a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z" fill="currentColor" opacity=".22"/>
+        <path d="M2.4 20c.7-3.7 3-5.6 5.8-5.6s5.1 1.9 5.8 5.6M14.6 20c.4-2.7 1.9-4.4 4-5 2 .6 3.4 2.3 3.8 5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+      </symbol>
+      <symbol id="i-folder" viewBox="0 0 24 24">
+        <path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h4.6l1.6 2H19.5A1.5 1.5 0 0 1 21 8.5v9A1.5 1.5 0 0 1 19.5 19h-15A1.5 1.5 0 0 1 3 17.5v-11Z" fill="currentColor" opacity=".22"/>
+        <path d="M3 8.8h18" stroke="currentColor" stroke-width="1.5" opacity=".5"/>
+        <path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h4.6l1.6 2H19.5A1.5 1.5 0 0 1 21 8.5v9A1.5 1.5 0 0 1 19.5 19h-15A1.5 1.5 0 0 1 3 17.5v-11Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>
+      </symbol>
+      <symbol id="i-terminal" viewBox="0 0 24 24">
+        <rect x="2.5" y="4.5" width="19" height="15" rx="2.2" fill="currentColor" opacity=".16"/>
+        <rect x="2.5" y="4.5" width="19" height="15" rx="2.2" fill="none" stroke="currentColor" stroke-width="1.6"/>
+        <path d="M6.5 9.5l3 2.7-3 2.7M12.5 15h5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+      </symbol>
+      <symbol id="i-shield" viewBox="0 0 24 24">
+        <path d="M12 3.2 19.5 6v6c0 5-3.2 8-7.5 9-4.3-1-7.5-4-7.5-9V6L12 3.2Z" fill="currentColor" opacity=".2"/>
+        <path d="M12 3.2 19.5 6v6c0 5-3.2 8-7.5 9-4.3-1-7.5-4-7.5-9V6L12 3.2Z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>
+        <path d="M8.7 12.2l2.2 2.2 4.4-4.6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+      </symbol>
+      <symbol id="i-file" viewBox="0 0 24 24">
+        <path d="M6 3h8l5 5v12a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1Z" fill="currentColor" opacity=".18"/>
+        <path d="M6 3h8l5 5v12a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1Z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>
+        <path d="M14 3v5h5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>
+      </symbol>
+      <symbol id="i-history" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M12 8v4.5l3 2" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+      <symbol id="i-dots" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.5" fill="currentColor"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/><circle cx="19" cy="12" r="1.5" fill="currentColor"/></symbol>
+    </defs>
+  </svg>
+
+  <!-- ============================== 舞台 ============================== -->
+  <div class="stage-outer">
+    <div class="stage-frame">
+      <div class="stage" id="stage" data-device="desktop">
+        <div class="stage-notch"></div>
+        <div class="stage-screen">
+
+          <!-- ========================= 场景一：个人工作台 ========================= -->
+          <section class="scene" id="scene-workspace" data-active="true">
+
+            <!-- ---- 桌面布局 ---- -->
+            <div class="layout layout-desktop">
+              <div class="r2-shell">
+                <!-- 侧栏：工作台在上、字号更大、默认展开；群聊在下、字号更小 —— 与群聊场景共用同一份侧栏标记 -->
+                <aside class="r2-sidebar">
+                  <div class="r2-sidebar-top">
+                    <span class="r2-brand-mark">C</span>
+                    <span class="r2-brand-name">Crewmind</span>
+                  </div>
+                  <div class="r2-sidebar-section r2-sidebar-section-primary">
+                    <div class="r2-sidebar-heading">
+                      <span class="r2-badge r2-badge-inline">⑥</span>工作台
+                    </div>
+                    <div class="r2-sidebar-item active">
+                      <span class="r2-sidebar-item-avatar">林</span>
+                      <span class="r2-sidebar-item-body">
+                        <span class="r2-sidebar-item-title">林知行 · 认证模块排障</span>
+                        <span class="r2-sidebar-item-meta"><span class="r2-run-dot" style="display:inline-block;margin-right:4px;vertical-align:1px;"></span>进行中</span>
+                      </span>
+                    </div>
+                    <div class="r2-sidebar-item">
+                      <span class="r2-sidebar-item-avatar">苏</span>
+                      <span class="r2-sidebar-item-body">
+                        <span class="r2-sidebar-item-title">苏晚晴 · 季度成本复盘</span>
+                        <span class="r2-sidebar-item-meta">3 小时前</span>
+                      </span>
+                    </div>
+                    <div class="r2-sidebar-new"><svg class="icon"><use href="#i-plus"/></svg>新建工作台会话</div>
+                  </div>
+                  <div class="r2-sidebar-section">
+                    <div class="r2-sidebar-heading">群聊</div>
+                    <div class="r2-sidebar-item">
+                      <span class="r2-sidebar-item-avatar" style="background:var(--accent-tint);color:var(--action-primary);">创</span>
+                      <span class="r2-sidebar-item-body">
+                        <span class="r2-sidebar-item-title">创远科技 · 法务协作群</span>
+                        <span class="r2-sidebar-item-meta">沈屿：对照表整理好了…</span>
+                      </span>
+                      <span class="r2-unread">2</span>
+                    </div>
+                    <div class="r2-sidebar-item">
+                      <span class="r2-sidebar-item-avatar" style="background:var(--accent-tint);color:var(--action-primary);">研</span>
+                      <span class="r2-sidebar-item-body">
+                        <span class="r2-sidebar-item-title">研发日常吐槽群</span>
+                        <span class="r2-sidebar-item-meta">昨天</span>
+                      </span>
+                    </div>
+                  </div>
+                  <div class="r2-sidebar-tools"><svg class="icon"><use href="#i-history"/></svg><strong>Calvin</strong>&nbsp;· 个人账号</div>
+                </aside>
+
+                <div class="r2-main">
+                  <header class="r2-header">
+                    <div class="r2-header-id">
+                      <span class="r2-avatar">林</span>
+                      <div class="r2-header-title">
+                        <div class="r2-header-name">林知行</div>
+                        <div class="r2-header-meta">
+                          <span>基础设施同事</span><span class="r2-header-dot"></span><span>Claude Code 运行时</span><span class="r2-header-dot"></span>
+                          <span style="color:var(--state-running);display:inline-flex;align-items:center;gap:4px;"><span class="r2-run-dot"></span>进行中</span>
+                        </div>
+                      </div>
+                    </div>
+                    <div class="r2-header-actions">
+                      <button type="button" class="r2-icon-btn"><svg class="icon"><use href="#i-history"/></svg>会话记录</button>
+                      <button type="button" class="r2-icon-btn" style="width:34px;padding:6px;justify-content:center;"><svg class="icon"><use href="#i-dots"/></svg></button>
+                    </div>
+                  </header>
+
+                  <div class="r2-msglist" data-autoscroll>
+                    <div class="r2-dateline">今天 14:02</div>
+
+                    <div class="r2-msg-row r2-msg-human self">
+                      <div class="r2-msg-body">
+                        <div class="r2-bubble">帮我查一下认证模块里 refresh token 过期后为什么会把用户强制登出，顺便修掉，改完把相关测试跑一遍。</div>
+                      </div>
+                    </div>
+
+                    <div class="r2-msg-row">
+                      <div class="r2-msg-row-gutter"><span class="r2-avatar" style="width:32px;height:32px;font-size:12px;">林</span></div>
+                      <div class="r2-msg-body">
+                        <div class="r2-msg-meta"><span class="r2-msg-name">林知行</span><span class="r2-msg-time">14:02</span></div>
+                        <div class="r2-msg-prose">好，我先定位问题，然后改代码、跑测试，中途需要动网络或者有风险的操作会先问你。</div>
+                      </div>
+                    </div>
+
+                    <div class="r2-msg-row r2-msg-running">
+                      <div class="r2-msg-row-gutter"><span class="r2-avatar" style="width:32px;height:32px;font-size:12px;">林</span></div>
+                      <div class="r2-msg-body">
+                        <div class="r2-msg-meta">
+                          <span class="r2-msg-name">林知行</span>
+                          <span class="r2-live-status"><span class="r2-run-dot"></span>进行中 · 已运行 <span class="mono" id="ws-timer">2:41</span></span>
+                          <button type="button" class="r2-interrupt-btn" id="ws-interrupt-btn"><svg class="icon"><use href="#i-stop"/></svg>中断<span class="r2-badge r2-badge-inline" style="margin-left:4px;">⑤</span></button>
+                        </div>
+                        <div class="r2-msg-prose">问题定位到了：refresh token 校验那段把"已过期"和"签名无效"两种情况合并处理，导致所有过期 token 都会触发强制登出，而不是静默续期。正在改 <span class="mono">apps/server/src/routes/auth.ts</span>，改完跑一遍认证相关测试。</div>
+
+                        <div class="r2-tool-track">
+                          <div class="r2-tool-track-head"><span class="r2-badge r2-badge-inline">①</span>5 步操作</div>
+                          <div class="r2-tool-chiprow">
+                            <button type="button" class="r2-tool-chip" data-chip>
+                              <svg class="icon"><use href="#i-search"/></svg>搜索 <span class="obj">refreshToken</span>（4 处）<svg class="icon chev"><use href="#i-chevron-right"/></svg>
+                            </button>
+                            <button type="button" class="r2-tool-chip" data-chip>
+                              <svg class="icon"><use href="#i-file"/></svg>读取 <span class="obj">auth.ts</span><svg class="icon chev"><use href="#i-chevron-right"/></svg>
+                            </button>
+                            <button type="button" class="r2-tool-chip" data-chip>
+                              <svg class="icon"><use href="#i-file"/></svg>读取 <span class="obj">auth.test.ts</span><svg class="icon chev"><use href="#i-chevron-right"/></svg>
+                            </button>
+                            <button type="button" class="r2-tool-chip" data-chip data-open="true" data-target="diff-1">
+                              <svg class="icon"><use href="#i-file"/></svg>编辑 <span class="obj">auth.ts</span><svg class="icon chev"><use href="#i-chevron-right"/></svg>
+                            </button>
+                            <button type="button" class="r2-tool-chip" data-chip data-open="true" data-target="term-1">
+                              <svg class="icon"><use href="#i-terminal"/></svg>运行 <span class="obj">npm run test:auth</span><svg class="icon chev"><use href="#i-chevron-right"/></svg>
+                            </button>
+                          </div>
+
+                          <!-- ② diff 全宽块：宽出气泡，挂在同一条 agent 消息下面 -->
+                          <div class="r2-tool-detail" id="diff-1">
+                            <div class="r2-block">
+                              <div class="r2-block-head">
+                                <div class="r2-block-head-left">
+                                  <span class="r2-badge r2-badge-inline">②</span>
+                                  <span class="r2-block-path">apps/server/src/routes/auth.ts</span>
+                                  <span class="r2-block-stat"><span class="add">+12</span><span class="del">−4</span></span>
+                                </div>
+                                <button type="button" class="r2-block-toggle" data-diff-toggle>收起<svg class="icon"><use href="#i-chevron-down"/></svg></button>
+                              </div>
+                              <div class="r2-diff-body" data-collapsed="false">
+                                <div class="r2-diff-line r2-diff-line--ctx"><span class="r2-diff-marker">58</span>  const decoded = verifyToken(refreshToken)</div>
+                                <div class="r2-diff-line r2-diff-line--del"><span class="r2-diff-marker">−</span>  if (!decoded) { return forceLogout(session) }</div>
+                                <div class="r2-diff-line r2-diff-line--add"><span class="r2-diff-marker">+</span>  if (!decoded) {</div>
+                                <div class="r2-diff-line r2-diff-line--add"><span class="r2-diff-marker">+</span>    if (decoded.reason === 'expired') return silentRefresh(session)</div>
+                                <div class="r2-diff-line r2-diff-line--add"><span class="r2-diff-marker">+</span>    return forceLogout(session)</div>
+                                <div class="r2-diff-line r2-diff-line--add"><span class="r2-diff-marker">+</span>  }</div>
+                                <div class="r2-diff-line r2-diff-line--ctx extra"><span class="r2-diff-marker">64</span>  session.lastCheckedAt = Date.now()</div>
+                                <div class="r2-diff-line r2-diff-line--ctx extra"><span class="r2-diff-marker">65</span>  return next()</div>
+                              </div>
+                            </div>
+                          </div>
+
+                          <!-- ③ 终端输出块：默认只露关键行 -->
+                          <div class="r2-tool-detail" id="term-1">
+                            <div class="r2-block">
+                              <div class="r2-block-head">
+                                <div class="r2-block-head-left">
+                                  <span class="r2-badge r2-badge-inline">③</span>
+                                  <span class="r2-block-path">npm run test:auth</span>
+                                </div>
+                                <span class="r2-block-status done"><svg class="icon"><use href="#i-check"/></svg>18 项通过</span>
+                              </div>
+                              <div class="r2-term-body" data-collapsed="true">
+                                <div class="r2-term-line">PASS  src/routes/__tests__/auth.test.ts</div>
+                                <div class="r2-term-line extra">  ✓ 校验有效 access token (4 ms)</div>
+                                <div class="r2-term-line extra">  ✓ 过期 refresh token 触发静默续期 (7 ms)</div>
+                                <div class="r2-term-line extra">  ✓ 签名无效 refresh token 仍然强制登出 (3 ms)</div>
+                                <div class="r2-term-line ok">Test Suites: 3 passed, 3 total</div>
+                                <div class="r2-term-line ok">Tests:       18 passed, 18 total</div>
+                                <button type="button" class="r2-block-toggle" data-term-toggle style="margin-top:4px;">展开完整日志<svg class="icon"><use href="#i-chevron-down"/></svg></button>
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <!-- ④ 审批卡：钉在流底部，composer 上方，不是时间线里的一条消息 -->
+                  <div class="r2-approval-dock">
+                    <div class="r2-approval-card" id="ws-approval">
+                      <div class="r2-approval-live">
+                        <span class="r2-approval-icon"><svg class="icon"><use href="#i-shield"/></svg></span>
+                        <div class="r2-approval-body">
+                          <div class="r2-approval-title"><span class="r2-badge r2-badge-inline">④</span>林知行请求批准</div>
+                          <div class="r2-approval-desc"><span class="mono">npm run test:auth</span> 需要先安装一个新增的测试依赖（<span class="mono">supertest</span>），这会访问外网。要继续吗？</div>
+                          <span class="r2-approval-meta">风险 · 网络访问</span>
+                          <div class="r2-approval-actions">
+                            <button type="button" class="r2-btn r2-btn-primary" data-approve>批准并继续</button>
+                            <button type="button" class="r2-btn r2-btn-outline" data-reject>拒绝</button>
+                          </div>
+                        </div>
+                      </div>
+                      <div class="r2-approval-resolved"><svg class="icon"><use href="#i-check"/></svg>已批准 · 林知行正在继续执行</div>
+                    </div>
+                  </div>
+
+                  <div class="r2-scope-bar">
+                    <svg class="icon"><use href="#i-terminal"/></svg>本次会话可用：
+                    <span class="r2-scope-chip">文件读写</span><span class="r2-scope-chip">终端命令</span><span class="r2-scope-chip">网络请求（限本仓库）</span>
+                    <span class="r2-scope-gear" title="工具暴露：调整本次会话可用的能力"><svg class="icon"><use href="#i-gear"/></svg></span>
+                  </div>
+
+                  <div class="r2-composer">
+                    <button type="button" class="r2-composer-plus"><svg class="icon"><use href="#i-plus"/></svg></button>
+                    <div class="r2-composer-field">给林知行发消息…</div>
+                    <button type="button" class="r2-composer-send"><svg class="icon"><use href="#i-send"/></svg></button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- ---- 手机布局 ---- -->
+            <div class="layout layout-mobile">
+              <div class="r2-mobile-body">
+                <div class="r2-mobile-main">
+                  <header class="r2-mheader">
+                    <span class="r2-avatar r2-mheader-avatar" style="width:30px;height:30px;font-size:12px;">林</span>
+                    <div class="r2-mheader-title">
+                      <div class="r2-mheader-name">林知行</div>
+                      <div class="r2-mheader-meta"><span class="r2-run-dot" style="display:inline-block;margin-right:3px;vertical-align:1px;"></span>进行中 · 已运行 2:41</div>
+                    </div>
+                    <button type="button" class="r2-mback" style="transform:rotate(180deg);"><svg class="icon"><use href="#i-chevron-right"/></svg></button>
+                  </header>
+
+                  <div class="r2-msglist" data-autoscroll>
+                    <div class="r2-dateline">今天 14:02</div>
+                    <div class="r2-msg-row r2-msg-human self">
+                      <div class="r2-msg-body"><div class="r2-bubble">帮我查一下认证模块里 refresh token 过期后为什么会把用户强制登出，顺便修掉，改完把相关测试跑一遍。</div></div>
+                    </div>
+                    <div class="r2-msg-row r2-msg-running">
+                      <div class="r2-msg-row-gutter"><span class="r2-avatar">林</span></div>
+                      <div class="r2-msg-body">
+                        <div class="r2-msg-meta">
+                          <span class="r2-msg-name">林知行</span>
+                          <span class="r2-live-status"><span class="r2-run-dot"></span>进行中</span>
+                        </div>
+                        <div class="r2-msg-prose">定位到了：refresh token 校验把"已过期"和"签名无效"合并处理了。正在改 <span class="mono">auth.ts</span>，改完跑测试。</div>
+                        <div class="r2-tool-track">
+                          <div class="r2-tool-track-head">4 步操作</div>
+                          <div class="r2-tool-chiprow">
+                            <button type="button" class="r2-tool-chip" data-chip><svg class="icon"><use href="#i-search"/></svg>搜索（4）<svg class="icon chev"><use href="#i-chevron-right"/></svg></button>
+                            <button type="button" class="r2-tool-chip" data-chip data-open="true" data-target="diff-1m"><svg class="icon"><use href="#i-file"/></svg>改 <span class="obj">auth.ts</span><svg class="icon chev"><use href="#i-chevron-right"/></svg></button>
+                            <button type="button" class="r2-tool-chip" data-chip><svg class="icon"><use href="#i-terminal"/></svg>跑测试<svg class="icon chev"><use href="#i-chevron-right"/></svg></button>
+                          </div>
+                          <div class="r2-tool-detail" id="diff-1m">
+                            <div class="r2-block">
+                              <div class="r2-block-head">
+                                <div class="r2-block-head-left"><span class="r2-block-path">auth.ts</span><span class="r2-block-stat"><span class="add">+12</span><span class="del">−4</span></span></div>
+                              </div>
+                              <div class="r2-diff-body">
+                                <div class="r2-diff-line r2-diff-line--del"><span class="r2-diff-marker">−</span>forceLogout(session)</div>
+                                <div class="r2-diff-line r2-diff-line--add"><span class="r2-diff-marker">+</span>if (reason==='expired')</div>
+                                <div class="r2-diff-line r2-diff-line--add"><span class="r2-diff-marker">+</span>  silentRefresh(session)</div>
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                        <button type="button" class="r2-interrupt-btn" style="margin-top:4px;margin-left:0;" id="ws-interrupt-btn-m"><svg class="icon"><use href="#i-stop"/></svg>中断</button>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div class="r2-approval-dock" style="padding:10px 14px;">
+                    <div class="r2-approval-card" id="ws-approval-m" style="max-width:none;">
+                      <div class="r2-approval-live r2-approval-live-sm">
+                        <span class="r2-approval-icon" style="width:28px;height:28px;"><svg class="icon"><use href="#i-shield"/></svg></span>
+                        <div class="r2-approval-body">
+                          <div class="r2-approval-title" style="font-size:var(--ui-sm);">林知行请求批准</div>
+                          <div class="r2-approval-desc" style="font-size:var(--ui-xs);">跑测试需要装新依赖，会访问外网。</div>
+                          <div class="r2-approval-actions"><button type="button" class="r2-btn r2-btn-primary" data-approve style="padding:5px 11px;">批准</button><button type="button" class="r2-btn r2-btn-outline" data-reject style="padding:5px 11px;">拒绝</button></div>
+                        </div>
+                      </div>
+                      <div class="r2-approval-resolved"><svg class="icon"><use href="#i-check"/></svg>已批准</div>
+                    </div>
+                  </div>
+
+                  <div class="r2-composer">
+                    <button type="button" class="r2-composer-plus" style="width:34px;height:34px;"><svg class="icon"><use href="#i-plus"/></svg></button>
+                    <div class="r2-composer-field" style="padding:8px 12px;">给林知行发消息…</div>
+                    <button type="button" class="r2-composer-send" style="width:34px;height:34px;"><svg class="icon"><use href="#i-send"/></svg></button>
+                  </div>
+                </div>
+                <nav class="r2-tabbar">
+                  <div class="r2-tab active" data-mobile-tab="workspace"><svg class="icon"><use href="#i-terminal"/></svg>工作台</div>
+                  <div class="r2-tab" data-mobile-tab="room"><svg class="icon"><use href="#i-users"/></svg>群聊</div>
+                </nav>
+              </div>
+            </div>
+          </section>
+
+          <!-- ========================= 场景二：团队群聊 ========================= -->
+          <section class="scene" id="scene-room" data-active="false">
+
+            <!-- ---- 桌面布局 ---- -->
+            <div class="layout layout-desktop">
+              <div class="r2-shell">
+                <aside class="r2-sidebar">
+                  <div class="r2-sidebar-top">
+                    <span class="r2-brand-mark">C</span>
+                    <span class="r2-brand-name">Crewmind</span>
+                  </div>
+                  <div class="r2-sidebar-section r2-sidebar-section-primary">
+                    <div class="r2-sidebar-heading"><span class="r2-badge r2-badge-inline">⑥</span>工作台</div>
+                    <div class="r2-sidebar-item">
+                      <span class="r2-sidebar-item-avatar">林</span>
+                      <span class="r2-sidebar-item-body">
+                        <span class="r2-sidebar-item-title">林知行 · 认证模块排障</span>
+                        <span class="r2-sidebar-item-meta"><span class="r2-run-dot" style="display:inline-block;margin-right:4px;vertical-align:1px;"></span>进行中</span>
+                      </span>
+                    </div>
+                    <div class="r2-sidebar-item">
+                      <span class="r2-sidebar-item-avatar">苏</span>
+                      <span class="r2-sidebar-item-body">
+                        <span class="r2-sidebar-item-title">苏晚晴 · 季度成本复盘</span>
+                        <span class="r2-sidebar-item-meta">3 小时前</span>
+                      </span>
+                    </div>
+                    <div class="r2-sidebar-new"><svg class="icon"><use href="#i-plus"/></svg>新建工作台会话</div>
+                  </div>
+                  <div class="r2-sidebar-section">
+                    <div class="r2-sidebar-heading">群聊</div>
+                    <div class="r2-sidebar-item active">
+                      <span class="r2-sidebar-item-avatar" style="background:var(--accent-tint);color:var(--action-primary);">创</span>
+                      <span class="r2-sidebar-item-body">
+                        <span class="r2-sidebar-item-title">创远科技 · 法务协作群</span>
+                        <span class="r2-sidebar-item-meta">沈屿：对照表整理好了…</span>
+                      </span>
+                    </div>
+                    <div class="r2-sidebar-item">
+                      <span class="r2-sidebar-item-avatar" style="background:var(--accent-tint);color:var(--action-primary);">研</span>
+                      <span class="r2-sidebar-item-body">
+                        <span class="r2-sidebar-item-title">研发日常吐槽群</span>
+                        <span class="r2-sidebar-item-meta">昨天</span>
+                      </span>
+                    </div>
+                  </div>
+                  <div class="r2-sidebar-tools"><svg class="icon"><use href="#i-history"/></svg><strong>Calvin</strong>&nbsp;· 个人账号</div>
+                </aside>
+
+                <div class="r2-main">
+                  <header class="r2-header">
+                    <div class="r2-header-title" style="display:flex;flex-direction:column;">
+                      <div class="r2-header-name">创远科技 · 法务协作群</div>
+                      <div class="r2-header-meta">
+                        <span>6 人在线</span><span class="r2-header-dot"></span>
+                        <span style="color:var(--ink-secondary);">1 个运行中</span>
+                      </div>
+                    </div>
+                    <div class="r2-header-actions">
+                      <button type="button" class="r2-icon-btn active"><svg class="icon"><use href="#i-users"/></svg>同事</button>
+                      <button type="button" class="r2-icon-btn"><svg class="icon"><use href="#i-folder"/></svg>文件</button>
+                    </div>
+                  </header>
+
+                  <div class="r2-msglist" data-autoscroll>
+                    <div class="r2-dateline">今天 09:14</div>
+
+                    <div class="r2-msg-row">
+                      <div class="r2-msg-row-gutter"><span class="r2-avatar" style="width:32px;height:32px;font-size:12px;">陈</span></div>
+                      <div class="r2-msg-body">
+                        <div class="r2-msg-meta"><span class="r2-msg-name">陈小满</span><span class="r2-msg-time">09:14</span></div>
+                        <div class="r2-bubble">@小柯 把这三份合同的违约条款抽成对照表，尽快，客户明天要看。</div>
+                      </div>
+                    </div>
+
+                    <div class="r2-sysline">小柯 已将任务派给 沈屿</div>
+
+                    <div class="r2-msg-row">
+                      <div class="r2-msg-row-gutter"><span class="r2-avatar" style="width:32px;height:32px;font-size:12px;">沈</span></div>
+                      <div class="r2-msg-body">
+                        <div class="r2-msg-meta">
+                          <span class="r2-msg-name">沈屿</span><span class="r2-msg-time">09:22</span>
+                          <span class="r2-msg-stamp" title="点开查看完整过程（此稿不展开这一层交互）"><span class="r2-badge r2-badge-inline">⑦</span>任务</span>
+                        </div>
+                        <div class="r2-msg-prose">三份合同都看完了，违约条款对照表整理好了，放在下面。逾期利率那条三家写法不一样，我在表里标了黄。</div>
+                      </div>
+                    </div>
+
+                    <div class="r2-msg-row">
+                      <div class="r2-msg-row-gutter"></div>
+                      <div class="r2-msg-body">
+                        <div class="r2-filecard">
+                          <span class="r2-filebadge">XLS</span>
+                          <span class="r2-file-info">
+                            <span class="r2-file-name">违约条款对照表.xlsx</span>
+                            <span class="r2-file-meta mono">18 KB · v1</span>
+                          </span>
+                          <button type="button" class="r2-file-dl"><svg class="icon"><use href="#i-download"/></svg></button>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div class="r2-msg-row">
+                      <div class="r2-msg-row-gutter"><span class="r2-avatar" style="width:32px;height:32px;font-size:12px;">赵</span></div>
+                      <div class="r2-msg-body">
+                        <div class="r2-msg-meta"><span class="r2-msg-name">赵行舟</span><span class="r2-msg-time">09:25</span></div>
+                        <div class="r2-bubble">辛苦，逾期利率那条我来核对。</div>
+                      </div>
+                    </div>
+
+                    <div class="r2-msg-row r2-msg-human self">
+                      <div class="r2-msg-body">
+                        <div class="r2-msg-meta" style="justify-content:flex-end;"><span class="r2-msg-time">09:26</span></div>
+                        <div class="r2-bubble">@沈屿 麻烦把补充协议那份也扫一遍</div>
+                      </div>
+                    </div>
+
+                    <div class="r2-msg-row r2-typing">
+                      <div class="r2-msg-row-gutter"><span class="r2-avatar" style="width:32px;height:32px;font-size:12px;">沈</span></div>
+                      <div class="r2-msg-body">
+                        <div class="r2-typing-bubble"><span class="r2-typing-dot"></span><span class="r2-typing-dot"></span><span class="r2-typing-dot"></span></div>
+                        <span class="r2-typing-label">沈屿 正在输入…</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <!-- ⑨ 同一个审批卡组件在群聊里复用，只是更少出现、更克制 -->
+                  <div class="r2-approval-dock">
+                    <div class="r2-approval-card" id="room-approval">
+                      <div class="r2-approval-live">
+                        <span class="r2-approval-icon"><svg class="icon"><use href="#i-shield"/></svg></span>
+                        <div class="r2-approval-body">
+                          <div class="r2-approval-title"><span class="r2-badge r2-badge-inline">⑨</span>沈屿请求批准</div>
+                          <div class="r2-approval-desc">需要额外读取共享盘外部链接里的「附件-补充协议.pdf」，是否允许访问外部链接？</div>
+                          <div class="r2-approval-actions">
+                            <button type="button" class="r2-btn r2-btn-primary" data-approve>批准</button>
+                            <button type="button" class="r2-btn r2-btn-outline" data-reject>拒绝</button>
+                          </div>
+                        </div>
+                      </div>
+                      <div class="r2-approval-resolved"><svg class="icon"><use href="#i-check"/></svg>已批准 · 沈屿正在继续执行</div>
+                    </div>
+                  </div>
+
+                  <div class="r2-composer">
+                    <button type="button" class="r2-composer-plus"><svg class="icon"><use href="#i-plus"/></svg></button>
+                    <div class="r2-composer-field">给创远科技·法务协作群发消息，或 @小柯 派活…</div>
+                    <button type="button" class="r2-composer-send"><svg class="icon"><use href="#i-send"/></svg></button>
+                  </div>
+                </div>
+
+                <!-- ⑧ 同事栏：任务操作（终止）在这里，不在主流 -->
+                <aside class="r2-rail">
+                  <div class="r2-rail-heading"><span class="r2-badge r2-badge-inline">⑧</span>同事 · 6</div>
+                  <div class="r2-rail-item">
+                    <span class="r2-rail-avatar" style="background:var(--accent-tint);color:var(--action-primary);">柯<span class="r2-rail-status-dot online"></span></span>
+                    <span class="r2-rail-body"><span class="r2-rail-name">小柯</span><span class="r2-rail-role">管家 · 在线</span></span>
+                  </div>
+                  <div class="r2-rail-item">
+                    <span class="r2-rail-avatar">沈<span class="r2-rail-status-dot running"></span></span>
+                    <span class="r2-rail-body"><span class="r2-rail-name">沈屿</span><span class="r2-rail-role">运行中</span></span>
+                    <button type="button" class="r2-rail-stop">终止</button>
+                  </div>
+                  <div class="r2-rail-item">
+                    <span class="r2-rail-avatar">苏<span class="r2-rail-status-dot"></span></span>
+                    <span class="r2-rail-body"><span class="r2-rail-name">苏晚晴</span><span class="r2-rail-role">空闲</span></span>
+                  </div>
+                  <div class="r2-rail-heading" style="margin-top:8px;">成员</div>
+                  <div class="r2-rail-item">
+                    <span class="r2-rail-avatar">陈<span class="r2-rail-status-dot online"></span></span>
+                    <span class="r2-rail-body"><span class="r2-rail-name">陈小满</span><span class="r2-rail-role">产品经理</span></span>
+                  </div>
+                  <div class="r2-rail-item">
+                    <span class="r2-rail-avatar">赵<span class="r2-rail-status-dot online"></span></span>
+                    <span class="r2-rail-body"><span class="r2-rail-name">赵行舟</span><span class="r2-rail-role">法务</span></span>
+                  </div>
+                  <div class="r2-rail-item">
+                    <span class="r2-rail-avatar">我<span class="r2-rail-status-dot online"></span></span>
+                    <span class="r2-rail-body"><span class="r2-rail-name">Calvin（我）</span><span class="r2-rail-role">在线</span></span>
+                  </div>
+                </aside>
+              </div>
+            </div>
+
+            <!-- ---- 手机布局 ---- -->
+            <div class="layout layout-mobile">
+              <div class="r2-mobile-body">
+                <div class="r2-mobile-main">
+                  <header class="r2-mheader">
+                    <button type="button" class="r2-mback"><svg class="icon" style="transform:rotate(180deg);"><use href="#i-chevron-right"/></svg></button>
+                    <div class="r2-mheader-title">
+                      <div class="r2-mheader-name">创远科技 · 法务协作群</div>
+                      <div class="r2-mheader-meta">6 人在线 · 1 个运行中</div>
+                    </div>
+                  </header>
+
+                  <div class="r2-msglist" data-autoscroll>
+                    <div class="r2-dateline">今天 09:14</div>
+                    <div class="r2-msg-row">
+                      <div class="r2-msg-row-gutter"><span class="r2-avatar">陈</span></div>
+                      <div class="r2-msg-body">
+                        <div class="r2-msg-meta"><span class="r2-msg-name">陈小满</span><span class="r2-msg-time">09:14</span></div>
+                        <div class="r2-bubble">@小柯 把这三份合同的违约条款抽成对照表，尽快。</div>
+                      </div>
+                    </div>
+                    <div class="r2-sysline">小柯 已将任务派给 沈屿</div>
+                    <div class="r2-msg-row">
+                      <div class="r2-msg-row-gutter"><span class="r2-avatar">沈</span></div>
+                      <div class="r2-msg-body">
+                        <div class="r2-msg-meta"><span class="r2-msg-name">沈屿</span><span class="r2-msg-time">09:22</span><span class="r2-msg-stamp">任务</span></div>
+                        <div class="r2-msg-prose">对照表整理好了，逾期利率那条三家写法不一样，标了黄。</div>
+                      </div>
+                    </div>
+                    <div class="r2-msg-row">
+                      <div class="r2-msg-row-gutter"></div>
+                      <div class="r2-msg-body">
+                        <div class="r2-filecard">
+                          <span class="r2-filebadge">XLS</span>
+                          <span class="r2-file-info"><span class="r2-file-name">违约条款对照表.xlsx</span><span class="r2-file-meta mono">18 KB</span></span>
+                          <button type="button" class="r2-file-dl"><svg class="icon"><use href="#i-download"/></svg></button>
+                        </div>
+                      </div>
+                    </div>
+                    <div class="r2-msg-row r2-typing">
+                      <div class="r2-msg-row-gutter"><span class="r2-avatar">沈</span></div>
+                      <div class="r2-msg-body">
+                        <div class="r2-typing-bubble"><span class="r2-typing-dot"></span><span class="r2-typing-dot"></span><span class="r2-typing-dot"></span></div>
+                        <span class="r2-typing-label">沈屿 正在输入…</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div class="r2-composer">
+                    <button type="button" class="r2-composer-plus" style="width:34px;height:34px;"><svg class="icon"><use href="#i-plus"/></svg></button>
+                    <div class="r2-composer-field" style="padding:8px 12px;">给群聊发消息，或 @小柯 派活…</div>
+                    <button type="button" class="r2-composer-send" style="width:34px;height:34px;"><svg class="icon"><use href="#i-send"/></svg></button>
+                  </div>
+                </div>
+                <nav class="r2-tabbar">
+                  <div class="r2-tab" data-mobile-tab="workspace"><svg class="icon"><use href="#i-terminal"/></svg>工作台</div>
+                  <div class="r2-tab active" data-mobile-tab="room"><svg class="icon"><use href="#i-users"/></svg>群聊</div>
+                </nav>
+              </div>
+            </div>
+          </section>
+
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============================== 图例 / 编号说明 ============================== -->
+  <div class="r2-legend-wrap">
+    <div class="r2-legend" id="legend-workspace" data-active="true">
+      <h2>这一屏在解决什么——气泡装不下工具事件怎么办</h2>
+      <ol>
+        <li><span class="r2-badge">①</span>工具轨道——连续的搜索/读取/编辑/运行合并成一行可展开 chip，不是每次工具调用单独占一整条消息。</li>
+        <li><span class="r2-badge">②</span>diff 全宽块——挂在同一条 agent 消息下面，比气泡宽出一截，密度需要的时候才占地方。</li>
+        <li><span class="r2-badge">③</span>终端块——同上，测试输出默认只露关键行，点开看完整日志。</li>
+        <li><span class="r2-badge">④</span>审批卡钉在流底——不是插进对话中间的一条消息，滚到哪它都在 composer 上方等你，不会被后续消息冲走。</li>
+        <li><span class="r2-badge">⑤</span>中断按钮就在消息本身——单 agent 模式没有"同事栏"能把它藏起来，中断必须在你正盯着的地方。</li>
+        <li><span class="r2-badge">⑥</span>侧栏「工作台」在最上、字号更大——单 agent 入口的导航权重高于群聊，两个场景用的是同一份侧栏组件。</li>
+      </ol>
+    </div>
+    <div class="r2-legend" id="legend-room" data-active="false">
+      <h2>同一套组件，换了默认展开状态</h2>
+      <ol>
+        <li><span class="r2-badge">⑦</span>过程默认折叠成一枚「任务」章——群里还有别人在说话，过程细节退到点开才展开（此稿不深入演示浮层本身）。</li>
+        <li><span class="r2-badge">⑧</span>终止操作在同事栏，不在主流——群聊沿用现有产品既定纪律，任务操作不占对话版面。</li>
+        <li><span class="r2-badge">⑨</span>审批卡是同一个组件——工作台和群聊复用同一套「钉底」dock，只是群聊里它更少出现、出现时更克制。</li>
+        <li><span class="r2-badge">⑥</span>侧栏「工作台」权重不变——切场景不会重排导航，证明它是同一份组件在渲染两种数据。</li>
+      </ol>
+    </div>
+  </div>
+
+<script>
+(function () {
+  var root = document.documentElement;
+  var stage = document.getElementById('stage');
+  var sceneWorkspace = document.getElementById('scene-workspace');
+  var sceneRoom = document.getElementById('scene-room');
+  var legendWorkspace = document.getElementById('legend-workspace');
+  var legendRoom = document.getElementById('legend-room');
+  var captionText = document.getElementById('stage-caption-text');
+
+  var state = { scene: 'workspace', device: 'desktop', theme: 'light' };
+
+  function sceneLabel(s) { return s === 'workspace' ? '个人工作台' : '团队群聊'; }
+  function deviceLabel(d) { return d === 'desktop' ? '桌面' : '手机'; }
+  function themeLabel(t) { return t === 'light' ? '浅色' : '深色'; }
+
+  function render() {
+    stage.setAttribute('data-device', state.device);
+    sceneWorkspace.setAttribute('data-active', state.scene === 'workspace' ? 'true' : 'false');
+    sceneRoom.setAttribute('data-active', state.scene === 'room' ? 'true' : 'false');
+    legendWorkspace.setAttribute('data-active', state.scene === 'workspace' ? 'true' : 'false');
+    legendRoom.setAttribute('data-active', state.scene === 'room' ? 'true' : 'false');
+    root.setAttribute('data-theme', state.theme);
+    captionText.textContent = sceneLabel(state.scene) + ' · ' + deviceLabel(state.device) + ' · ' + themeLabel(state.theme);
+    autoScrollAll();
+  }
+
+  function wireToggle(containerId, attr, onPick) {
+    var container = document.getElementById(containerId);
+    container.querySelectorAll('button').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        container.querySelectorAll('button').forEach(function (b) { b.classList.remove('active'); });
+        btn.classList.add('active');
+        onPick(btn.getAttribute(attr));
+      });
+    });
+  }
+
+  wireToggle('scene-toggle', 'data-scene', function (v) { state.scene = v; render(); });
+  wireToggle('device-toggle', 'data-device', function (v) { state.device = v; render(); });
+  wireToggle('theme-toggle', 'data-theme-btn', function (v) { state.theme = v; render(); });
+
+  // 手机端底部 tab bar 也能切场景（跟顶部工具条状态同步）
+  document.querySelectorAll('[data-mobile-tab]').forEach(function (tab) {
+    tab.addEventListener('click', function () {
+      var target = tab.getAttribute('data-mobile-tab');
+      state.scene = target;
+      document.getElementById('scene-toggle').querySelectorAll('button').forEach(function (b) {
+        b.classList.toggle('active', b.getAttribute('data-scene') === target);
+      });
+      render();
+    });
+  });
+
+  function autoScrollAll() {
+    document.querySelectorAll('[data-autoscroll]').forEach(function (el) {
+      if (el.offsetParent !== null) el.scrollTop = el.scrollHeight;
+    });
+  }
+
+  // ---- 工具轨道 chip 展开/收起 ----
+  document.querySelectorAll('.r2-tool-chip[data-target]').forEach(function (chip) {
+    var targetId = chip.getAttribute('data-target');
+    var target = document.getElementById(targetId);
+    if (!target) return;
+    function sync() {
+      var open = chip.getAttribute('data-open') === 'true';
+      target.hidden = !open;
+    }
+    sync();
+    chip.addEventListener('click', function () {
+      var open = chip.getAttribute('data-open') === 'true';
+      chip.setAttribute('data-open', open ? 'false' : 'true');
+      sync();
+      autoScrollAll();
+    });
+  });
+  // 没有 data-target 的 chip：点一下只做视觉反馈（"就地展开原始命令"的示意）
+  document.querySelectorAll('.r2-tool-chip:not([data-target])').forEach(function (chip) {
+    chip.addEventListener('click', function () {
+      var open = chip.getAttribute('data-open') === 'true';
+      chip.setAttribute('data-open', open ? 'false' : 'true');
+    });
+  });
+
+  // ---- diff / 终端块 折叠切换 ----
+  document.querySelectorAll('[data-diff-toggle]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var body = btn.closest('.r2-block').querySelector('.r2-diff-body');
+      var collapsed = body.getAttribute('data-collapsed') === 'true';
+      body.setAttribute('data-collapsed', collapsed ? 'false' : 'true');
+      btn.innerHTML = collapsed
+        ? '收起<svg class="icon"><use href="#i-chevron-down"></use></svg>'
+        : '展开全部<svg class="icon"><use href="#i-chevron-right"></use></svg>';
+    });
+  });
+  document.querySelectorAll('[data-term-toggle]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var body = btn.closest('.r2-term-body');
+      var collapsed = body.getAttribute('data-collapsed') === 'true';
+      body.setAttribute('data-collapsed', collapsed ? 'false' : 'true');
+      btn.innerHTML = collapsed
+        ? '收起日志<svg class="icon"><use href="#i-chevron-down"></use></svg>'
+        : '展开完整日志<svg class="icon"><use href="#i-chevron-down"></use></svg>';
+    });
+  });
+
+  // ---- 审批卡：批准/拒绝都收进"已处理"态 ----
+  document.querySelectorAll('.r2-approval-card').forEach(function (card) {
+    card.querySelectorAll('[data-approve]').forEach(function (btn) {
+      btn.addEventListener('click', function () { card.setAttribute('data-resolved', 'true'); });
+    });
+    card.querySelectorAll('[data-reject]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        card.setAttribute('data-resolved', 'true');
+        card.querySelector('.r2-approval-resolved').innerHTML = '<svg class="icon"><use href="#i-close"></use></svg>已拒绝';
+        card.querySelector('.r2-approval-resolved').style.color = 'var(--color-red)';
+      });
+    });
+  });
+
+  // ---- 中断按钮：点一下切到"已中断"态 ----
+  function wireInterrupt(btnId) {
+    var btn = document.getElementById(btnId);
+    if (!btn) return;
+    btn.addEventListener('click', function () {
+      var row = btn.closest('.r2-msg-row');
+      row.classList.remove('r2-msg-running');
+      var status = row.querySelector('.r2-live-status');
+      if (status) status.innerHTML = '已中断 · 等待你的下一步指示';
+      if (status) status.style.color = 'var(--ink-tertiary)';
+      row.querySelectorAll('.r2-run-dot').forEach(function (d) { d.style.animation = 'none'; d.style.opacity = '.4'; d.style.background = 'var(--ink-tertiary)'; });
+      btn.remove();
+    });
+  }
+  wireInterrupt('ws-interrupt-btn');
+  wireInterrupt('ws-interrupt-btn-m');
+
+  render();
+})();
+</script>
+</body>
+</html>

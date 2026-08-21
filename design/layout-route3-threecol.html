@@ -1,0 +1,2511 @@
+<!--
+  ============================================================================
+  Crewmind 布局选型稿 · 路线 3「三栏工作台」
+  ============================================================================
+
+  【主张】
+  左（导航：工作台 / 群 / 任务）· 中（会话）· 右（一个会变形的上下文槽位）。
+  群聊与单 agent 共用同一套三栏骨架，两种形态唯一的区别在右栏——单 agent
+  时右栏装“过程”（工具调用流 / 文件 diff / 终端输出 / 审批队列 / 上下文
+  用量），群聊时右栏装“协作”（同事在忙什么 / 任务进度 / 群共享文件）。
+  中间的会话列不变，两种形态复用同一套消息渲染规则（IM 拟真 §6.0 全程
+  不破）；左侧导航把“工作台”列在“群”前面，对应“单 agent 是面向个人的
+  独立入口，权重高于群聊”这条产品决策。
+
+  【要解决的具体问题】
+  现在 Crewmind 有三个互相打架的浮层——同事栏（花名册+档案）、任务中心、
+  文件面板——它们抢同一片屏幕、互相盖住，谁开着谁挡住别人。这稿把三者
+  收编进右栏这一个槽位，用页签在同一容器里切换：
+    · 同事栏（花名册 + 点开一位同事看到的档案）→ 右栏「同事」页签
+    · 任务中心（任务列表 + 展开的完整过程）      → 右栏「任务」页签
+    · 文件面板（群共享文件列表）                 → 右栏「文件」页签
+  三者不再是三层浮层，是同一个容器里的三个页签——同一时刻只有一个在画面
+  上，互相之间不会再遮挡。单 agent 场景下，这个槽位换一套页签（过程 /
+  变更 / 终端 / 审批 / 用量），但容器、页签栏、内容区的结构完全复用，
+  这是“一套骨架吃两种形态”真正的落点，不是一句口号。
+
+  【几处考虑过的设计取舍】
+  1. 「过程」stamp 不再需要弹出浮层。v5 现有规则是点agent消息旁的
+     「过程」小章就地弹出一个 <TaskProcessPanel> 浮层。但右栏一旦变成
+     常驻可见的槽位，浮层这层机制就变得多余——点「过程」章的行为改成
+     “把右栏切到任务页签、定位并展开这条任务”，是一次深链接而不是
+     再开一层浮层。少一层浮层，也是这条路线相对现状的一个化简论点。
+  2. 「任务」在左侧导航里独立成一项，但不单独维护一套页面布局——点它
+     等价于跳到（最近活跃的）群的右栏「任务」页签。之所以不为它另起
+     一套“任务看板”布局，是想验证槽位机制本身是否已经够用；样板页里
+     这一点也顺便验证了移动端的多级页面栈（列表 → 会话 → 右栏，从
+     「任务」一路点进去正好是三层深）。
+  3. 中间会话列刻意保持两种场景完全同构——不靠“单 agent 模式放宽 IM
+     纯净度”这种局部特例来换密度，密度差异全部压给右栏。这是为了让
+     两条论证不互相污染：如果连会话列都要为单 agent 开例外，三栏骨架
+     “共用”的说服力就会打折扣。中断（interrupt）因此没有做成聊天气泡
+     里的一条消息，而是会话列顶部一条独立的运行状态条——它是“控制”，
+     不是“聊天里的一句话”，放进消息流反而违反 IM 拟真。
+  4. 审批卡的「同意」按钮没有用强调紫——一屏里 composer 的发送键已经
+     占了“这个面板唯一一个强调色主按钮”的名额，同意/拒绝改用
+     `--action-solid`（墨色实心）+ 描边两档，没有僭越用量纪律。
+  5. 上下文用量表的进度条用 `--state-running`（语义色，此刻恰好等于
+     强调紫，但走的是“状态”通道不是“装饰”通道）而不是直接引
+     `--action-primary`，同一屏已经有一个强调紫按钮，进度条不应该
+     再制造第二个视觉锚点。
+  6. 图标没有用 Phosphor 或任何图标库——DESIGN.md §11 的铁律是“不要
+     引入图标库”，本页用一份内联 SVG `<symbol>` 精灵集，24 视窗、1.8
+     描边、currentColor、圆头圆角，贴 Icons.tsx 的实际规格而不是任务
+     说明里泛化模板提到的 Phosphor（那句话在这个仓库里对不上号，权威
+     以 DESIGN.md 为准）。
+
+  【最大的优点】
+  三个浮层收编进一个槽位是真的省地方、真的不会再互相遮挡——这是当前
+  代码里能明确指出、能演示、能验收的一处技术债偿还，不是空泛的“更整
+  洁”。而且骨架足够朴素（三栏 grid + 页签容器），移动端塌成页面栈几乎
+  不需要额外设计决策，天然顺。
+
+  【最大的代价（老实说）】
+  这是三条路线里对现有组件“动骨架”动得最狠的一条：`ColleagueRail`、
+  `TaskCenter`（如果已存在类似概念）、文件面板三块目前很可能是三份
+  独立状态管理 + 三份独立浮层定位逻辑的组件，要把它们的“数据展示”部分
+  抽出来塞进同一个页签容器，UI 状态机（谁在展开、滚动位置记多少、
+  面板内部的抽屉要不要跟着页签切换重置）要重新设计一遍——这不是“加一
+  个页签组件”那么轻，是三块现有代码的拆解与重组，回归面覆盖聊天页
+  整个右侧、以及依赖“同事栏常驻”这个假设的其它入口（比如从任务卡跳转
+  去同事栏高亮某位同事，现状可能是直接操作一个全局浮层实例，改造后
+  要变成“确保右栏在场、切到对应页签、再定位”，调用链变长）。样板页
+  演示的是终态好看，没有覆盖“现有状态管理怎么迁移过去”这道题，那道
+  题留给真正排期时再算工作量。
+  ============================================================================
+-->
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<link rel="icon" href="data:," />
+<title>Crewmind 路线 3 · 三栏工作台样板页</title>
+<link rel="stylesheet" href="../apps/web/src/styles/tokens.css" />
+<style>
+  /* ==========================================================================
+   * 基础
+   * ========================================================================== */
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0;
+    background: var(--surface-canvas);
+    color: var(--ink-primary);
+    font-family: var(--font-sans);
+    font-size: var(--text-body);
+    line-height: var(--line-height-normal);
+    -webkit-font-smoothing: antialiased;
+  }
+  button { font-family: inherit; }
+  .mono {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+  ::selection { background: var(--accent-tint); }
+
+  .icon {
+    width: 1em;
+    height: 1em;
+    stroke: currentColor;
+    fill: none;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    flex-shrink: 0;
+    display: block;
+  }
+  .icon.icon-fill-dot circle { fill: currentColor; stroke: none; }
+
+  /* ==========================================================================
+   * 顶部工具条（样板页的元 UI，不是 Crewmind 产品界面本身）
+   * ========================================================================== */
+  .demo-toolbar {
+    position: sticky;
+    top: 0;
+    z-index: 200;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-4);
+    flex-wrap: wrap;
+    padding: var(--space-3) var(--space-5);
+    background: var(--surface-raised);
+    box-shadow: var(--shadow-btn);
+  }
+  .demo-brand {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    min-width: 0;
+  }
+  .demo-brand-mark {
+    width: 28px;
+    height: 28px;
+    border-radius: var(--radius-pill);
+    background: var(--action-primary);
+    color: var(--ink-on-clay);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-weight: var(--font-weight-semibold);
+    font-size: 13px;
+    flex-shrink: 0;
+  }
+  .demo-brand-text h1 {
+    margin: 0;
+    font-size: var(--ui-lg);
+    font-weight: var(--font-weight-semibold);
+  }
+  .demo-brand-text p {
+    margin: 1px 0 0;
+    font-size: var(--ui-xs);
+    color: var(--ink-tertiary);
+  }
+  .toolbar-groups {
+    display: flex;
+    align-items: center;
+    gap: var(--space-4);
+    flex-wrap: wrap;
+  }
+  .toolbar-group {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .toolbar-group-label {
+    font-size: var(--ui-xs);
+    color: var(--ink-tertiary);
+    text-transform: uppercase;
+    letter-spacing: var(--ui-tracking-wide);
+  }
+  .seg {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 3px;
+    border-radius: var(--radius-pill);
+    background: var(--surface-sunken);
+    box-shadow: var(--shadow-hairline);
+  }
+  .seg button {
+    appearance: none;
+    border: none;
+    background: transparent;
+    color: var(--ink-secondary);
+    font-size: var(--ui-sm);
+    font-weight: var(--font-weight-medium);
+    padding: 6px 12px;
+    border-radius: var(--radius-pill);
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    transition: var(--transition-crisp);
+    white-space: nowrap;
+  }
+  .seg button.active {
+    background: var(--ink-primary);
+    color: var(--ink-inverted);
+    box-shadow: var(--shadow-btn);
+  }
+  .seg button:not(.active):hover { background: var(--state-hover); color: var(--ink-primary); }
+  .anno-toggle {
+    appearance: none;
+    border: none;
+    border-radius: var(--radius-outline-btn);
+    background: var(--surface-raised);
+    box-shadow: var(--shadow-btn);
+    color: var(--ink-secondary);
+    font-size: var(--ui-sm);
+    font-weight: var(--font-weight-medium);
+    padding: 7px 12px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    transition: var(--transition-crisp);
+  }
+  .anno-toggle:hover { background: var(--state-hover); box-shadow: var(--shadow-raised); }
+  .anno-toggle.active { background: var(--accent-tint); color: var(--action-primary); box-shadow: var(--ring-clay); }
+
+  /* ==========================================================================
+   * 舞台：桌面 / 手机两个模拟设备框
+   * ========================================================================== */
+  .stage-wrap {
+    padding: var(--space-8) var(--space-5) var(--space-9);
+    display: flex;
+    justify-content: center;
+    overflow-x: auto;
+  }
+  .stage { display: none; }
+  .stage.is-active { display: block; }
+
+  .frame-desktop {
+    width: 1280px;
+    height: 800px;
+    display: grid;
+    grid-template-columns: 252px minmax(420px, 1fr) 344px;
+    background: var(--surface-canvas);
+    border-radius: var(--radius-card);
+    box-shadow: var(--shadow-overlay);
+    overflow: hidden;
+  }
+
+  .frame-mobile-bezel {
+    width: 375px;
+    height: 812px;
+    padding: 12px;
+    background: var(--surface-inverted);
+    border-radius: 46px;
+    box-shadow: var(--shadow-overlay);
+  }
+  .frame-mobile-screen {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    border-radius: 34px;
+    overflow: hidden;
+    background: var(--surface-canvas);
+    display: flex;
+    flex-direction: column;
+  }
+  .mp-statusbar {
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 8px 20px 2px;
+    font-size: var(--ui-xs);
+    color: var(--ink-secondary);
+  }
+  .mp-home-indicator {
+    position: absolute;
+    left: 50%;
+    bottom: 7px;
+    transform: translateX(-50%);
+    width: 120px;
+    height: 4px;
+    border-radius: var(--radius-pill);
+    background: var(--ink-tertiary);
+    opacity: 0.35;
+    z-index: 50;
+  }
+
+  /* ==========================================================================
+   * 标注层（点“显示设计说明”后出现的小旗标）
+   * ========================================================================== */
+  .anno {
+    display: none;
+    position: absolute;
+    z-index: 90;
+    background: var(--tooltip-surface);
+    color: var(--tooltip-ink);
+    font-size: var(--ui-xs);
+    line-height: 1.4;
+    padding: 6px 9px;
+    border-radius: var(--radius-outline-btn);
+    box-shadow: var(--shadow-overlay);
+    max-width: 220px;
+    pointer-events: none;
+  }
+  .show-annotations .anno { display: block; }
+  .anno-target {
+    position: relative;
+    outline: 0;
+  }
+  .show-annotations .anno-target { outline: 1px dashed var(--action-primary); outline-offset: -1px; }
+
+  /* ==========================================================================
+   * 桌面：左栏（导航：工作台 / 群 / 任务）
+   * ========================================================================== */
+  .col-nav {
+    background: var(--surface-raised);
+    border-right: 1px solid var(--rule-hairline);
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+  .nav-head {
+    flex-shrink: 0;
+    padding: var(--space-4) var(--space-4) var(--space-3);
+  }
+  .nav-head-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: var(--space-3);
+  }
+  .nav-search {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    background: var(--surface-field);
+    border-radius: var(--radius-field);
+    padding: 7px 10px;
+    color: var(--ink-tertiary);
+    font-size: var(--ui-sm);
+  }
+  .nav-new-btn {
+    flex-shrink: 0;
+    width: 30px;
+    height: 30px;
+    border-radius: var(--radius-outline-btn);
+    background: var(--surface-raised);
+    box-shadow: var(--shadow-btn);
+    color: var(--ink-secondary);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    border: none;
+    transition: var(--transition-crisp);
+  }
+  .nav-new-btn:hover { background: var(--state-hover); box-shadow: var(--shadow-raised); color: var(--ink-primary); }
+
+  .nav-scroll { flex: 1; overflow-y: auto; padding-bottom: var(--space-4); }
+  .nav-section { padding: var(--space-2) var(--space-2) 0; }
+  .nav-section-label {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: var(--space-2) var(--space-3) 6px;
+    font-size: var(--ui-xs);
+    font-weight: var(--font-weight-semibold);
+    text-transform: uppercase;
+    letter-spacing: var(--ui-tracking-wide);
+    color: var(--ink-tertiary);
+  }
+  .nav-section-label .primary-mark {
+    font-size: var(--ui-xs);
+    font-weight: var(--font-weight-medium);
+    color: var(--action-primary);
+    text-transform: none;
+    letter-spacing: normal;
+  }
+  .nav-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px var(--space-3);
+    margin: 0 var(--space-2) 1px;
+    border-radius: var(--radius-outline-btn);
+    cursor: pointer;
+    position: relative;
+    border: none;
+    background: transparent;
+    width: calc(100% - var(--space-4));
+    text-align: left;
+  }
+  .nav-row:hover { background: var(--state-hover); }
+  .nav-row.active { background: var(--state-hover-2); }
+  .nav-row.active::before {
+    content: '';
+    position: absolute;
+    left: -2px;
+    top: 22%;
+    bottom: 22%;
+    width: 3px;
+    border-radius: 2px;
+    background: var(--action-primary);
+  }
+  .nav-row-avatar {
+    position: relative;
+    width: 28px;
+    height: 28px;
+    border-radius: var(--radius-pill);
+    background: var(--surface-feature);
+    color: var(--ink-secondary);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: var(--ui-sm);
+    font-weight: var(--font-weight-semibold);
+    flex-shrink: 0;
+  }
+  .nav-row-avatar.is-room { border-radius: var(--radius-sm); background: var(--accent-tint); color: var(--action-primary); }
+  .status-dot {
+    position: absolute;
+    right: -1px;
+    bottom: -1px;
+    width: 9px;
+    height: 9px;
+    border-radius: var(--radius-pill);
+    border: 2px solid var(--surface-raised);
+    background: var(--state-idle);
+  }
+  .status-dot.running { background: var(--state-running); animation: dot-breathe 1.9s ease-in-out infinite; }
+  .status-dot.done { background: var(--color-green); }
+  @keyframes dot-breathe { 0%, 100% { opacity: 1; } 50% { opacity: 0.45; } }
+
+  .nav-row-main { flex: 1; min-width: 0; }
+  .nav-row-title {
+    font-size: var(--ui-md);
+    font-weight: var(--font-weight-medium);
+    color: var(--ink-primary);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .nav-row-sub {
+    font-size: var(--ui-xs);
+    color: var(--ink-tertiary);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    margin-top: 1px;
+  }
+  .nav-row-badge {
+    flex-shrink: 0;
+    font-size: 10.5px;
+    font-weight: var(--font-weight-semibold);
+    padding: 1px 6px;
+    border-radius: var(--radius-pill);
+    background: var(--action-primary);
+    color: var(--ink-on-clay);
+  }
+
+  .nav-foot {
+    flex-shrink: 0;
+    background: var(--surface-band);
+    border-top: 1px solid var(--rule-band);
+    padding: var(--space-2);
+  }
+  .nav-foot-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px var(--space-2);
+    border-radius: var(--radius-outline-btn);
+    cursor: pointer;
+    border: none;
+    background: transparent;
+    width: 100%;
+    color: var(--ink-on-band);
+    font-size: var(--ui-md);
+    font-weight: var(--font-weight-medium);
+  }
+  .nav-foot-row:hover { background: var(--surface-band-hover); }
+  .nav-foot-row .icon { color: var(--ink-on-band-dim); }
+  .nav-foot-row-badge {
+    margin-left: auto;
+    font-size: 10.5px;
+    font-weight: var(--font-weight-semibold);
+    padding: 1px 6px;
+    border-radius: var(--radius-pill);
+    background: var(--color-orange-tint);
+    color: var(--color-orange);
+  }
+  .nav-foot-account {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px var(--space-2) 4px;
+    font-size: var(--ui-xs);
+    color: var(--ink-on-band-dim);
+  }
+
+  /* ==========================================================================
+   * 桌面：中栏（会话）
+   * ========================================================================== */
+  .col-chat {
+    background: var(--surface-canvas);
+    border-right: 1px solid var(--rule-hairline);
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+  }
+  .chat-view { display: none; flex-direction: column; flex: 1; min-height: 0; }
+  .chat-view.is-active { display: flex; }
+
+  .chat-header {
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+    padding: var(--space-3) var(--space-5);
+    background: var(--surface-raised);
+    border-bottom: 1px solid var(--rule-hairline);
+  }
+  .chat-header-id { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .chat-header-avatar {
+    width: 32px;
+    height: 32px;
+    border-radius: var(--radius-pill);
+    background: var(--surface-feature);
+    color: var(--ink-secondary);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: var(--ui-sm);
+    font-weight: var(--font-weight-semibold);
+    flex-shrink: 0;
+  }
+  .chat-header-text h2 {
+    margin: 0;
+    font-size: var(--text-subtitle);
+    font-weight: var(--font-weight-semibold);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .chat-header-text p {
+    margin: 1px 0 0;
+    font-size: var(--ui-xs);
+    color: var(--ink-tertiary);
+  }
+  .chat-header-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+  .icon-btn {
+    width: 32px;
+    height: 32px;
+    border-radius: var(--radius-outline-btn);
+    background: var(--surface-raised);
+    box-shadow: var(--shadow-btn);
+    color: var(--ink-secondary);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    border: none;
+    transition: var(--transition-crisp);
+    font-size: 15px;
+  }
+  .icon-btn:hover { background: var(--state-hover); box-shadow: var(--shadow-raised); color: var(--ink-primary); }
+  .icon-btn.is-lit { color: var(--action-primary); background: var(--accent-tint); box-shadow: var(--ring-clay); }
+
+  .chat-scroll { flex: 1; overflow-y: auto; padding: var(--space-5) var(--space-6) var(--space-3); }
+  .chat-col-inner { max-width: var(--layout-reading-column); margin: 0 auto; }
+
+  .sys-line {
+    text-align: center;
+    font-size: var(--ui-sm);
+    color: var(--ink-tertiary);
+    margin: var(--space-2) 0 var(--space-4);
+  }
+
+  .msg-row { display: flex; gap: 12px; margin-bottom: var(--space-4); }
+  .msg-avatar {
+    width: 36px;
+    height: 36px;
+    border-radius: var(--radius-pill);
+    background: var(--surface-feature);
+    color: var(--ink-secondary);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: var(--ui-md);
+    font-weight: var(--font-weight-semibold);
+    flex-shrink: 0;
+  }
+  .msg-avatar.is-agent { background: var(--accent-tint); color: var(--action-primary); }
+  .msg-body { flex: 1; min-width: 0; }
+  .msg-meta { display: flex; align-items: baseline; gap: 8px; margin-bottom: 3px; }
+  .msg-name { font-weight: var(--font-weight-semibold); font-size: var(--ui-md); color: var(--ink-primary); }
+  .msg-time { font-size: var(--ui-xs); color: var(--ink-tertiary); }
+  .msg-task-stamp {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    font-size: 10.5px;
+    color: var(--ink-secondary);
+    background: var(--surface-feature);
+    padding: 1px 7px 1px 5px;
+    border-radius: var(--radius-pill);
+    cursor: pointer;
+    border: none;
+    transition: var(--transition-crisp);
+  }
+  .msg-task-stamp:hover { background: var(--state-hover-2); color: var(--ink-primary); }
+  .msg-text { font-size: var(--text-body); color: var(--ink-primary); white-space: pre-wrap; }
+
+  .msg-row.msg-user-row { justify-content: flex-end; }
+  .msg-row.msg-user-row .msg-avatar { order: 2; }
+  .msg-row.msg-user-row .msg-body { flex: 0 1 auto; max-width: 74%; }
+  .bubble {
+    background: var(--surface-raised);
+    box-shadow: var(--shadow-hairline);
+    border-radius: var(--radius-card);
+    padding: 10px 14px;
+  }
+  .msg-row.msg-user-row .msg-meta { justify-content: flex-end; }
+
+  .file-card {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    background: var(--surface-raised);
+    box-shadow: var(--shadow-hairline);
+    border-radius: var(--radius-card);
+    padding: 10px 12px;
+    max-width: 340px;
+  }
+  .file-badge {
+    width: 34px;
+    height: 34px;
+    border-radius: var(--radius-sm);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    background: var(--color-green-tint);
+    color: var(--color-green);
+  }
+  .file-badge.ft-pdf { background: var(--color-red-tint); color: var(--color-red); }
+  .file-badge.ft-doc { background: var(--accent-tint); color: var(--action-primary); }
+  .file-meta { flex: 1; min-width: 0; }
+  .file-name { font-size: var(--ui-md); font-weight: var(--font-weight-medium); color: var(--ink-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .file-sub { display: flex; gap: 6px; margin-top: 3px; }
+  .cm-chip-sm {
+    font-size: var(--ui-xs);
+    color: var(--ink-tertiary);
+    background: var(--surface-sunken);
+    padding: var(--chip-pad-y-sm) var(--chip-pad-x-sm);
+    border-radius: var(--radius-chip-sm);
+  }
+  .file-dl-btn {
+    flex-shrink: 0;
+    width: 28px;
+    height: 28px;
+    border-radius: var(--radius-outline-btn);
+    background: transparent;
+    border: none;
+    color: var(--ink-tertiary);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+  }
+  .file-dl-btn:hover { background: var(--state-hover); color: var(--ink-primary); }
+
+  .typing-row .msg-body { display: flex; align-items: center; height: 36px; }
+  .typing-dots { display: inline-flex; gap: 4px; align-items: center; }
+  .typing-dots span {
+    width: 6px;
+    height: 6px;
+    border-radius: var(--radius-pill);
+    background: var(--ink-tertiary);
+    animation: dots-pulse 1.25s ease-in-out infinite;
+  }
+  .typing-dots span:nth-child(2) { animation-delay: 0.15s; }
+  .typing-dots span:nth-child(3) { animation-delay: 0.3s; }
+  @keyframes dots-pulse { 0%, 60%, 100% { opacity: 0.3; transform: translateY(0); } 30% { opacity: 1; transform: translateY(-2px); } }
+  .typing-label { font-size: var(--ui-sm); color: var(--ink-tertiary); margin-left: 8px; }
+
+  /* 运行状态条：单 agent 场景独有——中断（interrupt）的落点 */
+  .run-bar {
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 9px var(--space-5);
+    background: var(--state-running-surface);
+    border-top: 1px solid var(--rule-hairline);
+    font-size: var(--ui-sm);
+    color: var(--ink-primary);
+    transition: var(--transition-normal);
+  }
+  .run-bar-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: var(--radius-pill);
+    background: var(--state-running);
+    animation: dot-breathe 1.9s ease-in-out infinite;
+    flex-shrink: 0;
+  }
+  .run-bar-text strong { font-weight: var(--font-weight-semibold); }
+  .run-bar-spacer { flex: 1; }
+  .interrupt-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    border: none;
+    background: var(--surface-raised);
+    box-shadow: var(--shadow-btn);
+    color: var(--ink-secondary);
+    font-size: var(--ui-sm);
+    font-weight: var(--font-weight-medium);
+    padding: 6px 12px;
+    border-radius: var(--radius-outline-btn);
+    cursor: pointer;
+    transition: var(--transition-crisp);
+  }
+  .interrupt-btn:hover { background: var(--color-red-tint); color: var(--color-red); box-shadow: 0 0 0 1px var(--color-red); }
+  .interrupt-btn:disabled { cursor: default; opacity: 0.6; }
+  .run-bar.is-stopped { background: var(--surface-sunken); }
+  .run-bar.is-stopped .run-bar-dot { background: var(--ink-tertiary); animation: none; }
+
+  .composer {
+    flex-shrink: 0;
+    padding: var(--space-4) var(--space-5);
+    background: var(--surface-raised);
+    border-top: 1px solid var(--rule-hairline);
+  }
+  .composer-box {
+    display: flex;
+    align-items: flex-end;
+    gap: 8px;
+    background: var(--surface-field);
+    border-radius: var(--radius-composer);
+    box-shadow: var(--shadow-inset-field);
+    padding: 10px 10px 10px 14px;
+  }
+  .composer-placeholder { flex: 1; color: var(--ink-tertiary); font-size: var(--text-body); padding: 4px 0; }
+  .composer-attach-btn {
+    width: 30px;
+    height: 30px;
+    border-radius: var(--radius-outline-btn);
+    background: transparent;
+    border: none;
+    color: var(--ink-tertiary);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+  .composer-attach-btn:hover { background: var(--state-hover); color: var(--ink-secondary); }
+  .composer-send-btn {
+    width: 32px;
+    height: 32px;
+    border-radius: var(--radius-send);
+    background: var(--action-primary);
+    color: var(--ink-on-clay);
+    border: none;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    box-shadow: var(--shadow-btn);
+    flex-shrink: 0;
+    transition: var(--transition-crisp);
+  }
+  .composer-send-btn:hover { background: var(--action-primary-hover); box-shadow: var(--shadow-raised); }
+
+  /* ==========================================================================
+   * 桌面：右栏（可变形的上下文槽位）—— 路线 3 的核心论证对象
+   * ========================================================================== */
+  .col-right { background: var(--surface-raised); display: flex; flex-direction: column; min-height: 0; }
+  .right-view { display: none; flex-direction: column; flex: 1; min-height: 0; }
+  .right-view.is-active { display: flex; }
+
+  .right-view-head {
+    flex-shrink: 0;
+    padding: var(--space-4) var(--space-4) var(--space-2);
+  }
+  .right-view-head h3 { margin: 0 0 2px; font-size: var(--text-subtitle); font-weight: var(--font-weight-semibold); }
+  .right-view-head p { margin: 0; font-size: var(--ui-xs); color: var(--ink-tertiary); }
+
+  .right-tabs {
+    flex-shrink: 0;
+    display: flex;
+    gap: 2px;
+    padding: 0 var(--space-3);
+    border-bottom: 1px solid var(--rule-hairline);
+    overflow-x: auto;
+  }
+  .right-tab {
+    appearance: none;
+    border: none;
+    background: transparent;
+    padding: 10px 10px;
+    font-size: var(--ui-sm);
+    font-weight: var(--font-weight-medium);
+    color: var(--ink-tertiary);
+    cursor: pointer;
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    white-space: nowrap;
+  }
+  .right-tab:hover { color: var(--ink-primary); }
+  .right-tab.active { color: var(--ink-primary); }
+  .right-tab.active::after {
+    content: '';
+    position: absolute;
+    left: 8px;
+    right: 8px;
+    bottom: -1px;
+    height: 2px;
+    border-radius: 2px;
+    background: var(--action-primary);
+  }
+  .right-tab-badge {
+    font-size: 10px;
+    font-weight: var(--font-weight-semibold);
+    padding: 0 5px;
+    height: 15px;
+    line-height: 15px;
+    border-radius: var(--radius-pill);
+    background: var(--color-orange-tint);
+    color: var(--color-orange);
+  }
+  .right-tab-badge.is-zero { display: none; }
+
+  .tab-panel { display: none; }
+  .tab-panel.active { display: block; }
+  .right-panel-body { flex: 1; overflow-y: auto; padding: var(--space-4); }
+
+  /* -- 过程 / 任务 共用的事件行（proc-item）—— 两种场景真的复用同一套组件 -- */
+  .proc-item {
+    background: var(--surface-raised);
+    box-shadow: var(--shadow-hairline);
+    border-radius: var(--radius-card);
+    margin-bottom: 8px;
+    overflow: hidden;
+  }
+  .proc-item-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 9px 11px;
+    cursor: pointer;
+    border: none;
+    background: transparent;
+    width: 100%;
+    text-align: left;
+  }
+  .proc-status {
+    width: 16px;
+    height: 16px;
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--color-green);
+  }
+  .proc-status.running { color: var(--state-running); }
+  .proc-status.running .dot-core {
+    width: 8px; height: 8px; border-radius: var(--radius-pill); background: currentColor;
+    animation: dot-breathe 1.9s ease-in-out infinite;
+  }
+  .proc-status.pending { color: var(--ink-tertiary); }
+  .proc-status.pending .ring { width: 12px; height: 12px; border-radius: var(--radius-pill); border: 1.6px solid currentColor; }
+  .proc-status.error { color: var(--color-red); }
+  .proc-verb { font-size: var(--ui-sm); font-weight: var(--font-weight-medium); color: var(--ink-primary); white-space: nowrap; }
+  .proc-target { font-family: var(--font-mono); font-size: 12px; color: var(--ink-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .proc-time { margin-left: auto; flex-shrink: 0; font-family: var(--font-mono); font-size: var(--ui-xs); color: var(--ink-tertiary); }
+  .proc-chevron { flex-shrink: 0; color: var(--ink-tertiary); transition: transform var(--transition-normal); }
+  .proc-item.expanded .proc-chevron { transform: rotate(90deg); }
+  .proc-item-detail {
+    display: none;
+    padding: 0 12px 12px 38px;
+    font-family: var(--font-mono);
+    font-size: 12px;
+    line-height: 1.6;
+    color: var(--ink-secondary);
+    border-top: 1px dashed var(--rule-hairline);
+    margin-top: 2px;
+    padding-top: 10px;
+    white-space: pre-wrap;
+  }
+  .proc-item.expanded .proc-item-detail { display: block; }
+
+  .task-card {
+    background: var(--surface-raised);
+    box-shadow: var(--shadow-card);
+    border-radius: var(--radius-card);
+    margin-bottom: 10px;
+    overflow: hidden;
+  }
+  .task-card-head { display: flex; align-items: center; gap: 10px; padding: 12px 12px; }
+  .task-card-avatar {
+    width: 30px; height: 30px; border-radius: var(--radius-pill);
+    background: var(--accent-tint); color: var(--action-primary);
+    display: flex; align-items: center; justify-content: center;
+    font-size: var(--ui-sm); font-weight: var(--font-weight-semibold); flex-shrink: 0;
+  }
+  .task-card-title { font-size: var(--ui-md); font-weight: var(--font-weight-semibold); color: var(--ink-primary); }
+  .task-card-sub { font-size: var(--ui-xs); color: var(--ink-tertiary); margin-top: 1px; }
+  .task-state-chip {
+    margin-left: auto;
+    flex-shrink: 0;
+    font-size: var(--ui-xs);
+    font-weight: var(--font-weight-medium);
+    padding: 2px 8px;
+    border-radius: var(--radius-pill);
+  }
+  .task-state-chip.running { background: var(--state-running-surface); color: var(--state-running); }
+  .task-state-chip.done { background: var(--color-green-tint); color: var(--color-green); }
+  .task-state-chip.queued { background: var(--surface-sunken); color: var(--ink-tertiary); }
+  .task-card-body { padding: 0 12px 12px; border-top: 1px solid var(--rule-hairline); padding-top: 10px; }
+  .task-terminate-btn {
+    display: inline-flex; align-items: center; gap: 6px;
+    border: none; background: transparent; color: var(--color-red);
+    font-size: var(--ui-xs); font-weight: var(--font-weight-medium);
+    padding: 4px 8px; border-radius: var(--radius-outline-btn); cursor: pointer;
+    margin-top: 6px;
+  }
+  .task-terminate-btn:hover { background: var(--color-red-tint); }
+
+  /* -- 变更（diff）-- */
+  .diff-file { margin-bottom: var(--space-4); }
+  .diff-file-head { display: flex; align-items: center; gap: 8px; font-size: var(--ui-sm); font-weight: var(--font-weight-medium); margin-bottom: 6px; color: var(--ink-primary); }
+  .diff-file-head .cm-chip-sm { margin-left: auto; }
+  .diff-block { font-family: var(--font-mono); font-size: 12px; line-height: 1.65; border-radius: var(--radius-card); box-shadow: var(--shadow-hairline); overflow: hidden; }
+  .diff-line { padding: 1px 12px; white-space: pre-wrap; }
+  .diff-line.add { background: var(--color-green-tint); color: var(--color-green); }
+  .diff-line.del { background: var(--color-red-tint); color: var(--color-red); }
+  .diff-line.ctx { background: var(--surface-raised); color: var(--ink-tertiary); }
+
+  /* -- 终端 -- */
+  .term-block {
+    background: var(--surface-sunken);
+    border-radius: var(--radius-card);
+    box-shadow: var(--shadow-hairline);
+    padding: var(--space-3);
+    font-family: var(--font-mono);
+    font-size: 12px;
+    line-height: 1.75;
+    color: var(--ink-secondary);
+    white-space: pre-wrap;
+    word-break: break-all;
+  }
+  .term-block .term-cmd { color: var(--ink-primary); font-weight: var(--font-weight-medium); }
+
+  /* -- 审批 -- */
+  .approval-card {
+    background: var(--surface-raised);
+    box-shadow: var(--shadow-card);
+    border-radius: var(--radius-card);
+    padding: var(--space-3);
+    margin-bottom: 10px;
+  }
+  .approval-head { display: flex; align-items: flex-start; gap: 8px; }
+  .approval-head .icon { color: var(--color-orange); margin-top: 2px; }
+  .approval-title { font-size: var(--ui-md); font-weight: var(--font-weight-semibold); color: var(--ink-primary); }
+  .approval-risk {
+    margin-left: auto;
+    flex-shrink: 0;
+    font-size: 10.5px;
+    font-weight: var(--font-weight-medium);
+    padding: 1px 7px;
+    border-radius: var(--radius-pill);
+    background: var(--color-orange-tint);
+    color: var(--color-orange);
+    white-space: nowrap;
+  }
+  .approval-risk.high { background: var(--color-red-tint); color: var(--color-red); }
+  .approval-desc { font-size: var(--ui-sm); color: var(--ink-secondary); margin: 6px 0 10px; line-height: 1.55; }
+  .approval-actions { display: flex; gap: 8px; }
+  .btn-outline, .btn-solid {
+    border: none;
+    font-size: var(--ui-sm);
+    font-weight: var(--font-weight-medium);
+    padding: 6px 13px;
+    border-radius: var(--radius-outline-btn);
+    cursor: pointer;
+    transition: var(--transition-crisp);
+  }
+  .btn-outline { background: var(--surface-raised); box-shadow: var(--shadow-btn); color: var(--ink-secondary); }
+  .btn-outline:hover { background: var(--state-hover); color: var(--ink-primary); }
+  .btn-solid { background: var(--action-solid); color: var(--ink-inverted); box-shadow: var(--shadow-btn); }
+  .btn-solid:hover { background: var(--action-solid-hover); box-shadow: var(--shadow-raised); }
+  .btn-outline:disabled, .btn-solid:disabled { opacity: 0.5; cursor: default; box-shadow: var(--shadow-hairline); }
+  .approval-resolved {
+    display: none;
+    align-items: center;
+    gap: 6px;
+    font-size: var(--ui-sm);
+    color: var(--ink-tertiary);
+    padding-top: 2px;
+  }
+  .approval-card.resolved .approval-actions { display: none; }
+  .approval-card.resolved .approval-resolved { display: flex; }
+  .approval-card.resolved.approved .approval-resolved { color: var(--color-green); }
+  .approval-card.resolved.rejected .approval-resolved { color: var(--color-red); }
+  .approval-empty {
+    display: none;
+    text-align: center;
+    padding: var(--space-6) var(--space-3);
+    color: var(--ink-tertiary);
+    font-size: var(--ui-sm);
+  }
+
+  /* -- 用量 -- */
+  .usage-row { display: flex; align-items: center; justify-content: space-between; padding: 9px 0; border-bottom: 1px solid var(--rule-hairline); font-size: var(--ui-sm); }
+  .usage-row:last-of-type { border-bottom: none; }
+  .usage-row-label { color: var(--ink-tertiary); }
+  .usage-row-value { font-family: var(--font-mono); color: var(--ink-primary); font-weight: var(--font-weight-medium); }
+  .usage-meter-wrap { margin: var(--space-3) 0 var(--space-4); }
+  .usage-meter-labels { display: flex; justify-content: space-between; font-size: var(--ui-xs); color: var(--ink-tertiary); margin-bottom: 6px; }
+  .usage-meter-labels strong { color: var(--ink-primary); font-family: var(--font-mono); font-weight: var(--font-weight-medium); }
+  .meter { height: 7px; border-radius: var(--radius-pill); background: var(--surface-sunken); overflow: hidden; }
+  .meter-fill { height: 100%; border-radius: var(--radius-pill); background: var(--state-running); }
+
+  /* -- 同事 -- */
+  .colleague-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px;
+    border-radius: var(--radius-card);
+    cursor: pointer;
+    border: none;
+    background: transparent;
+    width: 100%;
+    text-align: left;
+  }
+  .colleague-row:hover { background: var(--state-hover); }
+  .colleague-row.expanded { background: var(--state-hover-2); }
+  .colleague-avatar {
+    position: relative;
+    width: 34px; height: 34px; border-radius: var(--radius-pill);
+    background: var(--accent-tint); color: var(--action-primary);
+    display: flex; align-items: center; justify-content: center;
+    font-size: var(--ui-sm); font-weight: var(--font-weight-semibold); flex-shrink: 0;
+  }
+  .colleague-main { flex: 1; min-width: 0; }
+  .colleague-name { font-size: var(--ui-md); font-weight: var(--font-weight-medium); color: var(--ink-primary); }
+  .colleague-role { font-size: var(--ui-xs); color: var(--ink-tertiary); margin-top: 1px; }
+  .colleague-state-chip {
+    flex-shrink: 0;
+    font-size: 10.5px;
+    font-weight: var(--font-weight-medium);
+    padding: 2px 8px;
+    border-radius: var(--radius-pill);
+  }
+  .colleague-state-chip.busy { background: var(--state-running-surface); color: var(--state-running); }
+  .colleague-state-chip.idle { background: var(--color-green-tint); color: var(--color-green); }
+  .colleague-state-chip.offline { background: var(--surface-sunken); color: var(--ink-tertiary); }
+  .colleague-profile { display: none; padding: 4px 10px 14px 54px; }
+  .colleague-row.expanded + .colleague-profile { display: block; }
+  .colleague-profile-label { font-size: var(--ui-xs); color: var(--ink-tertiary); margin-bottom: 6px; text-transform: uppercase; letter-spacing: var(--ui-tracking-wide); }
+  .colleague-task-row { display: flex; align-items: center; gap: 8px; font-size: var(--ui-sm); padding: 5px 0; }
+  .colleague-task-row .task-state-chip { margin-left: 0; }
+  .colleague-task-row-title { flex: 1; color: var(--ink-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  /* ==========================================================================
+   * 手机页面栈
+   * ========================================================================== */
+  .mp-viewport { position: relative; flex: 1; overflow: hidden; min-height: 0; }
+  .mp-page {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    background: var(--surface-canvas);
+    transform: translateX(100%);
+    transition: transform var(--dur-sheet) var(--ease-sheet);
+    pointer-events: none;
+  }
+  .mp-page.is-active { transform: translateX(0); }
+  .mp-page.is-top { pointer-events: auto; }
+  .mp-page.mp-root { transform: translateX(0) !important; transition: none; }
+
+  .mk-header {
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px var(--space-3) 10px;
+    background: var(--surface-raised);
+    border-bottom: 1px solid var(--rule-hairline);
+  }
+  .mk-back {
+    width: 30px; height: 30px; border-radius: var(--radius-outline-btn);
+    border: none; background: transparent; color: var(--action-primary);
+    display: flex; align-items: center; justify-content: center; cursor: pointer;
+    flex-shrink: 0;
+  }
+  .mk-back:hover { background: var(--state-hover); }
+  .mk-title { flex: 1; min-width: 0; }
+  .mk-title h2 { margin: 0; font-size: var(--ui-lg); font-weight: var(--font-weight-semibold); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .mk-title p { margin: 0; font-size: var(--ui-xs); color: var(--ink-tertiary); }
+  .mk-header-right { flex-shrink: 0; display: flex; gap: 4px; }
+
+  .mk-body { flex: 1; overflow-y: auto; padding: var(--space-3); }
+  .mk-root-head { padding: var(--space-2) var(--space-2) var(--space-3); }
+  .mk-root-head h1 { margin: 0; font-size: var(--text-title); font-weight: var(--font-weight-semibold); }
+  .mk-root-search { display: flex; align-items: center; gap: 6px; background: var(--surface-field); border-radius: var(--radius-field); padding: 8px 10px; color: var(--ink-tertiary); font-size: var(--ui-sm); margin-top: var(--space-3); }
+
+  .mk-group { margin-bottom: var(--space-5); }
+  .mk-group-label {
+    display: flex;
+    justify-content: space-between;
+    padding: 0 var(--space-2) 6px;
+    font-size: var(--ui-xs);
+    font-weight: var(--font-weight-semibold);
+    text-transform: uppercase;
+    letter-spacing: var(--ui-tracking-wide);
+    color: var(--ink-tertiary);
+  }
+  .mk-group-label .primary-mark { color: var(--action-primary); text-transform: none; letter-spacing: normal; font-weight: var(--font-weight-medium); }
+  .mk-group-card {
+    background: var(--surface-raised);
+    border-radius: var(--radius-card);
+    box-shadow: var(--shadow-hairline);
+    overflow: hidden;
+  }
+  .mk-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    border: none;
+    background: transparent;
+    padding: 11px var(--space-3);
+    border-bottom: 1px solid var(--rule-hairline);
+    text-align: left;
+    cursor: pointer;
+  }
+  .mk-row:last-child { border-bottom: none; }
+  .mk-row:active { background: var(--state-hover); }
+  .mk-row-avatar {
+    width: 32px; height: 32px; border-radius: var(--radius-pill);
+    background: var(--surface-feature); color: var(--ink-secondary);
+    display: flex; align-items: center; justify-content: center;
+    font-size: var(--ui-sm); font-weight: var(--font-weight-semibold); flex-shrink: 0; position: relative;
+  }
+  .mk-row-avatar.is-room { border-radius: var(--radius-sm); background: var(--accent-tint); color: var(--action-primary); }
+  .mk-row-main { flex: 1; min-width: 0; }
+  .mk-row-title { font-size: var(--ui-md); font-weight: var(--font-weight-medium); color: var(--ink-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .mk-row-sub { font-size: var(--ui-xs); color: var(--ink-tertiary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 1px; }
+  .mk-row-badge {
+    flex-shrink: 0; font-size: 10.5px; font-weight: var(--font-weight-semibold);
+    padding: 1px 6px; border-radius: var(--radius-pill);
+    background: var(--action-primary); color: var(--ink-on-clay);
+  }
+  .mk-row-chevron { flex-shrink: 0; color: var(--ink-tertiary); }
+
+  .mk-tasks-entry {
+    display: flex; align-items: center; gap: 10px; width: 100%;
+    border: none; background: var(--surface-band); border-radius: var(--radius-card);
+    padding: 12px var(--space-3); cursor: pointer; color: var(--ink-on-band);
+    font-size: var(--ui-md); font-weight: var(--font-weight-medium);
+  }
+  .mk-tasks-entry:active { background: var(--surface-band-hover); }
+  .mk-tasks-entry .icon { color: var(--ink-on-band-dim); }
+  .mk-tasks-entry-badge { margin-left: auto; font-size: 10.5px; font-weight: var(--font-weight-semibold); padding: 1px 6px; border-radius: var(--radius-pill); background: var(--color-orange-tint); color: var(--color-orange); }
+
+  .mk-chat-scroll { flex: 1; overflow-y: auto; padding: var(--space-3); }
+  .mk-flash { animation: mk-flash-kf 900ms ease; }
+  @keyframes mk-flash-kf {
+    0% { box-shadow: 0 0 0 2px var(--action-primary); }
+    100% { box-shadow: none; }
+  }
+
+  .mk-run-bar {
+    flex-shrink: 0; display: flex; align-items: center; gap: 8px;
+    padding: 8px var(--space-3); background: var(--state-running-surface);
+    border-top: 1px solid var(--rule-hairline); font-size: var(--ui-xs); color: var(--ink-primary);
+  }
+  .mk-run-bar.is-stopped { background: var(--surface-sunken); }
+  .mk-run-bar.is-stopped .run-bar-dot { background: var(--ink-tertiary); animation: none; }
+  .mk-composer { flex-shrink: 0; padding: var(--space-2) var(--space-3); background: var(--surface-raised); border-top: 1px solid var(--rule-hairline); }
+  .mk-composer .composer-box { border-radius: var(--radius-composer-mobile); }
+
+  .mk-right-tabs { flex-shrink: 0; display: flex; gap: 2px; padding: 0 var(--space-2); border-bottom: 1px solid var(--rule-hairline); overflow-x: auto; }
+  .mk-right-body { flex: 1; overflow-y: auto; padding: var(--space-3); }
+
+  /* ==========================================================================
+   * 响应式（窄窗兜底，跟 DESIGN.md §9 的断点一致；本页舞台本身已固定尺寸，
+   * 这里只保证 stage-wrap 在小浏览器窗口下能横向滚动查看，不破版）
+   * ========================================================================== */
+  @media (max-width: 1360px) {
+    .stage-wrap { justify-content: flex-start; }
+  }
+</style>
+</head>
+<body>
+
+<!-- ==========================================================================
+     图标精灵集 —— 内联 SVG，24 视窗，1.8 描边，currentColor（DESIGN.md §11）
+     ========================================================================== -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M20 20l-4.8-4.8"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-chevron-right" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></symbol>
+    <symbol id="i-chevron-down" viewBox="0 0 24 24"><path d="M5 9l7 7 7-7"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+    <symbol id="i-home" viewBox="0 0 24 24"><path d="M4 11.5L12 4l8 7.5M6 10v9.5h12V10"/></symbol>
+    <symbol id="i-room" viewBox="0 0 24 24"><path d="M4.5 5.5h15v10.5h-9L6.5 20v-4H4.5z"/></symbol>
+    <symbol id="i-task" viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="17" height="17" rx="4"/><path d="M8 12.2l2.6 2.6L16.5 9"/></symbol>
+    <symbol id="i-process" viewBox="0 0 24 24"><path d="M13.9 6a3.7 3.7 0 00-5 5L4 16v3.5h3.5L12.5 14a3.7 3.7 0 005-5l-1.9 1.9-2-2z"/></symbol>
+    <symbol id="i-diff" viewBox="0 0 24 24"><path d="M6.5 3.5h7l4 4v13h-11z"/><path d="M13.5 3.5v4h4"/><path d="M9 13.2l3 3 6-6"/></symbol>
+    <symbol id="i-terminal" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M7.5 9.5l3 2.7-3 2.7M12.5 15h4.5"/></symbol>
+    <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3.2l7 2.8v5.4c0 5-3.3 7.9-7 9.4-3.7-1.5-7-4.4-7-9.4V6z"/><path d="M9 12l2.2 2.2L15.5 9.5"/></symbol>
+    <symbol id="i-gauge" viewBox="0 0 24 24"><path d="M4.5 16a7.5 7.5 0 0115 0"/><path d="M12 16l3.6-3.6"/><circle cx="12" cy="16" r="1.1" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-people" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3"/><path d="M3.3 19.5a5.7 5.7 0 0111.4 0"/><circle cx="17" cy="9.3" r="2.3"/><path d="M15 19.5a4.6 4.6 0 015.7-4.4"/></symbol>
+    <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3.5 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8.5a2 2 0 01-2 2h-14a2 2 0 01-2-2z"/></symbol>
+    <symbol id="i-send" viewBox="0 0 24 24"><path d="M12 19V6M6.5 11.5L12 6l5.5 5.5"/></symbol>
+    <symbol id="i-stop" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="2"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.3M12 19.2v2.3M4.6 4.6l1.6 1.6M17.8 17.8l1.6 1.6M2.5 12h2.3M19.2 12h2.3M4.6 19.4l1.6-1.6M17.8 6.2l1.6-1.6"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.2A8.2 8.2 0 1110.3 4.3a6.7 6.7 0 009.7 9.9z"/></symbol>
+    <symbol id="i-desktop" viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="12.5" rx="1.5"/><path d="M9 20.5h6M12 17v3.5"/></symbol>
+    <symbol id="i-mobile" viewBox="0 0 24 24"><rect x="7" y="2.5" width="10" height="19" rx="2.2"/><path d="M11 18.7h2"/></symbol>
+    <symbol id="i-more" viewBox="0 0 24 24"><circle cx="6" cy="12" r="1.3" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.3" fill="currentColor" stroke="none"/><circle cx="18" cy="12" r="1.3" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11.5M7.2 11l4.8 4.8L16.8 11M5 20h14"/></symbol>
+    <symbol id="i-attach" viewBox="0 0 24 24"><path d="M17.5 7.5L9.8 15.2a3 3 0 004.2 4.2L21.5 12"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8.2h.01"/><path d="M11 11.5h1.2v5.3"/></symbol>
+    <symbol id="i-sparkle" viewBox="0 0 24 24"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/></symbol>
+  </defs>
+</svg>
+
+<!-- ==========================================================================
+     顶部工具条
+     ========================================================================== -->
+<div class="demo-toolbar">
+  <div class="demo-brand">
+    <div class="demo-brand-mark">C</div>
+    <div class="demo-brand-text">
+      <h1>路线 3 · 三栏工作台</h1>
+      <p>左导航 · 中会话 · 右槽位——单 agent 与群聊共用一套骨架</p>
+    </div>
+  </div>
+  <div class="toolbar-groups">
+    <div class="toolbar-group">
+      <span class="toolbar-group-label">场景</span>
+      <div class="seg" id="seg-scene">
+        <button data-scene="personal" class="active">
+          <svg class="icon"><use href="#i-home"/></svg>个人工作台
+        </button>
+        <button data-scene="team">
+          <svg class="icon"><use href="#i-room"/></svg>团队群聊
+        </button>
+      </div>
+    </div>
+    <div class="toolbar-group">
+      <span class="toolbar-group-label">设备</span>
+      <div class="seg" id="seg-viewport">
+        <button data-viewport="desktop" class="active">
+          <svg class="icon"><use href="#i-desktop"/></svg>桌面 1280×800
+        </button>
+        <button data-viewport="mobile">
+          <svg class="icon"><use href="#i-mobile"/></svg>手机 375×812
+        </button>
+      </div>
+    </div>
+    <div class="toolbar-group">
+      <span class="toolbar-group-label">主题</span>
+      <div class="seg" id="seg-theme">
+        <button data-theme-btn="light" class="active">
+          <svg class="icon"><use href="#i-sun"/></svg>浅色
+        </button>
+        <button data-theme-btn="dark">
+          <svg class="icon"><use href="#i-moon"/></svg>深色
+        </button>
+      </div>
+    </div>
+    <button class="anno-toggle" id="btn-anno">
+      <svg class="icon"><use href="#i-sparkle"/></svg>显示设计说明
+    </button>
+  </div>
+</div>
+
+<!-- ==========================================================================
+     舞台
+     ========================================================================== -->
+<div class="stage-wrap">
+
+  <!-- ---------------- 桌面舞台 ---------------- -->
+  <div class="stage is-active" id="stage-desktop">
+    <div class="frame-desktop" id="desktop-frame" data-scene="personal">
+
+      <!-- 左栏：导航 -->
+      <div class="col-nav anno-target">
+        <div class="anno" style="top:-10px;left:8px;">左栏导航把「工作台」排在「群」前面——单 agent 是面向个人的独立入口，权重高于群聊，不强制建群就能用</div>
+        <div class="nav-head">
+          <div class="nav-head-row">
+            <div class="nav-search"><svg class="icon"><use href="#i-search"/></svg>搜索工作台 / 群 / 同事</div>
+            <button class="nav-new-btn" title="新对话"><svg class="icon"><use href="#i-plus"/></svg></button>
+          </div>
+        </div>
+        <div class="nav-scroll">
+          <div class="nav-section">
+            <div class="nav-section-label"><span>工作台</span><span class="primary-mark">默认入口</span></div>
+            <button class="nav-row active" data-select-scene="personal" data-select-nav="gy">
+              <span class="nav-row-avatar">顾<span class="status-dot running"></span></span>
+              <span class="nav-row-main">
+                <span class="nav-row-title">顾言 · 合同条款抽取</span>
+                <span class="nav-row-sub">正在生成摘要说明…</span>
+              </span>
+            </button>
+            <button class="nav-row" data-select-scene="personal" data-select-nav="sy">
+              <span class="nav-row-avatar">沈<span class="status-dot done"></span></span>
+              <span class="nav-row-main">
+                <span class="nav-row-title">沈亦 · Q3 复盘周报</span>
+                <span class="nav-row-sub">昨天 18:04 完成</span>
+              </span>
+            </button>
+            <button class="nav-row" data-select-nav="new">
+              <span class="nav-row-avatar" style="background:transparent;box-shadow:var(--shadow-hairline);color:var(--ink-tertiary)"><svg class="icon" style="width:14px;height:14px"><use href="#i-plus"/></svg></span>
+              <span class="nav-row-main"><span class="nav-row-title" style="color:var(--ink-tertiary);font-weight:400">新对话 · 挑一位同事单独干活</span></span>
+            </button>
+          </div>
+          <div class="nav-section">
+            <div class="nav-section-label"><span>群</span></div>
+            <button class="nav-row" data-select-scene="team" data-select-nav="team-a">
+              <span class="nav-row-avatar is-room">产</span>
+              <span class="nav-row-main">
+                <span class="nav-row-title">产品重构小组</span>
+                <span class="nav-row-sub">苏婉：转化率对比做好了</span>
+              </span>
+              <span class="nav-row-badge">3</span>
+            </button>
+            <button class="nav-row" data-select-nav="team-b">
+              <span class="nav-row-avatar is-room">客</span>
+              <span class="nav-row-main">
+                <span class="nav-row-title">客户 A 交付群</span>
+                <span class="nav-row-sub">上午 10:12 · 林工：收到，辛苦</span>
+              </span>
+            </button>
+          </div>
+        </div>
+        <div class="nav-foot anno-target">
+          <div class="anno" style="bottom:52px;left:8px;">「任务」是跨群/跨工作台的入口，但它不单独维护一套页面——点它等价于跳到右栏的「任务」页签，槽位机制已经够用</div>
+          <button class="nav-foot-row" id="btn-nav-tasks">
+            <svg class="icon"><use href="#i-task"/></svg>全部任务
+            <span class="nav-foot-row-badge">3 进行中</span>
+          </button>
+          <div class="nav-foot-account">
+            <span class="nav-row-avatar" style="width:22px;height:22px;font-size:11px;">我</span>
+            <span>Calvin · 已连接</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- 中栏：会话（个人工作台） -->
+      <div class="col-chat">
+        <div class="chat-view is-active" id="chat-personal">
+          <div class="chat-header">
+            <div class="chat-header-id">
+              <span class="chat-header-avatar" style="background:var(--accent-tint);color:var(--action-primary)">顾</span>
+              <div class="chat-header-text">
+                <h2>顾言 · 合同条款抽取</h2>
+                <p>AI 同事 · 法务方向 · 正在处理你的任务</p>
+              </div>
+            </div>
+            <div class="chat-header-actions">
+              <button class="icon-btn" title="搜索"><svg class="icon"><use href="#i-search"/></svg></button>
+              <button class="icon-btn" title="更多"><svg class="icon"><use href="#i-more"/></svg></button>
+            </div>
+          </div>
+          <div class="chat-scroll">
+            <div class="chat-col-inner">
+              <div class="sys-line">今天 09:36</div>
+              <div class="msg-row msg-user-row">
+                <div class="msg-avatar">我</div>
+                <div class="msg-body">
+                  <div class="msg-meta"><span class="msg-time">09:36</span></div>
+                  <div class="bubble msg-text">帮我把这三份合同的违约条款抽成一张对照表，标出哪家赔偿上限最低，另外写一段结论说明。</div>
+                </div>
+              </div>
+              <div class="msg-row">
+                <div class="msg-avatar is-agent">顾</div>
+                <div class="msg-body">
+                  <div class="msg-meta">
+                    <span class="msg-name">顾言</span>
+                    <span class="msg-time">09:36</span>
+                  </div>
+                  <div class="msg-text">好的，我先读三份合同原文，提取违约金比例、赔偿上限、通知期限这三个字段，再生成对照表和一段结论说明。</div>
+                </div>
+              </div>
+              <div class="msg-row">
+                <div class="msg-avatar is-agent">顾</div>
+                <div class="msg-body">
+                  <div class="msg-meta">
+                    <span class="msg-name">顾言</span>
+                    <span class="msg-time">09:41</span>
+                    <button class="msg-task-stamp" data-jump-right="personal:proc"><svg class="icon" style="width:11px;height:11px"><use href="#i-process"/></svg>过程</button>
+                  </div>
+                  <div class="msg-text">三份合同都读完了，字段也抽完了——乙方合同里没有约定赔偿上限，我在结论里特别标了出来。对照表想覆盖写到 对照表.xlsx，但检测到你项目里已经有一份同名文件了，我先等你批准再动手，详情在右边「审批」里。</div>
+                </div>
+              </div>
+              <div class="msg-row" id="row-typing-personal">
+                <div class="msg-avatar is-agent">顾</div>
+                <div class="msg-body">
+                  <div class="typing-dots"><span></span><span></span><span></span></div>
+                  <span class="typing-label">顾言正在生成 说明.md 摘要…</span>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="run-bar anno-target" id="run-bar-desktop">
+            <div class="anno" style="top:-46px;left:8px;">中断（interrupt）不是聊天里的一条消息，是会话列顶部一条独立的控制条——控制和聊天不是一回事</div>
+            <span class="run-bar-dot"></span>
+            <span class="run-bar-text"><strong>顾言正在运行</strong> · 已用 4 个工具 · 00:04:52</span>
+            <span class="run-bar-spacer"></span>
+            <button class="interrupt-btn" data-interrupt="desktop-personal"><svg class="icon" style="width:14px;height:14px"><use href="#i-stop"/></svg>中断</button>
+          </div>
+          <div class="composer">
+            <div class="composer-box">
+              <button class="composer-attach-btn"><svg class="icon"><use href="#i-attach"/></svg></button>
+              <div class="composer-placeholder">给顾言发消息，或追加一条指令…</div>
+              <button class="composer-send-btn"><svg class="icon" style="width:15px;height:15px"><use href="#i-send"/></svg></button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 中栏：会话（团队群聊） -->
+        <div class="chat-view" id="chat-team">
+          <div class="chat-header">
+            <div class="chat-header-id">
+              <span class="chat-header-avatar is-room" style="background:var(--accent-tint);color:var(--action-primary);border-radius:var(--radius-sm)">产</span>
+              <div class="chat-header-text">
+                <h2>产品重构小组</h2>
+                <p>6 位成员 · 你、赵敏、小柯 及 3 位 AI 同事</p>
+              </div>
+            </div>
+            <div class="chat-header-actions">
+              <button class="icon-btn" title="搜索"><svg class="icon"><use href="#i-search"/></svg></button>
+              <button class="icon-btn" title="更多"><svg class="icon"><use href="#i-more"/></svg></button>
+            </div>
+          </div>
+          <div class="chat-scroll">
+            <div class="chat-col-inner">
+              <div class="sys-line">今天 09:20</div>
+              <div class="msg-row msg-user-row">
+                <div class="msg-avatar">我</div>
+                <div class="msg-body">
+                  <div class="msg-meta"><span class="msg-time">09:20</span></div>
+                  <div class="bubble msg-text">@小柯 帮我们把首页 A / B / C 三个版本的转化率数据拉一份对比，标出哪个版本转化最高</div>
+                </div>
+              </div>
+              <div class="msg-row">
+                <div class="msg-avatar is-agent">柯</div>
+                <div class="msg-body">
+                  <div class="msg-meta">
+                    <span class="msg-name">小柯</span>
+                    <span class="msg-time">09:20</span>
+                    <button class="msg-task-stamp" data-jump-right="team:tasks"><svg class="icon" style="width:11px;height:11px"><use href="#i-process"/></svg>任务</button>
+                  </div>
+                  <div class="msg-text">收到，我这就安排苏婉来处理。</div>
+                </div>
+              </div>
+              <div class="msg-row">
+                <div class="msg-avatar is-agent">婉</div>
+                <div class="msg-body">
+                  <div class="msg-meta">
+                    <span class="msg-name">苏婉</span>
+                    <span class="msg-time">09:27</span>
+                    <button class="msg-task-stamp" data-jump-right="team:tasks"><svg class="icon" style="width:11px;height:11px"><use href="#i-process"/></svg>任务</button>
+                  </div>
+                  <div class="msg-text">转化率对比做好了：B 版本 4.8%，比 A 版本高 1.8 个百分点；C 版本因为样本量不足暂时看不出显著差异，建议再跑几天。</div>
+                </div>
+              </div>
+              <div class="msg-row">
+                <div class="msg-avatar is-agent">婉</div>
+                <div class="msg-body">
+                  <div class="msg-meta"><span class="msg-name">苏婉</span><span class="msg-time">09:27</span></div>
+                  <div class="file-card">
+                    <span class="file-badge">
+                      <svg class="icon" style="width:17px;height:17px"><use href="#i-folder"/></svg>
+                    </span>
+                    <span class="file-meta">
+                      <span class="file-name">首页转化率对比.xlsx</span>
+                      <span class="file-sub"><span class="cm-chip-sm">34 KB</span><span class="cm-chip-sm">v1</span></span>
+                    </span>
+                    <button class="file-dl-btn"><svg class="icon" style="width:15px;height:15px"><use href="#i-download"/></svg></button>
+                  </div>
+                </div>
+              </div>
+              <div class="msg-row msg-user-row" style="justify-content:flex-start">
+                <div class="msg-avatar">赵</div>
+                <div class="msg-body">
+                  <div class="msg-meta"><span class="msg-name">赵敏</span><span class="msg-time">09:33</span></div>
+                  <div class="bubble msg-text">辛苦了，那我们把登录页文案也按 B 版本的语气改一下？</div>
+                </div>
+              </div>
+              <div class="msg-row msg-user-row">
+                <div class="msg-avatar">我</div>
+                <div class="msg-body">
+                  <div class="msg-meta"><span class="msg-time">09:34</span></div>
+                  <div class="bubble msg-text">陈墨 你来改一下登录页文案，参考 B 版本更口语化的说法，给我三版候选</div>
+                </div>
+              </div>
+              <div class="msg-row">
+                <div class="msg-avatar is-agent">墨</div>
+                <div class="msg-body">
+                  <div class="msg-meta">
+                    <span class="msg-name">陈墨</span>
+                    <span class="msg-time">09:34</span>
+                    <button class="msg-task-stamp" data-jump-right="team:tasks"><svg class="icon" style="width:11px;height:11px"><use href="#i-process"/></svg>任务</button>
+                  </div>
+                  <div class="msg-text">好的，我先看一下现有文案和转化率报告，给你三版候选。</div>
+                </div>
+              </div>
+              <div class="msg-row typing-row">
+                <div class="msg-avatar is-agent">墨</div>
+                <div class="msg-body">
+                  <div class="typing-dots"><span></span><span></span><span></span></div>
+                  <span class="typing-label">陈墨正在输入…</span>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="composer">
+            <div class="composer-box">
+              <button class="composer-attach-btn"><svg class="icon"><use href="#i-attach"/></svg></button>
+              <div class="composer-placeholder">给群里发消息，@ 一位同事派活…</div>
+              <button class="composer-send-btn"><svg class="icon" style="width:15px;height:15px"><use href="#i-send"/></svg></button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 右栏：可变形的上下文槽位 -->
+      <div class="col-right anno-target">
+        <div class="anno" style="top:6px;left:8px;right:8px;">这一整栏是「三个浮层收编」的落点：同事栏 / 任务中心 / 文件面板不再是三层互相打架的浮层，是同一个容器里的页签</div>
+
+        <!-- 个人工作台：过程 / 变更 / 终端 / 审批 / 用量 -->
+        <div class="right-view is-active" id="right-personal">
+          <div class="right-view-head">
+            <h3>顾言的过程</h3>
+            <p>Codex app-server 协议在这里落地：流式事件 / 工具暴露 / 审批请求，持续可见</p>
+          </div>
+          <div class="right-tabs" data-tab-group="right-personal-desktop">
+            <button class="right-tab active" data-tab="proc"><svg class="icon" style="width:14px;height:14px"><use href="#i-process"/></svg>过程</button>
+            <button class="right-tab" data-tab="diff"><svg class="icon" style="width:14px;height:14px"><use href="#i-diff"/></svg>变更</button>
+            <button class="right-tab" data-tab="term"><svg class="icon" style="width:14px;height:14px"><use href="#i-terminal"/></svg>终端</button>
+            <button class="right-tab" data-tab="approve"><svg class="icon" style="width:14px;height:14px"><use href="#i-shield"/></svg>审批<span class="right-tab-badge" data-badge="approve-desktop">2</span></button>
+            <button class="right-tab" data-tab="usage"><svg class="icon" style="width:14px;height:14px"><use href="#i-gauge"/></svg>用量</button>
+          </div>
+          <div class="right-panel-body" data-tab-body="right-personal-desktop">
+
+            <div class="tab-panel active" data-tab-panel="proc">
+              <div class="proc-item expanded">
+                <button class="proc-item-head" data-toggle-proc>
+                  <span class="proc-status"><svg class="icon" style="width:13px;height:13px"><use href="#i-task"/></svg></span>
+                  <span class="proc-verb">读取</span>
+                  <span class="proc-target">合同_甲方.pdf</span>
+                  <span class="proc-time">09:38:02</span>
+                  <svg class="icon proc-chevron" style="width:13px;height:13px"><use href="#i-chevron-right"/></svg>
+                </button>
+                <div class="proc-item-detail">open contracts/合同_甲方.pdf
+→ 12,400 字，原生文本层，OCR 未触发</div>
+              </div>
+              <div class="proc-item">
+                <button class="proc-item-head" data-toggle-proc>
+                  <span class="proc-status"><svg class="icon" style="width:13px;height:13px"><use href="#i-task"/></svg></span>
+                  <span class="proc-verb">读取</span>
+                  <span class="proc-target">合同_乙方.pdf</span>
+                  <span class="proc-time">09:38:15</span>
+                  <svg class="icon proc-chevron" style="width:13px;height:13px"><use href="#i-chevron-right"/></svg>
+                </button>
+                <div class="proc-item-detail">open contracts/合同_乙方.pdf
+→ 9,800 字，原生文本层</div>
+              </div>
+              <div class="proc-item">
+                <button class="proc-item-head" data-toggle-proc>
+                  <span class="proc-status"><svg class="icon" style="width:13px;height:13px"><use href="#i-task"/></svg></span>
+                  <span class="proc-verb">读取</span>
+                  <span class="proc-target">合同_丙方.pdf</span>
+                  <span class="proc-time">09:38:26</span>
+                  <svg class="icon proc-chevron" style="width:13px;height:13px"><use href="#i-chevron-right"/></svg>
+                </button>
+                <div class="proc-item-detail">open contracts/合同_丙方.pdf
+→ 15,100 字，原生文本层</div>
+              </div>
+              <div class="proc-item">
+                <button class="proc-item-head" data-toggle-proc>
+                  <span class="proc-status"><svg class="icon" style="width:13px;height:13px"><use href="#i-task"/></svg></span>
+                  <span class="proc-verb">提取字段</span>
+                  <span class="proc-target">违约金比例 / 赔偿上限 / 通知期限</span>
+                  <span class="proc-time">09:39:04</span>
+                  <svg class="icon proc-chevron" style="width:13px;height:13px"><use href="#i-chevron-right"/></svg>
+                </button>
+                <div class="proc-item-detail">对三份文本分别做结构化抽取，JSON schema 校验通过
+乙方合同：未检测到赔偿上限条款，已标记 ⚠️</div>
+              </div>
+              <div class="proc-item">
+                <button class="proc-item-head" data-toggle-proc>
+                  <span class="proc-status pending"><span class="ring"></span></span>
+                  <span class="proc-verb">写入</span>
+                  <span class="proc-target">对照表.xlsx</span>
+                  <span class="proc-time">等待批准</span>
+                  <svg class="icon proc-chevron" style="width:13px;height:13px"><use href="#i-chevron-right"/></svg>
+                </button>
+                <div class="proc-item-detail">检测到同名文件已存在，是否覆盖写入——见「审批」页签</div>
+              </div>
+              <div class="proc-item">
+                <button class="proc-item-head" data-toggle-proc>
+                  <span class="proc-status running"><span class="dot-core"></span></span>
+                  <span class="proc-verb">生成</span>
+                  <span class="proc-target">说明.md 摘要</span>
+                  <span class="proc-time">运行中</span>
+                  <svg class="icon proc-chevron" style="width:13px;height:13px"><use href="#i-chevron-right"/></svg>
+                </button>
+                <div class="proc-item-detail">正在把三份合同的结论汇总成一段说明文字…</div>
+              </div>
+            </div>
+
+            <div class="tab-panel" data-tab-panel="diff">
+              <div class="diff-file">
+                <div class="diff-file-head"><svg class="icon" style="width:14px;height:14px"><use href="#i-diff"/></svg>说明.md<span class="cm-chip-sm">修改</span></div>
+                <div class="diff-block">
+                  <div class="diff-line del">- （旧版本为空文件，仅有标题占位）</div>
+                  <div class="diff-line add">+ ## 违约条款对照结论</div>
+                  <div class="diff-line add">+ - 甲方合同：违约金按合同总额 5%，赔偿上限为总额 10%</div>
+                  <div class="diff-line add">+ - 乙方合同：违约金按逾期天数 0.3%/天，⚠️ 未约定赔偿上限</div>
+                  <div class="diff-line add">+ - 丙方合同：违约金固定 20 万元，赔偿上限为合同总额</div>
+                  <div class="diff-line ctx">  生成时间：2026-08-21 09:41</div>
+                </div>
+              </div>
+              <div class="diff-file">
+                <div class="diff-file-head"><svg class="icon" style="width:14px;height:14px"><use href="#i-folder"/></svg>对照表.xlsx<span class="cm-chip-sm">新建 · 3 行 × 5 列</span></div>
+              </div>
+            </div>
+
+            <div class="tab-panel" data-tab-panel="term">
+              <div class="term-block"><span class="term-cmd">$ crewmind-agent run --task=t_8f21 --tool=extract-clauses</span>
+[09:38:01] 加载工具 extract-clauses@1.4.0
+[09:38:02] 读取 contracts/合同_甲方.pdf ... OK（12,400 字）
+[09:38:15] 读取 contracts/合同_乙方.pdf ... OK（9,800 字）
+[09:38:26] 读取 contracts/合同_丙方.pdf ... OK（15,100 字）
+[09:39:04] 字段抽取完成，JSON schema 校验通过
+[09:40:52] 请求写入 对照表.xlsx（检测到同名文件，等待审批）
+[09:41:10] 正在生成 说明.md 摘要 ...</div>
+            </div>
+
+            <div class="tab-panel" data-tab-panel="approve">
+              <div class="approval-card" id="approval-1-desktop">
+                <div class="approval-head">
+                  <svg class="icon" style="width:16px;height:16px"><use href="#i-shield"/></svg>
+                  <span class="approval-title">覆盖写入 对照表.xlsx</span>
+                  <span class="approval-risk">中风险</span>
+                </div>
+                <div class="approval-desc">检测到项目文件夹里已经有一份同名文件（上次修改：3 天前），顾言想覆盖它。覆盖后旧版本不会自动保留副本。</div>
+                <div class="approval-actions">
+                  <button class="btn-outline" data-approve="reject">拒绝</button>
+                  <button class="btn-solid" data-approve="approve">同意覆盖</button>
+                </div>
+                <div class="approval-resolved"></div>
+              </div>
+              <div class="approval-card" id="approval-2-desktop">
+                <div class="approval-head">
+                  <svg class="icon" style="width:16px;height:16px"><use href="#i-shield"/></svg>
+                  <span class="approval-title">访问 财务共享盘/合同库/2026</span>
+                  <span class="approval-risk high">高风险</span>
+                </div>
+                <div class="approval-desc">这个路径不在顾言当前任务的白名单目录里，顾言说需要核对一份 2026 年的补充协议才能确认丙方的赔偿上限条款。</div>
+                <div class="approval-actions">
+                  <button class="btn-outline" data-approve="reject">拒绝</button>
+                  <button class="btn-solid" data-approve="approve">同意本次访问</button>
+                </div>
+                <div class="approval-resolved"></div>
+              </div>
+              <div class="approval-empty">审批队列已清空，顾言会继续按已批准的范围工作。</div>
+            </div>
+
+            <div class="tab-panel" data-tab-panel="usage">
+              <div class="usage-meter-wrap">
+                <div class="usage-meter-labels"><span>上下文用量</span><strong>76,400 / 120,000 tokens</strong></div>
+                <div class="meter"><div class="meter-fill" style="width:64%"></div></div>
+              </div>
+              <div class="usage-row"><span class="usage-row-label">模型</span><span class="usage-row-value">Claude · Sonnet 4.5</span></div>
+              <div class="usage-row"><span class="usage-row-label">本次会话时长</span><span class="usage-row-value">00:18:24</span></div>
+              <div class="usage-row"><span class="usage-row-label">已调用工具</span><span class="usage-row-value">6 次</span></div>
+              <div class="usage-row"><span class="usage-row-label">预估费用</span><span class="usage-row-value">¥1.86</span></div>
+            </div>
+
+          </div>
+        </div>
+
+        <!-- 团队群聊：同事 / 任务 / 文件 -->
+        <div class="right-view" id="right-team">
+          <div class="right-view-head">
+            <h3>产品重构小组</h3>
+            <p>同一个槽位，装的是协作——收编了原先各占一片屏幕的三个浮层</p>
+          </div>
+          <div class="right-tabs" data-tab-group="right-team-desktop">
+            <button class="right-tab active" data-tab="colleagues"><svg class="icon" style="width:14px;height:14px"><use href="#i-people"/></svg>同事</button>
+            <button class="right-tab" data-tab="tasks"><svg class="icon" style="width:14px;height:14px"><use href="#i-task"/></svg>任务</button>
+            <button class="right-tab" data-tab="files"><svg class="icon" style="width:14px;height:14px"><use href="#i-folder"/></svg>文件</button>
+          </div>
+          <div class="right-panel-body" data-tab-body="right-team-desktop">
+
+            <div class="tab-panel active" data-tab-panel="colleagues">
+              <button class="colleague-row" data-toggle-colleague>
+                <span class="colleague-avatar">柯</span>
+                <span class="colleague-main">
+                  <span class="colleague-name">小柯</span>
+                  <span class="colleague-role">管家 · 常驻</span>
+                </span>
+                <span class="colleague-state-chip idle">在线</span>
+              </button>
+              <div class="colleague-profile">
+                <div class="colleague-profile-label">做过的任务</div>
+                <div class="colleague-task-row"><span class="task-state-chip done">已完成</span><span class="colleague-task-row-title">派单：首页转化率对比</span></div>
+                <div class="colleague-task-row"><span class="task-state-chip done">已完成</span><span class="colleague-task-row-title">派单：登录页文案本地化</span></div>
+              </div>
+
+              <button class="colleague-row" data-toggle-colleague>
+                <span class="colleague-avatar">婉</span>
+                <span class="colleague-main">
+                  <span class="colleague-name">苏婉</span>
+                  <span class="colleague-role">数据分析</span>
+                </span>
+                <span class="colleague-state-chip idle">空闲</span>
+              </button>
+              <div class="colleague-profile">
+                <div class="colleague-profile-label">做过的任务</div>
+                <div class="colleague-task-row"><span class="task-state-chip done">已完成</span><span class="colleague-task-row-title">首页转化率对比（A/B/C 三版）</span></div>
+                <div class="colleague-task-row"><span class="task-state-chip done">已完成</span><span class="colleague-task-row-title">上周留存漏斗分析</span></div>
+              </div>
+
+              <button class="colleague-row expanded" data-toggle-colleague>
+                <span class="colleague-avatar">墨</span>
+                <span class="colleague-main">
+                  <span class="colleague-name">陈墨</span>
+                  <span class="colleague-role">前端工程</span>
+                </span>
+                <span class="colleague-state-chip busy">忙碌</span>
+              </button>
+              <div class="colleague-profile">
+                <div class="colleague-profile-label">做过的任务</div>
+                <div class="colleague-task-row">
+                  <span class="task-state-chip running">进行中</span>
+                  <span class="colleague-task-row-title">登录页文案本地化</span>
+                </div>
+                <button class="task-terminate-btn"><svg class="icon" style="width:13px;height:13px"><use href="#i-stop"/></svg>终止这个任务</button>
+              </div>
+
+              <button class="colleague-row" data-toggle-colleague>
+                <span class="colleague-avatar" style="background:var(--surface-sunken);color:var(--ink-tertiary)">沈</span>
+                <span class="colleague-main">
+                  <span class="colleague-name">沈亦</span>
+                  <span class="colleague-role">视觉设计</span>
+                </span>
+                <span class="colleague-state-chip offline">离线</span>
+              </button>
+              <div class="colleague-profile">
+                <div class="colleague-profile-label">做过的任务</div>
+                <div class="colleague-task-row"><span class="task-state-chip queued">排队中</span><span class="colleague-task-row-title">视觉规范整理 · 等待上线后处理</span></div>
+              </div>
+            </div>
+
+            <div class="tab-panel" data-tab-panel="tasks">
+              <div class="task-card">
+                <div class="task-card-head">
+                  <span class="task-card-avatar">婉</span>
+                  <span>
+                    <span class="task-card-title">首页转化率对比</span>
+                    <span class="task-card-sub">苏婉 · 3 分钟前完成</span>
+                  </span>
+                  <span class="task-state-chip done">已完成</span>
+                </div>
+              </div>
+              <div class="task-card">
+                <div class="task-card-head">
+                  <span class="task-card-avatar">墨</span>
+                  <span>
+                    <span class="task-card-title">登录页文案本地化</span>
+                    <span class="task-card-sub">陈墨 · 已运行 00:04:10</span>
+                  </span>
+                  <span class="task-state-chip running">进行中</span>
+                </div>
+                <div class="task-card-body">
+                  <div class="proc-item" style="box-shadow:none;margin-bottom:2px">
+                    <button class="proc-item-head" data-toggle-proc style="padding-left:0;padding-right:0">
+                      <span class="proc-status"><svg class="icon" style="width:13px;height:13px"><use href="#i-task"/></svg></span>
+                      <span class="proc-verb">读取</span>
+                      <span class="proc-target">首页转化率对比.xlsx</span>
+                      <span class="proc-time">09:34:40</span>
+                      <svg class="icon proc-chevron" style="width:13px;height:13px"><use href="#i-chevron-right"/></svg>
+                    </button>
+                    <div class="proc-item-detail">读取苏婉产出的对比数据，作为文案口语化的依据</div>
+                  </div>
+                  <div class="proc-item" style="box-shadow:none;margin-bottom:2px">
+                    <button class="proc-item-head" data-toggle-proc style="padding-left:0;padding-right:0">
+                      <span class="proc-status running"><span class="dot-core"></span></span>
+                      <span class="proc-verb">起草</span>
+                      <span class="proc-target">登录页文案 · 候选 2/3</span>
+                      <span class="proc-time">运行中</span>
+                      <svg class="icon proc-chevron" style="width:13px;height:13px"><use href="#i-chevron-right"/></svg>
+                    </button>
+                    <div class="proc-item-detail">正在按 B 版本更口语化的语气起草第二版候选…</div>
+                  </div>
+                  <button class="task-terminate-btn"><svg class="icon" style="width:13px;height:13px"><use href="#i-stop"/></svg>终止</button>
+                </div>
+              </div>
+              <div class="task-card">
+                <div class="task-card-head">
+                  <span class="task-card-avatar" style="background:var(--surface-sunken);color:var(--ink-tertiary)">沈</span>
+                  <span>
+                    <span class="task-card-title">视觉规范整理</span>
+                    <span class="task-card-sub">沈亦 · 等待上线</span>
+                  </span>
+                  <span class="task-state-chip queued">排队中</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="tab-panel" data-tab-panel="files">
+              <div class="file-card" style="max-width:none;margin-bottom:8px">
+                <span class="file-badge"><svg class="icon" style="width:17px;height:17px"><use href="#i-folder"/></svg></span>
+                <span class="file-meta">
+                  <span class="file-name">首页转化率对比.xlsx</span>
+                  <span class="file-sub"><span class="cm-chip-sm">苏婉 产出</span><span class="cm-chip-sm">34 KB</span><span class="cm-chip-sm">v1</span></span>
+                </span>
+                <button class="file-dl-btn"><svg class="icon" style="width:15px;height:15px"><use href="#i-download"/></svg></button>
+              </div>
+              <div class="file-card" style="max-width:none;margin-bottom:8px">
+                <span class="file-badge ft-pdf"><svg class="icon" style="width:17px;height:17px"><use href="#i-folder"/></svg></span>
+                <span class="file-meta">
+                  <span class="file-name">视觉规范v3.pdf</span>
+                  <span class="file-sub"><span class="cm-chip-sm">赵敏 上传</span><span class="cm-chip-sm">2.1 MB</span></span>
+                </span>
+                <button class="file-dl-btn"><svg class="icon" style="width:15px;height:15px"><use href="#i-download"/></svg></button>
+              </div>
+              <div class="file-card" style="max-width:none">
+                <span class="file-badge ft-doc"><svg class="icon" style="width:17px;height:17px"><use href="#i-folder"/></svg></span>
+                <span class="file-meta">
+                  <span class="file-name">登录页文案-候选.docx</span>
+                  <span class="file-sub"><span class="cm-chip-sm">陈墨 产出</span><span class="cm-chip-sm">草稿 · v1</span></span>
+                </span>
+                <button class="file-dl-btn"><svg class="icon" style="width:15px;height:15px"><use href="#i-download"/></svg></button>
+              </div>
+            </div>
+
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ---------------- 手机舞台 ---------------- -->
+  <div class="stage" id="stage-mobile">
+    <div class="frame-mobile-bezel">
+      <div class="frame-mobile-screen">
+        <div class="mp-statusbar"><span class="mono">9:41</span><span>Crewmind</span></div>
+        <div class="mp-viewport">
+
+          <!-- 页 0：列表根页（工作台 / 群 / 任务），永远在栈底 -->
+          <div class="mp-page mp-root is-active is-top" id="mp-list">
+            <div class="mk-body">
+              <div class="mk-root-head">
+                <h1>Crewmind</h1>
+                <div class="mk-root-search"><svg class="icon"><use href="#i-search"/></svg>搜索工作台 / 群</div>
+              </div>
+              <div class="mk-group" id="mk-section-workspace">
+                <div class="mk-group-label"><span>工作台</span><span class="primary-mark">默认入口</span></div>
+                <div class="mk-group-card">
+                  <button class="mk-row" data-mp-open="mp-conv-personal">
+                    <span class="mk-row-avatar">顾<span class="status-dot running"></span></span>
+                    <span class="mk-row-main">
+                      <span class="mk-row-title">顾言 · 合同条款抽取</span>
+                      <span class="mk-row-sub">正在生成摘要说明…</span>
+                    </span>
+                    <svg class="icon mk-row-chevron"><use href="#i-chevron-right"/></svg>
+                  </button>
+                  <button class="mk-row">
+                    <span class="mk-row-avatar">沈<span class="status-dot done"></span></span>
+                    <span class="mk-row-main">
+                      <span class="mk-row-title">沈亦 · Q3 复盘周报</span>
+                      <span class="mk-row-sub">昨天 18:04 完成</span>
+                    </span>
+                    <svg class="icon mk-row-chevron"><use href="#i-chevron-right"/></svg>
+                  </button>
+                  <button class="mk-row">
+                    <span class="mk-row-avatar" style="background:transparent;box-shadow:var(--shadow-hairline);color:var(--ink-tertiary)"><svg class="icon" style="width:14px;height:14px"><use href="#i-plus"/></svg></span>
+                    <span class="mk-row-main"><span class="mk-row-title" style="color:var(--ink-tertiary);font-weight:400">新对话</span></span>
+                  </button>
+                </div>
+              </div>
+              <div class="mk-group" id="mk-section-rooms">
+                <div class="mk-group-label"><span>群</span></div>
+                <div class="mk-group-card">
+                  <button class="mk-row" data-mp-open="mp-conv-team">
+                    <span class="mk-row-avatar is-room">产</span>
+                    <span class="mk-row-main">
+                      <span class="mk-row-title">产品重构小组</span>
+                      <span class="mk-row-sub">苏婉：转化率对比做好了</span>
+                    </span>
+                    <span class="mk-row-badge">3</span>
+                    <svg class="icon mk-row-chevron"><use href="#i-chevron-right"/></svg>
+                  </button>
+                  <button class="mk-row">
+                    <span class="mk-row-avatar is-room">客</span>
+                    <span class="mk-row-main">
+                      <span class="mk-row-title">客户 A 交付群</span>
+                      <span class="mk-row-sub">上午 10:12 · 林工：收到，辛苦</span>
+                    </span>
+                    <svg class="icon mk-row-chevron"><use href="#i-chevron-right"/></svg>
+                  </button>
+                </div>
+              </div>
+              <div class="mk-group">
+                <button class="mk-tasks-entry" id="mp-btn-tasks">
+                  <svg class="icon"><use href="#i-task"/></svg>全部任务
+                  <span class="mk-tasks-entry-badge">3 进行中</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- 页 1a：会话（个人工作台） -->
+          <div class="mp-page" id="mp-conv-personal">
+            <div class="mk-header">
+              <button class="mk-back" data-mp-back><svg class="icon"><use href="#i-chevron-right" style="transform:rotate(180deg)"/></svg></button>
+              <div class="mk-title"><h2>顾言</h2><p>合同条款抽取 · 正在运行</p></div>
+              <div class="mk-header-right">
+                <button class="icon-btn" data-mp-open="mp-right-personal" title="过程"><svg class="icon"><use href="#i-process"/></svg></button>
+              </div>
+            </div>
+            <div class="mk-chat-scroll">
+              <div class="sys-line">今天 09:36</div>
+              <div class="msg-row msg-user-row">
+                <div class="msg-avatar">我</div>
+                <div class="msg-body">
+                  <div class="msg-meta"><span class="msg-time">09:36</span></div>
+                  <div class="bubble msg-text">帮我把这三份合同的违约条款抽成一张对照表，标出哪家赔偿上限最低。</div>
+                </div>
+              </div>
+              <div class="msg-row">
+                <div class="msg-avatar is-agent">顾</div>
+                <div class="msg-body">
+                  <div class="msg-meta"><span class="msg-name">顾言</span><span class="msg-time">09:36</span></div>
+                  <div class="msg-text">好的，我先读三份合同，提取字段后生成对照表。</div>
+                </div>
+              </div>
+              <div class="msg-row">
+                <div class="msg-avatar is-agent">顾</div>
+                <div class="msg-body">
+                  <div class="msg-meta">
+                    <span class="msg-name">顾言</span><span class="msg-time">09:41</span>
+                    <button class="msg-task-stamp" data-mp-open="mp-right-personal"><svg class="icon" style="width:11px;height:11px"><use href="#i-process"/></svg>过程</button>
+                  </div>
+                  <div class="msg-text">对照表想覆盖已有同名文件，先等你批准，详情在「过程」里的审批页签。</div>
+                </div>
+              </div>
+              <div class="msg-row">
+                <div class="msg-avatar is-agent">顾</div>
+                <div class="msg-body">
+                  <div class="typing-dots"><span></span><span></span><span></span></div>
+                  <span class="typing-label">顾言正在生成摘要…</span>
+                </div>
+              </div>
+            </div>
+            <div class="mk-run-bar" id="run-bar-mobile">
+              <span class="run-bar-dot"></span>
+              <span style="flex:1">顾言正在运行 · 00:04:52</span>
+              <button class="interrupt-btn" data-interrupt="mobile-personal" style="padding:4px 9px"><svg class="icon" style="width:12px;height:12px"><use href="#i-stop"/></svg>中断</button>
+            </div>
+            <div class="mk-composer">
+              <div class="composer-box">
+                <div class="composer-placeholder">给顾言发消息…</div>
+                <button class="composer-send-btn"><svg class="icon" style="width:14px;height:14px"><use href="#i-send"/></svg></button>
+              </div>
+            </div>
+          </div>
+
+          <!-- 页 1b：会话（团队群聊） -->
+          <div class="mp-page" id="mp-conv-team">
+            <div class="mk-header">
+              <button class="mk-back" data-mp-back><svg class="icon"><use href="#i-chevron-right" style="transform:rotate(180deg)"/></svg></button>
+              <div class="mk-title"><h2>产品重构小组</h2><p>6 位成员</p></div>
+              <div class="mk-header-right">
+                <button class="icon-btn" data-mp-open="mp-right-team" title="协作"><svg class="icon"><use href="#i-people"/></svg></button>
+              </div>
+            </div>
+            <div class="mk-chat-scroll">
+              <div class="sys-line">今天 09:20</div>
+              <div class="msg-row msg-user-row">
+                <div class="msg-avatar">我</div>
+                <div class="msg-body">
+                  <div class="msg-meta"><span class="msg-time">09:20</span></div>
+                  <div class="bubble msg-text">@小柯 拉一份首页三版转化率对比</div>
+                </div>
+              </div>
+              <div class="msg-row">
+                <div class="msg-avatar is-agent">柯</div>
+                <div class="msg-body">
+                  <div class="msg-meta"><span class="msg-name">小柯</span><span class="msg-time">09:20</span></div>
+                  <div class="msg-text">收到，安排苏婉处理。</div>
+                </div>
+              </div>
+              <div class="msg-row">
+                <div class="msg-avatar is-agent">婉</div>
+                <div class="msg-body">
+                  <div class="msg-meta">
+                    <span class="msg-name">苏婉</span><span class="msg-time">09:27</span>
+                    <button class="msg-task-stamp" data-mp-open="mp-right-team"><svg class="icon" style="width:11px;height:11px"><use href="#i-process"/></svg>任务</button>
+                  </div>
+                  <div class="msg-text">做好了：B 版本 4.8%，领先 A 版本 1.8 个百分点。</div>
+                </div>
+              </div>
+              <div class="msg-row">
+                <div class="msg-avatar is-agent">婉</div>
+                <div class="msg-body">
+                  <div class="file-card">
+                    <span class="file-badge"><svg class="icon" style="width:17px;height:17px"><use href="#i-folder"/></svg></span>
+                    <span class="file-meta">
+                      <span class="file-name">首页转化率对比.xlsx</span>
+                      <span class="file-sub"><span class="cm-chip-sm">34 KB</span></span>
+                    </span>
+                    <button class="file-dl-btn"><svg class="icon" style="width:15px;height:15px"><use href="#i-download"/></svg></button>
+                  </div>
+                </div>
+              </div>
+              <div class="msg-row">
+                <div class="msg-avatar is-agent">墨</div>
+                <div class="msg-body">
+                  <div class="typing-dots"><span></span><span></span><span></span></div>
+                  <span class="typing-label">陈墨正在输入…</span>
+                </div>
+              </div>
+            </div>
+            <div class="mk-composer">
+              <div class="composer-box">
+                <div class="composer-placeholder">给群里发消息…</div>
+                <button class="composer-send-btn"><svg class="icon" style="width:14px;height:14px"><use href="#i-send"/></svg></button>
+              </div>
+            </div>
+          </div>
+
+          <!-- 页 2a：右栏页（个人工作台 · 过程） -->
+          <div class="mp-page" id="mp-right-personal">
+            <div class="mk-header">
+              <button class="mk-back" data-mp-back><svg class="icon"><use href="#i-chevron-right" style="transform:rotate(180deg)"/></svg></button>
+              <div class="mk-title"><h2>顾言的过程</h2><p>流式事件 / 审批 / 用量</p></div>
+            </div>
+            <div class="mk-right-tabs" data-tab-group="right-personal-mobile">
+              <button class="right-tab active" data-tab="proc">过程</button>
+              <button class="right-tab" data-tab="diff">变更</button>
+              <button class="right-tab" data-tab="term">终端</button>
+              <button class="right-tab" data-tab="approve">审批<span class="right-tab-badge" data-badge="approve-mobile">2</span></button>
+              <button class="right-tab" data-tab="usage">用量</button>
+            </div>
+            <div class="mk-right-body" data-tab-body="right-personal-mobile">
+              <div class="tab-panel active" data-tab-panel="proc">
+                <div class="proc-item">
+                  <button class="proc-item-head" data-toggle-proc>
+                    <span class="proc-status"><svg class="icon" style="width:13px;height:13px"><use href="#i-task"/></svg></span>
+                    <span class="proc-verb">读取</span>
+                    <span class="proc-target">合同_甲方.pdf</span>
+                    <span class="proc-time">09:38</span>
+                    <svg class="icon proc-chevron" style="width:13px;height:13px"><use href="#i-chevron-right"/></svg>
+                  </button>
+                  <div class="proc-item-detail">12,400 字，原生文本层</div>
+                </div>
+                <div class="proc-item">
+                  <button class="proc-item-head" data-toggle-proc>
+                    <span class="proc-status"><svg class="icon" style="width:13px;height:13px"><use href="#i-task"/></svg></span>
+                    <span class="proc-verb">提取字段</span>
+                    <span class="proc-target">违约金 / 赔偿上限</span>
+                    <span class="proc-time">09:39</span>
+                    <svg class="icon proc-chevron" style="width:13px;height:13px"><use href="#i-chevron-right"/></svg>
+                  </button>
+                  <div class="proc-item-detail">三份合同抽取完成，乙方缺赔偿上限条款 ⚠️</div>
+                </div>
+                <div class="proc-item">
+                  <button class="proc-item-head" data-toggle-proc>
+                    <span class="proc-status pending"><span class="ring"></span></span>
+                    <span class="proc-verb">写入</span>
+                    <span class="proc-target">对照表.xlsx</span>
+                    <span class="proc-time">待批准</span>
+                    <svg class="icon proc-chevron" style="width:13px;height:13px"><use href="#i-chevron-right"/></svg>
+                  </button>
+                  <div class="proc-item-detail">同名文件已存在，见「审批」页签</div>
+                </div>
+                <div class="proc-item">
+                  <button class="proc-item-head" data-toggle-proc>
+                    <span class="proc-status running"><span class="dot-core"></span></span>
+                    <span class="proc-verb">生成</span>
+                    <span class="proc-target">说明.md</span>
+                    <span class="proc-time">运行中</span>
+                    <svg class="icon proc-chevron" style="width:13px;height:13px"><use href="#i-chevron-right"/></svg>
+                  </button>
+                  <div class="proc-item-detail">正在汇总结论摘要…</div>
+                </div>
+              </div>
+              <div class="tab-panel" data-tab-panel="diff">
+                <div class="diff-file">
+                  <div class="diff-file-head">说明.md<span class="cm-chip-sm">修改</span></div>
+                  <div class="diff-block">
+                    <div class="diff-line add">+ ## 违约条款对照结论</div>
+                    <div class="diff-line add">+ 乙方 ⚠️ 未约定赔偿上限</div>
+                    <div class="diff-line del">- （旧版本为空文件）</div>
+                  </div>
+                </div>
+              </div>
+              <div class="tab-panel" data-tab-panel="term">
+                <div class="term-block"><span class="term-cmd">$ extract-clauses contracts/*.pdf</span>
+[09:38] 读取 3 份 PDF 完成
+[09:39] 字段抽取完成
+[09:41] 生成 说明.md 摘要 ...</div>
+              </div>
+              <div class="tab-panel" data-tab-panel="approve">
+                <div class="approval-card" id="approval-1-mobile">
+                  <div class="approval-head">
+                    <svg class="icon" style="width:16px;height:16px"><use href="#i-shield"/></svg>
+                    <span class="approval-title">覆盖写入 对照表.xlsx</span>
+                    <span class="approval-risk">中风险</span>
+                  </div>
+                  <div class="approval-desc">已存在同名文件，覆盖后不保留旧版本副本。</div>
+                  <div class="approval-actions">
+                    <button class="btn-outline" data-approve="reject">拒绝</button>
+                    <button class="btn-solid" data-approve="approve">同意</button>
+                  </div>
+                  <div class="approval-resolved"></div>
+                </div>
+                <div class="approval-card" id="approval-2-mobile">
+                  <div class="approval-head">
+                    <svg class="icon" style="width:16px;height:16px"><use href="#i-shield"/></svg>
+                    <span class="approval-title">访问 财务共享盘/2026</span>
+                    <span class="approval-risk high">高风险</span>
+                  </div>
+                  <div class="approval-desc">超出当前任务白名单目录，用于核对丙方补充协议。</div>
+                  <div class="approval-actions">
+                    <button class="btn-outline" data-approve="reject">拒绝</button>
+                    <button class="btn-solid" data-approve="approve">同意</button>
+                  </div>
+                  <div class="approval-resolved"></div>
+                </div>
+                <div class="approval-empty">审批队列已清空。</div>
+              </div>
+              <div class="tab-panel" data-tab-panel="usage">
+                <div class="usage-meter-wrap">
+                  <div class="usage-meter-labels"><span>上下文用量</span><strong>76,400 / 120,000</strong></div>
+                  <div class="meter"><div class="meter-fill" style="width:64%"></div></div>
+                </div>
+                <div class="usage-row"><span class="usage-row-label">模型</span><span class="usage-row-value">Sonnet 4.5</span></div>
+                <div class="usage-row"><span class="usage-row-label">已用工具</span><span class="usage-row-value">6 次</span></div>
+                <div class="usage-row"><span class="usage-row-label">预估费用</span><span class="usage-row-value">¥1.86</span></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 页 2b：右栏页（团队群聊 · 协作） -->
+          <div class="mp-page" id="mp-right-team">
+            <div class="mk-header">
+              <button class="mk-back" data-mp-back><svg class="icon"><use href="#i-chevron-right" style="transform:rotate(180deg)"/></svg></button>
+              <div class="mk-title"><h2>产品重构小组</h2><p>同事 / 任务 / 文件</p></div>
+            </div>
+            <div class="mk-right-tabs" data-tab-group="right-team-mobile">
+              <button class="right-tab active" data-tab="colleagues">同事</button>
+              <button class="right-tab" data-tab="tasks">任务</button>
+              <button class="right-tab" data-tab="files">文件</button>
+            </div>
+            <div class="mk-right-body" data-tab-body="right-team-mobile">
+              <div class="tab-panel active" data-tab-panel="colleagues">
+                <button class="colleague-row" data-toggle-colleague>
+                  <span class="colleague-avatar">婉</span>
+                  <span class="colleague-main"><span class="colleague-name">苏婉</span><span class="colleague-role">数据分析</span></span>
+                  <span class="colleague-state-chip idle">空闲</span>
+                </button>
+                <div class="colleague-profile">
+                  <div class="colleague-task-row"><span class="task-state-chip done">已完成</span><span class="colleague-task-row-title">首页转化率对比</span></div>
+                </div>
+                <button class="colleague-row expanded" data-toggle-colleague>
+                  <span class="colleague-avatar">墨</span>
+                  <span class="colleague-main"><span class="colleague-name">陈墨</span><span class="colleague-role">前端工程</span></span>
+                  <span class="colleague-state-chip busy">忙碌</span>
+                </button>
+                <div class="colleague-profile">
+                  <div class="colleague-task-row"><span class="task-state-chip running">进行中</span><span class="colleague-task-row-title">登录页文案本地化</span></div>
+                  <button class="task-terminate-btn"><svg class="icon" style="width:13px;height:13px"><use href="#i-stop"/></svg>终止这个任务</button>
+                </div>
+                <button class="colleague-row" data-toggle-colleague>
+                  <span class="colleague-avatar" style="background:var(--surface-sunken);color:var(--ink-tertiary)">沈</span>
+                  <span class="colleague-main"><span class="colleague-name">沈亦</span><span class="colleague-role">视觉设计</span></span>
+                  <span class="colleague-state-chip offline">离线</span>
+                </button>
+                <div class="colleague-profile">
+                  <div class="colleague-task-row"><span class="task-state-chip queued">排队中</span><span class="colleague-task-row-title">视觉规范整理</span></div>
+                </div>
+              </div>
+              <div class="tab-panel" data-tab-panel="tasks">
+                <div class="task-card">
+                  <div class="task-card-head">
+                    <span class="task-card-avatar">婉</span>
+                    <span><span class="task-card-title">首页转化率对比</span><span class="task-card-sub">苏婉 · 已完成</span></span>
+                    <span class="task-state-chip done">已完成</span>
+                  </div>
+                </div>
+                <div class="task-card">
+                  <div class="task-card-head">
+                    <span class="task-card-avatar">墨</span>
+                    <span><span class="task-card-title">登录页文案本地化</span><span class="task-card-sub">陈墨 · 00:04:10</span></span>
+                    <span class="task-state-chip running">进行中</span>
+                  </div>
+                  <div class="task-card-body">
+                    <button class="task-terminate-btn"><svg class="icon" style="width:13px;height:13px"><use href="#i-stop"/></svg>终止</button>
+                  </div>
+                </div>
+                <div class="task-card">
+                  <div class="task-card-head">
+                    <span class="task-card-avatar" style="background:var(--surface-sunken);color:var(--ink-tertiary)">沈</span>
+                    <span><span class="task-card-title">视觉规范整理</span><span class="task-card-sub">沈亦 · 等待上线</span></span>
+                    <span class="task-state-chip queued">排队中</span>
+                  </div>
+                </div>
+              </div>
+              <div class="tab-panel" data-tab-panel="files">
+                <div class="file-card" style="max-width:none;margin-bottom:8px">
+                  <span class="file-badge"><svg class="icon" style="width:17px;height:17px"><use href="#i-folder"/></svg></span>
+                  <span class="file-meta"><span class="file-name">首页转化率对比.xlsx</span><span class="file-sub"><span class="cm-chip-sm">苏婉</span><span class="cm-chip-sm">34 KB</span></span></span>
+                  <button class="file-dl-btn"><svg class="icon" style="width:15px;height:15px"><use href="#i-download"/></svg></button>
+                </div>
+                <div class="file-card" style="max-width:none">
+                  <span class="file-badge ft-pdf"><svg class="icon" style="width:17px;height:17px"><use href="#i-folder"/></svg></span>
+                  <span class="file-meta"><span class="file-name">视觉规范v3.pdf</span><span class="file-sub"><span class="cm-chip-sm">赵敏</span><span class="cm-chip-sm">2.1 MB</span></span></span>
+                  <button class="file-dl-btn"><svg class="icon" style="width:15px;height:15px"><use href="#i-download"/></svg></button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+        </div>
+        <div class="mp-home-indicator"></div>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  /* ---------- 主题切换 ---------- */
+  var segTheme = document.getElementById('seg-theme');
+  segTheme.addEventListener('click', function (e) {
+    var btn = e.target.closest('button[data-theme-btn]');
+    if (!btn) return;
+    document.documentElement.setAttribute('data-theme', btn.getAttribute('data-theme-btn'));
+    segTheme.querySelectorAll('button').forEach(function (b) { b.classList.toggle('active', b === btn); });
+  });
+
+  /* ---------- 设备（桌面 / 手机）切换 ---------- */
+  var segViewport = document.getElementById('seg-viewport');
+  var stageDesktop = document.getElementById('stage-desktop');
+  var stageMobile = document.getElementById('stage-mobile');
+  segViewport.addEventListener('click', function (e) {
+    var btn = e.target.closest('button[data-viewport]');
+    if (!btn) return;
+    var vp = btn.getAttribute('data-viewport');
+    segViewport.querySelectorAll('button').forEach(function (b) { b.classList.toggle('active', b === btn); });
+    stageDesktop.classList.toggle('is-active', vp === 'desktop');
+    stageMobile.classList.toggle('is-active', vp === 'mobile');
+  });
+
+  /* ---------- 场景（个人工作台 / 团队群聊）切换 —— 桌面驱动内容，手机驱动列表滚动定位 ---------- */
+  var segScene = document.getElementById('seg-scene');
+  var desktopFrame = document.getElementById('desktop-frame');
+  var chatPersonal = document.getElementById('chat-personal');
+  var chatTeam = document.getElementById('chat-team');
+  var rightPersonal = document.getElementById('right-personal');
+  var rightTeam = document.getElementById('right-team');
+  var navRowGy = document.querySelector('[data-select-nav="gy"]');
+  var navRowTeamA = document.querySelector('[data-select-nav="team-a"]');
+
+  function setDesktopScene(scene) {
+    desktopFrame.setAttribute('data-scene', scene);
+    chatPersonal.classList.toggle('is-active', scene === 'personal');
+    chatTeam.classList.toggle('is-active', scene === 'team');
+    rightPersonal.classList.toggle('is-active', scene === 'personal');
+    rightTeam.classList.toggle('is-active', scene === 'team');
+    if (navRowGy) navRowGy.classList.toggle('active', scene === 'personal');
+    if (navRowTeamA) navRowTeamA.classList.toggle('active', scene === 'team');
+    segScene.querySelectorAll('button').forEach(function (b) {
+      b.classList.toggle('active', b.getAttribute('data-scene') === scene);
+    });
+  }
+
+  function flashMobileSection(scene) {
+    mpReset();
+    var target = document.getElementById(scene === 'personal' ? 'mk-section-workspace' : 'mk-section-rooms');
+    if (!target) return;
+    target.scrollIntoView({ block: 'start' });
+    var card = target.querySelector('.mk-group-card');
+    card.classList.remove('mk-flash');
+    void card.offsetWidth;
+    card.classList.add('mk-flash');
+  }
+
+  segScene.addEventListener('click', function (e) {
+    var btn = e.target.closest('button[data-scene]');
+    if (!btn) return;
+    var scene = btn.getAttribute('data-scene');
+    setDesktopScene(scene);
+    if (stageMobile.classList.contains('is-active')) flashMobileSection(scene);
+  });
+
+  document.querySelectorAll('[data-select-scene]').forEach(function (row) {
+    row.addEventListener('click', function () {
+      document.querySelectorAll('.col-nav .nav-row').forEach(function (r) { r.classList.remove('active'); });
+      row.classList.add('active');
+      setDesktopScene(row.getAttribute('data-select-scene'));
+    });
+  });
+
+  document.getElementById('btn-nav-tasks').addEventListener('click', function () {
+    document.querySelectorAll('.col-nav .nav-row').forEach(function (r) { r.classList.remove('active'); });
+    navRowTeamA.classList.add('active');
+    setDesktopScene('team');
+    setActiveTab(document.querySelector('[data-tab-group="right-team-desktop"]'), 'tasks');
+  });
+
+  /* ---------- 页签通用逻辑（桌面 + 手机共用） ---------- */
+  function setActiveTab(tabGroupEl, tabName) {
+    if (!tabGroupEl) return;
+    var groupName = tabGroupEl.getAttribute('data-tab-group');
+    tabGroupEl.querySelectorAll('.right-tab').forEach(function (b) {
+      b.classList.toggle('active', b.getAttribute('data-tab') === tabName);
+    });
+    var body = document.querySelector('[data-tab-body="' + groupName + '"]');
+    if (!body) return;
+    body.querySelectorAll('.tab-panel').forEach(function (p) {
+      p.classList.toggle('active', p.getAttribute('data-tab-panel') === tabName);
+    });
+  }
+
+  document.querySelectorAll('[data-tab-group]').forEach(function (group) {
+    group.addEventListener('click', function (e) {
+      var btn = e.target.closest('button[data-tab]');
+      if (!btn) return;
+      setActiveTab(group, btn.getAttribute('data-tab'));
+    });
+  });
+
+  /* 「过程」章 → 深链接到右栏对应页签（桌面） */
+  document.querySelectorAll('[data-jump-right]').forEach(function (stamp) {
+    stamp.addEventListener('click', function () {
+      var parts = stamp.getAttribute('data-jump-right').split(':');
+      var scene = parts[0], tab = parts[1];
+      document.querySelectorAll('.col-nav .nav-row').forEach(function (r) { r.classList.remove('active'); });
+      (scene === 'personal' ? navRowGy : navRowTeamA).classList.add('active');
+      setDesktopScene(scene);
+      var groupName = scene === 'personal' ? 'right-personal-desktop' : 'right-team-desktop';
+      setActiveTab(document.querySelector('[data-tab-group="' + groupName + '"]'), tab);
+    });
+  });
+
+  /* ---------- 过程行展开 / 收起 ---------- */
+  document.querySelectorAll('[data-toggle-proc]').forEach(function (head) {
+    head.addEventListener('click', function () {
+      head.closest('.proc-item').classList.toggle('expanded');
+    });
+  });
+
+  /* ---------- 同事档案展开 / 收起（同一时刻只展开一位，贴近 v5 的"点开一位同事看档案"） ---------- */
+  document.querySelectorAll('[data-toggle-colleague]').forEach(function (row) {
+    row.addEventListener('click', function () {
+      var wasExpanded = row.classList.contains('expanded');
+      row.closest('.right-panel-body, .mk-right-body').querySelectorAll('.colleague-row').forEach(function (r) {
+        r.classList.remove('expanded');
+      });
+      if (!wasExpanded) row.classList.add('expanded');
+    });
+  });
+
+  /* ---------- 审批：同意 / 拒绝 ---------- */
+  document.querySelectorAll('[data-approve]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var card = btn.closest('.approval-card');
+      var action = btn.getAttribute('data-approve');
+      var now = new Date();
+      var ts = [now.getHours(), now.getMinutes(), now.getSeconds()].map(function (n) { return String(n).padStart(2, '0'); }).join(':');
+      card.classList.add('resolved');
+      var resolvedEl = card.querySelector('.approval-resolved');
+      if (action === 'approve') {
+        card.classList.add('approved');
+        resolvedEl.textContent = '已同意 · ' + ts + ' · 顾言将继续执行';
+      } else {
+        card.classList.add('rejected');
+        resolvedEl.textContent = '已拒绝 · ' + ts + ' · 顾言会换一种方式处理';
+      }
+      btn.closest('.approval-actions').querySelectorAll('button').forEach(function (b) { b.disabled = true; });
+
+      // 更新两个页签徽章（桌面 + 手机各自独立状态）
+      var scope = card.id.indexOf('mobile') > -1 ? 'mobile' : 'desktop';
+      var remaining = document.querySelectorAll('.approval-card[id$="-' + scope + '"]:not(.resolved)').length;
+      var badge = document.querySelector('[data-badge="approve-' + scope + '"]');
+      if (badge) {
+        badge.textContent = remaining;
+        badge.classList.toggle('is-zero', remaining === 0);
+      }
+      if (remaining === 0) {
+        var emptyEl = card.parentElement.querySelector('.approval-empty');
+        if (emptyEl) emptyEl.style.display = 'block';
+      }
+    });
+  });
+
+  /* ---------- 中断（interrupt） ---------- */
+  function wireInterrupt(btnSelector, barEl, typingRowId) {
+    var btn = document.querySelector(btnSelector);
+    if (!btn) return;
+    btn.addEventListener('click', function () {
+      barEl.classList.add('is-stopped');
+      barEl.querySelector('.run-bar-text, span:not(.run-bar-dot)').textContent
+        ? null : null;
+      var textEl = barEl.querySelector('.run-bar-text') || barEl.querySelector('span:nth-child(2)');
+      if (textEl) textEl.innerHTML = '<strong>已中断</strong> · 顾言已停止当前工具调用';
+      btn.disabled = true;
+      var typingRow = typingRowId ? document.getElementById(typingRowId) : null;
+      if (typingRow) {
+        typingRow.querySelector('.typing-dots').style.display = 'none';
+        typingRow.querySelector('.typing-label').textContent = '已被你中断，随时可以发新指令继续';
+      }
+    });
+  }
+  wireInterrupt('[data-interrupt="desktop-personal"]', document.getElementById('run-bar-desktop'), 'row-typing-personal');
+  wireInterrupt('[data-interrupt="mobile-personal"]', document.getElementById('run-bar-mobile'), null);
+
+  /* ---------- 设计说明标注开关 ---------- */
+  var btnAnno = document.getElementById('btn-anno');
+  btnAnno.addEventListener('click', function () {
+    document.body.classList.toggle('show-annotations');
+    btnAnno.classList.toggle('active');
+  });
+
+  /* ---------- 手机页面栈 ---------- */
+  var mobileStack = ['mp-list'];
+  var allMpPages = Array.prototype.slice.call(document.querySelectorAll('.mp-page'));
+
+  function mpRender() {
+    allMpPages.forEach(function (el) {
+      var idx = mobileStack.indexOf(el.id);
+      el.classList.remove('is-top');
+      if (idx === -1) {
+        el.classList.remove('is-active');
+        el.style.zIndex = 0;
+      } else {
+        el.classList.add('is-active');
+        el.style.zIndex = 10 + idx;
+        if (idx === mobileStack.length - 1) el.classList.add('is-top');
+      }
+    });
+  }
+  function mpPush(id) {
+    if (!document.getElementById(id)) return;
+    mobileStack.push(id);
+    mpRender();
+  }
+  function mpPop() {
+    if (mobileStack.length > 1) {
+      mobileStack.pop();
+      mpRender();
+    }
+  }
+  function mpReset() {
+    mobileStack = ['mp-list'];
+    mpRender();
+  }
+  mpRender();
+
+  document.querySelectorAll('[data-mp-open]').forEach(function (el) {
+    el.addEventListener('click', function () { mpPush(el.getAttribute('data-mp-open')); });
+  });
+  document.querySelectorAll('[data-mp-back]').forEach(function (el) {
+    el.addEventListener('click', mpPop);
+  });
+  document.getElementById('mp-btn-tasks').addEventListener('click', function () {
+    // "任务" 不单独维护页面——跳进团队群聊会话，再直接推入右栏「任务」页签，
+    // 顺带演示手机端的三级页面栈深度（列表 → 会话 → 右栏）。
+    mpPush('mp-conv-team');
+    mpPush('mp-right-team');
+    setActiveTab(document.querySelector('[data-tab-group="right-team-mobile"]'), 'tasks');
+  });
+
+})();
+</script>
+</body>
+</html>
