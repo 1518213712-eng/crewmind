@@ -1575,19 +1575,30 @@ main,
    * .headline 自己这个层里生效，不会滑到视频下面）。用径向渐变而不是
    * text-shadow：点阵字是方块字形，text-shadow 的模糊会糊到字形本身的
    * 方块边缘，破坏点阵感；径向渐变压的是文字身后一块独立的图层，字形
-   * 一个像素都不受影响。核心（0–48%）实色不透明，保证盖住两行文字的
-   * 全部笔画；48–100% 再软化开，不留硬边方块的观感。
+   * 一个像素都不受影响。
+   *
+   * 第一版用默认（farthest-corner）尺寸关键字踩了一个坑：farthest-corner
+   * 只保证渐变在「盒子四个角」正好到 100%（透明），盒子四条边的中点离
+   * 圆心更近，还没退到 100% 就被盒子边界截断——上边缘、左右边缘因此有
+   * 一圈能看出来的硬切。改用 closest-side：椭圆的两个半轴分别正好等于
+   * 盒子到最近那条边的距离，四条边的中点因此都精确落在 100%（透明）那
+   * 一圈上，不会被盒子边界截断，四周软边是连续的，不会看出身后垫了一
+   * 块独立矩形。inset 用百分比（相对 .headline 自身盒子）而不是定长
+   * px：中英文两版 headline 的宽高比差很多（中文两行更高更方），百分比
+   * 能让暗角跟着文字盒子的实际尺寸等比例扩展，不用为每种语言分别调参。
+   * 20% 之前是实色核心，20%–100% 是长长的一段线性羽化，退到盒子边缘时
+   * 已经完全透明。
    */
   .headline::before {
     content: '';
     position: absolute;
-    inset: -26px -40px;
+    inset: -60% -35%;
     z-index: -1;
     background: radial-gradient(
-      ellipse at 50% 50%,
+      ellipse closest-side at 50% 50%,
       var(--headline-scrim) 0%,
-      var(--headline-scrim) 48%,
-      transparent 88%
+      var(--headline-scrim) 20%,
+      transparent 100%
     );
     pointer-events: none;
   }
