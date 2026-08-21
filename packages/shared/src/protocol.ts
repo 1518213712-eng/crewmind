@@ -70,6 +70,21 @@ export interface ChatMessage {
   text: string
   createdAt: number
   /**
+   * 结构化提及（Wave B, 2026-08-22——取代脆弱的显示名子串匹配）。
+   * Composer 的 @ 选择器在选中那一刻解析出确定的 id 集合随消息提交；
+   * 服务端只信这里的 id，不再对文本做子串猜测（unreadMention/提示音/
+   * 角标一律以此为准）。`all`=@所有人（仅人类成员语义，agent 不在内）。
+   * 老消息无此字段——历史的子串推断结果不迁移、不回溯。
+   */
+  mentions?: { userIds?: string[]; all?: boolean }
+  /**
+   * 消息编辑（Wave B, 2026-08-22）。仅本人、仅纯文本消息（file/forward/
+   * 已撤回不可编辑）、EDIT_WINDOW_MS 内。编辑后 text 即新文本，气泡角落
+   * 渲染「已编辑」标记；不保留历史版本（协议层面——DB 想留审计是存储
+   * 策略）。搜索索引与会话摘要同步更新。
+   */
+  editedAt?: number
+  /**
    * 引用回复 (Wave A1, 2026-08-21)。发送时带 `send_message.replyToMessageId`，
    * 服务端校验同房存在后**快照** senderName 与摘要（文本截 80 字；文件=
    * «[文件] 名称»；转发=标题）——快照语义：原消息之后被撤回，引用条不回溯、
@@ -127,6 +142,9 @@ export interface ChatMessage {
 
 /** How long after sending a message its author may recall it. */
 export const RECALL_WINDOW_MS = 2 * 60 * 1000
+
+/** 发出后多久内可编辑自己的纯文本消息（对齐 WhatsApp 的 15 分钟量级）。 */
+export const EDIT_WINDOW_MS = 15 * 60 * 1000
 
 // ---------------------------------------------------------------------------
 // 表情回应 reactions（Wave A2, 2026-08-21）
@@ -551,7 +569,7 @@ export type ClientFrame =
    * optimistic pending bubble matches on. Optional for compatibility, but the
    * web client always sends one.
    */
-  | { type: 'send_message'; roomId: string; text: string; threadId?: string; agentMemberId?: string; clientMsgId?: string; replyToMessageId?: string }
+  | { type: 'send_message'; roomId: string; text: string; threadId?: string; agentMemberId?: string; clientMsgId?: string; replyToMessageId?: string; mentions?: { userIds?: string[]; all?: boolean } }
   | { type: 'cancel_task'; roomId: string; taskId: string }
   | { type: 'resolve_conflict'; promptId: string; choice: ConflictChoice }
   /** Answer a `capability_prompt`. Only the asked user may resolve it. */
@@ -569,6 +587,11 @@ export type ClientFrame =
    * moves backwards.
    */
   | { type: 'mark_read'; roomId: string; messageId: string }
+  /**
+   * 编辑自己的纯文本消息（Wave B）。校验：本人、窗口内、非 file/forward/
+   * 已撤回；text 去空白后非空且 ≤ 原上限。失败回 error 帧。
+   */
+  | { type: 'edit_message'; roomId: string; messageId: string; text: string }
   /**
    * 表情回应（Wave A2）。emoji 必须在 REACTION_EMOJIS 内；同一 emoji 再发=取消，
    * 不同 emoji=替换（一人一条消息最多一个）。非法 emoji / 非本房消息回 error 帧。
@@ -605,6 +628,8 @@ export type ServerFrame =
    * `recalledAt`, blank the content, re-render as the system line. Sent to
    * the whole room, including the recaller.
    */
+  /** 消息被编辑——客户端原位替换 text 并标记 editedAt（Wave B）。 */
+  | { type: 'message_edited'; roomId: string; messageId: string; text: string; editedAt: number }
   /** 某消息的回应聚合发生变化——全量覆盖该消息的 reactions（Wave A2）。 */
   | { type: 'message_reactions'; roomId: string; messageId: string; reactions: MessageReactionGroup[] }
   | { type: 'message_recalled'; roomId: string; messageId: string; senderId: string; senderName: string; recalledAt: number }
