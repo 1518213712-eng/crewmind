@@ -9,7 +9,22 @@
  * 用 dragX 画 translateX），松手时位移超过屏宽 1/3 或抬手速度够快就
  * 判定为"返回"，否则弹回原位。只认多数分量在水平方向的滑动，一旦
  * 判断成竖直意图（用户其实在滚动时间线）就立刻放弃，不劫持滚动。
+ *
+ * 起点必须落在屏幕左边缘一条窄带内（EDGE_ZONE_PX）才允许武装——2026-08-21
+ * 用户实拍报障：手机群聊的消息区"能横向滑动"，根因不是哪个容器的
+ * overflow-x 漏了（.timeline 早就 overflow-x:hidden，.mstack 也是
+ * overflow:clip，两层都对——见 message.css/mobileShell.css），是这个手势
+ * 原语本身以前没有起点限制：只要一次拖动的水平分量大于竖直分量，无论
+ * 手指是从消息区正中间还是从边缘按下的，都会被判成"返回手势"、跟手拖出
+ * 上一页——摸起来就像整块消息区被"横向滑动"带走了一截，其实是聊天页
+ * 整页在跟着手指平移，不是内容在滚。标准返回手势（iOS 边缘返回、
+ * Android 边缘返回）都限定起点在屏幕边缘一条窄带内，这里补上同样的限制：
+ * 起点不在左边缘，`onTouchMove` 直接不进入 'horizontal' 判定分支，正常的
+ * 消息区内横扫（选中文字、误触）不再牵动整页。
  */
+
+/** 边缘返回手势的起点判定带宽——仿 iOS/Android 边缘返回的窄带宽度。 */
+const EDGE_ZONE_PX = 24
 
 import React, { useRef, useState } from 'react'
 import { IconChevronRight, IconClose } from '../Icons'
@@ -160,6 +175,8 @@ export function useSwipeBack(active: boolean, onBack: () => void): {
   const startT = useRef(0)
   const decided = useRef<'horizontal' | 'vertical' | null>(null)
   const width = useRef(typeof window !== 'undefined' ? window.innerWidth : 375)
+  /** 这次触摸的起点是否落在左边缘窄带内——不在带内，整次手势都不允许判成 'horizontal'（见上面 EDGE_ZONE_PX 的注释）。 */
+  const startedAtEdge = useRef(false)
 
   function onTouchStart(e: React.TouchEvent): void {
     if (!active) return
@@ -169,6 +186,7 @@ export function useSwipeBack(active: boolean, onBack: () => void): {
     startY.current = t.clientY
     startT.current = Date.now()
     decided.current = null
+    startedAtEdge.current = t.clientX <= EDGE_ZONE_PX
     width.current = window.innerWidth
   }
 
@@ -181,7 +199,10 @@ export function useSwipeBack(active: boolean, onBack: () => void): {
 
     if (decided.current === null) {
       if (Math.abs(dx) < 6 && Math.abs(dy) < 6) return
-      decided.current = Math.abs(dx) > Math.abs(dy) ? 'horizontal' : 'vertical'
+      // 起点不在左边缘：这次手势永远判不成 'horizontal'，哪怕水平位移
+      // 分量更大——消息区里的正常横扫（选中文字、误触）就此不再牵动整页，
+      // 只有真正贴着左边缘按下的手指才可能触发返回。
+      decided.current = startedAtEdge.current && Math.abs(dx) > Math.abs(dy) ? 'horizontal' : 'vertical'
       if (decided.current === 'horizontal') setDragging(true)
     }
     if (decided.current !== 'horizontal') return
