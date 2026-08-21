@@ -73,6 +73,13 @@ export interface PendingMessage {
    * 快照写回真消息）。乐观气泡据此显示引用条，回执到达后被真消息整个替换。
    */
   replyTo?: { messageId: string; senderName: string; digest: string }
+  /**
+   * 结构化提及（Wave B）：Composer 的 @ 选择器在文本仍含相应绑定 token 时
+   * 解析出的确定 userId 集合（`all` = @所有人）。乐观气泡不需要拿它做
+   * 任何渲染——真消息回来后会带上权威的 `mentions` 字段——留在这里只是
+   * 为了断线重发时 `sendPendingFrame` 能把它带上，不丢失这次提及。
+   */
+  mentions?: { userIds?: string[]; all?: boolean }
 }
 
 /** 无回执判定失败的等待窗口。 */
@@ -237,6 +244,13 @@ type Action =
   | { type: 'LOAD_OLDER_FAILED'; roomId: string }
   | { type: 'ADD_MESSAGE'; message: ChatMessage }
   | { type: 'MESSAGE_RECALLED'; roomId: string; messageId: string; senderId: string; senderName: string; recalledAt: number }
+  /**
+   * Wave B 消息编辑：原位改写一条消息的 text/editedAt。三处共用一个 case——
+   * 乐观应用（提交编辑那一刻）、服务端确认（`message_edited` 帧覆盖）、
+   * 失败回滚（`error` 帧到达时改回 previousText/previousEditedAt）——
+   * 语义都是"这条消息现在长这样"，不需要分成三种 action。
+   */
+  | { type: 'MESSAGE_TEXT_SET'; roomId: string; messageId: string; text: string; editedAt?: number }
   /** 表情回应（Wave A2）：`message_reactions` 帧是该消息的全量聚合，原位覆盖。 */
   | { type: 'MESSAGE_REACTIONS_SET'; roomId: string; messageId: string; reactions: MessageReactionGroup[] }
   | { type: 'ROOM_PREVIEW'; roomId: string; meta: RoomListMeta }
@@ -473,7 +487,10 @@ function reducer(state: AppState, action: Action): AppState {
       const isActive = roomId === state.currentRoomId
       const prevMeta = state.roomMeta[roomId] ?? EMPTY_META
       const mentioned =
-        !own && state.user !== null && message.kind !== 'system' && notifications.textMentionsUser(message.text, state.user.name)
+        !own &&
+        state.user !== null &&
+        message.kind !== 'system' &&
+        notifications.messageMentionsUser(message, state.user.id, state.user.name)
       const countsAsUnread = !own && !isActive && message.kind !== 'system'
       const nextMeta: RoomListMeta = {
         lastMessage: {
@@ -528,6 +545,15 @@ function reducer(state: AppState, action: Action): AppState {
         roomMeta,
         roomData: { ...roomData, [action.roomId]: { ...existing, messages } },
       }
+    }
+    case 'MESSAGE_TEXT_SET': {
+      const roomData = ensureRoom(state, action.roomId)
+      const existing = roomData[action.roomId]!
+      if (!existing.messages.some((m) => m.id === action.messageId)) return state
+      const messages = existing.messages.map((m) =>
+        m.id === action.messageId ? { ...m, text: action.text, editedAt: action.editedAt } : m,
+      )
+      return { ...state, roomData: { ...roomData, [action.roomId]: { ...existing, messages } } }
     }
     case 'MESSAGE_REACTIONS_SET': {
       const roomData = ensureRoom(state, action.roomId)
@@ -878,11 +904,21 @@ interface AppActions {
    * 真正发上去的只有 `replyTo.messageId`（协议 `send_message.replyToMessageId`），
    * 服务端收到后自己重新查一份权威快照写回真消息，不信任客户端带来的文案。
    */
-  sendMessage: (text: string, threadId?: string, replyTo?: { messageId: string; senderName: string; digest: string }) => void
+  sendMessage: (
+    text: string,
+    threadId?: string,
+    replyTo?: { messageId: string; senderName: string; digest: string },
+    mentions?: { userIds?: string[]; all?: boolean },
+  ) => void
   /** 点失败气泡旁的红色感叹号 → 用同一个 clientMsgId 重发。 */
   retryPending: (clientMsgId: string) => void
   /** 撤回自己的消息（服务端校验身份与 RECALL_WINDOW_MS 窗口）。 */
   recallMessage: (roomId: string, messageId: string) => void
+  /**
+   * 编辑自己的纯文本消息（Wave B，服务端校验身份 / EDIT_WINDOW_MS 窗口 /
+   * 非文件非转发非已撤回）。本地乐观改写，失败回滚——见实现旁的注释。
+   */
+  editMessage: (roomId: string, messageId: string, text: string) => void
   /** 表情回应（Wave A2）：同一 emoji 再点=取消，点别的=替换，服务端权威判定。 */
   reactMessage: (roomId: string, messageId: string, emoji: ReactionEmoji) => void
   /** 「看到最新一条了」的已读上报（节流由调用方 Timeline 负责）。 */
@@ -950,6 +986,15 @@ export function AppProvider({ children }: { children: React.ReactNode }): React.
   const authConfirmedRef = useRef(false)
   const stateRef = useRef(state)
   stateRef.current = state
+  /**
+   * Wave B 消息编辑的乐观回滚记录：messageId -> 编辑前的 text/editedAt。
+   * `editMessage` 写入，`message_edited` 帧确认后删除，`error` 帧到达时
+   * （见 socket.onFrame 'error' 分支）逐条回滚并清空。用 Map 而不是单个
+   * ref 是为了在"编辑 A 还没确认又去编辑 B"这种边界情况下不互相覆盖。
+   */
+  const pendingEditsRef = useRef<Map<string, { roomId: string; previousText: string; previousEditedAt?: number }>>(
+    new Map(),
+  )
   // Lets the long-lived WS frame handler (created once per socket, not per
   // render) call the latest `actions` — e.g. to jump to a room when a
   // notification is clicked — without having to re-subscribe on every render.
@@ -1079,7 +1124,7 @@ export function AppProvider({ children }: { children: React.ReactNode }): React.
           dispatch({ type: 'ADD_MESSAGE', message: frame.message })
           const cur = stateRef.current
           if (cur.user && frame.message.senderId !== cur.user.id && frame.message.kind !== 'system') {
-            const mentioned = notifications.textMentionsUser(frame.message.text, cur.user.name)
+            const mentioned = notifications.messageMentionsUser(frame.message, cur.user.id, cur.user.name)
             if (mentioned) {
               // @我提示音：任何房间（含当前房间），除非这个房间被设为免打扰
               // （Wave A3/A4）。开关与 ≥2s 节流在 mentionSound 里；这里只挡
@@ -1104,6 +1149,19 @@ export function AppProvider({ children }: { children: React.ReactNode }): React.
             senderId: frame.senderId,
             senderName: frame.senderName,
             recalledAt: frame.recalledAt,
+          })
+          break
+        case 'message_edited':
+          // 服务端确认：这条编辑成功落库了，撤销这条消息挂着的乐观回滚记录
+          // （不管是不是这个连接自己发起的编辑——多端同账号登录时，另一台
+          // 设备编辑了同一条消息，这里同样要原位覆盖）。
+          pendingEditsRef.current.delete(frame.messageId)
+          dispatch({
+            type: 'MESSAGE_TEXT_SET',
+            roomId: frame.roomId,
+            messageId: frame.messageId,
+            text: frame.text,
+            editedAt: frame.editedAt,
           })
           break
         case 'message_reactions':
@@ -1163,6 +1221,26 @@ export function AppProvider({ children }: { children: React.ReactNode }): React.
             socket.close()
           } else {
             dispatch({ type: 'SET_ERROR', error: frame.error })
+            /*
+             * 编辑的乐观回滚：`error` 帧是协议里唯一的失败通道，且不带
+             * messageId——没法只精确回滚"这一次"失败的那条编辑。折中：
+             * 但凡还有编辑没等到 `message_edited` 确认，这里全部回滚。
+             * 编辑本来就是单人单条消息在编的低频操作，多条同时在途的概率
+             * 极低；错杀一条没确认的编辑（本来会成功）好过错放一条真失败
+             * 的编辑（本地文字停留在没保存成功的状态，用户却以为发出去了）。
+             */
+            if (pendingEditsRef.current.size > 0) {
+              for (const [messageId, rec] of pendingEditsRef.current) {
+                dispatch({
+                  type: 'MESSAGE_TEXT_SET',
+                  roomId: rec.roomId,
+                  messageId,
+                  text: rec.previousText,
+                  editedAt: rec.previousEditedAt,
+                })
+              }
+              pendingEditsRef.current.clear()
+            }
           }
           break
         default:
@@ -1499,12 +1577,18 @@ export function AppProvider({ children }: { children: React.ReactNode }): React.
       text: p.text,
       ...(p.threadId ? { threadId: p.threadId } : {}),
       ...(p.replyTo ? { replyToMessageId: p.replyTo.messageId } : {}),
+      ...(p.mentions ? { mentions: p.mentions } : {}),
       clientMsgId: p.clientMsgId,
     })
   }, [])
 
   const sendMessage = useCallback(
-    (text: string, threadId?: string, replyTo?: { messageId: string; senderName: string; digest: string }) => {
+    (
+      text: string,
+      threadId?: string,
+      replyTo?: { messageId: string; senderName: string; digest: string },
+      mentions?: { userIds?: string[]; all?: boolean },
+    ) => {
       const roomId = stateRef.current.currentRoomId
       if (!roomId) return
       const trimmed = text.trim()
@@ -1517,6 +1601,7 @@ export function AppProvider({ children }: { children: React.ReactNode }): React.
         createdAt: Date.now(),
         status: 'sending',
         replyTo,
+        mentions,
       }
       dispatch({ type: 'PENDING_ADD', message: pending })
       sendPendingFrame(pending)
@@ -1578,6 +1663,24 @@ export function AppProvider({ children }: { children: React.ReactNode }): React.
     // 服务端校验身份 / 窗口 / 是否已撤回，失败走 error 帧 → 错误横幅；
     // 成功以 message_recalled 广播回来（含发起者自己），本地不做乐观改写。
     sendClientFrame(socketRef.current, { type: 'recall_message', roomId, messageId })
+  }, [])
+
+  /**
+   * Wave B 消息编辑：跟 recall 不同，这里**做乐观改写**——Composer 关掉
+   * 编辑态是即时的，气泡也该跟着即时变，不用等一整趟往返才看见自己刚改的
+   * 文字。回滚记录进 pendingEditsRef（按 messageId 存编辑前的 text/
+   * editedAt），`message_edited` 帧到达时确认删除，失败则由 socket.onFrame
+   * 的 'error' 分支统一回滚（协议的 error 帧不带 messageId，没法精确对应
+   * 某一次编辑，见那里的详细注释）。
+   */
+  const editMessage = useCallback((roomId: string, messageId: string, text: string) => {
+    const trimmed = text.trim()
+    if (!trimmed) return
+    const existing = stateRef.current.roomData[roomId]?.messages.find((m) => m.id === messageId)
+    if (!existing) return
+    pendingEditsRef.current.set(messageId, { roomId, previousText: existing.text, previousEditedAt: existing.editedAt })
+    dispatch({ type: 'MESSAGE_TEXT_SET', roomId, messageId, text: trimmed, editedAt: Date.now() })
+    sendClientFrame(socketRef.current, { type: 'edit_message', roomId, messageId, text: trimmed })
   }, [])
 
   const markRead = useCallback((roomId: string, messageId: string) => {
@@ -1863,6 +1966,7 @@ export function AppProvider({ children }: { children: React.ReactNode }): React.
       sendMessage,
       retryPending,
       recallMessage,
+      editMessage,
       reactMessage,
       markRead,
       cancelTask,
@@ -1908,6 +2012,7 @@ export function AppProvider({ children }: { children: React.ReactNode }): React.
       sendMessage,
       retryPending,
       recallMessage,
+      editMessage,
       reactMessage,
       markRead,
       cancelTask,

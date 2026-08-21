@@ -94,6 +94,25 @@ export function textMentionsUser(text: string, userName: string): boolean {
 }
 
 /**
+ * @我 判定的双轨口子（Wave B, 2026-08-22）：新消息带结构化 `mentions`
+ * （Composer 的 @ 选择器绑定的确定 userId 集合，见 protocol.ts ChatMessage.
+ * mentions 注释）——只信这个字段，`all` 命中任何人类成员。老消息没有这个
+ * 字段（历史子串推断结果不迁移、不回溯）—— 退回原来的显示名子串匹配，
+ * 三处调用点（ADD_MESSAGE reducer / 实时提示音 / Timeline 气泡高亮）
+ * 共用同一份判定，不能各写各的。
+ */
+export function messageMentionsUser(
+  message: { mentions?: { userIds?: string[]; all?: boolean }; text: string },
+  userId: string,
+  userName: string,
+): boolean {
+  if (message.mentions) {
+    return message.mentions.all === true || (message.mentions.userIds?.includes(userId) ?? false)
+  }
+  return textMentionsUser(message.text, userName)
+}
+
+/**
  * 免打扰生效面之一：静音房间不响 @ 提示音（协议："muted：...不响 @ 提示音"）。
  * 提示音本身的开关/节流在 mentionSound.ts；这里只回答"这个房间此刻该不该响"。
  */
