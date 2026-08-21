@@ -18,6 +18,12 @@
  * 而已（人类成员没有 agent 那样的档案可看，硬造更多字段不如不加）。
  * 卡片 portal 到 body，不受调用处任何祖先的 overflow/display 影响，跟
  * ColleagueRail.tsx 的 openColleagueProfile 是同一条纪律。
+ *
+ * W2（成员私聊）追加：卡片带一枚「发起私聊」按钮——传了 `userId` 且不是
+ * 当前登录用户自己时才出现（点自己头像只看资料，不该给自己发私聊的选项，
+ * 这是产品定的规则，见 W2 任务书）。按钮调 POST /api/dm（幂等，见
+ * AppContext.startDm 的注释），成功后切到群聊模式（dm 房只在那边的侧栏
+ * 出现）并选中返回的房间，卡片随之关闭。
  */
 
 import React, { useEffect, useState } from 'react'
@@ -25,6 +31,7 @@ import { createPortal } from 'react-dom'
 import { useApp } from '../store/AppContext'
 import { useAuthImage } from '../authImage'
 import { humanInitial, isUploadedAvatar, presetAvatarUrl } from '../avatars'
+import { setWorkspaceMode } from '../workspaceMode'
 import { IconClose } from './Icons'
 import '../styles/userCard.css'
 
@@ -41,6 +48,11 @@ export interface UserAvatarProps {
   clickable?: boolean
   /** 仅 `clickable` 时使用：这个人当下在不在线，由调用方算好传入。 */
   online?: boolean
+  /**
+   * 仅 `clickable` 时使用：这个人的账号 id。有它资料卡才能画出「发起私聊」
+   * 按钮（是自己就不画），省略时资料卡退回纯展示（老调用点不用跟着改）。
+   */
+  userId?: string
 }
 
 function AvatarBody({
@@ -66,16 +78,25 @@ function AvatarBody({
   )
 }
 
-/** 轻量资料卡——名字 + 在线状态，居中小卡片，两端断点通用（不必像 ColleagueProfile 那样全屏，信息量本来就只有一行）。 */
+/** 轻量资料卡——名字 + 在线状态（+ W2 的「发起私聊」），居中小卡片，两端断点通用（不必像 ColleagueProfile 那样全屏，信息量本来就只有这几行）。 */
 function UserCardPopover({
   name,
   src,
   online,
+  showStartDm,
+  dmBusy,
+  dmError,
+  onStartDm,
   onClose,
 }: {
   name: string
   src: string | null
   online?: boolean
+  /** 传了 userId 且不是当前登录用户自己才为 true——自己头像的卡片不画这枚按钮。 */
+  showStartDm: boolean
+  dmBusy: boolean
+  dmError: string | null
+  onStartDm: () => void
   onClose: () => void
 }): React.ReactElement {
   useEffect(() => {
@@ -105,6 +126,14 @@ function UserCardPopover({
             {online ? '在线' : '离线'}
           </div>
         )}
+        {showStartDm && (
+          <>
+            <button type="button" className="ucard-btn ucard-btn-solid" onClick={onStartDm} disabled={dmBusy}>
+              {dmBusy ? '打开中…' : '发起私聊'}
+            </button>
+            {dmError && <div className="ucard-error">{dmError}</div>}
+          </>
+        )}
       </div>
     </div>,
     document.body,
@@ -119,8 +148,9 @@ export default function UserAvatar({
   title,
   clickable,
   online,
+  userId,
 }: UserAvatarProps): React.ReactElement {
-  const { state } = useApp()
+  const { state, actions } = useApp()
   const presetUrl = presetAvatarUrl(avatar)
   // 只有"上传的头像"才需要走鉴权取字节；preset 是本地静态资源。
   const remoteUrl = !presetUrl && isUploadedAvatar(avatar) ? avatar : null
@@ -128,9 +158,34 @@ export default function UserAvatar({
   const src = presetUrl ?? remote.src
 
   const [cardOpen, setCardOpen] = useState(false)
+  const [dmBusy, setDmBusy] = useState(false)
+  const [dmError, setDmError] = useState<string | null>(null)
 
   if (!clickable) {
     return <AvatarBody src={src} name={name} className={className} initialClassName={initialClassName} title={title} />
+  }
+
+  const showStartDm = !!userId && userId !== state.user?.id
+
+  async function handleStartDm(): Promise<void> {
+    if (!userId || dmBusy) return
+    setDmBusy(true)
+    setDmError(null)
+    try {
+      const room = await actions.startDm(userId)
+      // dm 房只在群聊模式的侧栏出现（protocol.ts Room.kind 'dm' 注释）——
+      // 从工作台模式点开这张资料卡发起私聊，得先把模式切过去，不然
+      // selectRoom 选中的这间房在当前模式下无处渲染（MainLayout.tsx
+      // showGroupRoom/showWorkbenchRoom 那对判定，dm 房 kind !== 'workbench'
+      // 落进 groupchat 分支）。
+      setWorkspaceMode('groupchat')
+      await actions.selectRoom(room.id)
+      setCardOpen(false)
+    } catch (err) {
+      setDmError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setDmBusy(false)
+    }
   }
 
   return (
@@ -144,7 +199,18 @@ export default function UserAvatar({
       >
         <AvatarBody src={src} name={name} className={className} initialClassName={initialClassName} />
       </button>
-      {cardOpen && <UserCardPopover name={name} src={src} online={online} onClose={() => setCardOpen(false)} />}
+      {cardOpen && (
+        <UserCardPopover
+          name={name}
+          src={src}
+          online={online}
+          showStartDm={showStartDm}
+          dmBusy={dmBusy}
+          dmError={dmError}
+          onStartDm={() => void handleStartDm()}
+          onClose={() => setCardOpen(false)}
+        />
+      )}
     </>
   )
 }
