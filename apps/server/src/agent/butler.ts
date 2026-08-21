@@ -20,7 +20,7 @@
 // ../roles/principles.ts), so there is exactly one scoring axis left — task
 // type/difficulty against a model's inferred features.
 
-import type { ModelChoice, TaskPlan } from '../../../../packages/shared/src/protocol'
+import type { ModelChoice, Room, TaskPlan } from '../../../../packages/shared/src/protocol'
 import { selectCapabilities } from '../agents/capabilities'
 import type { Db } from '../db'
 import { describeSignature, taskSignature } from '../habits'
@@ -37,7 +37,7 @@ import {
   type TaskPolicy,
   type TaskType,
 } from '../providers/policy'
-import { sessionKeyPrefix, type RuntimeName, type TaskTarget } from '../providers/resolve'
+import { sessionKeyPrefix, shouldUseHarness, type RuntimeName, type TaskTarget } from '../providers/resolve'
 import type { StoredProvider } from '../providers/types'
 import type { ResolvedProvider } from './runtimes/types'
 
@@ -594,8 +594,8 @@ export async function planTask(db: Db, roomId: string, prompt: string): Promise<
  * resolve.ts, which is off-limits for this change) because the butler picks
  * a provider per-request rather than reading it off the room row.
  */
-export function targetFromChoice(db: Db, choice: ModelChoice): TaskTarget | null {
-  return targetForProvider(db, choice.providerId, choice.model)
+export function targetFromChoice(db: Db, choice: ModelChoice, room?: Room | null): TaskTarget | null {
+  return targetForProvider(db, choice.providerId, choice.model, room)
 }
 
 /**
@@ -606,12 +606,27 @@ export function targetFromChoice(db: Db, choice: ModelChoice): TaskTarget | null
  * runtime+provider, would stop resuming and the colleague would quietly lose
  * its memory.
  */
-export function targetForProvider(db: Db, providerId: string, model?: string): TaskTarget | null {
+export function targetForProvider(
+  db: Db,
+  providerId: string,
+  model?: string,
+  /**
+   * The room the task will run in. Required for the harness routing decision
+   * (B1) — that one depends on `room.kind`, which a bare provider id cannot
+   * tell you. Callers that omit it get the pre-harness behaviour, which is why
+   * every call site inside manager.ts passes it: an agent pinned to DeepSeek in
+   * a workbench must resolve to the SAME runtime here as it does in
+   * resolveTaskTarget, or its session id (namespaced by runtime) stops
+   * resuming and the colleague quietly loses its memory every turn.
+   */
+  room?: Room | null,
+): TaskTarget | null {
   const stored = db.getProviderById(providerId)
   if (!stored || !stored.enabled) return null
 
-  const runtimeName: RuntimeName =
-    stored.kind === 'subscription' ? (stored.runtime === 'codex' ? 'codex' : 'claude') : stored.wire === 'openai' ? 'openai' : 'claude'
+  const runtimeName: RuntimeName = shouldUseHarness(room, stored)
+    ? 'harness'
+    : stored.kind === 'subscription' ? (stored.runtime === 'codex' ? 'codex' : 'claude') : stored.wire === 'openai' ? 'openai' : 'claude'
 
   const finalModel = model || stored.models[0] || (stored.kind === 'subscription' ? 'default' : '')
 

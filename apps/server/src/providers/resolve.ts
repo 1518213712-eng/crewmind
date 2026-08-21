@@ -8,10 +8,11 @@ import type { ProviderKind, Room } from '../../../../packages/shared/src/protoco
 import type { ResolvedProvider } from '../agent/runtimes/types'
 import { config } from '../config'
 import type { Db } from '../db'
+import { harnessRoutingEnabled, isDeepSeekEndpoint } from '../harness/config'
 import type { StoredProvider } from './types'
 
 /** Runtime keys, matching each AgentRuntime's `name`. */
-export type RuntimeName = 'claude' | 'codex' | 'openai'
+export type RuntimeName = 'claude' | 'codex' | 'openai' | 'harness'
 
 export interface TaskTarget {
   runtimeName: RuntimeName
@@ -50,6 +51,35 @@ export function extractSessionId(stored: string | null, prefix: string): string 
 function runtimeForProvider(p: StoredProvider): RuntimeName {
   if (p.kind === 'subscription') return p.runtime === 'codex' ? 'codex' : 'claude'
   return p.wire === 'openai' ? 'openai' : 'claude'
+}
+
+/**
+ * Whether THIS task should run on the Codex harness bridge instead of the
+ * runtime its provider would normally get.
+ *
+ * Three conditions, ALL required, and the default answer is no:
+ *
+ *   1. `CREWMIND_HARNESS` is switched on. Unset — which is every deployment
+ *      that has not opted in — means this function always returns false and the
+ *      whole server behaves exactly as it did before harness existed.
+ *   2. The room is a WORKBENCH. Group rooms keep the existing runtimes: the
+ *      harness's value (live item stream, approval cards, sandbox) is what the
+ *      workbench was designed around, and a group room's folded task card would
+ *      show none of it while paying the new code's risk.
+ *   3. The provider is DeepSeek. The translation layer has been run against
+ *      exactly one vendor dialect (experiments/codex-bridge/FINDINGS.md §5);
+ *      every other provider keeps its current path until somebody tests it.
+ *
+ * Deliberately NOT a fallback: when the harness is switched on but unusable
+ * (binary missing), the runtime reports that as a task error. Silently routing
+ * back to the old runtime would hide a broken deployment.
+ */
+export function shouldUseHarness(room: Room | null | undefined, stored: StoredProvider): boolean {
+  if (!room) return false
+  if (!harnessRoutingEnabled()) return false
+  if (room.kind !== 'workbench') return false
+  if (stored.kind !== 'api' || stored.wire !== 'openai') return false
+  return isDeepSeekEndpoint(stored.baseUrl)
 }
 
 /** The pre-provider behavior, kept so an untouched .env still runs. */
@@ -94,7 +124,7 @@ export function resolveTaskTarget(db: Db, room: Room): TaskTarget {
 
   if (!stored) return legacyTarget()
 
-  const runtimeName = runtimeForProvider(stored)
+  const runtimeName = shouldUseHarness(room, stored) ? 'harness' : runtimeForProvider(stored)
   // A room-pinned model must still belong to this provider; otherwise it is a
   // leftover from a previous provider selection and the default is used.
   const pinned = room.model && stored.models.includes(room.model) ? room.model : undefined
