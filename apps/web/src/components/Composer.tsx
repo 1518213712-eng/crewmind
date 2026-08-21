@@ -316,11 +316,26 @@ export default function Composer(): React.ReactElement {
                * 手机键盘兜底：MainLayout.tsx 的 visualViewport 监听已经在
                * ≤640px 断点内把 #root 的高度收窄到键盘弹出后的可视高度，
                * 但键盘弹出的动画有个过程，这里再补一次 scroll-into-view——
-               * 两条互不依赖，任何一条生效都够用，都不生效也不会更糟
-               * （scrollIntoView 在没有滚动容器变化时是个空操作）。
+               * 两条互不依赖，任何一条生效都够用。
+               *
+               * 但不是"都不生效也不会更糟"：实锤过一个真 bug——聚焦不一定
+               * 真有键盘弹出（比如点composer的「呼叫 agent」@ 按钮，
+               * openMentionMenu 会程序化 focus 一次，屏幕上根本没有系统
+               * 键盘），这时 scrollIntoView 仍然会去找最近的可滚动祖先。
+               * `.mstack`（手机页面栈壳，MainLayout.tsx）是 overflow:hidden
+               * 但仍算"可滚动容器"，会被当成目标塞进一个意外的 scrollLeft，
+               * 页面栈的整套 translateX 幻觉全乱——列表页从左边露出来，
+               * 聊天页缩到右边，且不会自己恢复。所以这里加一道判据：
+               * 只在 visualViewport 实测高度确实比布局视口矮一截（键盘真
+               * 挤占了空间）时才补这一下，没有键盘介入的聚焦（点 @ / 点
+               * 附件按钮之类）就什么都不做。
                */
               window.setTimeout(() => {
-                textareaRef.current?.scrollIntoView({ block: 'end', behavior: 'smooth' })
+                const vv = window.visualViewport
+                const keyboardLikelyOpen = !!vv && window.innerHeight - vv.height > 80
+                if (keyboardLikelyOpen) {
+                  textareaRef.current?.scrollIntoView({ block: 'end', behavior: 'smooth' })
+                }
               }, 300)
             }}
             onBlur={() => {
