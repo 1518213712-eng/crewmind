@@ -474,6 +474,11 @@ interface TimelineProps {
    * RoomView 现在无条件传它。
    */
   onScrollEdgeChange?: (scrolled: boolean) => void
+  /**
+   * W2：dm 房（Room.kind 'dm'）没有小柯、没有 agent——空态提示里那句
+   * "需要派活时 @小柯" 对着一间私聊说不通，换一句纯 IM 的开场白。
+   */
+  isDm?: boolean
 }
 
 /**
@@ -711,6 +716,7 @@ export default function Timeline({
   roomId = null,
   selection,
   onScrollEdgeChange,
+  isDm = false,
 }: TimelineProps): React.ReactElement {
   const scrollRef = useRef<HTMLDivElement>(null)
   const bottomSentinelRef = useRef<HTMLDivElement>(null)
@@ -958,9 +964,15 @@ export default function Timeline({
         {rows.length === 0 && (
           <div className="timeline-empty">
             <img {...artProps('emptyNewRoom', theme, 'timeline-empty-plate')} alt="" />
-            <h2 className="timeline-empty-title">这个群还没有消息</h2>
+            <h2 className="timeline-empty-title">{isDm ? '还没有聊天记录' : '这个群还没有消息'}</h2>
             <p className="timeline-empty-body">
-              发一条消息开始。需要派活时 <code>@{AGENT_SENDER_NAME}</code>，由它选人选模型。
+              {isDm ? (
+                '发一条消息开始吧。'
+              ) : (
+                <>
+                  发一条消息开始。需要派活时 <code>@{AGENT_SENDER_NAME}</code>，由它选人选模型。
+                </>
+              )}
             </p>
           </div>
         )}
