@@ -132,14 +132,36 @@ export default function MainLayout(): React.ReactElement {
    * 手机键盘遮挡兜底：iOS/部分 Android 浏览器打开系统键盘时只收窄
    * visualViewport，不收窄布局视口——`html/body/#root` 的 `height: 100%`
    * 因此纹丝不动，composer 有可能被键盘整个盖住。这里把 visualViewport
-   * 的实测高度写进一个 CSS 变量，global.css 只在 ≤640px 断点内拿它当
-   * `#root` 的高度来源（宽屏用不着，也不改宽屏的行为）。
+   * 的实测高度（跟 offsetTop）写进两个 CSS 变量，global.css 只在
+   * ≤640px 断点内拿它们当 `#root` 的高度/偏移来源（宽屏用不着，也不改
+   * 宽屏的行为）。
+   *
+   * 2026-08-21 用户实拍报障追加修复（"键盘弹出页面上滑过头，composer
+   * 跑到屏幕顶部、正文全空"）：单独写 `--app-vh` 不够——`--app-vh` 只
+   * 管 `#root` 该有多高，没管 iOS 键盘弹起时那套"自动滚动文档、把聚焦的
+   * 输入框卷进可视区域"的原生行为。这套自动滚动滚的是**文档**（因为
+   * `html/body` 在改之前是 `height:100%` 且没有锁死可滚动性，文档高度
+   * 在键盘弹起后大于收窄了的 visualViewport，天然"有地方可滚"），滚动量
+   * 跟 `#root` 收窄到 `--app-vh` 这件事完全独立——即使 `#root` 已经缩到
+   * 正确尺寸，iOS 还是会把整份文档卷走一截，`#root`（position: relative，
+   * 随文档流走）跟着一起被卷出可视窗口，composer 因此出现在意料之外的
+   * 位置、可视窗口里出现文档的空白尾段（正文全空的来源）。
+   *
+   * 根治不是"算得更准再纠偏回去"，是**不让文档一开始就有得滚**：
+   * global.css 在 ≤640px 把 `html/body` 钉成 `position: fixed; inset: 0;
+   * overflow: hidden`（下面那条规则），文档没有可滚动的余量，iOS 的
+   * "自动滚文档露出输入框"这条路径直接失效，键盘弹出时唯一会变的只剩
+   * visualViewport 尺寸——回到 `--app-vh` 单独就能兜住的场景。这里补的
+   * `--app-vh-top` 是给 `#root` 的防御性纠偏（正常情况应恒为 0，只有
+   * visualViewport 的 offsetTop 在极端场景——比如地址栏收起过程中的一帧
+   * ——非零时才起作用），不是这次修复依赖的主路径。
    */
   useEffect(() => {
     const vv = window.visualViewport
     if (!vv) return
     function update(): void {
       document.documentElement.style.setProperty('--app-vh', `${vv!.height}px`)
+      document.documentElement.style.setProperty('--app-vh-top', `${vv!.offsetTop}px`)
     }
     update()
     vv.addEventListener('resize', update)

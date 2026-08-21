@@ -86,15 +86,42 @@ html {
 }
 
 /*
- * 手机断点键盘兜底（MainLayout.tsx 的 visualViewport 监听写的这个变量）：
- * iOS Safari 打开系统键盘时只收窄 visualViewport，不收窄布局视口，
- * `height: 100%` 因此纹丝不动，composer 有可能被键盘整个盖住。这里只在
- * ≤640px 断点内改用实测的可视高度——宽屏不需要这条，也不改宽屏的行为
- * （--app-vh 未设置时 var() 直接落回 100%，跟没这条规则一样）。
+ * 手机断点键盘兜底（MainLayout.tsx 的 visualViewport 监听写的这两个
+ * 变量）：iOS Safari 打开系统键盘时只收窄 visualViewport，不收窄布局
+ * 视口，`height: 100%` 因此纹丝不动，composer 有可能被键盘整个盖住。
+ * 这里只在 ≤640px 断点内改用实测的可视高度——宽屏不需要这条，也不改
+ * 宽屏的行为（--app-vh 未设置时 var() 直接落回 100%，跟没这条规则
+ * 一样）。
+ *
+ * 2026-08-21 用户实拍报障追加修复（"键盘弹出页面上滑过头，composer
+ * 跑到屏幕顶部、正文全空"）：光把 #root 收窄到 --app-vh 不够——
+ * `html`/`body` 在这条规则生效前仍然是普通文档流、没有锁死可滚动性，
+ * 键盘弹起后文档高度大于收窄了的 visualViewport，iOS 会自动把**文档**
+ * 卷一截上去，好让聚焦的输入框留在可视区域里；这套原生"自动滚文档"的
+ * 行为跟 #root 收窄到多高是两件独立的事，会把已经收窄好的 #root 一起
+ * 卷出可视窗口，composer 因此出现在不可预期的位置。
+ *
+ * 根治：`html`/`body` 钉成 `position: fixed; inset: 0; overflow: hidden`
+ * ——文档没有可滚动余量，iOS 那条"自动滚文档露出输入框"的路径直接失效
+ * （没有滚动目标可滚）。所有真正需要滚动的区域本来就是 #root 内部各自
+ * 的 overflow:auto 容器（Timeline 的消息列表 / workbench 的 .wb-stream
+ * 等），不依赖文档级滚动，锁死文档滚动对它们零影响。
+ *
+ * #root 本身用 `--app-vh-top` 做一层防御性纠偏（正常应恒为 0，只有
+ * visualViewport.offsetTop 在极端场景——比如地址栏收起过程中的一帧——
+ * 非零时才会看出差别），配合 `--app-vh` 精确贴合键盘收窄后的可视高度。
  */
 @media (max-width: 640px) {
+  html,
+  body {
+    position: fixed;
+    inset: 0;
+    overflow: hidden;
+  }
+
   #root {
     height: var(--app-vh, 100%);
+    transform: translateY(var(--app-vh-top, 0px));
   }
 }
 
