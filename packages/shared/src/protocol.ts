@@ -631,7 +631,14 @@ export type ServerFrame =
 // POST /api/join                       { name }               -> { token, user }
 // GET  /api/rooms                                             -> { rooms: Room[] }
 // POST /api/rooms                      { name }               -> { room: Room }
-// GET  /api/rooms/:id/messages?limit=200                      -> { messages: ChatMessage[], events: AgentEvent[] }
+// GET  /api/rooms/:id/messages?limit=200&before=<messageId>   -> { messages: ChatMessage[], events: AgentEvent[], hasMore: boolean }
+//      历史分页（Wave B1, 2026-08-21——解决「历史固定最近 200 条」）。
+//      `before` 缺省=最新一页（等价旧行为）；带 before=向更早翻一页（不含
+//      该条本身），按 createdAt/rowid 倒序取 limit 条后正序返回。events 随
+//      页返回：时间窗=本页最老到最新消息之间（含边界）的任务事件，客户端
+//      与既有 room_history 的 events 合并去重（按事件唯一序）。hasMore=
+//      更早还有。首帧 room_history 语义不变（仍是最近一页），上翻由客户端
+//      用本端最老 messageId 调本端点前插；A6 定位超窗时可循此逐页回溯。
 // GET  /api/rooms/:id/files                                   -> { files: WorkspaceFile[] }
 // POST /api/rooms/:id/files            (multipart "file")     -> { file: WorkspaceFile }  // stored in <workspace>/uploads/
 // GET  /api/rooms/:id/files/download?path=<relPath>           -> file bytes (Content-Disposition: attachment)
