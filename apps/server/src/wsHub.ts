@@ -168,6 +168,20 @@ function stripMention(text: string): string {
   return text
 }
 
+/**
+ * 路线 1 · workbench 免 @ 直达: strips a leading `@<name>` / `@agent` /
+ * `@butler` / `@小柯` when present, otherwise returns the text unchanged. A
+ * workbench room has exactly one colleague, so whether the human typed the
+ * mention out of habit or not, the instruction content must come out
+ * identical — there is nobody else it could have been addressed to.
+ */
+function stripWorkbenchMention(trimmed: string, roster: { id: string; name: string }[]): string {
+  if (!trimmed.startsWith('@')) return trimmed
+  const addressed = roster.length > 0 ? resolveAgentAddress(trimmed, roster) : null
+  if (addressed) return addressed.prompt
+  return stripMention(trimmed)
+}
+
 // ===========================================================================
 // Addressing: `@<agent name>`
 // ===========================================================================
@@ -499,6 +513,46 @@ export function createWsHub(server: HttpServer, deps: WsHubDeps): WsHub {
           const delivered = onThreadMessage?.(frame.roomId, frame.threadId, prompt, state.user) ?? false
           if (!delivered) {
             send(ws, { type: 'error', error: '该任务已不存在，无法继续对话。' })
+          }
+          return
+        }
+
+        // 路线 1 · workbench 免 @ 直达 (用户原话："工作台里不需要艾特，发消息 agent
+        // 就响应，因为不是群聊"): a workbench room has exactly one bound colleague
+        // (`room.boundAgentMemberId`), so ANY plain message the human sends is
+        // unambiguously addressed to them — there is no roster to guess from and
+        // no butler to route through (workbench 无小柯). `@` stays cosmetically
+        // accepted (people type it out of habit and it's the protocol-frozen
+        // spelling for the other room kinds) but does not change where the
+        // message goes or what it does; stripWorkbenchMention only trims it off
+        // the prompt text. No task running -> dispatch fresh (same manager entry
+        // `onAgentMessage`/`startTaskForAgent` the roster path already uses).
+        // A task already running/queued for the bound colleague -> route into
+        // THAT task's thread via `onThreadMessage`, which is what gives a
+        // running task the S1 directMerge steer (manager.ts `sendToThread`)
+        // instead of colliding into `startTask`'s conflict-prompt path — a
+        // workbench never shows a conflict_prompt (see protocol.ts).
+        if (room.kind === 'workbench') {
+          const boundAgentMemberId = room.boundAgentMemberId
+          if (!boundAgentMemberId) return
+          const roster = listActiveAgents?.(frame.roomId) ?? []
+          const prompt = stripWorkbenchMention(trimmed, roster)
+          if (!prompt) return
+          const tasks = listRoomTasks?.(frame.roomId) ?? []
+          const inFlight = tasks.find(
+            (t) => t.agentMemberId === boundAgentMemberId && (t.status === 'running' || t.status === 'queued'),
+          )
+          if (inFlight) {
+            const delivered = onThreadMessage?.(frame.roomId, inFlight.taskId, prompt, state.user) ?? false
+            if (!delivered) {
+              send(ws, { type: 'error', error: '任务已结束，请重新发一条开始新任务。' })
+            }
+            return
+          }
+          const delivered =
+            onAgentMessage?.(frame.roomId, boundAgentMemberId, prompt, state.user, message.id) ?? false
+          if (!delivered) {
+            send(ws, { type: 'error', error: '同事暂时无法接活，请稍后再试。' })
           }
           return
         }
