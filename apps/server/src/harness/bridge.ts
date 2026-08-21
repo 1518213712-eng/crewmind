@@ -35,15 +35,40 @@ import {
   toSseFrame,
   type DroppedField,
 } from './translate'
+import {
+  ANTHROPIC_DEFAULT_BASE_URL,
+  ANTHROPIC_VERSION,
+  anthropicErrorCode,
+  maxTokensFor,
+  pumpAnthropicStream,
+  toAnthropicRequest,
+} from './anthropic'
+import {
+  anthropicCacheEnabled,
+  anthropicMaxTokensOverride,
+  anthropicThinkingEnabled,
+  type HarnessDialect,
+} from './config'
 
 /** Where one thread's model calls actually go. */
 export interface ThreadUpstream {
-  /** e.g. https://api.deepseek.com/v1 — no trailing slash. */
+  /**
+   * e.g. https://api.deepseek.com/v1 — no trailing slash.
+   *
+   * The two dialects use different conventions, matching what each vendor
+   * documents and what providers/types.ts already promises:
+   *   - 'chat'      -> base ends in the version segment; we append
+   *                    "/chat/completions".
+   *   - 'anthropic' -> base is the API root WITHOUT "/v1"; we append
+   *                    "/v1/messages". Empty means api.anthropic.com.
+   */
   baseUrl: string
   /** Raw secret. In memory only. */
   apiKey: string
   /** The model the room picked; replaces the harness's own slug. */
   model: string
+  /** Which translation module handles this thread. Defaults to 'chat'. */
+  dialect?: HarnessDialect
 }
 
 /** One turn's translation bookkeeping, for the runtime's diagnostics. */
@@ -57,6 +82,10 @@ export interface BridgeCallStat {
   droppedDeltas: number
   malformedToolArgs: string[]
   status: 'ok' | 'upstream_error' | 'bridge_error' | 'refused'
+  /** Which adapter ran this turn. */
+  dialect: HarnessDialect
+  /** Anthropic only: the answer was cut off by the invented `max_tokens`. */
+  truncated?: boolean
 }
 
 export interface BridgeOptions {
@@ -158,11 +187,26 @@ export async function startBridge(options: BridgeOptions = {}): Promise<BridgeHa
         droppedDeltas: 0,
         malformedToolArgs: [],
         status: 'refused',
+        dialect: 'chat',
       })
       return
     }
 
-    const translated = toChatRequest(responsesReq, upstream.model)
+    const dialect: HarnessDialect = upstream.dialect ?? 'chat'
+    // Both adapters are kept in their own binding rather than a union: the
+    // Anthropic result carries a `toolNames` map and a `max_tokens` the
+    // chat/completions one has no equivalent for, and narrowing a union by a
+    // sibling variable is exactly the kind of cast that rots.
+    const anthropic =
+      dialect === 'anthropic'
+        ? toAnthropicRequest(responsesReq, upstream.model, {
+            maxTokens: anthropicMaxTokensOverride() ?? maxTokensFor(upstream.model),
+            thinking: anthropicThinkingEnabled(),
+            cacheSystem: anthropicCacheEnabled(),
+          })
+        : null
+    const chat = anthropic ? null : toChatRequest(responsesReq, upstream.model)
+    const translated = (anthropic ?? chat)!
     emitter.created(translated.body.model)
 
     const stat: BridgeCallStat = {
@@ -175,17 +219,16 @@ export async function startBridge(options: BridgeOptions = {}): Promise<BridgeHa
       droppedDeltas: 0,
       malformedToolArgs: [],
       status: 'ok',
+      dialect,
     }
 
     try {
       if (calls >= maxCalls) throw new Error(`upstream call budget exhausted (${maxCalls})`)
       calls++
-      const response = await doFetch(`${upstream.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
+      const target = upstreamTarget(dialect, upstream)
+      const response = await doFetch(target.url, {
         method: 'POST',
-        headers: {
-          'content-type': 'application/json',
-          authorization: `Bearer ${upstream.apiKey}`,
-        },
+        headers: target.headers,
         body: JSON.stringify(translated.body),
       })
       if (!response.ok || !response.body) {
@@ -194,26 +237,48 @@ export async function startBridge(options: BridgeOptions = {}): Promise<BridgeHa
         // string can reach a log, the harness, or a chat bubble.
         const safe = redact(body.slice(0, MAX_ERROR_BODY), upstream.apiKey)
         stat.status = 'upstream_error'
-        // The vendor's OWN words reach the room. The harness only branches on
-        // three codes (rate_limit_exceeded / context_length_exceeded /
-        // insufficient_quota, see codex-api/src/sse/responses.rs); everything
-        // else it simply reports, so a wrong code here would replace a precise
-        // vendor message with a confident lie.
+        // The vendor's OWN words reach the room. The harness branches on eight
+        // codes and RETRIES everything it does not recognise (see the note on
+        // `anthropicErrorCode`), so the code decides retry-or-not and the
+        // message decides what the human reads. A wrong code either replaces a
+        // precise vendor message with a confident lie, or retries a request
+        // that can never succeed.
         console.warn(
-          `[harness/bridge] 上游 HTTP ${response.status} model=${upstream.model}: ${safe.slice(0, 300)}`,
+          `[harness/bridge] 上游 HTTP ${response.status} dialect=${dialect} model=${upstream.model}: ${safe.slice(0, 300)}`,
         )
-        emitter.failed(upstreamErrorCode(response.status, safe), safe || `upstream HTTP ${response.status}`)
+        const code =
+          dialect === 'anthropic'
+            ? anthropicErrorCode(response.status, safe)
+            : upstreamErrorCode(response.status, safe)
+        emitter.failed(code, safe || `upstream HTTP ${response.status}`)
         res.end()
         options.onCall?.(stat)
         return
       }
-      const summary = await pumpChatStream(
-        response.body as unknown as AsyncIterable<Uint8Array>,
-        emitter,
-        responseId,
-      )
-      stat.droppedDeltas = summary.droppedDeltas
-      stat.malformedToolArgs = summary.malformedToolArgs
+      const stream = response.body as unknown as AsyncIterable<Uint8Array>
+      if (anthropic) {
+        const summary = await pumpAnthropicStream(stream, emitter, responseId, {
+          toolNames: anthropic.toolNames,
+        })
+        stat.droppedDeltas = summary.droppedDeltas
+        stat.malformedToolArgs = summary.malformedToolArgs
+        stat.truncated = summary.truncated
+        if (summary.streamError) stat.status = 'upstream_error'
+        if (summary.truncated) {
+          // Not a failure — the turn completed, the answer is just short. Said
+          // out loud because `max_tokens` is a number WE invented (the
+          // Responses side never sends one) and a truncation is the signal that
+          // the number is too small for this room's work.
+          console.warn(
+            `[harness/bridge] Anthropic 回复被 max_tokens=${anthropic.body.max_tokens} 截断 ` +
+              `model=${upstream.model}；需要更长回复就调 CREWMIND_HARNESS_ANTHROPIC_MAX_TOKENS。`,
+          )
+        }
+      } else {
+        const summary = await pumpChatStream(stream, emitter, responseId)
+        stat.droppedDeltas = summary.droppedDeltas
+        stat.malformedToolArgs = summary.malformedToolArgs
+      }
     } catch (err) {
       stat.status = 'bridge_error'
       const safe = redact(err instanceof Error ? err.message : String(err), upstream.apiKey)
@@ -256,6 +321,38 @@ export async function startBridge(options: BridgeOptions = {}): Promise<BridgeHa
         server.close(() => resolve())
         server.closeAllConnections?.()
       }),
+  }
+}
+
+/**
+ * The URL and headers for one upstream call.
+ *
+ * The two dialects authenticate differently and it is not interchangeable:
+ * Anthropic wants `x-api-key` plus a mandatory `anthropic-version`, and
+ * `Authorization: Bearer` on api.anthropic.com means an OAuth token, not an API
+ * key — sending a key that way is a 401 that reads like a bad key.
+ */
+function upstreamTarget(
+  dialect: HarnessDialect,
+  upstream: ThreadUpstream,
+): { url: string; headers: Record<string, string> } {
+  const base = upstream.baseUrl.trim().replace(/\/+$/, '')
+  if (dialect === 'anthropic') {
+    return {
+      url: `${base || ANTHROPIC_DEFAULT_BASE_URL}/v1/messages`,
+      headers: {
+        'content-type': 'application/json',
+        'x-api-key': upstream.apiKey,
+        'anthropic-version': ANTHROPIC_VERSION,
+      },
+    }
+  }
+  return {
+    url: `${base}/chat/completions`,
+    headers: {
+      'content-type': 'application/json',
+      authorization: `Bearer ${upstream.apiKey}`,
+    },
   }
 }
 
