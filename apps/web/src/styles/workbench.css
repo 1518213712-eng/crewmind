@@ -542,7 +542,7 @@
 
 /* ---------- composer ---------- */
 .wb-composer { flex-shrink: 0; padding: var(--space-3) var(--space-6) var(--space-4); border-top: 1px solid var(--rule-hairline); }
-.wb-composer-col { max-width: 760px; margin: 0 auto; }
+.wb-composer-col { max-width: 760px; margin: 0 auto; position: relative; }
 .wb-composer-box {
   display: flex;
   align-items: flex-end;
@@ -551,6 +551,28 @@
   border-radius: var(--radius-composer);
   background: var(--surface-raised);
   box-shadow: var(--shadow-card);
+  position: relative;
+  transition: outline-color var(--transition-crisp), background var(--transition-crisp);
+}
+/* A7 · 拖拽落区——拖着文件/图片划过 composer 时的视觉反馈，松手即上传。 */
+.wb-composer-box-dragover {
+  outline: 2px dashed var(--action-primary);
+  outline-offset: -2px;
+  background: var(--state-hover);
+}
+.wb-composer-dropzone-hint {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-composer);
+  background: color-mix(in srgb, var(--surface-raised) 88%, transparent);
+  color: var(--ink-secondary);
+  font-size: var(--ui-sm);
+  font-weight: var(--font-weight-medium);
+  pointer-events: none;
+  z-index: 1;
 }
 .wb-composer-input {
   flex: 1; min-width: 0; border: none; outline: none; background: transparent;
@@ -573,6 +595,93 @@
 .wb-composer-send:hover:not(:disabled) { background: var(--action-primary-hover); }
 .wb-composer-send:disabled { opacity: 0.5; cursor: default; }
 .wb-composer-hint { margin-top: 7px; font-size: var(--ui-xs); color: var(--ink-tertiary); }
+/* A7 · 上传中态——回形针/拖拽上传时给个文字反馈，之前是静默的。 */
+.wb-composer-uploading { flex-shrink: 0; font-size: var(--ui-xs); color: var(--ink-tertiary); white-space: nowrap; }
+
+/* ---------- A15 本地 slash 命令菜单 ---------- */
+.wb-slash-menu,
+.wb-mention-menu {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(100% + var(--space-2));
+  max-height: 280px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-overlay);
+  border-radius: var(--radius-card);
+  padding: var(--space-2);
+  z-index: var(--z-dropdown);
+  animation: cm-pop-in var(--dur-fast) var(--ease-out) both;
+  transform-origin: bottom left;
+}
+.wb-slash-item {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-3);
+  width: 100%;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-sm);
+  text-align: left;
+  transition: background var(--transition-crisp);
+}
+.wb-slash-item:hover,
+.wb-slash-item-active { background: var(--state-hover); }
+.wb-slash-item-disabled { opacity: 0.42; cursor: default; }
+.wb-slash-item-trigger {
+  flex-shrink: 0;
+  font-family: var(--font-mono);
+  font-size: var(--ui-sm);
+  font-weight: var(--font-weight-semibold);
+  color: var(--ink-primary);
+}
+.wb-slash-item-hint { min-width: 0; font-size: var(--ui-sm); color: var(--ink-tertiary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ---------- A8 @ 引用工作区文件 ---------- */
+.wb-mention-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  padding: var(--space-2);
+  border-radius: var(--radius-sm);
+  text-align: left;
+  transition: background var(--transition-crisp);
+}
+.wb-mention-item:hover,
+.wb-mention-item-active { background: var(--state-hover); }
+.wb-mention-badge { width: 26px; height: 26px; flex-shrink: 0; color: var(--ink-tertiary); }
+.wb-mention-text { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.wb-mention-name {
+  font-family: var(--font-sans); font-size: var(--ui-sm); font-weight: var(--font-weight-medium);
+  color: var(--ink-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.wb-mention-desc { font-size: var(--ui-xs); color: var(--ink-tertiary); }
+.wb-mention-empty { padding: var(--space-4); text-align: center; font-size: var(--ui-sm); color: var(--ink-tertiary); }
+
+/* ---------- A15 /模型 弹出的小面板 ---------- */
+.wb-model-popover {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(100% + var(--space-2));
+  max-width: 380px;
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-overlay);
+  border-radius: var(--radius-card);
+  padding: var(--space-3);
+  z-index: var(--z-dropdown);
+  animation: cm-pop-in var(--dur-fast) var(--ease-out) both;
+  transform-origin: bottom left;
+}
+.wb-model-popover-head {
+  display: flex; align-items: center; justify-content: space-between;
+  margin-bottom: var(--space-2);
+  font-size: var(--ui-sm); font-weight: var(--font-weight-medium); color: var(--ink-primary);
+}
 
 /* ---------- 会话信息抽屉 ---------- */
 .wb-info-drawer {

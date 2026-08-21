@@ -29,7 +29,7 @@ import { activityFor } from '../ColleagueRail'
 import ColleagueProfile from '../ColleagueProfile'
 import FilesPanel from '../FilesPanel'
 import WorkbenchComposer from './WorkbenchComposer'
-import { workbenchDisplayName } from '../../utils/workbenchName'
+import { WORKBENCH_DEFAULT_NAME, workbenchDisplayName } from '../../utils/workbenchName'
 import '../../styles/workbench.css'
 // 2026-08-21 用户实拍报障：人类消息气泡要和群聊同款（右对齐卡片气泡，不是
 // 全宽白色大卡）。不复制一份 CSS，直接引用群聊消息气泡（ChatMessageBubble.tsx）
@@ -241,6 +241,65 @@ export default function WorkbenchView({ roomId, onBack }: { roomId: string; onBa
   useEffect(() => {
     streamEndRef.current?.scrollIntoView({ block: 'end' })
   }, [stream.length])
+
+  /*
+   * A14 · 键盘快捷键（GAP-WORKBENCH.md 线 3）。Cmd/Ctrl+Enter 强制开新任务
+   * 那一条挂在 composer 自己的 textarea keydown 上（WorkbenchComposer.tsx，
+   * 跟输入内容强相关）；这里管的是几个随时该起作用、跟正在打的字无关的：
+   *
+   * Esc 中断——先看 `e.defaultPrevented`：mention/slash 菜单、标题改名输入框
+   * 都有自己的 Escape 处理并各自 preventDefault，React 的委托监听挂在
+   * #root（低于 document），冒泡到这个 document 监听器时如果已经被消费过，
+   * 就让路——不会抢在"先关掉小弹层"前面把任务也断了。
+   *
+   * Cmd/Ctrl+N 开新工作台会话；Cmd/Ctrl+↑/↓ 切到上一个/下一个工作台会话——
+   * 排序用当前已经在 state 里的实时任务时间兜底房间创建时间，是
+   * WorkbenchList.tsx 分组排序的简化版（那边为了显示"最后活动时间"会对
+   * 没打开过的会话额外拉一次 REST 快照；键盘导航没必要为这个再发一轮
+   * 请求，退化成"这次会话里已经看到的"够用——已知局限见交付报告）。
+   */
+  useEffect(() => {
+    function onKeyDown(e: KeyboardEvent): void {
+      if (e.defaultPrevented) return
+      const mod = e.metaKey || e.ctrlKey
+      if (!mod && e.key === 'Escape') {
+        if (!runningTask) return
+        e.preventDefault()
+        actions.cancelTask(runningTask.taskId)
+        return
+      }
+      if (mod && e.key.toLowerCase() === 'n') {
+        e.preventDefault()
+        void (async () => {
+          try {
+            const room = await actions.createRoom(WORKBENCH_DEFAULT_NAME, { kind: 'workbench' })
+            await actions.selectRoom(room.id)
+          } catch {
+            // 没有专门的提示位——全局错误横幅接住（同其余 actions 的既有约定）
+          }
+        })()
+        return
+      }
+      if (mod && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+        const wbRooms = state.rooms.filter((r) => r.kind === 'workbench')
+        if (wbRooms.length < 2) return
+        const lastActivity = (id: string): number => {
+          const tasks = state.roomTasks[id]
+          if (tasks && tasks.length > 0) return Math.max(...tasks.map((t) => t.createdAt))
+          return state.rooms.find((r) => r.id === id)?.createdAt ?? 0
+        }
+        const ordered = [...wbRooms].sort((a, b) => lastActivity(b.id) - lastActivity(a.id))
+        const idx = ordered.findIndex((r) => r.id === roomId)
+        if (idx === -1) return
+        e.preventDefault()
+        const nextIdx = e.key === 'ArrowUp' ? (idx - 1 + ordered.length) % ordered.length : (idx + 1) % ordered.length
+        const next = ordered[nextIdx]
+        if (next) void actions.selectRoom(next.id)
+      }
+    }
+    document.addEventListener('keydown', onKeyDown)
+    return () => document.removeEventListener('keydown', onKeyDown)
+  }, [runningTask, roomId, state.rooms, state.roomTasks, actions])
 
   const name = agent?.name ?? '同事'
   // 会话头部显示名（体验补全 F1）——用户重命名过这个会话就显示那个名字，
@@ -502,7 +561,24 @@ export default function WorkbenchView({ roomId, onBack }: { roomId: string; onBa
         </div>
       </div>
 
-      <WorkbenchComposer agentName={name} activeTask={activeTask} />
+      <WorkbenchComposer
+        roomId={roomId}
+        agentName={name}
+        activeTask={activeTask}
+        latestTask={latestTask}
+        agent={agent}
+        onAgentUpdated={setAgent}
+        canCancelTask={!!runningTask}
+        onCancelTask={() => runningTask && actions.cancelTask(runningTask.taskId)}
+        canRetryTask={latestTask?.status === 'error' || latestTask?.status === 'cancelled'}
+        onRetryTask={() => latestTask && actions.retryTask(latestTask.taskId)}
+        onOpenFiles={() =>
+          setFilesOpen((v) => {
+            if (!v) setInfoOpen(false)
+            return !v
+          })
+        }
+      />
 
       <div className={`wb-info-drawer${infoOpen ? ' open' : ''}`}>
         <div className="wb-info-drawer-head">
