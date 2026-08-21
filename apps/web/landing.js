@@ -1,5 +1,5 @@
 /*
- * Crewmind 落地页脚本（2026-08-21）。
+ * Crewmind 落地页脚本（2026-08-21，v6 · 背景改视频）。
  *
  * 零依赖、零框架，只干这几件事：
  *   0. 中英文切换（I18N 字典 + data-i18n 标记 + localStorage 记忆）
@@ -8,14 +8,23 @@
  *   3. 移动端汉堡菜单 + Contact 面板（同一套 sheet 开关：遮罩 / Esc /
  *      点链接 / resize > 720 都关）
  *   4. 导航 active 态跟随当前小节
- *   5. 背景视频只在第一屏可见时播放；Download 那节的氛围视频同一纪律
+ *   5. hero 视频只在第一屏可见时播放；Download 那节的氛围视频同一纪律
  *      （滚出视口 pause，reduced-motion 下**根本不给它 source**，只剩 poster）
- *   6. 素材容缺：配图加载失败就把整个 <figure> 收起来，绝不留碎图标
+ *   6. 全页背景视频（#bgVideo）：source 按 matchMedia 结果惰性挂载
+ *      （reduced-motion 下不挂，退到静态兜底图），播放调度和 hero 视频
+ *      互斥——IntersectionObserver 盯 hero，任意时刻只播一条，避免两条
+ *      视频同时解码（见 driveSiteBgSchedule）
  *   7. 注销 2026-08-20 之前遗留的 scope='/' 旧 Service Worker
  *   8. Download 区的版本号：GET /api/version-policy 拿 latestVersions.macos，
  *      拿不到就**什么都不显示**（绝不显示"未知"）
  *   9. 全页背景层里那块点阵数字雨 canvas（30fps 限帧、后台暂停、窄屏与
  *      reduced-motion 下根本不启动）
+ *
+ * v6 之前这里还有一条"素材容缺"（配图 <figure data-media> 加载失败就整个
+ * 收起来）——How it works / Features / Self-hosted 三节的九张配图这一轮
+ * 全撤了（见 index.html 对应小节的注释、design/landing-restyle.html 的
+ * 撤图说明卡片），HTML 里再没有 data-media 节点，这段逻辑随之整段删掉，
+ * 不是遗漏。
  *
  * 全篇不注册 Service Worker：SW 的 scope 已经收窄到 /app/（见 src/main.tsx）。
  */
@@ -545,34 +554,91 @@ if (ambient) {
 }
 
 /* ---------------------------------------------------------------------------
- * 6. 素材容缺
+ * 6. 全页背景视频（#bgVideo）：惰性挂载 source + 与 hero 视频的播放调度
  *
- * 配图由另一条流水线生成，可能比这份页面晚到。任何一张加载不出来，就把它所在
- * 的 <figure data-media> 整个收起来——图片位是绝对定位铺满的，容器一收，卡片
- * / 步骤只是少一块图，排版不塌，也绝不会留下浏览器的碎图标。
+ * source 不写死在 HTML 里，按 matchMedia 结果由这里挂载——reduced-motion
+ * 下压根不挂，视频一字节不下载，元素只剩 .site-bg-art 那张静态兜底图
+ * （design/assets-landing/site-bg-tall@2x.jpg，已拷进 public/landing/）。
+ * 视频加载失败（CDN 挂了、离线）同样退到兜底图，两种情况都靠 .site-bg
+ * 上的 data-fallback 属性切换（见 landing.css 的 .site-bg[data-fallback]）。
  *
- * HTML 里那句 inline onerror 是第一道（解析时就在，不等模块脚本执行）；这里
- * 再补一道，接住"脚本跑起来时图片已经失败了"和"解码失败但没触发 error"的情况。
- * 两道都幂等。
+ * 播放调度：hero 自己的视频（上面第 5 节 driveAmbientVideo 那条）和这条
+ * 全页背景视频任意时刻最多一条在解码——IntersectionObserver 盯着 hero 的
+ * #home，hero 在视口内就暂停这条背景视频，hero 滚出视口就播放。两条视频
+ * 各自的 IntersectionObserver 都在观测同一个目标（#home）、同一条件
+ * （entry.isIntersecting），浏览器对同一目标的多个 observer 在同一次
+ * 通知批次里同步触发，因此互斥在实践中成立；没有必要为了理论上的原子性
+ * 把 hero 自己的视频调度重写进这条新逻辑——那会碰到"hero 一字节不动"的
+ * 红线之外的 JS，选择让两条调度分别独立、互不改写对方。
+ *
+ * design/landing-restyle.html 的 "v4 · 背景改视频" 说明卡片里有这套调度
+ * 的稿子专属实测（IntersectionObserver + 真实来回滚动断言）；生产这份
+ * 更简单——真实浏览器视口本身就没有稿子里那个"模拟视口"的问题，不需要
+ * 稿子里的 pinBackgroundToStagePort 补偿脚本。手机端默认也走这条播放
+ * 调度（不只是桌面）：见 index.html 里 .site-bg 上面那段注释的"手机端"
+ * 一节。
  * ------------------------------------------------------------------------ */
 
-document.querySelectorAll('[data-media]').forEach((figure) => {
-  const img = figure.querySelector('img')
-  if (!img) return
+function driveSiteBgSchedule(bgVideo, heroSectionId) {
+  if (!bgVideo) return
 
-  const drop = () => {
-    figure.hidden = true
-    // 左右分栏那种（Self-hosted）：图没了就让栏位收成单列。
-    const host = figure.closest('[data-media-host]')
-    if (host) host.classList.add('no-media')
+  const host = document.getElementById(heroSectionId)
+  if (!host) return
+
+  const tryPlay = () => {
+    const p = bgVideo.play()
+    if (p && typeof p.catch === 'function') p.catch(() => {})
   }
 
-  if (img.complete && img.naturalWidth === 0) drop()
-  img.addEventListener('error', drop)
-  img.addEventListener('load', () => {
-    if (img.naturalWidth === 0) drop()
+  if ('IntersectionObserver' in window) {
+    const observer = new IntersectionObserver(
+      (entries) => {
+        entries.forEach((entry) => {
+          if (entry.isIntersecting) bgVideo.pause()
+          else tryPlay()
+        })
+      },
+      { threshold: 0.01 },
+    )
+    observer.observe(host)
+  }
+
+  // 标签页切回前台：只在 hero 已经滚出视口时才恢复播放，避免和 hero 自己
+  // 的视频撞在一起同时解码。
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      bgVideo.pause()
+    } else if (host.getBoundingClientRect().bottom <= 0) {
+      tryPlay()
+    }
   })
-})
+}
+
+const siteBg = document.querySelector('.site-bg')
+const bgVideo = document.getElementById('bgVideo')
+
+if (bgVideo) {
+  // 加载不出来时退到静态兜底图，不在控制台刷屏。
+  bgVideo.addEventListener(
+    'error',
+    (event) => {
+      event.stopPropagation()
+      if (siteBg) siteBg.dataset.fallback = ''
+    },
+    true,
+  )
+
+  if (REDUCED_MOTION) {
+    if (siteBg) siteBg.dataset.fallback = ''
+  } else if (bgVideo.dataset.src) {
+    const source = document.createElement('source')
+    source.type = 'video/mp4'
+    source.src = bgVideo.dataset.src
+    bgVideo.appendChild(source)
+    bgVideo.load()
+    driveSiteBgSchedule(bgVideo, 'home')
+  }
+}
 
 /* ---------------------------------------------------------------------------
  * 7. 清掉 2026-08-20 之前那个 scope='/' 的旧 Service Worker
