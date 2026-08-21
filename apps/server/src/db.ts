@@ -514,6 +514,30 @@ export function openDb(dbPath: string) {
      WHERE m.user_id = ? AND r.archived_at IS NOT NULL
      ORDER BY r.archived_at DESC`
   )
+  /**
+   * POST /api/dm idempotency: the one existing live 'dm' room (if any) whose
+   * membership is exactly {userId1, userId2} — two separate joins on the same
+   * room_members table so the query doesn't care which id is "first".
+   */
+  const findDmRoomStmt = sqlite.prepare(
+    `SELECT r.id FROM rooms r
+     JOIN room_members m1 ON m1.room_id = r.id AND m1.user_id = ?
+     JOIN room_members m2 ON m2.room_id = r.id AND m2.user_id = ?
+     WHERE r.kind = 'dm' AND r.archived_at IS NULL
+     LIMIT 1`
+  )
+  /**
+   * POST /api/dm visibility gate: true iff the two users are both members of
+   * at least one live room together (any kind — a shared 'dm' room counts
+   * too, so a past DM keeps two people mutually addressable).
+   */
+  const usersShareRoomStmt = sqlite.prepare(
+    `SELECT 1 FROM room_members m1
+     JOIN room_members m2 ON m1.room_id = m2.room_id
+     JOIN rooms r ON r.id = m1.room_id
+     WHERE m1.user_id = ? AND m2.user_id = ? AND r.archived_at IS NULL
+     LIMIT 1`
+  )
   const getRoomByIdStmt = sqlite.prepare(
     `SELECT id, name, session_id, provider_id, model, is_personal, archived_at,
             kind, bound_agent_member_id, created_at
@@ -871,7 +895,7 @@ export function openDb(dbPath: string) {
     if (row.provider_id) room.providerId = row.provider_id
     if (row.model) room.model = row.model
     if (row.is_personal) room.isPersonal = true
-    if (row.kind === 'workbench') room.kind = 'workbench'
+    if (row.kind === 'workbench' || row.kind === 'dm') room.kind = row.kind
     if (row.bound_agent_member_id) room.boundAgentMemberId = row.bound_agent_member_id
     return room
   }
@@ -1154,12 +1178,18 @@ export function openDb(dbPath: string) {
      * 工作台 room in one write — see Room.kind in the protocol. The bound
      * agent must already exist (hired by the caller first, same as any other
      * agent_joined flow); this layer just records the id, it does not hire.
+     *
+     * `options.kind: 'dm'` (2026-08-21 成员私聊) lands a bare two-human room:
+     * this call only adds `creatorId`, same as any other kind — the caller
+     * (routes.ts `POST /api/dm`) adds the second member with `addRoomMember`
+     * right after, so the two-INSERT sequence stays outside this layer rather
+     * than teaching `createRoom` a second-member special case.
      */
     createRoom(
       name: string,
       creatorId: string,
       isPersonal = false,
-      options?: { kind?: 'workbench'; boundAgentMemberId?: string },
+      options?: { kind?: 'workbench' | 'dm'; boundAgentMemberId?: string },
     ): Room {
       const id = nanoid()
       const createdAt = Date.now()
@@ -1180,7 +1210,7 @@ export function openDb(dbPath: string) {
       tx()
       const room: Room = { id, name, createdAt, memberIds: [creatorId] }
       if (isPersonal) room.isPersonal = true
-      if (kind === 'workbench') room.kind = 'workbench'
+      if (kind === 'workbench' || kind === 'dm') room.kind = kind
       if (boundAgentMemberId) room.boundAgentMemberId = boundAgentMemberId
       return room
     },
@@ -1251,6 +1281,19 @@ export function openDb(dbPath: string) {
 
     isRoomMember(roomId: string, userId: string): boolean {
       return isRoomMemberStmt.get(roomId, userId) !== undefined
+    },
+
+    /** The existing live 'dm' room between these two users, if any. See `findDmRoomStmt`. */
+    findDmRoom(userId1: string, userId2: string): Room | null {
+      const row = findDmRoomStmt.get(userId1, userId2) as { id: string } | undefined
+      if (!row) return null
+      const roomRow = getRoomByIdStmt.get(row.id) as RoomRow | undefined
+      return roomRow && roomRow.archived_at === null ? roomRowToRoom(roomRow) : null
+    },
+
+    /** True iff `userId1` and `userId2` are both members of at least one live room. */
+    usersShareRoom(userId1: string, userId2: string): boolean {
+      return usersShareRoomStmt.get(userId1, userId2) !== undefined
     },
 
     updateRoomSessionId(id: string, sessionId: string) {
