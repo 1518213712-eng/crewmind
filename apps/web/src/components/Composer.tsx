@@ -111,6 +111,26 @@ export default function Composer(): React.ReactElement {
   const preEditDraftRef = useRef<{ text: string; replyTo: ReplyTarget | null } | null>(null)
 
   /*
+   * P1 修复：EDIT_TARGET_EVENT 的监听 effect（下方）依赖数组只有
+   * [roomId, editTarget]——这是故意的，text/replyTo 每敲一个字都变，
+   * 入了依赖数组就要每次重新订阅 window 事件监听器，白白得不偿失。
+   * 但代价是 effect 内的闭包只在 roomId/editTarget 变化时重建，中间
+   * "用户接着打字"这段时间里 onEditTarget 闭包捕获的 text/replyTo
+   * 是重建那一刻的旧值——快照进 preEditDraftRef 的就是这份过期草稿，
+   * 取消编辑时"还原"就把用户真实打的字覆盖没了。这两个 ref 每次渲染后
+   * 都跟 text/replyTo 同步一份最新值，onEditTarget 改成读 ref 而不是
+   * 读闭包变量，快照就总是当下真实的草稿。
+   */
+  const textRef = useRef(text)
+  useEffect(() => {
+    textRef.current = text
+  }, [text])
+  const replyToRef = useRef(replyTo)
+  useEffect(() => {
+    replyToRef.current = replyTo
+  }, [replyTo])
+
+  /*
    * A5 草稿：RoomView 用 `key={roomId}` 挂载 Composer（MainLayout.tsx），
    * 换房间 = 整棵子树重挂，所以这里"挂载时读一次"就等于"这个房间自己的
    * 那一份"，不需要跟着 roomId 变化重跑（该 effect 依赖数组特意留空）。
@@ -169,7 +189,7 @@ export default function Composer(): React.ReactElement {
     function onEditTarget(e: Event): void {
       const detail = (e as CustomEvent<{ roomId: string; target: EditTarget }>).detail
       if (!detail || detail.roomId !== roomId) return
-      if (!editTarget) preEditDraftRef.current = { text, replyTo }
+      if (!editTarget) preEditDraftRef.current = { text: textRef.current, replyTo: replyToRef.current }
       setReplyTo(null)
       setEditTargetState(detail.target)
       setText(detail.target.text)
