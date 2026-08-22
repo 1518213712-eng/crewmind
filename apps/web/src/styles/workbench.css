@@ -751,10 +751,80 @@
    * 没反应"这类问题的成因之一。页眉本来就是这一屏的常驻壳层，不该被任何
    * 内容层盖住，抬到抽屉之上。
    */
-  .wb-header { padding: var(--space-2) var(--space-3); position: sticky; top: 0; background: var(--surface-canvas); z-index: 21; }
+  .wb-header { padding: var(--space-2) var(--space-3); position: sticky; top: 0; background: var(--surface-canvas); z-index: 21; flex-wrap: wrap; row-gap: var(--space-2); }
   .wb-header-task { max-width: 60vw; }
   .wb-model-chip { display: none; }
   .wb-ctx-meter-track { width: 30px; }
+
+  /*
+   * 用户实拍报障（Bug A）：状态药丸压在名字上，整排挤爆。DOM 量测定根因
+   * （375px 视口）——`.wb-header-titles` 只有 `min-width: 0`，没有
+   * `flex-grow`，跟 `.wb-header-right`（用量条/模型 chip/中断/文件夹/
+   * 设置，全员 `flex-shrink: 0`）抢空间时被压成 `width: 0`；但它的子节点
+   * `.wb-header-name-btn`（`min-width: 44px` 兜底）和 `.wb-status-pill`
+   * （`flex-shrink: 0`）撑出的真实内容宽度不受这个 0 宽父盒约束，实测
+   * 视觉溢出到 `.wb-header-right` 的地盘——两组内容在 x:124~152（375px
+   * 视口下）真实相交，跟用户截图吻合。
+   *
+   * 方案：拆两行。第一行留给「一眼可见一指可达」的四样：返回 / 头像 /
+   * 名字 / 中断——「中断」原本嵌在 `.wb-header-right` 里，这里把
+   * `.wb-header-right` 转成 `display: contents`（只在这个媒体查询里，
+   * 桌面完全不受影响：`display:contents` 不生成盒子，尺寸类属性直接失效，
+   * 桌面态那份 `margin-left:auto` 等规则形同虚设），让它的子节点摊平进
+   * `.wb-header` 自己的 flex 队列，再用 `order` 把「中断」划进第一行，
+   * 其余（用量条/模型 chip/文件夹/设置）划进第二行——`.wb-header::after`
+   * 是一个 `flex-basis:100%` 的空 flex item，插在两组 order 之间强制
+   * 换行，不用另建 DOM 节点、不动 WorkbenchView.tsx 的结构。
+   */
+  .wb-header-right {
+    display: contents;
+  }
+  .wb-header-titles {
+    order: 1;
+    /*
+     * flex-basis:0%（不是默认的 auto）——auto 会在"分行"这一步就用
+     * 内容的 max-content 宽度（任务行文字很容易撑到 max-width:60vw）
+     * 抢占额度，导致「中断」在还没轮到收缩计算之前就被挤到下一行
+     * （实测踩到：改成 flex:1 1 0% 之前，中断单独掉到了第二行）。
+     * flex-grow:1 接管"名字区吃掉第一行剩余空间"，「中断」自然贴第一行
+     * 右边，不再需要 margin-right:auto。
+     */
+    flex: 1 1 0%;
+  }
+  .wb-header .wb-btn-outline {
+    order: 2;
+    min-height: 44px;
+  }
+  .wb-header::after {
+    content: '';
+    order: 3;
+    flex-basis: 100%;
+    height: 0;
+  }
+  .wb-header .wb-ctx-meter {
+    order: 4;
+  }
+  .wb-header .wb-model-chip {
+    order: 5;
+  }
+  .wb-header .wb-btn-icon {
+    order: 6;
+  }
+
+  /*
+   * 返回 / 中断：DESIGN.md 移动适配纪律「视觉尺寸可以小，热区用 padding
+   * 或 ::after 扩大」——同 message.css `.timeline-typing-stop` 那枚
+   * ::after 手法。中断本身视觉宽度已经 ≥44px，只矮一截，直接垫
+   * min-height 更直接，不用 ::after。
+   */
+  .wb-back {
+    position: relative;
+  }
+  .wb-back::after {
+    content: '';
+    position: absolute;
+    inset: -7px;
+  }
 
   .wb-stream { padding: var(--space-4) 14px 90px; }
   .wb-composer { padding: 8px 12px 14px; }
