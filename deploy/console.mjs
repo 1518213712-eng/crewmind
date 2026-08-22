@@ -64,6 +64,13 @@ import {
   startTunnel,
   stopTunnel,
   restartTunnel,
+  publicDomain,
+  namedTunnelName,
+  namedTunnelProcessSummary,
+  namedTunnelStatus,
+  startNamedTunnel,
+  stopNamedTunnel,
+  restartNamedTunnel,
   docServiceStatus,
   startDocServices,
   stopDocServices,
@@ -242,6 +249,21 @@ async function buildState() {
     }
   }
 
+  // 正式域名（named tunnel）的常规心跳摘要——同 quick tunnel 的取舍，只做
+  // 本机进程检查（pid 文件 + pgrep，含用户自己在终端起的那种），真实网络
+  // 探测（HEAD）放在下面独立的 /api/named-tunnel/status 里，避免拖慢仪表盘。
+  const namedProc = await namedTunnelProcessSummary()
+  const namedTunnelSummary = {
+    domain: publicDomain(),
+    tunnelName: namedProc.name,
+    pid: namedProc.pid,
+    managedAlive: namedProc.managedAlive,
+    strayPids: namedProc.strayPids,
+    pidsKnown: namedProc.pidsKnown,
+    alive: namedProc.alive,
+    url: `https://${publicDomain()}`,
+  }
+
   // 服务端/Web 是不是被别人（多半是 dev 的 tsx watch / vite dev）占着端口——
   // 点「启动」前先看这个，避免起了又因为 EADDRINUSE 立刻死掉。
   const runMode = await detectRunMode({ apiPort, webPort })
@@ -258,6 +280,7 @@ async function buildState() {
     docker,
     docService,
     tunnel: tunnelSummary,
+    namedTunnel: namedTunnelSummary,
   }
 }
 
@@ -439,9 +462,36 @@ route('GET', '/api/tunnel/status', async (req, res) => {
     reachStatus: t.reachStatus,
     reachError: t.reachError,
     dnsPending: t.dnsPending,
+    staleLocalDns: t.staleLocalDns,
     zombie: t.zombie,
     logTail: t.logTail,
   })
+})
+
+// ---------------------------------------------------------------------------
+// 正式域名（Cloudflare named tunnel）—— crew-mind.xyz。见 lib/runtime.mjs
+// 顶部注释：这条隧道多半不是总控台起的（常见是用户在终端手动
+// `cloudflared tunnel run crewmind` 跑着），启停/重启默认会作用于 pgrep
+// 找到的任何匹配进程，不只是总控台自己管的那个。
+// ---------------------------------------------------------------------------
+
+route('GET', '/api/named-tunnel/status', async (req, res) => {
+  sendJson(res, 200, await namedTunnelStatus())
+})
+
+route('POST', '/api/named-tunnel/start', async (req, res) => {
+  const result = await startNamedTunnel()
+  sendJson(res, 200, { ok: true, ...result })
+})
+
+route('POST', '/api/named-tunnel/stop', async (req, res) => {
+  const result = await stopNamedTunnel()
+  sendJson(res, 200, { ok: true, ...result })
+})
+
+route('POST', '/api/named-tunnel/restart', async (req, res) => {
+  const result = await restartNamedTunnel()
+  sendJson(res, 200, { ok: true, ...result })
 })
 
 route('GET', '/api/docservice/start/stream', async (req, res) => {

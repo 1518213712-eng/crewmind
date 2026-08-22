@@ -58,6 +58,8 @@ export function renderPage() {
     --warn-bg: #fbf1de;
     --fail: #c1442f;
     --fail-bg: #fbe9e5;
+    --info: #2f6fed;
+    --info-bg: #eaf1ff;
     --shadow: 0 1px 2px rgba(0, 0, 0, 0.06), 0 8px 24px rgba(0, 0, 0, 0.10);
     --r-card: 14px;
     --r-ctl: 8px;
@@ -89,6 +91,8 @@ export function renderPage() {
       --warn-bg: #322a17;
       --fail: #e78573;
       --fail-bg: #35211d;
+      --info: #7aa8ff;
+      --info-bg: #1a2740;
       --shadow: 0 1px 2px rgba(0, 0, 0, 0.30), 0 8px 24px rgba(0, 0, 0, 0.35);
     }
   }
@@ -287,9 +291,11 @@ export function renderPage() {
   .badge.ok { background: var(--ok-bg); color: var(--ok); }
   .badge.warn { background: var(--warn-bg); color: var(--warn); }
   .badge.fail { background: var(--fail-bg); color: var(--fail); }
+  .badge.info { background: var(--info-bg); color: var(--info); }
   .badge.muted { background: var(--sunken); color: var(--text-3); border: 1px solid var(--hairline); }
   .badge.accent { background: var(--accent-tint); color: var(--accent); }
   .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--text-3); flex-shrink: 0; }
+  .dot.info { background: var(--info); }
   .dot.ok { background: var(--ok); }
   .dot.fail { background: var(--fail); }
   .dot.warn { background: var(--warn); }
@@ -385,6 +391,7 @@ export function renderPage() {
   .notice.accent button { background: var(--accent-contrast); color: var(--accent); border-color: transparent; font-weight: 700; flex-shrink: 0; }
   .danger-note { background: var(--fail-bg); color: var(--fail); border-radius: var(--r-ctl); padding: 10px 14px; font-size: 12.5px; margin: 12px 0; }
   .warn-note { background: var(--warn-bg); color: var(--warn); border-radius: var(--r-ctl); padding: 10px 14px; font-size: 12.5px; margin: 12px 0; }
+  .info-note { background: var(--info-bg); color: var(--info); border-radius: var(--r-ctl); padding: 10px 14px; font-size: 12.5px; margin: 12px 0; }
   .steps-guide { display: flex; flex-wrap: wrap; gap: 10px; margin: 12px 0 0; }
   .steps-guide .step-item {
     flex: 1 1 180px; background: var(--sunken); border: 1px solid var(--hairline);
@@ -641,24 +648,52 @@ export function renderPage() {
       <pre class="log" id="docServiceLog" style="margin-top:12px" hidden></pre>
     </section>
 
-    <section class="card hidden" id="tunnelCard">
+    <section class="card" id="namedTunnelCard">
       <h2>
         <svg class="ic" width="16" height="16" viewBox="0 0 256 256" aria-hidden="true" focusable="false"><path fill="currentColor" opacity=".2" d="M152,192V144c-61.4,0-104.61,37.19-121.07,54.72a4,4,0,0,1-6.9-3.18C31.51,130.45,99.19,80,152,80V32l80,80Z"/><path fill="currentColor" d="M237.66,106.35l-80-80A8,8,0,0,0,144,32V72.35c-25.94,2.22-54.59,14.92-78.16,34.91-28.38,24.08-46.05,55.11-49.76,87.37a12,12,0,0,0,20.68,9.58h0c11-11.71,50.14-48.74,107.24-52V192a8,8,0,0,0,13.66,5.65l80-80A8,8,0,0,0,237.66,106.35ZM160,172.69V144a8,8,0,0,0-8-8c-28.08,0-55.43,7.33-81.29,21.8a196.17,196.17,0,0,0-36.57,26.52c5.8-23.84,20.42-46.51,42.05-64.86C99.41,99.77,127.75,88,152,88a8,8,0,0,0,8-8V51.32L220.69,112Z"/></svg>
-        ⑧ 外部访问（Cloudflare 隧道，可选）
+        ⑧ 外部访问 · 正式域名
       </h2>
-      <p class="desc">起一条公开 HTTPS 隧道，方便异地队友临时访问。地址是公开的 —— 真正的门是邀请码和密码。</p>
-      <div id="tunnelStatusLines"></div>
+      <p class="desc">
+        对外的正式地址（Cloudflare named tunnel），配置在 <code class="inline mono">~/.cloudflared/config.yml</code>。
+        和下面的临时隧道不一样：<b>重启不会换地址</b>，域名一直是同一个。多半不是总控台起的进程——
+        常见情况是你自己在终端里手动跑着 <code class="inline mono">cloudflared tunnel run</code>，这里只是把它显示出来、并顺手提供启停按钮。
+      </p>
+      <div id="namedTunnelStatusLines"></div>
       <div class="row" style="margin-top:10px">
-        <button class="primary" id="btnTunnelStart">启动隧道</button>
-        <button id="btnTunnelRestart">重启隧道</button>
-        <button class="danger" id="btnTunnelStop">停止隧道</button>
-        <span id="tunnelUrlBadge"></span>
+        <button class="primary" id="btnNamedTunnelStart">启动</button>
+        <button id="btnNamedTunnelRestart">重启（地址不变）</button>
+        <button class="danger" id="btnNamedTunnelStop">停止</button>
+        <span id="namedTunnelUrlBadge"></span>
       </div>
       <p class="help" style="margin-top:6px">
-        <b>quick tunnel 每次（重）启动地址都会变</b>——旧链接会永久失效，重启前记得通知拿着旧链接的人。
-        刚启动/刚重启时显示"不可达"不等于坏了，多半是本机 DNS 还没跟上新域名，通常几分钟内自愈，先别急着再重启。
+        重启会杀掉当前正在跑的 <code class="inline mono">cloudflared</code> 进程（不管是不是总控台启动的）再重新连上——
+        因为域名是 DNS 记录决定的，不是进程决定的，<b>重启后地址不变</b>，不用通知任何人换链接。
       </p>
-      <pre class="log" id="tunnelLog" style="margin-top:12px" hidden></pre>
+      <pre class="log" id="namedTunnelLog" style="margin-top:12px" hidden></pre>
+    </section>
+
+    <section class="card hidden" id="tunnelCard">
+      <details class="fold">
+        <summary>
+          <svg class="ic" width="14" height="14" viewBox="0 0 256 256" aria-hidden="true" focusable="false"><path fill="currentColor" opacity=".2" d="M152,192V144c-61.4,0-104.61,37.19-121.07,54.72a4,4,0,0,1-6.9-3.18C31.51,130.45,99.19,80,152,80V32l80,80Z"/><path fill="currentColor" d="M237.66,106.35l-80-80A8,8,0,0,0,144,32V72.35c-25.94,2.22-54.59,14.92-78.16,34.91-28.38,24.08-46.05,55.11-49.76,87.37a12,12,0,0,0,20.68,9.58h0c11-11.71,50.14-48.74,107.24-52V192a8,8,0,0,0,13.66,5.65l80-80A8,8,0,0,0,237.66,106.35ZM160,172.69V144a8,8,0,0,0-8-8c-28.08,0-55.43,7.33-81.29,21.8a196.17,196.17,0,0,0-36.57,26.52c5.8-23.84,20.42-46.51,42.05-64.86C99.41,99.77,127.75,88,152,88a8,8,0,0,0,8-8V51.32L220.69,112Z"/></svg>
+          ⑨ 临时隧道（备用）
+        </summary>
+        <div class="fold-body">
+          <p class="desc">正式域名在上面 ⑧，这个只在应急时用（比如正式隧道临时坏了，或者要给一个用完即弃的一次性链接）。起一条公开 HTTPS 隧道，地址是公开的 —— 真正的门是邀请码和密码。</p>
+          <div id="tunnelStatusLines"></div>
+          <div class="row" style="margin-top:10px">
+            <button class="primary" id="btnTunnelStart">启动隧道</button>
+            <button id="btnTunnelRestart">重启隧道</button>
+            <button class="danger" id="btnTunnelStop">停止隧道</button>
+            <span id="tunnelUrlBadge"></span>
+          </div>
+          <p class="help" style="margin-top:6px">
+            <b>quick tunnel 每次（重）启动地址都会变</b>——旧链接会永久失效，重启前记得通知拿着旧链接的人。
+            刚启动/刚重启时显示"不可达"不等于坏了，多半是本机 DNS 还没跟上新域名，通常几分钟内自愈，先别急着再重启。
+          </p>
+          <pre class="log" id="tunnelLog" style="margin-top:12px" hidden></pre>
+        </div>
+      </details>
     </section>
   </div>
 
@@ -2779,6 +2814,8 @@ async function loadState() {
   // 用的是常规心跳里的摘要（没有 reachable），渲染了反而会把探活结果盖成
   // 一片空白，所以探活轮询在跑就让它继续管，这里只在没跑的时候兜底。
   if (state.tunnel.available && !tunnelPollTimer) renderTunnel(state.tunnel);
+  // 正式域名同理：见下面 renderNamedTunnel/pollNamedTunnel 的注释。
+  if (!namedTunnelPollTimer) renderNamedTunnel(state.namedTunnel);
   // 首次使用引导：数据库不存在或为空 = 这台机器从没部署过。
   document.getElementById('firstRunGuide').classList.toggle('hidden', !state.firstRun);
   return state;
@@ -3078,6 +3115,20 @@ document.getElementById('btnGuideStart').addEventListener('click', () => scrollA
 // Web 其实没在跑（还没部署 / 已停止）时照样弹一个连不上的地址，用户看到的
 // 是"点了跳过去但打不开"，体感等同死链接。开之前先看 lastState.web 的
 // alive/reachable，没准备好就给人话提示，不开。
+//
+// 用哪个地址打开：优先级 正式域名（可达才用）→ quick tunnel（可达才用）→
+// localhost。lastNamedTunnelStatus / lastTunnelState 来自各自卡片的轮询
+// （见下面 pollNamedTunnel / pollTunnel），不在这里现查——现查得 await 一
+// 次网络请求，会把 window.open 甩出用户手势的有效期，被浏览器当成弹窗拦截。
+function resolveExternalBase() {
+  if (lastNamedTunnelStatus && lastNamedTunnelStatus.reachable && lastNamedTunnelStatus.url) {
+    return lastNamedTunnelStatus.url;
+  }
+  if (lastTunnelState && lastTunnelState.reachable && lastTunnelState.url) {
+    return lastTunnelState.url;
+  }
+  return 'http://' + location.hostname + ':' + lastState.ports.webPort;
+}
 function openWorkbenchUrl(hash) {
   if (!lastState) { toast('状态还没加载完，刷新一下再试'); return; }
   if (!lastState.web || !lastState.web.alive) {
@@ -3088,7 +3139,7 @@ function openWorkbenchUrl(hash) {
     toast('Web 进程在跑但还没就绪，看 deploy/run/web.log；也可能刚启动，稍等几秒再点');
     return;
   }
-  window.open('http://' + location.hostname + ':' + lastState.ports.webPort + '/' + (hash || ''), '_blank');
+  window.open(resolveExternalBase() + '/' + (hash || ''), '_blank');
 }
 document.getElementById('btnOpenWeb').addEventListener('click', () => openWorkbenchUrl(''));
 document.getElementById('btnOpenAdmin').addEventListener('click', () => openWorkbenchUrl('#/admin'));
@@ -3140,6 +3191,11 @@ function renderTunnel(t) {
     // 不该引导用户去重启。
     statRow(wrap, '可达性', 'warn', 'DNS 传播中', '边缘已确认可达，本机解析还没跟上');
     badge.appendChild(el('a', { class: 'link', href: t.url, target: '_blank', text: t.url }));
+  } else if (t.reachable && t.staleLocalDns) {
+    // 本机解析出了一个 IP，但跟 DoH 权威记录对不上——本机/路由器缓存了旧
+    // 地址，边缘已经用权威 IP 直连验证过是通的，跟"该重启"完全无关。
+    statRow(wrap, '可达性', 'info', '本机 DNS 缓存旧地址', '全球已确认可达，不影响外部用户');
+    badge.appendChild(el('a', { class: 'link', href: t.url, target: '_blank', text: t.url }));
   } else if (t.reachable) {
     statRow(wrap, '可达性', 'ok', '可达', 'HTTP ' + t.reachStatus);
     badge.appendChild(el('a', { class: 'link', href: t.url, target: '_blank', text: t.url }));
@@ -3152,6 +3208,11 @@ function renderTunnel(t) {
     const note = el('div', { class: 'warn-note' });
     note.appendChild(el('b', { text: '隧道已经在 Cloudflare 全球边缘注册好了，只是本机 DNS 解析这个新域名还没跟上。' }));
     note.appendChild(el('div', { text: '这通常几分钟内自己就好。先别点重启——重启会换一个新地址，滞后又要重新等一遍。' }));
+    wrap.appendChild(note);
+  } else if (t.reachable && t.staleLocalDns) {
+    const note = el('div', { class: 'info-note' });
+    note.appendChild(el('b', { text: '全球已上线，只是本机（或本机上游路由器）DNS 还缓存着旧地址——不影响外部用户访问。' }));
+    note.appendChild(el('div', { text: '本机想立即访问：把系统 DNS 换成 1.1.1.1，或者等本机缓存自己过期。' }));
     wrap.appendChild(note);
   } else if (t.zombie) {
     const warn = el('div', { class: 'danger-note', style: 'margin-top:8px' });
@@ -3220,6 +3281,143 @@ async function pollTunnel() {
   if (t.alive) tunnelPollTimer = setTimeout(pollTunnel, 4000);
 }
 
+// ---------- 正式域名（named tunnel）----------
+//
+// 和 quick tunnel 的关键区别：这条隧道多半不是总控台起的（常见是用户在
+// 终端手动 "cloudflared tunnel run crewmind" 跑着），所以启停/重启按钮的
+// 确认文案要说清楚"会杀掉任何匹配的进程，不只是总控台自己起的那个"——
+// 这是有意的（见 lib/runtime.mjs 顶部对 stopNamedTunnel/restartNamedTunnel
+// 的注释），不是 bug。
+//
+// renderNamedTunnel 和 renderTunnel 一样吃两种形状的输入：常规心跳摘要
+// （没有 reachable）、以及 /api/named-tunnel/status 的完整探活结果。
+let lastNamedTunnelStatus = null;
+
+function renderNamedTunnel(t) {
+  lastNamedTunnelStatus = t;
+  const wrap = document.getElementById('namedTunnelStatusLines');
+  const badge = document.getElementById('namedTunnelUrlBadge');
+  if (!wrap) return;
+  wrap.innerHTML = '';
+  badge.innerHTML = '';
+
+  const pidNotes = [];
+  if (t.managedAlive && t.pid) pidNotes.push('总控台 pid ' + t.pid);
+  if (Array.isArray(t.strayPids) && t.strayPids.length) {
+    pidNotes.push('游离 pid ' + t.strayPids.join('、') + '（不受总控台管理，多半是你在终端里手动跑的）');
+  }
+  statRow(wrap, '隧道进程', t.alive ? 'ok' : 'fail', t.alive ? '运行中' : '未运行', pidNotes.join('；') || null);
+
+  if (t.reachable === undefined) {
+    // 还没做过网络探测（常规心跳摘要），先给个链接，可达性交给下面的轮询。
+    badge.appendChild(el('a', { class: 'link', href: t.url, target: '_blank', text: t.url }));
+  } else if (t.reachable && t.dnsPending) {
+    statRow(wrap, '可达性', 'warn', 'DNS 传播中', '边缘已确认可达，本机解析还没跟上');
+    badge.appendChild(el('a', { class: 'link', href: t.url, target: '_blank', text: t.url }));
+  } else if (t.reachable && t.staleLocalDns) {
+    // 本机（或本机上游路由器/ISP）解析出的 IP 跟 DoH 权威 A 记录对不上——
+    // 多半是换 NS 前缓存的旧地址（比如 Porkbun 停靠 IP）。用权威 IP 直连
+    // 验证过是通的，全球用户不受影响，这不是故障态，蓝色信息提示即可。
+    statRow(wrap, '可达性', 'info', '本机 DNS 缓存旧地址', '全球已上线，不影响外部用户访问');
+    badge.appendChild(el('a', { class: 'link', href: t.url, target: '_blank', text: t.url }));
+  } else if (t.reachable) {
+    statRow(wrap, '可达性', 'ok', '可达', 'HTTP ' + t.reachStatus);
+    badge.appendChild(el('a', { class: 'link', href: t.url, target: '_blank', text: t.url }));
+  } else {
+    statRow(wrap, '可达性', 'fail', '不可达', t.reachError || (t.alive ? ('HTTP ' + t.reachStatus) : '进程未运行'));
+    badge.appendChild(el('code', { class: 'inline mono', text: t.url }));
+  }
+
+  if (t.reachable && t.staleLocalDns) {
+    const note = el('div', { class: 'info-note', style: 'margin-top:8px' });
+    note.appendChild(el('b', { text: '全球已上线，本机/路由器 DNS 还缓存着旧地址——不影响外部用户访问。' }));
+    note.appendChild(el('div', { text: '本机想立即访问：把系统 DNS 换成 1.1.1.1，或者等本机缓存自己过期。' }));
+    wrap.appendChild(note);
+  } else if (t.zombie) {
+    const warn = el('div', { class: 'danger-note', style: 'margin-top:8px' });
+    warn.appendChild(el('b', { text: '进程在跑，但这个域名探测不通（本机和边缘都确认不通）。' }));
+    warn.appendChild(el('div', { text: '点下面「重启」——地址不会变，只是重新连一次；重启前确认一下本机网络本身是通的。' }));
+    wrap.appendChild(warn);
+  }
+}
+
+document.getElementById('btnNamedTunnelStart').addEventListener('click', async () => {
+  try {
+    await api('/api/named-tunnel/start', { method: 'POST' });
+    toast('已发送启动请求');
+  } catch (e) {
+    toast('启动失败：' + e.message);
+  }
+  document.getElementById('namedTunnelLog').hidden = false;
+  pollNamedTunnel();
+});
+
+document.getElementById('btnNamedTunnelStop').addEventListener('click', () => {
+  const body = el('div');
+  body.appendChild(el('p', { text: '会杀掉当前正在跑的 cloudflared 进程——包括不是总控台启动的、你在终端里手动跑起来的那种。' }));
+  body.appendChild(el('div', { class: 'danger-note', text: '停止期间 crew-mind.xyz 会连不上，所有人都打不开工作台，直到你重新点「启动」。域名本身不会失效（DNS 记录还在）。' }));
+  showModal({
+    title: '停止正式域名隧道',
+    body,
+    actions: [
+      { label: '取消' },
+      {
+        label: '停止', className: 'danger',
+        onClick: async () => {
+          try {
+            await api('/api/named-tunnel/stop', { method: 'POST' });
+            toast('已发送停止请求');
+            pollNamedTunnel();
+          } catch (e) {
+            toast('停止失败：' + e.message);
+          }
+        },
+      },
+    ],
+  });
+});
+
+document.getElementById('btnNamedTunnelRestart').addEventListener('click', () => {
+  const body = el('div');
+  body.appendChild(el('p', { text: '会杀掉当前正在跑的 cloudflared 进程（包括手动起的），然后用同一个隧道名重新连上。' }));
+  body.appendChild(el('div', { class: 'warn-note', text: '地址不会变——crew-mind.xyz 是固定的 DNS 记录，不是进程决定的。重启期间短暂不可用，完成后自动恢复，不用通知任何人换链接。' }));
+  showModal({
+    title: '重启正式域名隧道（地址不变）',
+    body,
+    actions: [
+      { label: '取消' },
+      {
+        label: '重启', className: 'danger',
+        onClick: async () => {
+          try {
+            await api('/api/named-tunnel/restart', { method: 'POST' });
+            toast('正在重启…');
+            document.getElementById('namedTunnelLog').hidden = false;
+            pollNamedTunnel();
+          } catch (e) {
+            toast('重启失败：' + e.message);
+          }
+        },
+      },
+    ],
+  });
+});
+
+let namedTunnelPollTimer = null;
+async function pollNamedTunnel() {
+  if (namedTunnelPollTimer) clearTimeout(namedTunnelPollTimer);
+  const t = await api('/api/named-tunnel/status');
+  renderNamedTunnel(t);
+  const log = document.getElementById('namedTunnelLog');
+  log.textContent = (t.logTail || []).join('\\n');
+  log.scrollTop = log.scrollHeight;
+  // 一直轮询，不像 quick tunnel 那样只在活着时才轮询：resolveExternalBase()
+  // 的「优先用正式域名」判断靠的就是这份最新状态，进程当前没在跑也要知道
+  // （下次它自己重新连上时，能在 15 秒内反映出来，而不是停在页面刚加载
+  // 那一刻的旧结果）。
+  namedTunnelPollTimer = setTimeout(pollNamedTunnel, 15000);
+}
+
 // ---------- boot ----------
 
 loadState().then((state) => {
@@ -3227,6 +3425,7 @@ loadState().then((state) => {
     document.getElementById('tunnelLog').hidden = false;
     pollTunnel();
   }
+  pollNamedTunnel();
 });
 setInterval(() => { loadState().catch(() => {}); }, 8000);
 

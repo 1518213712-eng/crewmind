@@ -5,6 +5,7 @@
 import fs from 'node:fs'
 import http from 'node:http'
 import https from 'node:https'
+import dns from 'node:dns'
 import { execFile } from 'node:child_process'
 import {
   REPO_ROOT,
@@ -22,6 +23,8 @@ import {
   TUNNEL_SCRIPT,
   TUNNEL_PID,
   TUNNEL_LOG,
+  NAMED_TUNNEL_PID,
+  NAMED_TUNNEL_LOG,
 } from './paths.mjs'
 import { ensureEnvFromExample, readEnvKeys, upsertEnv } from './envfile.mjs'
 import { spawnStream } from './exec.mjs'
@@ -393,9 +396,10 @@ export function tunnelEnvUrl() {
 // 在"，而是绕开本机解析器、用 DoH 给的 IP 做一次真实的边缘探测。
 // ---------------------------------------------------------------------------
 
-/** 用 Cloudflare 的 DoH（DNS over HTTPS）查一次 A 记录，拿到一个可以直连的
- * IP——不依赖本机解析器。查不到 / 超时就返回 null，调用方原样降级。 */
-async function dohLookupIp(hostname, { timeoutMs = 4000 } = {}) {
+/** 用 Cloudflare 的 DoH（DNS over HTTPS）查一次 A 记录，返回全部 IP（去重后
+ * 的字符串数组）——不依赖本机解析器。查不到 / 超时就返回空数组，调用方原样
+ * 降级。 */
+async function dohLookupIps(hostname, { timeoutMs = 4000 } = {}) {
   const ctrl = new AbortController()
   const timer = setTimeout(() => ctrl.abort(), timeoutMs)
   try {
@@ -403,15 +407,33 @@ async function dohLookupIp(hostname, { timeoutMs = 4000 } = {}) {
       `https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(hostname)}&type=A`,
       { headers: { Accept: 'application/dns-json' }, signal: ctrl.signal },
     )
-    if (!resp.ok) return null
+    if (!resp.ok) return []
     const data = await resp.json()
     const answers = Array.isArray(data.Answer) ? data.Answer : []
-    const a = answers.find((x) => x && x.type === 1 && x.data)
-    return a ? a.data : null
+    const ips = answers.filter((x) => x && x.type === 1 && x.data).map((x) => x.data)
+    return [...new Set(ips)]
   } catch {
-    return null
+    return []
   } finally {
     clearTimeout(timer)
+  }
+}
+
+/** 只要第一个 A 记录——ENOTFOUND 兜底路径（历史上唯一需要的形状）用这个。 */
+async function dohLookupIp(hostname, opts) {
+  const ips = await dohLookupIps(hostname, opts)
+  return ips[0] || null
+}
+
+/** 本机解析器（含本机上游路由器/ISP 的缓存）眼里这个域名是什么 IP——不经过
+ * DoH，就是 Node 默认的 dns.lookup。查不到就返回 null，调用方原样降级（说明
+ * 本机自己都解析不出来，走既有的 ENOTFOUND 分支，不归这里管）。 */
+async function localResolvedIp(hostname) {
+  try {
+    const { address } = await dns.promises.lookup(hostname)
+    return address || null
+  } catch {
+    return null
   }
 }
 
@@ -451,23 +473,9 @@ function probeViaIp(hostname, ip, { path = '/', timeoutMs = 5000 } = {}) {
   })
 }
 
-/**
- * HEAD 探测一个 URL，判断是不是真的可达（超时/证书/5xx 一律算不可达）。
- * 本机解析失败（ENOTFOUND/EAI_AGAIN）时不直接判死刑：借 DoH 拿一个 IP 再
- * 探一次边缘（见上面 dohLookupIp/probeViaIp 的注释）。三态结果：
- *   reachable=true,  dnsPending=false —— 本机解析+探测都正常，真可达
- *   reachable=true,  dnsPending=true  —— 本机解析不通，但边缘证实隧道活着
- *   reachable=false                   —— 边缘也确认不通（或 DoH 查不到/查不动），真不可达
- */
-export function probeUrl(url, { timeoutMs = 5000 } = {}) {
+/** 本机 HEAD 探测的原始结果，不做任何 DNS 校验——probeUrl 的第一步。 */
+function localHeadProbe(parsed, timeoutMs) {
   return new Promise((resolve) => {
-    let parsed
-    try {
-      parsed = new URL(url)
-    } catch {
-      resolve({ reachable: false, status: null, error: '不是合法 URL', dnsPending: false })
-      return
-    }
     const lib = parsed.protocol === 'https:' ? https : http
     let settled = false
     const done = (result) => {
@@ -482,40 +490,121 @@ export function probeUrl(url, { timeoutMs = 5000 } = {}) {
         res.resume()
         // trycloudflare 隧道死掉时，Cloudflare 边缘节点会返回 502/530 这类
         // "上游连不上"错误——那也是不可达，不能只看"有没有响应"。
-        done({ reachable: res.statusCode < 500, status: res.statusCode, error: null, dnsPending: false })
+        done({ reachable: res.statusCode < 500, status: res.statusCode, error: null, isDnsErr: false })
       },
     )
     req.on('timeout', () => {
       req.destroy()
-      done({ reachable: false, status: null, error: '超时', dnsPending: false })
+      done({ reachable: false, status: null, error: '超时', isDnsErr: false })
     })
-    req.on('error', async (err) => {
+    req.on('error', (err) => {
       const isDnsErr = err.code === 'ENOTFOUND' || err.code === 'EAI_AGAIN'
-      if (!isDnsErr || parsed.protocol !== 'https:') {
-        done({ reachable: false, status: null, error: err.message, dnsPending: false })
-        return
-      }
-      const ip = await dohLookupIp(parsed.hostname)
-      if (!ip) {
-        // DoH 本身也查不到/查不动——老实报本机结果，不编造"传播中"
-        done({ reachable: false, status: null, error: err.message, dnsPending: false })
-        return
-      }
-      const viaEdge = await probeViaIp(parsed.hostname, ip, {
-        path: parsed.pathname + parsed.search,
-        timeoutMs,
-      })
-      done({
-        reachable: viaEdge.reachable,
-        status: viaEdge.status,
-        error: viaEdge.reachable ? null : (viaEdge.error || (viaEdge.status ? `HTTP ${viaEdge.status}` : '边缘探测也不通')),
-        // 只有"边缘证实活着，本机解析没跟上"才是这个态；边缘也不通 = 真死，
-        // 不该再挂着"传播中"的乐观提示。
-        dnsPending: viaEdge.reachable,
-      })
+      done({ reachable: false, status: null, error: err.message, isDnsErr })
     })
     req.end()
   })
+}
+
+/**
+ * HEAD 探测一个 URL，判断是不是真的可达（超时/证书/5xx 一律算不可达）。
+ * 四态结果：
+ *   reachable=true,  dnsPending=false, staleLocalDns=false —— 本机解析+探测都正常，真可达
+ *   reachable=true,  dnsPending=true,  staleLocalDns=false —— 本机彻底解析不到域名（ENOTFOUND），
+ *                                                              但边缘证实隧道活着（老三态，不动）
+ *   reachable=true,  staleLocalDns=true                    —— 本机解析出了一个 IP，但这个 IP 不在
+ *                                                              DoH 权威记录里（本机/路由器缓存旧
+ *                                                              地址），用权威 IP 直连验证过，真的
+ *                                                              全球在线，只是本机连错了节点
+ *   reachable=false                                         —— 边缘也确认不通（或 DoH 查不到/查
+ *                                                              不动/两边都对不上），真不可达
+ *
+ * 本机解析失败（ENOTFOUND/EAI_AGAIN）走老的 DoH 兜底分支，原样不动。本机
+ * 解析出了 IP 的情况（不管这次 HEAD 是 200、TLS 错、连接拒绝还是超时）都要
+ * 拿这个 IP 跟 DoH 权威 A 记录核对一遍——路由器/ISP 换 NS 前缓存的停靠页 IP
+ * 可能会让本机连上完全无关的节点，TLS 报错是这样，停靠页 200（但内容不对）
+ * 也是这样，两种都不能直接采信本机探测结果。
+ */
+export async function probeUrl(url, { timeoutMs = 5000 } = {}) {
+  let parsed
+  try {
+    parsed = new URL(url)
+  } catch {
+    return { reachable: false, status: null, error: '不是合法 URL', dnsPending: false, staleLocalDns: false }
+  }
+
+  const local = await localHeadProbe(parsed, timeoutMs)
+
+  // 本机彻底解析不到域名——老的"DNS 传播中"分支，不动。
+  if (local.isDnsErr) {
+    if (parsed.protocol !== 'https:') {
+      return { reachable: false, status: null, error: local.error, dnsPending: false, staleLocalDns: false }
+    }
+    const edgeIp = await dohLookupIp(parsed.hostname)
+    if (!edgeIp) {
+      // DoH 本身也查不到/查不动——老实报本机结果，不编造"传播中"
+      return { reachable: false, status: null, error: local.error, dnsPending: false, staleLocalDns: false }
+    }
+    const viaEdge = await probeViaIp(parsed.hostname, edgeIp, {
+      path: parsed.pathname + parsed.search,
+      timeoutMs,
+    })
+    return {
+      reachable: viaEdge.reachable,
+      status: viaEdge.status,
+      error: viaEdge.reachable ? null : (viaEdge.error || (viaEdge.status ? `HTTP ${viaEdge.status}` : '边缘探测也不通')),
+      // 只有"边缘证实活着，本机解析没跟上"才是这个态；边缘也不通 = 真死，
+      // 不该再挂着"传播中"的乐观提示。
+      dnsPending: viaEdge.reachable,
+      staleLocalDns: false,
+    }
+  }
+
+  // 本机解析出了一个 IP——不管刚才这次 HEAD 是成功还是失败，都要跟 DoH 权威
+  // 记录核对一下这个 IP 对不对，才能决定采不采信本机结果。
+  const [localIp, edgeIps] = await Promise.all([
+    localResolvedIp(parsed.hostname),
+    dohLookupIps(parsed.hostname, { timeoutMs: Math.max(timeoutMs, 4000) }),
+  ])
+
+  if (!localIp || edgeIps.length === 0) {
+    // 没法核对（本机反常地查不到，或 DoH 查不到/查不动）——老实报本机结果，
+    // 不编造新状态。
+    return { reachable: local.reachable, status: local.status, error: local.error, dnsPending: false, staleLocalDns: false }
+  }
+
+  if (edgeIps.includes(localIp)) {
+    // 本机解析的 IP 就在权威记录里——本机结果可信，不管它是成功还是失败。
+    return { reachable: local.reachable, status: local.status, error: local.error, dnsPending: false, staleLocalDns: false }
+  }
+
+  // IP 对不上权威记录：本机（或本机上游路由器/ISP）缓存了旧地址，连的是
+  // 完全无关的节点——刚才那次本机探测不管是 TLS 错、连接拒绝，还是"看着像
+  // 200 但其实是停靠页"，都不能采信，一律走这条分支重新用权威 IP 验证。
+  const edgeIp = edgeIps[0]
+  const viaEdge = await probeViaIp(parsed.hostname, edgeIp, {
+    path: parsed.pathname + parsed.search,
+    timeoutMs,
+  })
+  if (viaEdge.reachable) {
+    return {
+      reachable: true,
+      status: viaEdge.status,
+      error: null,
+      dnsPending: false,
+      staleLocalDns: true,
+      localIp,
+      edgeIp,
+    }
+  }
+  // 权威 IP 直连也不通——没法证明"全球已上线"，只能老实报不可达；但绝不能
+  // 把刚才那次可能是假象的本机结果（比如停靠页 200）当真。
+  return {
+    reachable: false,
+    status: null,
+    error: local.error || viaEdge.error || (viaEdge.status ? `边缘 HTTP ${viaEdge.status}` : '本机解析地址与权威记录不一致，边缘也探测不通'),
+    dnsPending: false,
+    staleLocalDns: false,
+  }
 }
 
 /** 扫描系统里*任何*正在跑的 cloudflared 隧道进程，不限于控制台自己起的那个
@@ -624,6 +713,7 @@ export async function tunnelStatus() {
     reachStatus: reach.status,
     reachError: reach.error,
     dnsPending: !!reach.dnsPending,
+    staleLocalDns: !!reach.staleLocalDns,
     zombie: anyProcessAlive && !reach.reachable,
     logTail: tunnelLogTail(60),
   }
@@ -661,6 +751,190 @@ export async function restartTunnel({
   if (killed.length > 0) await sleep(waitMs)
   const result = start()
   return { ...result, killedPids: killed }
+}
+
+// ---------------------------------------------------------------------------
+// 正式域名（Cloudflare named tunnel）—— crew-mind.xyz
+//
+// 和上面的 quick tunnel 是两条完全独立的通道，别搞混：
+//   - quick tunnel（scripts/tunnel.sh）：每次启动换一个随机 trycloudflare.com
+//     域名，只在总控台按钮这一条路径下起，进程一定是总控台自己 spawn 的。
+//   - named tunnel：域名固定（.env 的 CREWMIND_PUBLIC_DOMAIN，缺省
+//     crew-mind.xyz），配置在 ~/.cloudflared/config.yml（隧道名 .env 的
+//     CREWMIND_NAMED_TUNNEL，缺省 crewmind）。**多半不是总控台起的**——
+//     常见情况是用户自己在终端里手动 `cloudflared tunnel run crewmind`
+//     跑着，总控台只是去"看见"它、并且提供一个按钮方便重启/停止。
+//
+// 这决定了这里的 pid 管理策略必须和 quick tunnel 不一样：quick tunnel 的
+// stopTunnel() 只管自己 pid 文件里那个，游离的交给 restartTunnel() 单独
+// 处理；这里 stopNamedTunnel()/restartNamedTunnel() 默认就会去杀 pgrep 能
+// 找到的任何匹配进程（不只是总控台自己起的），因为对 named tunnel 而言
+// "游离"才是常态，只处理受管 pid 会让停止/重启按钮在最常见的场景下什么
+// 都不做。**这也是为什么这几个函数全部把依赖做成可注入参数**——真实实现
+// 会杀掉真实进程，自动化验证必须传桩函数（见 docs/PUBLISH.md 和这次改动
+// 的验证报告），绝不能真的对着用户手动起的隧道跑一遍。
+// ---------------------------------------------------------------------------
+
+/** .env 的 CREWMIND_PUBLIC_DOMAIN，缺省 crew-mind.xyz。 */
+export function publicDomain() {
+  const { CREWMIND_PUBLIC_DOMAIN } = readEnvKeys(ENV_PATH, ['CREWMIND_PUBLIC_DOMAIN'])
+  return String(CREWMIND_PUBLIC_DOMAIN || '').trim() || 'crew-mind.xyz'
+}
+
+/** .env 的 CREWMIND_NAMED_TUNNEL，缺省 crewmind。 */
+export function namedTunnelName() {
+  const { CREWMIND_NAMED_TUNNEL } = readEnvKeys(ENV_PATH, ['CREWMIND_NAMED_TUNNEL'])
+  return String(CREWMIND_NAMED_TUNNEL || '').trim() || 'crewmind'
+}
+
+/** 总控台自己按钮启动的那个 named tunnel 进程（如果有）。 */
+export function namedTunnelPidStatus() {
+  const pid = readPid(NAMED_TUNNEL_PID)
+  return { pid, alive: isAlive(pid) }
+}
+
+/**
+ * pgrep 系统里*任何*匹配 `cloudflared tunnel run <name>` 的进程 —— 不限于
+ * 总控台自己起的那个。startNamedTunnel() 直接 spawn `cloudflared` 本体
+ * （不像 quick tunnel 那样套一层 bash 脚本），所以受管 pid 就是 cloudflared
+ * 自己的 pid，会原样出现在这份列表里，不需要再做 ppid 归并。
+ *
+ * 根因排查过一个坑：`pgrep -f "cloudflared tunnel run <name>"` 的搜索模式
+ * 本身，一字不差地出现在 pgrep 这次调用自己的命令行里（argv 就是
+ * `pgrep -f cloudflared tunnel run <name>`）。这份心跳每 8/15 秒都会调用
+ * 一次，一旦有两次调用前后脚并发（多个页签同时开着「服务器」页签、或者
+ * 心跳轮询和用户手动点刷新撞在一起），先跑的那个 pgrep 进程还没退出，后
+ * 跑的那个就会把前一个 pgrep 自己的 argv 当成"匹配上的隧道进程"，互相当
+ * 成对方的"游离 pid"——现场验证过，并发跑三次 pgrep 能看到彼此的 pid 混进
+ * 结果里。加一个 `^` 锚定开头就能根治：`cloudflared tunnel run <name>` 是
+ * 真隧道进程命令行的第一个词，而 pgrep 自己的命令行永远以 `pgrep` 开头，
+ * 锚定后两者不可能互相匹配（现场验证过：并发跑多次只返回真实的隧道 pid）。
+ */
+export function namedCloudflaredPids(name) {
+  return new Promise((resolve) => {
+    execFile('pgrep', ['-f', `^cloudflared tunnel run ${name}`], { timeout: 3000 }, (err, stdout) => {
+      if (err && err.code !== 1) {
+        resolve(null) // 探测失败（比如没装 pgrep），老实说"不知道"
+        return
+      }
+      const pids = String(stdout || '')
+        .trim()
+        .split('\n')
+        .filter(Boolean)
+        .map(Number)
+        .filter((n) => Number.isInteger(n) && n > 0)
+      resolve(pids)
+    })
+  })
+}
+
+/** 进程状态摘要：受管 pid + 游离 pid（多半是用户手动起的）+ 综合的"有没有在跑"。 */
+export async function namedTunnelProcessSummary() {
+  const name = namedTunnelName()
+  const { pid, alive: managedAlive } = namedTunnelPidStatus()
+  const all = await namedCloudflaredPids(name)
+  const pidsKnown = all !== null
+  const strayPids = pidsKnown ? all.filter((p) => p !== pid) : []
+  const alive = managedAlive || strayPids.length > 0
+  return { name, pid, managedAlive, strayPids, pidsKnown, alive }
+}
+
+/**
+ * 完整状态：进程 + 真实可达性探测（复用 quick tunnel 用的同一个 probeUrl，
+ * 四态：可达 / DNS 传播中（边缘已确认但本机彻底解析不到域名）/ 本机 DNS
+ * 缓存旧地址（staleLocalDns：本机解析出的 IP 跟 DoH 权威记录对不上，但用
+ * 权威 IP 直连验证过，全球确实在线）/ 真不可达）。这个探测比进程检查贵，
+ * 只在「服务器」页签自己的轮询或用户点刷新时调用，不挂在常规 8 秒心跳上
+ * （同 quick tunnel 的设计取舍）。
+ */
+export async function namedTunnelStatus() {
+  const domain = publicDomain()
+  const url = `https://${domain}`
+  const proc = await namedTunnelProcessSummary()
+  let reach = { reachable: false, status: null, error: '进程未运行', dnsPending: false }
+  if (proc.alive) reach = await probeUrl(url)
+  return {
+    domain,
+    tunnelName: proc.name,
+    url,
+    pid: proc.pid,
+    managedAlive: proc.managedAlive,
+    strayPids: proc.strayPids,
+    pidsKnown: proc.pidsKnown,
+    alive: proc.alive,
+    reachable: reach.reachable,
+    reachStatus: reach.status,
+    reachError: reach.error,
+    dnsPending: !!reach.dnsPending,
+    staleLocalDns: !!reach.staleLocalDns,
+    localIp: reach.localIp || null,
+    edgeIp: reach.edgeIp || null,
+    zombie: proc.alive && !reach.reachable,
+    logTail: logTail(NAMED_TUNNEL_LOG, 60),
+  }
+}
+
+/**
+ * 启动 named tunnel：先看有没有任何匹配进程已经在跑（不管是不是总控台起
+ * 的）——有就报「已在运行」，不重复 spawn 第二个连到同一条隧道的
+ * cloudflared（同一条隧道可以有多个 connector，但总控台没有理由主动制造
+ * 这种冗余）。真的要新起才 nohup 拉起 `cloudflared tunnel run <name>`。
+ *
+ * 依赖可注入，默认值就是真实实现——自动化验证传桩函数，见文件顶部说明。
+ */
+export async function startNamedTunnel({
+  findExisting = () => namedCloudflaredPids(namedTunnelName()),
+  spawn = () =>
+    startDaemon({
+      pidFile: NAMED_TUNNEL_PID,
+      logFile: NAMED_TUNNEL_LOG,
+      command: 'cloudflared',
+      args: ['tunnel', 'run', namedTunnelName()],
+      cwd: REPO_ROOT,
+      env: process.env,
+    }),
+} = {}) {
+  const existing = (await findExisting()) || []
+  if (existing.length > 0) return { alreadyRunning: true, pid: existing[0], external: true }
+  return spawn()
+}
+
+/**
+ * 停止 named tunnel：先停总控台自己 pid 文件管的那个（如果有），再杀
+ * pgrep 找到的任何匹配进程——**包括用户自己在终端起的那个**，这是有意的
+ * （见文件顶部说明：对 named tunnel 而言"游离"才是常态）。域名本身不受
+ * 影响（DNS 记录指向隧道，不是指向某个进程），下次「启动」会用同一个域名
+ * 重新连上。
+ */
+export async function stopNamedTunnel({
+  managedStop = () => stopDaemon({ pidFile: NAMED_TUNNEL_PID }),
+  findStray = () => namedCloudflaredPids(namedTunnelName()),
+  killPid = (pid) => {
+    try {
+      process.kill(pid, 'SIGTERM')
+      return true
+    } catch {
+      return false
+    }
+  },
+} = {}) {
+  const managed = await managedStop()
+  const stray = (await findStray()) || []
+  const killedStray = stray.filter((pid) => killPid(pid))
+  return { ...managed, killedStray }
+}
+
+/**
+ * 重启 = 停止 + 重新启动。和 quick tunnel 的重启不同，**地址不会变**——
+ * DNS 记录（crew-mind.xyz → 这条 named tunnel）是固定配置，不是进程决定
+ * 的，杀掉重连用的还是同一个域名。UI 文案要把这一点说清楚，这是 named
+ * tunnel 相对 quick tunnel 的核心优势。
+ */
+export async function restartNamedTunnel({ stop = stopNamedTunnel, start = startNamedTunnel, waitMs = 800, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) } = {}) {
+  const stopped = await stop()
+  await sleep(waitMs)
+  const started = await start()
+  return { stopped, started }
 }
 
 // --- the whole "一键部署" flow -----------------------------------------------
