@@ -4,7 +4,7 @@
 
 | 交付物 | 位置 |
 |---|---|
-| Web 地址 | 临时隧道（每次重启会变，买域名后固定）——起法 `./scripts/tunnel.sh`，起完重启 dev:server 与 dev:web |
+| Web 地址 | 正式域名 `https://crew-mind.xyz`（Cloudflare named tunnel，见下文第一节；配置已完成，NS 已切 Cloudflare、公网已接管）。备用：临时隧道 `./scripts/tunnel.sh`（每次重启地址都会变），仅应急用 |
 | 客户端 macOS 安装包 | `dist-app/Crewmind.dmg` |
 | iPhone 安装 | Safari 打开 Web 地址 → 分享 → 添加到主屏幕（详见下文第三节） |
 | 总控台 macOS 安装包 | `dist-app/CrewmindConsole.dmg`——双击即开，「部署运维」页签一键启动/停止服务器 |
@@ -34,40 +34,60 @@
 - 旧的 Service Worker 注册在 `/`，落地页脚本会自动把它注销掉（应用自己那个
   `/app/` scope 的不受影响），用户无需手动清缓存。
 
-## 一、公网地址（现状：临时隧道 → 目标：自有域名）
+## 一、公网地址（现状：正式域名已配置，quick tunnel 降级为备用）
 
-### 现在就能用的临时地址
+### 买域名并绑定 —— 已完成（2026-08）
+
+实际配置记录（换机器/排障对照用）：
+
+| 项 | 值 |
+|---|---|
+| 域名 | `crew-mind.xyz`（注册商 Porkbun） |
+| named tunnel 名 | `crewmind` |
+| Cloudflare tunnel 配置 | `~/.cloudflared/config.yml`（隧道 credentials-file 同目录下的 `<隧道id>.json`） |
+| ingress | `crew-mind.xyz` 与 `www.crew-mind.xyz` 都转发到 `http://localhost:5173` |
+| `.env` | `CREWMIND_ALLOWED_HOSTS` / `CREWMIND_ALLOWED_ORIGINS` 已含 `crew-mind.xyz`/`www.crew-mind.xyz`；另新增 `CREWMIND_PUBLIC_DOMAIN=crew-mind.xyz`、`CREWMIND_NAMED_TUNNEL=crewmind`（总控台「外部访问 · 正式域名」卡片读这两个键，缺省也是这两个值） |
+| 总控台入口 | 「服务器」页签 ⑧ 外部访问 · 正式域名——进程状态、可达性探测、启停/重启按钮 |
+
+`config.yml` 内容：
+```yaml
+tunnel: crewmind
+credentials-file: /Users/<你>/.cloudflared/<隧道id>.json
+ingress:
+  - hostname: crew-mind.xyz
+    service: http://localhost:5173
+  - hostname: www.crew-mind.xyz
+    service: http://localhost:5173
+  - service: http_status:404
+```
+
+**✅ 公网已接管（2026-08-22 17:03 SGT 复核）**：注册局 NS = `coco`/`stanley`
+.ns.cloudflare.com（RDAP 权威确认），全球 DNS 已解析根域到 Cloudflare 边缘，
+named tunnel 即公网入口。（此前一次核查显示仍是 Porkbun NS，是撞上了
+Porkbun 保存生效前的窗口期，已过时。）
+
+### 备用：临时隧道（quick tunnel）
+
 `./scripts/tunnel.sh` 起一条 Cloudflare 快速隧道，得到一个
-`https://<随机词>.trycloudflare.com` 地址。**每次重启隧道地址都会变**，
-只适合试用；门禁靠邀请码注册+密码。
+`https://<随机词>.trycloudflare.com` 地址。**每次重启地址都会变**，只适合
+应急（比如正式隧道临时坏了，或者要给一个用完即弃的一次性链接）；日常应该
+用上面的正式域名。门禁靠邀请码注册+密码，两条通道都一样。总控台里这个功能
+折叠在「⑨ 临时隧道（备用）」里。
 
-### 买域名并绑定（一次配置，永久稳定）
-推荐 Cloudflare Registrar（成本价无溢价，且和隧道同一家，全程一个面板）：
+### 日常运维
 
-1. 注册 cloudflare.com 账号 → 左侧 **Domain Registration → Register Domains**
-   → 搜一个喜欢的域名（如 `crewmind.app`/`.io`/`.dev`，年费约 $10-30）→ 付款。
-2. 本机执行（一次性）：
-   ```bash
-   cloudflared tunnel login          # 浏览器授权，选中你的域名
-   cloudflared tunnel create crewmind
-   cloudflared tunnel route dns crewmind app.你的域名.com
-   ```
-3. 建配置 `~/.cloudflared/config.yml`：
-   ```yaml
-   tunnel: crewmind
-   credentials-file: /Users/<你>/.cloudflared/<隧道id>.json
-   ingress:
-     - hostname: app.你的域名.com
-       service: http://localhost:5173
-     - service: http_status:404
-   ```
-4. 把 `app.你的域名.com` 加进 `.env` 的 `CREWMIND_ALLOWED_HOSTS` 与
-   `CREWMIND_ALLOWED_ORIGINS`（逗号追加），重启 dev:server 与 dev:web。
-5. 常驻运行：`cloudflared tunnel run crewmind`（可用
-   `cloudflared service install` 注册为开机自启）。
-
-之后 `https://app.你的域名.com` 永久指向这台服务器，换机器也不换地址
-（新机器装 cloudflared + 拷 `~/.cloudflared` 即可接管）。
+- **起停 named tunnel**：`cloudflared tunnel run crewmind`（前台跑，
+  `Ctrl-C` 停）；后台常驻用 `nohup cloudflared tunnel run crewmind &`，或
+  直接用总控台「外部访问 · 正式域名」卡片的启动/停止/重启按钮——**重启
+  地址不变**，因为域名是 Cloudflare 那边的 DNS 记录决定的，不是进程决定的。
+- **开机自启**：`cloudflared service install`（需要 sudo，把隧道注册成
+  launchd/systemd 服务，重启电脑自动带起来）——这一步涉及系统权限，留给
+  你自己手动跑，总控台不会代劳。
+- **换机器迁移**：新机器上 `brew install cloudflared`（或对应平台的安装
+  方式），把旧机器的 `~/.cloudflared/` 整个目录拷过去（含
+  `config.yml` 和 `<隧道id>.json` 凭据文件），新机器上
+  `cloudflared tunnel run crewmind` 就能接管——域名不用改，Cloudflare 那边
+  认的是隧道凭据，不是发起连接的机器。
 
 ## 二、macOS 安装包
 
