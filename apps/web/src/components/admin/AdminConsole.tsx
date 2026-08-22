@@ -156,12 +156,16 @@ export default function AdminConsole(): React.ReactElement {
     if (el) el.scrollTop = 0
   }, [section])
 
+  // 手机端（AdminLiteShell 分支）有自己的内部页面栈，不跟 hash 同步——
+  // 继续按 hash 算出的 section 设标题会跟屏幕上实际显示的页面撕裂
+  // （比如 hash 停在 #/admin/overview，但用户已经点进了「邀请码签发」）。
+  // 手机端恒用「管理后台」通用标题，不追踪 section；桌面端行为不变。
   useEffect(() => {
-    document.title = `${SECTION_TITLES[section]} · Crewmind 管理后台`
+    document.title = isMobile ? 'Crewmind 管理后台' : `${SECTION_TITLES[section]} · Crewmind 管理后台`
     return () => {
       document.title = 'Crewmind'
     }
-  }, [section])
+  }, [section, isMobile])
 
   if (!state.isAdmin) {
     return (
