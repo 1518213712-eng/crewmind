@@ -17,6 +17,7 @@ import type {
   RoomWithMeta,
   SubscriptionRuntime,
   TaskSummary,
+  Team,
   UsageRecord,
   UsageSummary,
   User,
@@ -660,8 +661,15 @@ export function testProviderConnection(token: string, id: string): Promise<Provi
   return request(`/api/providers/${encodeURIComponent(id)}/test`, { method: 'POST' }, token)
 }
 
-export function listModels(token: string): Promise<{ models: ModelChoice[] }> {
-  return request('/api/models', {}, token)
+/**
+ * `roomId` scopes the list to what that room may actually select (its own
+ * team's providers + every global one) — caller must be a member of that
+ * room. Omitting it is the management-console view (full, unscoped list),
+ * which the server only serves to isAdmin (see protocol.ts's Teams section
+ * "作用域解析规则" — a plain member gets 403 without a roomId).
+ */
+export function listModels(token: string, roomId?: string): Promise<{ models: ModelChoice[] }> {
+  return request(roomId ? `/api/models?roomId=${encodeURIComponent(roomId)}` : '/api/models', {}, token)
 }
 
 // `providerId: null` clears the room's choice back to the server default.
@@ -674,6 +682,67 @@ export function updateRoomModel(
   return request(
     `/api/rooms/${encodeURIComponent(roomId)}/model`,
     { method: 'PATCH', body: JSON.stringify({ providerId, model }) },
+    token,
+  )
+}
+
+// --- Teams — 团队空间 (2026-08-22, see protocol.ts's "Teams — 团队空间" section) ---
+//
+// A team scopes which model sources a room may use (Provider.teamId /
+// Room.teamId) — it changes nothing about who can see a room. Every mutating
+// endpoint here is isAdmin-only; GET is open to any signed-in member but
+// returns only the teams they belong to unless they are an admin.
+
+/** isAdmin: every team on the server. Otherwise: only the caller's own teams (read-only). */
+export function listTeams(token: string): Promise<{ teams: Team[] }> {
+  return request('/api/teams', {}, token)
+}
+
+/** Admin only. `adminUserId` is filled in server-side as the caller. */
+export function createTeam(token: string, name: string): Promise<{ team: Team }> {
+  return request('/api/teams', { method: 'POST', body: JSON.stringify({ name }) }, token)
+}
+
+export function renameTeam(token: string, id: string, name: string): Promise<{ team: Team }> {
+  return request(`/api/teams/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ name }) }, token)
+}
+
+/**
+ * Admin only. Cascades server-side: the team's own scoped providers are
+ * deleted outright (never promoted to global — that would leak a team's
+ * private key to the whole server), and every room that belonged to it has
+ * its `teamId` cleared back to unassigned.
+ */
+export function deleteTeam(token: string, id: string): Promise<{ ok: true }> {
+  return request(`/api/teams/${encodeURIComponent(id)}`, { method: 'DELETE' }, token)
+}
+
+export function addTeamMember(token: string, teamId: string, userId: string): Promise<{ team: Team }> {
+  return request(
+    `/api/teams/${encodeURIComponent(teamId)}/members`,
+    { method: 'POST', body: JSON.stringify({ userId }) },
+    token,
+  )
+}
+
+export function removeTeamMember(token: string, teamId: string, userId: string): Promise<{ team: Team }> {
+  return request(
+    `/api/teams/${encodeURIComponent(teamId)}/members/${encodeURIComponent(userId)}`,
+    { method: 'DELETE' },
+    token,
+  )
+}
+
+/**
+ * Admin only. `teamId: null` clears the room back to unassigned. If the
+ * room (or one of its agents) was pinned to a provider outside the new
+ * scope, the server falls that pin back to "unspecified" as part of the
+ * same request — see protocol.ts's PATCH /api/rooms/:id/team.
+ */
+export function updateRoomTeam(token: string, roomId: string, teamId: string | null): Promise<{ room: Room }> {
+  return request(
+    `/api/rooms/${encodeURIComponent(roomId)}/team`,
+    { method: 'PATCH', body: JSON.stringify({ teamId }) },
     token,
   )
 }

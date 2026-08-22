@@ -14,6 +14,7 @@ import type {
   RoomListMeta,
   RoomWithMeta,
   TaskSummary,
+  Team,
   User,
 } from '@shared/protocol'
 import { BUTLER_DISPLAY_NAME } from '@shared/protocol'
@@ -180,6 +181,18 @@ interface AppState {
   models: ModelChoice[]
   modelsLoaded: boolean
   /**
+   * Scope the loaded `models` were fetched for: a roomId, or null for the
+   * unscoped admin-console view (see `loadModels`/GET /api/models's `roomId`
+   * query — protocol.ts's Teams section "作用域解析规则"). Callers compare
+   * this against the roomId they need before trusting the cached list —
+   * different rooms can belong to different teams, so a list fetched for
+   * room A is not necessarily valid for room B.
+   */
+  modelsRoomId: string | null
+  /** 团队空间 (2026-08-22, see protocol.ts's "Teams — 团队空间" section). */
+  teams: Team[]
+  teamsLoaded: boolean
+  /**
    * 侧栏文件夹分组（决策 2026-08-16，见 protocol.ts「Room folders」）。
    * REST only —— 没有 WS 帧，登录后拉一次，本地增删改乐观更新。
    */
@@ -270,9 +283,13 @@ type Action =
   | { type: 'MERGE_USERS'; users: User[] }
   | { type: 'SET_ERROR'; error: string | null }
   | { type: 'SET_PROVIDERS'; providers: Provider[]; presets: ProviderPreset[] }
-  | { type: 'SET_MODELS'; models: ModelChoice[] }
+  /** `roomId` mirrors what GET /api/models was called with — undefined = unscoped admin view. */
+  | { type: 'SET_MODELS'; models: ModelChoice[]; roomId?: string }
   | { type: 'UPSERT_PROVIDER'; provider: Provider }
   | { type: 'REMOVE_PROVIDER'; id: string }
+  | { type: 'SET_TEAMS'; teams: Team[] }
+  | { type: 'UPSERT_TEAM'; team: Team }
+  | { type: 'REMOVE_TEAM'; id: string }
   | { type: 'UPDATE_ROOM'; room: Room }
   | { type: 'ROOM_UPSERT'; room: RoomWithMeta }
   | { type: 'ROOM_TASKS'; roomId: string; tasks: TaskSummary[] }
@@ -359,6 +376,9 @@ function reducer(state: AppState, action: Action): AppState {
         providersLoaded: false,
         models: [],
         modelsLoaded: false,
+        modelsRoomId: null,
+        teams: [],
+        teamsLoaded: false,
         folders: [],
         folderAssignments: {},
         foldersLoaded: false,
@@ -690,7 +710,18 @@ function reducer(state: AppState, action: Action): AppState {
     case 'SET_PROVIDERS':
       return { ...state, providers: action.providers, providerPresets: action.presets, providersLoaded: true }
     case 'SET_MODELS':
-      return { ...state, models: action.models, modelsLoaded: true }
+      return { ...state, models: action.models, modelsLoaded: true, modelsRoomId: action.roomId ?? null }
+    case 'SET_TEAMS':
+      return { ...state, teams: action.teams, teamsLoaded: true }
+    case 'UPSERT_TEAM': {
+      const exists = state.teams.some((t) => t.id === action.team.id)
+      return {
+        ...state,
+        teams: exists ? state.teams.map((t) => (t.id === action.team.id ? action.team : t)) : [...state.teams, action.team],
+      }
+    }
+    case 'REMOVE_TEAM':
+      return { ...state, teams: state.teams.filter((t) => t.id !== action.id) }
     case 'UPSERT_PROVIDER': {
       const exists = state.providers.some((p) => p.id === action.provider.id)
       return {
@@ -868,6 +899,9 @@ function initialState(): AppState {
     providersLoaded: false,
     models: [],
     modelsLoaded: false,
+    modelsRoomId: null,
+    teams: [],
+    teamsLoaded: false,
     folders: [],
     folderAssignments: {},
     foldersLoaded: false,
@@ -951,7 +985,8 @@ interface AppActions {
   dismissError: () => void
   currentRoomData: () => RoomData
   loadProviders: () => Promise<void>
-  loadModels: () => Promise<void>
+  /** `roomId` 缺省 = 管理台无作用域全量视图（仅 isAdmin）；带上 = 按该房团队作用域过滤（见 api.ts listModels）。 */
+  loadModels: (roomId?: string) => Promise<void>
   createProvider: (input: NewProviderInput) => Promise<Provider>
   updateProvider: (id: string, patch: ProviderPatchInput) => Promise<Provider>
   deleteProvider: (id: string) => Promise<void>
@@ -959,6 +994,17 @@ interface AppActions {
   updateRoomModel: (roomId: string, providerId: string | null, model: string | null) => Promise<Room>
   /** PATCH /api/rooms/:id（体验补全 F1）。服务端按 room.kind 分流权限/system 消息，见 api.ts renameRoom。 */
   renameRoom: (roomId: string, name: string) => Promise<Room>
+  /** isAdmin 全部团队；否则只有调用者自己所属的（只读）。见 protocol.ts「Teams — 团队空间」。 */
+  loadTeams: () => Promise<void>
+  /** Admin only. adminUserId 由服务端填成调用者本人。 */
+  createTeam: (name: string) => Promise<Team>
+  renameTeam: (id: string, name: string) => Promise<Team>
+  /** Admin only，级联删除该团队作用域下的 provider，归属房间的 teamId 清空。 */
+  deleteTeam: (id: string) => Promise<void>
+  addTeamMember: (teamId: string, userId: string) => Promise<Team>
+  removeTeamMember: (teamId: string, userId: string) => Promise<Team>
+  /** Admin only。teamId: null = 清空归属。 */
+  updateRoomTeam: (roomId: string, teamId: string | null) => Promise<Room>
   loadFolders: () => Promise<void>
   createFolder: (name: string) => Promise<RoomFolder>
   renameFolder: (id: string, name: string) => Promise<RoomFolder>
@@ -1810,11 +1856,11 @@ export function AppProvider({ children }: { children: React.ReactNode }): React.
     dispatch({ type: 'SET_PROVIDERS', providers, presets })
   }, [])
 
-  const loadModels = useCallback(async () => {
+  const loadModels = useCallback(async (roomId?: string) => {
     const token = stateRef.current.token
     if (!token) return
-    const { models } = await api.listModels(token)
-    dispatch({ type: 'SET_MODELS', models })
+    const { models } = await api.listModels(token, roomId)
+    dispatch({ type: 'SET_MODELS', models, roomId })
   }, [])
 
   const createProviderAction = useCallback(async (input: NewProviderInput) => {
@@ -1861,6 +1907,60 @@ export function AppProvider({ children }: { children: React.ReactNode }): React.
     const token = stateRef.current.token
     if (!token) throw new Error('未登录')
     const { room } = await api.renameRoom(token, roomId, name)
+    dispatch({ type: 'UPDATE_ROOM', room })
+    return room
+  }, [])
+
+  const loadTeams = useCallback(async () => {
+    const token = stateRef.current.token
+    if (!token) return
+    const { teams } = await api.listTeams(token)
+    dispatch({ type: 'SET_TEAMS', teams })
+  }, [])
+
+  const createTeamAction = useCallback(async (name: string) => {
+    const token = stateRef.current.token
+    if (!token) throw new Error('未登录')
+    const { team } = await api.createTeam(token, name)
+    dispatch({ type: 'UPSERT_TEAM', team })
+    return team
+  }, [])
+
+  const renameTeamAction = useCallback(async (id: string, name: string) => {
+    const token = stateRef.current.token
+    if (!token) throw new Error('未登录')
+    const { team } = await api.renameTeam(token, id, name)
+    dispatch({ type: 'UPSERT_TEAM', team })
+    return team
+  }, [])
+
+  const deleteTeamAction = useCallback(async (id: string) => {
+    const token = stateRef.current.token
+    if (!token) throw new Error('未登录')
+    await api.deleteTeam(token, id)
+    dispatch({ type: 'REMOVE_TEAM', id })
+  }, [])
+
+  const addTeamMemberAction = useCallback(async (teamId: string, userId: string) => {
+    const token = stateRef.current.token
+    if (!token) throw new Error('未登录')
+    const { team } = await api.addTeamMember(token, teamId, userId)
+    dispatch({ type: 'UPSERT_TEAM', team })
+    return team
+  }, [])
+
+  const removeTeamMemberAction = useCallback(async (teamId: string, userId: string) => {
+    const token = stateRef.current.token
+    if (!token) throw new Error('未登录')
+    const { team } = await api.removeTeamMember(token, teamId, userId)
+    dispatch({ type: 'UPSERT_TEAM', team })
+    return team
+  }, [])
+
+  const updateRoomTeamAction = useCallback(async (roomId: string, teamId: string | null) => {
+    const token = stateRef.current.token
+    if (!token) throw new Error('未登录')
+    const { room } = await api.updateRoomTeam(token, roomId, teamId)
     dispatch({ type: 'UPDATE_ROOM', room })
     return room
   }, [])
@@ -1991,6 +2091,13 @@ export function AppProvider({ children }: { children: React.ReactNode }): React.
       testProvider: testProviderAction,
       updateRoomModel: updateRoomModelAction,
       renameRoom: renameRoomAction,
+      loadTeams,
+      createTeam: createTeamAction,
+      renameTeam: renameTeamAction,
+      deleteTeam: deleteTeamAction,
+      addTeamMember: addTeamMemberAction,
+      removeTeamMember: removeTeamMemberAction,
+      updateRoomTeam: updateRoomTeamAction,
       loadFolders,
       createFolder: createFolderAction,
       renameFolder: renameFolderAction,
@@ -2037,6 +2144,13 @@ export function AppProvider({ children }: { children: React.ReactNode }): React.
       testProviderAction,
       updateRoomModelAction,
       renameRoomAction,
+      loadTeams,
+      createTeamAction,
+      renameTeamAction,
+      deleteTeamAction,
+      addTeamMemberAction,
+      removeTeamMemberAction,
+      updateRoomTeamAction,
       loadFolders,
       createFolderAction,
       renameFolderAction,
