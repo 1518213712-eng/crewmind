@@ -89,11 +89,15 @@
   border-radius: var(--radius-sm);
   color: var(--ink-tertiary);
   transition: background var(--transition-fast), color var(--transition-fast);
+  user-select: none;
+  -webkit-touch-callout: none;
 }
 
-.ap-close:hover {
-  background: var(--surface-sunken);
-  color: var(--ink-primary);
+@media (hover: hover) {
+  .ap-close:hover {
+    background: var(--surface-sunken);
+    color: var(--ink-primary);
+  }
 }
 
 /* ---- 外观：三档主题（v4「双主题」）---- */
@@ -138,11 +142,15 @@
     background var(--transition-crisp),
     color var(--transition-crisp),
     box-shadow var(--transition-crisp);
+  user-select: none;
+  -webkit-touch-callout: none;
 }
 
-.ap-theme-option:hover {
-  color: var(--ink-primary);
-  box-shadow: var(--ring-hairline);
+@media (hover: hover) {
+  .ap-theme-option:hover {
+    color: var(--ink-primary);
+    box-shadow: var(--ring-hairline);
+  }
 }
 
 .ap-theme-option-on,
@@ -211,7 +219,7 @@
   background: var(--surface-sunken);
   padding: var(--space-2) var(--space-3);
   font-family: var(--font-sans);
-  font-size: var(--ui-md);
+  font-size: var(--text-subtitle); /* iOS Safari <16px 会在聚焦时自动放大页面（缩放缺陷） */
   color: var(--ink-primary);
   outline: none;
   transition: border-color var(--transition-normal);
@@ -243,10 +251,14 @@
   font-size: var(--ui-md);
   letter-spacing: var(--ui-tracking);
   transition: background var(--transition-fast), opacity var(--transition-fast);
+  user-select: none;
+  -webkit-touch-callout: none;
 }
 
-.ap-submit:hover:not(:disabled) {
-  background: var(--action-primary-hover);
+@media (hover: hover) {
+  .ap-submit:hover:not(:disabled) {
+    background: var(--action-primary-hover);
+  }
 }
 
 .ap-submit:active:not(:disabled) {
@@ -353,6 +365,8 @@ img.ap-profile-avatar {
   font-family: var(--font-sans);
   font-size: var(--ui-sm);
   color: var(--ink-secondary);
+  user-select: none;
+  -webkit-touch-callout: none;
 }
 
 .ap-mini-btn:disabled {
@@ -455,6 +469,8 @@ img.ap-profile-avatar {
   line-height: 0;
   aspect-ratio: 1;
   transition: box-shadow var(--transition-crisp);
+  user-select: none;
+  -webkit-touch-callout: none;
 }
 
 .ap-preset img {
@@ -463,8 +479,10 @@ img.ap-profile-avatar {
   object-fit: cover;
 }
 
-.ap-preset:hover:not(:disabled) {
-  box-shadow: var(--ring);
+@media (hover: hover) {
+  .ap-preset:hover:not(:disabled) {
+    box-shadow: var(--ring);
+  }
 }
 
 .ap-preset-on {
@@ -491,6 +509,13 @@ img.ap-profile-avatar {
  * 12px 高的 chip 没有困难，手机拇指点就常常落空或需要放大页面。
  */
 @media (max-width: 640px) {
+  /* 「保存」（改昵称）、「检查更新」这两枚 mini-btn 不在头像三键之列，
+     23px 高——手指点常年落空，实测出来的真发现（375px 量过）。撑到
+     44px，不改字号/内距语言，只加高度。 */
+  .ap-mini-btn {
+    min-height: 44px;
+  }
+
   .ap-profile-avatar-actions {
     width: 100%;
   }
