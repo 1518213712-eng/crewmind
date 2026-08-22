@@ -75,8 +75,10 @@
   transition: background var(--transition-crisp);
 }
 
-.task-card-header:hover {
-  background: var(--state-hover);
+@media (hover: hover) {
+  .task-card-header:hover {
+    background: var(--state-hover);
+  }
 }
 
 .task-card-avatar {
@@ -207,16 +209,18 @@
     transform var(--transition-fast);
 }
 
-.task-card-cancel-btn:hover:not(:disabled) {
-  background: var(--state-error-surface);
-  color: var(--state-error);
-  border-color: var(--state-error);
-}
+@media (hover: hover) {
+  .task-card-cancel-btn:hover:not(:disabled) {
+    background: var(--state-error-surface);
+    color: var(--state-error);
+    border-color: var(--state-error);
+  }
 
-.task-card-retry-btn:hover:not(:disabled) {
-  background: var(--surface-sunken);
-  color: var(--ink-primary);
-  border-color: var(--ink-primary);
+  .task-card-retry-btn:hover:not(:disabled) {
+    background: var(--surface-sunken);
+    color: var(--ink-primary);
+    border-color: var(--ink-primary);
+  }
 }
 
 .task-card-cancel-btn:active:not(:disabled),
@@ -483,8 +487,10 @@
   transition: background var(--transition-crisp);
 }
 
-.task-step-tool-line:hover:not(:disabled) {
-  background: var(--state-hover);
+@media (hover: hover) {
+  .task-step-tool-line:hover:not(:disabled) {
+    background: var(--state-hover);
+  }
 }
 
 .task-step-tool-line:disabled {
@@ -577,8 +583,10 @@
   min-width: 0;
 }
 
-.task-tool-chip:hover:not(:disabled) .task-tool-chip-object {
-  color: var(--ink-secondary);
+@media (hover: hover) {
+  .task-tool-chip:hover:not(:disabled) .task-tool-chip-object {
+    color: var(--ink-secondary);
+  }
 }
 
 /* 展开的原始命令占满整行（chip 流是 flex-wrap，100% 宽度自然换行独占一行） */
@@ -632,10 +640,12 @@
 }
 
 /* 微浮起：产出物是这张卡里最值钱的东西，值得对指针有反应 */
-.task-step-file:hover {
-  background: var(--state-hover);
-  box-shadow: var(--shadow-btn);
-  transform: translateY(-1px);
+@media (hover: hover) {
+  .task-step-file:hover {
+    background: var(--state-hover);
+    box-shadow: var(--shadow-btn);
+    transform: translateY(-1px);
+  }
 }
 
 .task-step-file-icon {
@@ -673,9 +683,11 @@
   color: var(--ink-secondary);
 }
 
-.task-step-file-version-badge:hover {
-  background: var(--surface-feature);
-  color: var(--ink-primary);
+@media (hover: hover) {
+  .task-step-file-version-badge:hover {
+    background: var(--surface-feature);
+    color: var(--ink-primary);
+  }
 }
 
 .task-step-file-download,
@@ -698,11 +710,13 @@
   margin-left: 0;
 }
 
-.task-step-file-download:hover,
-.task-step-file-handoff-btn:hover {
-  background: var(--surface-sunken);
-  color: var(--ink-primary);
-  border-color: var(--ink-primary);
+@media (hover: hover) {
+  .task-step-file-download:hover,
+  .task-step-file-handoff-btn:hover {
+    background: var(--surface-sunken);
+    color: var(--ink-primary);
+    border-color: var(--ink-primary);
+  }
 }
 
 .task-step-file-download:active,
@@ -764,8 +778,10 @@
   transition: background var(--transition-fast);
 }
 
-.task-step-handoff-item:hover {
-  background: var(--surface-sunken);
+@media (hover: hover) {
+  .task-step-handoff-item:hover {
+    background: var(--surface-sunken);
+  }
 }
 
 .task-step-handoff-avatar {
@@ -994,8 +1010,10 @@
   transition: opacity var(--transition-fast), transform var(--transition-fast);
 }
 
-.task-thread-send:hover:not(:disabled) {
-  opacity: 0.86;
+@media (hover: hover) {
+  .task-thread-send:hover:not(:disabled) {
+    opacity: 0.86;
+  }
 }
 
 .task-thread-send:active:not(:disabled) {
@@ -1018,10 +1036,12 @@
   transition: background var(--transition-fast), color var(--transition-fast), border-color var(--transition-fast);
 }
 
-.task-thread-toggle:hover {
-  background: var(--surface-sunken);
-  color: var(--ink-primary);
-  border-color: var(--ink-primary);
+@media (hover: hover) {
+  .task-thread-toggle:hover {
+    background: var(--surface-sunken);
+    color: var(--ink-primary);
+    border-color: var(--ink-primary);
+  }
 }
 
 @media (max-width: 900px) {

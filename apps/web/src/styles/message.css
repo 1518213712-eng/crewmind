@@ -184,9 +184,11 @@
   user-select: none;
 }
 
-.tl-scroll-bottom-fab:hover {
-  background: var(--surface-sunken);
-  color: var(--ink-primary);
+@media (hover: hover) {
+  .tl-scroll-bottom-fab:hover {
+    background: var(--surface-sunken);
+    color: var(--ink-primary);
+  }
 }
 
 .tl-scroll-bottom-fab:active {
@@ -344,8 +346,10 @@
   transition: filter var(--transition-fast), transform var(--transition-fast);
 }
 
-.msg-avatar-btn:hover {
-  filter: brightness(1.15);
+@media (hover: hover) {
+  .msg-avatar-btn:hover {
+    filter: brightness(1.15);
+  }
 }
 
 .msg-avatar-btn:active {
@@ -480,9 +484,11 @@
     color var(--transition-crisp);
 }
 
-.msg-task-stamp:hover {
-  background: var(--state-hover);
-  color: var(--ink-primary);
+@media (hover: hover) {
+  .msg-task-stamp:hover {
+    background: var(--state-hover);
+    color: var(--ink-primary);
+  }
 }
 
 .msg-task-stamp:active {
@@ -587,8 +593,10 @@
   transition: opacity var(--transition-crisp);
 }
 
-.msg-send-failed:hover {
-  opacity: 0.85;
+@media (hover: hover) {
+  .msg-send-failed:hover {
+    opacity: 0.85;
+  }
 }
 
 /* ====================================================================
@@ -708,10 +716,12 @@
   transition: background var(--transition-fast), color var(--transition-fast), border-color var(--transition-fast);
 }
 
-.timeline-typing-stop:hover:not(:disabled) {
-  background: var(--state-error-surface);
-  color: var(--state-error);
-  border-color: var(--state-error);
+@media (hover: hover) {
+  .timeline-typing-stop:hover:not(:disabled) {
+    background: var(--state-error-surface);
+    color: var(--state-error);
+    border-color: var(--state-error);
+  }
 }
 
 .timeline-typing-stop:active:not(:disabled) {
@@ -813,10 +823,17 @@
   transition: background var(--transition-crisp);
 }
 
-.msg-quote-chip:hover,
+/* :focus-visible 是键盘焦点，跟设备有没有 hover 能力无关，不进守卫。 */
 .msg-quote-chip:focus-visible {
   background: var(--state-hover);
   outline: none;
+}
+
+@media (hover: hover) {
+  .msg-quote-chip:hover {
+    background: var(--state-hover);
+    outline: none;
+  }
 }
 
 .msg-quote-chip-name {
@@ -870,10 +887,16 @@
     transform var(--dur-glass-press) var(--ease-out);
 }
 
-.msg-reaction-picker-btn:hover,
 .msg-reaction-picker-btn:focus-visible {
   background: var(--surface-sunken);
   outline: none;
+}
+
+@media (hover: hover) {
+  .msg-reaction-picker-btn:hover {
+    background: var(--surface-sunken);
+    outline: none;
+  }
 }
 
 /* 「我点过的」用描边高亮，跟下面聚合胶囊 .msg-reaction-pill-mine 同一套
@@ -916,8 +939,10 @@
   transition: background var(--transition-crisp), box-shadow var(--transition-crisp), color var(--transition-crisp);
 }
 
-.msg-reaction-pill:hover {
-  background: var(--state-hover);
+@media (hover: hover) {
+  .msg-reaction-pill:hover {
+    background: var(--state-hover);
+  }
 }
 
 /* 自己点过的那个高亮描边——同一枚 --ring-ink，跟菜单里的快捷反应行、

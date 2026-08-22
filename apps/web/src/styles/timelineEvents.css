@@ -118,10 +118,12 @@
     transform var(--transition-fast);
 }
 
-.fe-download:hover:not(:disabled) {
-  background: var(--surface-sunken);
-  color: var(--ink-primary);
-  border-color: var(--ink-primary);
+@media (hover: hover) {
+  .fe-download:hover:not(:disabled) {
+    background: var(--surface-sunken);
+    color: var(--ink-primary);
+    border-color: var(--ink-primary);
+  }
 }
 
 .fe-download:active:not(:disabled) {

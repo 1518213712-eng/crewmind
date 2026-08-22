@@ -39,8 +39,10 @@
   transition: background var(--transition-fast);
 }
 
-.sidebar-user:hover {
-  background: var(--surface-sunken);
+@media (hover: hover) {
+  .sidebar-user:hover {
+    background: var(--surface-sunken);
+  }
 }
 
 .sidebar-avatar {
@@ -119,10 +121,12 @@
   transition: background var(--transition-fast), color var(--transition-fast), border-color var(--transition-fast);
 }
 
-.sidebar-logout:hover {
-  background: var(--surface-sunken);
-  color: var(--ink-primary);
-  border-color: var(--ink-primary);
+@media (hover: hover) {
+  .sidebar-logout:hover {
+    background: var(--surface-sunken);
+    color: var(--ink-primary);
+    border-color: var(--ink-primary);
+  }
 }
 
 /* ---- W2「私聊」分组：跟「群聊」共用小标题样式，多一枚对方头像 ---- */
@@ -192,9 +196,11 @@
   transition: background var(--transition-fast), color var(--transition-fast);
 }
 
-.sidebar-folder-add-btn:hover {
-  background: var(--surface-sunken);
-  color: var(--ink-primary);
+@media (hover: hover) {
+  .sidebar-folder-add-btn:hover {
+    background: var(--surface-sunken);
+    color: var(--ink-primary);
+  }
 }
 
 /*
@@ -218,9 +224,11 @@
   transition: background var(--transition-fast), box-shadow var(--transition-fast);
 }
 
-.sidebar-quick-search:hover {
-  background: var(--state-hover);
-  box-shadow: var(--shadow-raised);
+@media (hover: hover) {
+  .sidebar-quick-search:hover {
+    background: var(--state-hover);
+    box-shadow: var(--shadow-raised);
+  }
 }
 
 .sidebar-quick-search-icon {
@@ -277,8 +285,10 @@
   transition: opacity var(--transition-fast), transform var(--transition-fast);
 }
 
-.sidebar-new-room-cta:hover {
-  opacity: 0.86;
+@media (hover: hover) {
+  .sidebar-new-room-cta:hover {
+    opacity: 0.86;
+  }
 }
 
 .sidebar-new-room-cta:active {
@@ -339,8 +349,10 @@
   transition: opacity var(--transition-fast), transform var(--transition-fast);
 }
 
-.sidebar-new-room-submit:hover:not(:disabled) {
-  opacity: 0.86;
+@media (hover: hover) {
+  .sidebar-new-room-submit:hover:not(:disabled) {
+    opacity: 0.86;
+  }
 }
 
 .sidebar-new-room-submit:active:not(:disabled) {
@@ -377,8 +389,10 @@
   transition: background var(--transition-fast);
 }
 
-.sidebar-room-row:hover {
-  background: var(--state-hover);
+@media (hover: hover) {
+  .sidebar-room-row:hover {
+    background: var(--state-hover);
+  }
 }
 
 /* 选中态：暖面 + 左侧墨色竖线。竖线用伪元素做，切换时高度从 0 长出来 */
@@ -567,16 +581,29 @@
   transition: opacity var(--transition-fast), background var(--transition-fast), color var(--transition-fast);
 }
 
-.sidebar-room-row:hover .sidebar-room-members-btn,
-.sidebar-room-row:hover .sidebar-room-menu-btn,
+/* 悬停揭示——只在真的有 hover 的设备上才靠 :hover 揭示，触屏走
+   mobileShell.css 里「直接常驻显示」那条覆盖规则，两条不冲突。 */
+@media (hover: hover) {
+  .sidebar-room-row:hover .sidebar-room-members-btn,
+  .sidebar-room-row:hover .sidebar-room-menu-btn {
+    opacity: 1;
+  }
+}
+
 .sidebar-room-row-active .sidebar-room-members-btn,
 .sidebar-room-row-active .sidebar-room-menu-btn,
 .sidebar-room-menu-btn-active {
   opacity: 1;
 }
 
-.sidebar-room-members-btn:hover,
-.sidebar-room-menu-btn:hover,
+@media (hover: hover) {
+  .sidebar-room-members-btn:hover,
+  .sidebar-room-menu-btn:hover {
+    background: var(--surface-raised);
+    color: var(--ink-primary);
+  }
+}
+
 .sidebar-room-menu-btn-active {
   background: var(--surface-raised);
   color: var(--ink-primary);
@@ -650,9 +677,11 @@
   transition: background var(--transition-fast), color var(--transition-fast);
 }
 
-.sidebar-delete-cancel:hover:not(:disabled) {
-  background: var(--surface-sunken);
-  color: var(--ink-primary);
+@media (hover: hover) {
+  .sidebar-delete-cancel:hover:not(:disabled) {
+    background: var(--surface-sunken);
+    color: var(--ink-primary);
+  }
 }
 
 /* 删除是破坏性的，但不是"最重要的主行动"——不给 Clay，给墨色实心 */
@@ -666,8 +695,10 @@
   transition: opacity var(--transition-fast), transform var(--transition-fast);
 }
 
-.sidebar-delete-confirm:hover:not(:disabled) {
-  opacity: 0.86;
+@media (hover: hover) {
+  .sidebar-delete-confirm:hover:not(:disabled) {
+    opacity: 0.86;
+  }
 }
 
 .sidebar-delete-confirm:active:not(:disabled) {
@@ -708,8 +739,10 @@ img.sidebar-avatar {
   transition: background var(--transition-fast);
 }
 
-.sidebar-folder-header:hover {
-  background: var(--state-hover);
+@media (hover: hover) {
+  .sidebar-folder-header:hover {
+    background: var(--state-hover);
+  }
 }
 
 /* 拖群悬停在这个文件夹上方时的接收态——语义令牌，零颜色字面量。 */
@@ -730,8 +763,10 @@ img.sidebar-avatar {
   transition: color var(--transition-fast);
 }
 
-.sidebar-folder-toggle:hover {
-  color: var(--ink-secondary);
+@media (hover: hover) {
+  .sidebar-folder-toggle:hover {
+    color: var(--ink-secondary);
+  }
 }
 
 .sidebar-folder-caret {
@@ -782,8 +817,10 @@ img.sidebar-avatar {
 /* 复用 .sidebar-room-menu-btn 的底子（默认 opacity: 0，hover 才现身），
    但它挂在 .sidebar-folder-header 里而不是 .sidebar-room-row 里，
    触发条件要单独补一条。 */
-.sidebar-folder-header:hover .sidebar-folder-menu-btn {
-  opacity: 1;
+@media (hover: hover) {
+  .sidebar-folder-header:hover .sidebar-folder-menu-btn {
+    opacity: 1;
+  }
 }
 
 .sidebar-folder-rename-input {
@@ -908,8 +945,10 @@ img.sidebar-avatar {
   transition: opacity var(--transition-fast), transform var(--transition-fast);
 }
 
-.sidebar-folder-new-submit:hover:not(:disabled) {
-  opacity: 0.86;
+@media (hover: hover) {
+  .sidebar-folder-new-submit:hover:not(:disabled) {
+    opacity: 0.86;
+  }
 }
 
 .sidebar-folder-new-submit:active:not(:disabled) {
@@ -934,10 +973,12 @@ img.sidebar-avatar {
   border-color: var(--state-error);
 }
 
-.ra-purge-btn:hover:not(:disabled) {
-  background: var(--state-error-surface);
-  color: var(--state-error);
-  border-color: var(--state-error);
+@media (hover: hover) {
+  .ra-purge-btn:hover:not(:disabled) {
+    background: var(--state-error-surface);
+    color: var(--state-error);
+    border-color: var(--state-error);
+  }
 }
 
 .ra-purge-input {

@@ -99,9 +99,11 @@
     transform var(--transition-crisp);
 }
 
-.composer-icon-btn:hover:not(:disabled) {
-  background: var(--state-hover);
-  color: var(--ink-primary);
+@media (hover: hover) {
+  .composer-icon-btn:hover:not(:disabled) {
+    background: var(--state-hover);
+    color: var(--ink-primary);
+  }
 }
 
 .composer-icon-btn:active:not(:disabled) {
@@ -148,10 +150,12 @@
   position: relative;
 }
 
-.composer-send-btn:hover:not(:disabled) {
-  background: var(--action-primary-hover);
-  box-shadow: var(--shadow-raised);
-  transform: translateY(-1px);
+@media (hover: hover) {
+  .composer-send-btn:hover:not(:disabled) {
+    background: var(--action-primary-hover);
+    box-shadow: var(--shadow-raised);
+    transform: translateY(-1px);
+  }
 }
 
 /* 按下：纯色缩放确认，没有光环、没有粒子迸发（v5 退场，见 DESIGN.md §7.3） */
@@ -256,9 +260,11 @@
   transition: background var(--transition-crisp), color var(--transition-crisp);
 }
 
-.composer-reply-bar-close:hover {
-  background: var(--state-hover);
-  color: var(--ink-primary);
+@media (hover: hover) {
+  .composer-reply-bar-close:hover {
+    background: var(--state-hover);
+    color: var(--ink-primary);
+  }
 }
 
 /* ====================================================================
@@ -306,8 +312,10 @@
   transition: background var(--transition-crisp), transform var(--transition-crisp);
 }
 
-.composer-emoji-item:hover {
-  background: var(--state-hover);
+@media (hover: hover) {
+  .composer-emoji-item:hover {
+    background: var(--state-hover);
+  }
 }
 
 .composer-emoji-item:active {
@@ -346,9 +354,16 @@
   transition: background var(--transition-crisp);
 }
 
-.composer-mention-item:hover,
+/* -active 是键盘方向键移动到的那一项（跟 :hover 不是一回事，见
+   messageSelect.css 同类注释），不能一起塞进 hover 守卫里。 */
 .composer-mention-item-active {
   background: var(--state-hover);
+}
+
+@media (hover: hover) {
+  .composer-mention-item:hover {
+    background: var(--state-hover);
+  }
 }
 
 .composer-mention-avatar {

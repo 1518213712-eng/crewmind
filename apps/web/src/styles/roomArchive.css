@@ -30,9 +30,11 @@
   transition: color var(--transition-fast), background var(--transition-fast);
 }
 
-.ra-toggle:hover {
-  color: var(--ink-primary);
-  background: var(--color-bg-hover);
+@media (hover: hover) {
+  .ra-toggle:hover {
+    color: var(--ink-primary);
+    background: var(--color-bg-hover);
+  }
 }
 
 .ra-caret {
@@ -74,8 +76,10 @@
   transition: background var(--transition-fast);
 }
 
-.ra-row:hover {
-  background: var(--color-bg-hover);
+@media (hover: hover) {
+  .ra-row:hover {
+    background: var(--color-bg-hover);
+  }
 }
 
 .ra-row-main {
@@ -122,10 +126,12 @@
     transform var(--transition-fast);
 }
 
-.ra-restore:hover:not(:disabled) {
-  background: var(--surface-sunken);
-  color: var(--ink-primary);
-  border-color: var(--ink-primary);
+@media (hover: hover) {
+  .ra-restore:hover:not(:disabled) {
+    background: var(--surface-sunken);
+    color: var(--ink-primary);
+    border-color: var(--ink-primary);
+  }
 }
 
 .ra-restore:active:not(:disabled) {
@@ -260,10 +266,12 @@
   color: var(--ink-secondary);
 }
 
-.ra-btn-outline:hover:not(:disabled) {
-  background: var(--surface-sunken);
-  color: var(--ink-primary);
-  border-color: var(--ink-primary);
+@media (hover: hover) {
+  .ra-btn-outline:hover:not(:disabled) {
+    background: var(--surface-sunken);
+    color: var(--ink-primary);
+    border-color: var(--ink-primary);
+  }
 }
 
 /* 次级实心：墨色 + 四角同圆的填充键（DESIGN.md §4） */
@@ -274,9 +282,11 @@
   color: var(--ink-inverted);
 }
 
-.ra-btn-solid:hover:not(:disabled) {
-  background: var(--action-solid-hover);
-  border-color: var(--action-solid-hover);
+@media (hover: hover) {
+  .ra-btn-solid:hover:not(:disabled) {
+    background: var(--action-solid-hover);
+    border-color: var(--action-solid-hover);
+  }
 }
 
 /* 窄侧栏：一行放不下"群名 + 恢复 + 彻底删除"三样东西时，让操作按钮

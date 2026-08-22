@@ -247,9 +247,11 @@
     transform var(--transition-fast);
 }
 
-.room-header-btn:hover {
-  background: var(--surface-sunken);
-  color: var(--ink-primary);
+@media (hover: hover) {
+  .room-header-btn:hover {
+    background: var(--surface-sunken);
+    color: var(--ink-primary);
+  }
 }
 
 .room-header-btn:active {
