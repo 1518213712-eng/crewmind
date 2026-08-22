@@ -78,6 +78,8 @@
   color: var(--mglass-ink-primary);
   text-align: left;
   transition: background var(--transition-fast), transform var(--dur-glass-press) var(--ease-out);
+  user-select: none;
+  -webkit-touch-callout: none;
 }
 
 .as-group .as-item:last-child {
@@ -116,6 +118,8 @@
   font-weight: var(--font-weight-semibold);
   color: var(--mglass-ink-primary);
   transition: background var(--transition-fast), transform var(--dur-glass-press) var(--ease-out);
+  user-select: none;
+  -webkit-touch-callout: none;
 }
 
 .as-cancel:active {
