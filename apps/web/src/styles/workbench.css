@@ -310,7 +310,43 @@
 /* ============================================================
  * 主视图
  * ============================================================ */
-.wb-view { display: flex; flex-direction: column; min-height: 0; flex: 1; position: relative; }
+/*
+ * 扫雷追加报障：768px 视口下 .wb-info-drawer 撑到 1048px 宽，横向溢出
+ * 视口。DOM 量测定根因——`.wb-info-drawer` 关闭态靠 `position:absolute`
+ * + `transform:translateX(100%)` 挪到画布右侧之外（自身宽度 280px，
+ * translateX(100%) 相对自身宽度算，本身没算错：768px 视口下量出
+ * x:768~1048，跟"768+280=1048"对得上）。问题是它的包含块 `.wb-view`
+ * 一直没设 overflow，默认 `visible`——挪出去的这 280px 不会被裁掉，
+ * 而 `.wb-view`→`.app-main`→`.app-shell`→…→`html` 这条祖先链全员
+ * `overflow-x: visible`，没有任何一层建立裁切/滚动容器，这段本该"移出
+ * 视口"的宽度就顺着这条链一路冒泡到 `document.documentElement.
+ * scrollWidth`（实测 1048，视口只有 768），整页因此可以横向滚动——
+ * 跟 mobileShell.css 里 `.mstack` 那次 `scrollLeft` 漂移是同一种病：
+ * "translateX(100%) 挪出去的盒子，没人裁"。手机断点（≤640px）之所以
+ * 没这个症状，是因为 `.wb-view` 那时候套在 `.mstack`（已经是
+ * `overflow: clip`）里，纯属那层已有的裁切顺带兜住了这里，并不是这里
+ * 本身设了防线——768px 走的是桌面 `.app-shell` 分支，没有这层兜底，
+ * 症状就露出来了。
+ *
+ * 手机端另一条历史疑似同根因（交接记录：空会话信息抽屉 infoOpen:false
+ * 时仍视觉铺屏，"translateX(100%) 在某种祖先 transform 下算错"）复测
+ * 未复现——375px 空会话下 `.wb-info-drawer` 关闭态量出 x:375~750，
+ * `elementFromPoint` 命中的是 `.wb-stream`，不是抽屉本身；`.mstack`
+ * 那次 `scrollLeft` 漂移已经用 `overflow: clip` 修过（该文件里能看到
+ * 那次修复留下的详细注释），这条历史记录描述的很可能就是同一个成因，
+ * 当时没查到根子上，现在已经在别的地方被顺带堵死了，不需要再动。
+ *
+ * 修法：给 `.wb-view` 自己补一道裁切边界——跟 `.mstack` 那次同一个手法
+ * （`overflow: clip`，不是 `hidden`：不建立"可编程滚动"的
+ * scrollLeft，从根上不给这类漂移留通路），不分断点常驻生效。只镇住
+ * "挪出画布外的东西不该被祖先链数进总宽度"这一件事，`.wb-view` 内部
+ * 真正需要滚动的内容各自有自己的滚动容器（`.wb-stream` 的
+ * `overflow-y:auto`），不受影响；`.wb-files-drawer` 内的 FilesPanel
+ * 在手机断点会切到 `position:fixed`——`overflow:clip` 不创建新的
+ * containing block（只有 transform/filter/contain 才会），FilesPanel
+ * 的包含块仍然是视口，行为不变（已在 375px 实测复验，见交付报告）。
+ */
+.wb-view { display: flex; flex-direction: column; min-height: 0; flex: 1; position: relative; overflow: clip; }
 
 .wb-header {
   flex-shrink: 0;
