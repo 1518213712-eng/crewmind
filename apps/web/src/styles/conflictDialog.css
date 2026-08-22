@@ -169,10 +169,14 @@
   color: var(--ink-primary);
   text-align: left;
   transition: background var(--transition-crisp), color var(--transition-crisp);
+  user-select: none;
+  -webkit-touch-callout: none;
 }
 
-.conflict-dialog-btn:hover:not(:disabled) {
-  background: var(--state-hover);
+@media (hover: hover) {
+  .conflict-dialog-btn:hover:not(:disabled) {
+    background: var(--state-hover);
+  }
 }
 
 .conflict-dialog-btn:active:not(:disabled) {
@@ -188,8 +192,10 @@
   color: var(--state-error);
 }
 
-.conflict-dialog-btn-danger:hover:not(:disabled) {
-  background: var(--state-error-surface);
+@media (hover: hover) {
+  .conflict-dialog-btn-danger:hover:not(:disabled) {
+    background: var(--state-error-surface);
+  }
 }
 
 .conflict-dialog-hint {
