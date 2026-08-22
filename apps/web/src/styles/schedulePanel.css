@@ -75,6 +75,8 @@
   white-space: nowrap;
   transition: background var(--transition-fast), color var(--transition-fast), border-color var(--transition-fast),
     opacity var(--transition-fast), transform var(--transition-fast);
+  user-select: none;
+  -webkit-touch-callout: none;
 }
 
 .sch-btn:active:not(:disabled) {
@@ -92,17 +94,19 @@
   color: var(--ink-secondary);
 }
 
-.sch-btn-ghost:hover:not(:disabled) {
-  background: var(--surface-sunken);
-  color: var(--ink-primary);
-  border-color: var(--ink-primary);
-}
+@media (hover: hover) {
+  .sch-btn-ghost:hover:not(:disabled) {
+    background: var(--surface-sunken);
+    color: var(--ink-primary);
+    border-color: var(--ink-primary);
+  }
 
-/* 破坏性但不是唯一主行动——常态是中性描边，hover 才提示危险 */
-.sch-btn-danger:hover:not(:disabled) {
-  background: var(--state-error-surface);
-  color: var(--state-error);
-  border-color: var(--state-error);
+  /* 破坏性但不是唯一主行动——常态是中性描边，hover 才提示危险 */
+  .sch-btn-danger:hover:not(:disabled) {
+    background: var(--state-error-surface);
+    color: var(--state-error);
+    border-color: var(--state-error);
+  }
 }
 
 /* 次级实心：新建 / 保存 / 确认删除。不用 Clay——它是聊天区发送按钮的专属 */
@@ -117,8 +121,10 @@
   gap: var(--space-1);
 }
 
-.sch-btn-solid:hover:not(:disabled) {
-  opacity: 0.86;
+@media (hover: hover) {
+  .sch-btn-solid:hover:not(:disabled) {
+    opacity: 0.86;
+  }
 }
 
 /* ---- 列表 ---- */
@@ -217,11 +223,15 @@
   text-decoration-thickness: 1px;
   text-underline-offset: 0.18em;
   text-decoration-color: var(--ink-tertiary);
+  user-select: none;
+  -webkit-touch-callout: none;
 }
 
-.sch-row-last-run-link:hover {
-  color: var(--ink-primary);
-  text-decoration-color: var(--ink-primary);
+@media (hover: hover) {
+  .sch-row-last-run-link:hover {
+    color: var(--ink-primary);
+    text-decoration-color: var(--ink-primary);
+  }
 }
 
 .sch-row-actions {
@@ -239,6 +249,19 @@
   display: inline-flex;
   align-items: center;
   cursor: var(--cursor-hand), var(--cursor-hand-fallback), pointer;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+/* 视觉上的开关轨道只有 32x18，手指点常年落空——用透明的 ::before 把命中
+   区域撑到 44x44（Apple HIG），不改轨道本身的可见尺寸/位置。 */
+.sch-toggle::before {
+  content: '';
+  position: absolute;
+  inset: 50% auto auto 50%;
+  width: 44px;
+  height: 44px;
+  transform: translate(-50%, -50%);
 }
 
 .sch-toggle input {
@@ -332,11 +355,22 @@
   border-radius: var(--radius-sm);
   color: var(--ink-tertiary);
   transition: background var(--transition-fast), color var(--transition-fast);
+  user-select: none;
+  -webkit-touch-callout: none;
 }
 
-.sch-form-close:hover {
-  background: var(--surface-sunken);
-  color: var(--ink-primary);
+@media (hover: hover) {
+  .sch-form-close:hover {
+    background: var(--surface-sunken);
+    color: var(--ink-primary);
+  }
+}
+
+@media (max-width: 640px) {
+  .sch-form-close {
+    width: 44px;
+    height: 44px;
+  }
 }
 
 .sch-form-body {
@@ -402,10 +436,14 @@
   padding: var(--space-2) var(--space-3);
   cursor: var(--cursor-hand), var(--cursor-hand-fallback), pointer;
   transition: border-color var(--transition-fast), background var(--transition-fast);
+  user-select: none;
+  -webkit-touch-callout: none;
 }
 
-.sch-preset-option:hover {
-  border-color: var(--ink-primary);
+@media (hover: hover) {
+  .sch-preset-option:hover {
+    border-color: var(--ink-primary);
+  }
 }
 
 .sch-preset-option-selected {
@@ -418,7 +456,7 @@
   border: 1px solid var(--rule-strong);
   border-radius: var(--radius-field);
   padding: var(--space-2) var(--space-3);
-  font-size: var(--ui-md);
+  font-size: var(--text-subtitle); /* iOS Safari <16px 会在聚焦时自动放大页面（缩放缺陷） */
   background: var(--surface-raised);
   color: var(--ink-primary);
   outline: none;
@@ -440,6 +478,16 @@
 .sch-cron-input:focus,
 .sch-prompt-textarea:focus {
   border-color: var(--ink-primary);
+}
+
+/* 手机断点：行内「立即运行/编辑/删除」按钮与关闭键在鼠标下够用，
+   手指点常年落空——撑到 44px（Apple HIG），桌面态不变。 */
+@media (max-width: 640px) {
+  .sch-btn {
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+  }
 }
 
 /* ---- 删除确认 ---- */
