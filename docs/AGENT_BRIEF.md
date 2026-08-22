@@ -41,6 +41,10 @@ deploy/                           总控台本体（零依赖 Node + 内联单�
 docs/                             ARCHITECTURE / ROADMAP / INVENTORY / CLEANUP / PUBLISH
 ```
 
+> 正式外部地址是 `https://crew-mind.xyz`（Cloudflare named tunnel，配置见
+> `~/.cloudflared/config.yml`，总控台「服务器」页签 ⑧ 外部访问 · 正式域名）；
+> `scripts/tunnel.sh` 的 quick tunnel 退役为备用（⑨ 折叠区），日常不用它。
+
 ## 3. 三条工作纪律（血泪换来的，违反会出事）
 
 1. **协议先行**：先在 `protocol.ts` 定稿契约（含注释说明语义），再写实现。多人/多 agent 并行

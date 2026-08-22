@@ -32,6 +32,14 @@ export const TUNNEL_SCRIPT = path.join(REPO_ROOT, 'scripts', 'tunnel.sh')
 export const TUNNEL_PID = path.join(RUN_DIR, 'tunnel.pid')
 export const TUNNEL_LOG = path.join(RUN_DIR, 'tunnel.log')
 
+// --- 正式域名（Cloudflare named tunnel）---------------------------------------
+// 不像上面的 quick tunnel，这条隧道不是总控台专属起的：多半是用户自己在终端
+// 里 `cloudflared tunnel run <name>` 起的（见 docs/PUBLISH.md「日常运维」）。
+// pid 文件只记录"总控台自己按按钮启动的那一次"，游离进程靠 pgrep 找，
+// 详见 runtime.mjs 的 namedTunnelProcessSummary()。
+export const NAMED_TUNNEL_PID = path.join(RUN_DIR, 'named-tunnel.pid')
+export const NAMED_TUNNEL_LOG = path.join(RUN_DIR, 'named-tunnel.log')
+
 // --- 更新与发布 -------------------------------------------------------------
 //
 // The test-build preview is a SECOND vite preview process that has to coexist
