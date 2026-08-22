@@ -32,7 +32,26 @@ function isLocked(file: WorkspaceFile): boolean {
   return !!file.lock && file.lock.expiresAt > Date.now()
 }
 
-export default function FilesPanel({ roomId, onClose }: { roomId: string; onClose: () => void }): React.ReactElement {
+/**
+ * P2 修复（消息区文件卡→预览的接线）：`focusRelPath`——外部（RoomView.tsx，
+ * 响应 FileMessage.tsx 广播的 FILE_PREVIEW_EVENT）想直接定位到某个文件的
+ * 预览时传这个。用真实的 files 列表条目去开预览，而不是在外部拼一个假
+ * WorkspaceFile——文件消息只知道 name/relPath/size/downloadUrl，拼不出
+ * mtime/partition/editable/lock 这些字段，用这里已经拉到的完整数据才是
+ * 真的复用同一条预览通道。找不到（比如文件已被删除或还没加载完成）就
+ * 什么都不做，靠 `onFocusHandled` 让外部清掉这个请求。
+ */
+export default function FilesPanel({
+  roomId,
+  onClose,
+  focusRelPath,
+  onFocusHandled,
+}: {
+  roomId: string
+  onClose: () => void
+  focusRelPath?: string | null
+  onFocusHandled?: () => void
+}): React.ReactElement {
   const { state, actions } = useApp()
   const theme = useResolvedTheme()
   const token = state.token
@@ -127,6 +146,29 @@ export default function FilesPanel({ roomId, onClose }: { roomId: string; onClos
     setEditingFile(null)
     setPreviewFile(file)
   }
+
+  /*
+   * focusRelPath 到位时把对应文件挑出来直接开预览（见上面的类型注释）。
+   * `loading` 入依赖数组是为了不在首次挂载、files 还是空数组那一刻就
+   * 误判"没这个文件"提前把请求消费掉——真正要等第一轮 refresh() 落地
+   * （loading 变 false）才能确定到底有没有。找到了就用真实数据开预览、
+   * 顺手切到它所在的分区（这样关掉预览回到列表时看到的是它本来的位置）；
+   * 找不到（loading 已结束仍未命中）也要消费掉这个请求，不然会在每次
+   * 20 秒静默轮询后反复重试同一个已经不存在的文件。
+   */
+  useEffect(() => {
+    if (!focusRelPath) return
+    const found = files.find((f) => f.relPath === focusRelPath)
+    if (found) {
+      setEditingFile(null)
+      setPreviewFile(found)
+      setActivePartition(found.partition)
+      onFocusHandled?.()
+    } else if (!loading) {
+      onFocusHandled?.()
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusRelPath, files, loading])
 
   function openEditor(file: WorkspaceFile): void {
     setPreviewFile(null)

@@ -131,6 +131,16 @@
   transform: translateY(-1px);
 }
 
+/* P2 修复：卡片主体本身现在可点（打开预览），补上点击手感——按下态跟
+   .fm-download:active 同一支缩放语言，只是没有 hover 位移叠加。 */
+.fm-card-clickable {
+  cursor: pointer;
+}
+
+.fm-card-clickable:active {
+  transform: scale(var(--press-scale));
+}
+
 .fm-badge {
   width: 32px;
   height: 32px;

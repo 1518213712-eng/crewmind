@@ -6,6 +6,7 @@ import { buildTimeline } from '../utils/timeline'
 import Timeline from './Timeline'
 import Composer from './Composer'
 import FilesPanel from './FilesPanel'
+import { FILE_PREVIEW_EVENT, type FilePreviewRequest } from './FileMessage'
 import ColleagueRail, { OPEN_ROOM_COLLEAGUES_EVENT } from './ColleagueRail'
 import TaskProcessPanel, { OPEN_TASK_PROCESS_EVENT } from './TaskProcessPanel'
 import ForwardPicker from './ForwardPicker'
@@ -142,6 +143,10 @@ export default function RoomView({
   }, [knownRoom, state.token, roomId])
 
   const [filesOpen, setFilesOpen] = useState(false)
+  /** P2 修复：消息区文件卡点了要打开哪个文件的预览——见下面 FILE_PREVIEW_EVENT
+   * 的监听 effect 与 FileMessage.tsx 里 openFilePreview 的注释。传给
+   * FilesPanel 的 focusRelPath，找到后由它自己清空（onFocusHandled）。 */
+  const [focusFileRelPath, setFocusFileRelPath] = useState<string | null>(null)
   /** A7 群内搜索：页眉放大镜开的是这个房间自己的一份 <SearchPanel>，跟
       MainLayout 挂的那份全局 ⌘K 搜索是两个独立实例——那份没有 roomId，
       这份把结果域锁在当前房间（见 SearchPanel.tsx 的 roomId 入参注释）。 */
@@ -347,6 +352,23 @@ export default function RoomView({
     window.addEventListener(OPEN_TASK_PROCESS_EVENT, onOpenProcess)
     return () => window.removeEventListener(OPEN_TASK_PROCESS_EVENT, onOpenProcess)
   }, [])
+
+  /*
+   * P2 修复：文件消息卡片主体点下去（FileMessage.tsx openFilePreview）的
+   * 落点——打开文件面板（复用同一条预览通道，不另起浮层），把 relPath
+   * 转交给 FilesPanel 的 focusRelPath 去定位真实的那份文件数据。按
+   * roomId 过滤，同上面几处事件监听同一个理由：只响应自己这个房间。
+   */
+  useEffect(() => {
+    function onOpenFilePreview(e: Event): void {
+      const detail = (e as CustomEvent<FilePreviewRequest>).detail
+      if (!detail || detail.roomId !== roomId) return
+      setFilesOpen(true)
+      setFocusFileRelPath(detail.relPath)
+    }
+    window.addEventListener(FILE_PREVIEW_EVENT, onOpenFilePreview)
+    return () => window.removeEventListener(FILE_PREVIEW_EVENT, onOpenFilePreview)
+  }, [roomId])
 
   /*
    * 手机端成员管理面板「成员」页签的引导链接落点（ColleagueRail.tsx
@@ -626,7 +648,14 @@ export default function RoomView({
             onClose={() => setPickerOpen(false)}
           />
         )}
-        {filesOpen && <FilesPanel roomId={roomId} onClose={() => setFilesOpen(false)} />}
+        {filesOpen && (
+          <FilesPanel
+            roomId={roomId}
+            onClose={() => setFilesOpen(false)}
+            focusRelPath={focusFileRelPath}
+            onFocusHandled={() => setFocusFileRelPath(null)}
+          />
+        )}
         <ColleagueRail roomId={roomId} collapsed={effectiveRailCollapsed} onToggleCollapsed={toggleRail} />
       </div>
       {roomSearchOpen && <SearchPanel roomId={roomId} onClose={() => setRoomSearchOpen(false)} />}

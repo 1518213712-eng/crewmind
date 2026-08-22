@@ -33,6 +33,28 @@ import UserAvatar from './UserAvatar'
 import { openColleagueProfile } from './ColleagueRail'
 import '../styles/fileMessage.css'
 
+/**
+ * P2 修复：文件卡主体点了没反应——之前只有下载按钮可点。卡片主体点击
+ * 现在广播这个事件，请求打开"这个房间里这个文件"的预览。落点在
+ * RoomView.tsx（消息区打开预览的接线代码）：它已经持有 roomId 与
+ * FilesPanel/FilePreviewPane 的挂载点，监听后把 filesOpen 打开、把这个
+ * relPath 转交给 FilesPanel 的 focusRelPath，走文件面板同一条预览通道
+ * ——不在这里另起一个预览浮层。事件名跟 REPLY_TARGET_EVENT /
+ * EDIT_TARGET_EVENT（Timeline.tsx）同一个套路：定义在发起方，监听在
+ * 落点。
+ */
+export const FILE_PREVIEW_EVENT = 'crewmind:open-file-preview'
+
+export interface FilePreviewRequest {
+  roomId: string
+  relPath: string
+}
+
+/** 请求打开这个文件的预览抽屉（走文件面板同一条通道）。 */
+export function openFilePreview(roomId: string, relPath: string): void {
+  window.dispatchEvent(new CustomEvent<FilePreviewRequest>(FILE_PREVIEW_EVENT, { detail: { roomId, relPath } }))
+}
+
 export interface FileMessageSender {
   /** 决定头像形态：agent 是几何动物标记，人是自己的头像 / 姓名首字牌。 */
   kind: 'agent' | 'user'
@@ -86,6 +108,7 @@ export default function FileMessage({
 }: FileMessageProps): React.ReactElement {
   const { state } = useApp()
   const token = state.token
+  const roomId = state.currentRoomId
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -100,6 +123,14 @@ export default function FileMessage({
     } finally {
       setBusy(false)
     }
+  }
+
+  /** 卡片主体点击：打开预览（见上面 FILE_PREVIEW_EVENT 的注释）。没有当前
+   * 房间 id 就没法定位到哪个群的哪份文件，静默不做——理论上不会发生
+   * （文件消息本来就渲染在某个房间的时间线里）。 */
+  function handleCardClick(): void {
+    if (!roomId) return
+    openFilePreview(roomId, relPath)
   }
 
   const asImage = isImageFile(name)
@@ -156,7 +187,14 @@ export default function FileMessage({
             圆角内容——组件不用为此改代码（global.css 里 .cm-sheen 的注释
             原话），继续留着就好，不是没清理干净的残留。
           */
-          <div className="fm-card cm-sheen">
+          <div
+            className="fm-card cm-sheen fm-card-clickable"
+            // 跟 FilesPanel.tsx 的 .files-panel-item 同一个套路：纯 div
+            // onClick，不是语义按钮——这是文件面板列表行本来就用的手法，
+            // 卡片本体这里照抄，不另起一套无障碍处理。
+            onClick={handleCardClick}
+            title={`预览 ${name}`}
+          >
             <FileBadge name={name} className="fm-badge" />
             <div className="fm-info">
               <div className="fm-name" title={relPath}>
@@ -170,7 +208,11 @@ export default function FileMessage({
             </div>
             <button
               className="fm-download"
-              onClick={handleDownload}
+              // 下载按钮保持独立：不能让点它也顺带触发卡片主体的预览打开。
+              onClick={(e) => {
+                e.stopPropagation()
+                void handleDownload()
+              }}
               disabled={!token || busy}
               title={`下载 ${name}`}
             >
