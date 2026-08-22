@@ -748,12 +748,26 @@ async function probeProvider(p: StoredProvider): Promise<LiveQuota> {
  * `usedTokens` counts what THIS server spent, while `windows`/`balance` reflect
  * the whole account (a subscription window also counts a human's own terminal
  * sessions on the same login).
+ *
+ * `opts.visibleTeamIds`, when passed, scopes the returned rows to the same
+ * rule as `providers/resolve.ts`'s `providerVisibleToRoom`: a provider with no
+ * `teamId` is global and always included; a team-scoped provider is included
+ * only when its `teamId` is in the set. Omit (or pass `undefined`) for the
+ * unfiltered, isAdmin view — every existing caller keeps that behaviour.
  */
-export async function getProviderQuotas(db: Db, since?: number, until?: number): Promise<ProviderQuota[]> {
+export async function getProviderQuotas(
+  db: Db,
+  since?: number,
+  until?: number,
+  opts?: { visibleTeamIds?: Set<string> },
+): Promise<ProviderQuota[]> {
   const end = until ?? Date.now()
   const start = since ?? end - THIRTY_DAYS_MS
 
-  const providers = db.listProviders()
+  const allProviders = db.listProviders()
+  const providers = opts?.visibleTeamIds
+    ? allProviders.filter((p) => !p.teamId || opts.visibleTeamIds!.has(p.teamId))
+    : allProviders
   const usedByProvider = new Map<string, number>()
   for (const bucket of summarize(db, start, end).byProvider) {
     const { inputTokens, outputTokens, cachedInputTokens } = bucket.usage

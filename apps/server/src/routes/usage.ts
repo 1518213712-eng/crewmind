@@ -51,11 +51,23 @@ export function registerUsageRoutes(app: FastifyInstance, deps: UsageRoutesDeps)
   // dispatching work that will fail, so it sits at the same plain-auth level as
   // GET /api/usage above. It still leaks nothing secret — no API key, no token,
   // only percentages, balances and a reason string.
+  //
+  // It DOES leak scope, though, if left unfiltered: a provider row's mere
+  // presence (name/kind/balance/usage%) tells a member another team even has a
+  // private key, which providers/resolve.ts's providerVisibleToRoom exists
+  // specifically to prevent everywhere else. isAdmin keeps the full,
+  // unfiltered list (the owner-level operator view); every other caller only
+  // gets global (teamId-less) rows plus rows scoped to a team they actually
+  // belong to — foreign-team rows are omitted outright, not redacted.
   app.get('/api/usage/quota', async (request, reply) => {
-    const user = requireAuth(db, request, reply)
-    if (!user) return
+    const user = authUserFromAuthHeader(db, request.headers.authorization)
+    if (!user) {
+      reply.code(401)
+      return { error: 'Unauthorized' }
+    }
     const { since, until } = parseTimeRange(request.query)
-    const quotas = await getProviderQuotas(db, since, until)
+    const opts = user.isAdmin ? undefined : { visibleTeamIds: new Set(db.listTeamsForUser(user.id).map((t) => t.id)) }
+    const quotas = await getProviderQuotas(db, since, until, opts)
     return { quotas }
   })
 
