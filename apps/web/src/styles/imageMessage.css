@@ -128,6 +128,20 @@
   object-fit: contain;
   border-radius: var(--radius-card);
   animation: cm-media-in var(--dur-slow) var(--ease-out) both;
+  /*
+   * P1 修复：JS 手势缩放（ImageBubble.tsx）需要这三条撑腰：
+   *   · touch-action: none —— 触摸手势全部交给我们自己的 pointer 处理，
+   *     浏览器不再用 touchmove 去做原生滚动/手势，双指捏合与单指拖动
+   *     才不会跟页面滚动打架。
+   *   · user-select/-webkit-touch-callout: none —— 放大态拖动时不会
+   *     误触发系统的"选中"或 iOS 长按弹出的保存图片菜单。
+   *   · transform-origin 用默认的 center center 就够（ImageBubble.tsx
+   *     的锚点缩放公式是按容器中心算的，两边要对得上，别改这个）。
+   */
+  touch-action: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  cursor: zoom-in;
 }
 
 @media (max-width: 900px) {
