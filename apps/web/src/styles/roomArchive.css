@@ -14,6 +14,20 @@
   border-top: 1px solid var(--rule-hairline);
 }
 
+/*
+ * 手机端安全区：这个区块是列表页最下面一截常驻 chrome（「已归档」
+ * 折叠开关 + 展开后的归档群行），不在 .mk-list-scroll 的滚动区域里
+ * （RoomList.tsx 里它是那段滚动容器的兄弟节点，紧贴在下方），iOS 主屏
+ * 模式下会正好贴着 home 条。composer 已经补过同款安全区
+ * （composer.css），这里之前一直漏了——桌面/无刘海设备 env() 取 0，
+ * 视觉不变。
+ */
+@media (max-width: 640px) {
+  .ra-section {
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+}
+
 .ra-toggle {
   display: flex;
   align-items: center;
