@@ -21,6 +21,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import type { AgentMemberService, StatusFilter } from '../agents'
 import { userFromAuthHeader } from '../auth'
 import type { Db } from '../db'
+import { providerVisibleToRoom } from '../providers/resolve'
 
 export interface AgentRoutesDeps {
   db: Db
@@ -112,9 +113,19 @@ export function registerAgentRoutes(app: FastifyInstance, deps: AgentRoutesDeps)
       reply.code(400)
       return { error: 'providerId must be a string' }
     }
-    if (typeof body.providerId === 'string' && body.providerId && !db.getProviderById(body.providerId)) {
-      reply.code(400)
-      return { error: 'Unknown providerId' }
+    if (typeof body.providerId === 'string' && body.providerId) {
+      const provider = db.getProviderById(body.providerId)
+      if (!provider) {
+        reply.code(400)
+        return { error: 'Unknown providerId' }
+      }
+      // Team scope (2026-08-22): hiring a colleague pinned to another team's
+      // provider would let that room's tasks quietly run on it — same 400
+      // "might as well not exist" treatment as PATCH /api/rooms/:id/model.
+      if (!providerVisibleToRoom(provider, db.getRoomById(roomId))) {
+        reply.code(400)
+        return { error: `Provider "${provider.name}" is not in this room's team scope` }
+      }
     }
     if (body.model !== undefined && typeof body.model !== 'string') {
       reply.code(400)
@@ -175,9 +186,17 @@ export function registerAgentRoutes(app: FastifyInstance, deps: AgentRoutesDeps)
         reply.code(400)
         return { error: 'providerId must be a string or null' }
       }
-      if (typeof body.providerId === 'string' && body.providerId && !db.getProviderById(body.providerId)) {
-        reply.code(400)
-        return { error: 'Unknown providerId' }
+      if (typeof body.providerId === 'string' && body.providerId) {
+        const provider = db.getProviderById(body.providerId)
+        if (!provider) {
+          reply.code(400)
+          return { error: 'Unknown providerId' }
+        }
+        // Team scope (2026-08-22) — see the same check on POST above.
+        if (!providerVisibleToRoom(provider, db.getRoomById(roomId))) {
+          reply.code(400)
+          return { error: `Provider "${provider.name}" is not in this room's team scope` }
+        }
       }
       patch.providerId = body.providerId
     }

@@ -56,11 +56,10 @@ export function extractSessionId(stored: string | null, prefix: string): string 
  * is reachable ONLY from a room in that exact team; a room with no team
  * cannot see it either (there is nothing to match).
  *
- * Defined here so routes/teams.ts's PATCH /api/rooms/:id/team cascade (does
- * the room's/its agents' pinned provider still belong to the new scope?) can
- * use it immediately. resolveTaskTarget/targetForProvider/selectTarget below
- * are wired to filter through it in a follow-up change — see their own doc
- * comments for the "候选链逐个过滤" contract.
+ * The single choke point every provider-candidate path in this file (and
+ * agent/butler.ts's `targetForProvider`/`selectTarget`) filters through, so
+ * "team-private key never leaks to another team's room" only has to be
+ * proven once.
  */
 export function providerVisibleToRoom(
   provider: { teamId?: string },
@@ -137,12 +136,16 @@ export function resolveTaskTarget(db: Db, room: Room): TaskTarget {
   let stored: StoredProvider | null = null
   for (const id of candidates) {
     const found = db.getProviderById(id)
-    if (found && found.enabled) {
+    if (found && found.enabled && providerVisibleToRoom(found, room)) {
       stored = found
       break
     }
     if (found && !found.enabled) {
       console.warn(`[providers] provider ${id} is disabled; falling back for room ${room.id}`)
+    } else if (found && !providerVisibleToRoom(found, room)) {
+      console.warn(
+        `[providers] provider ${id} is scoped to another team; not visible to room ${room.id}, falling back`,
+      )
     } else if (!found) {
       console.warn(`[providers] provider ${id} not found; falling back for room ${room.id}`)
     }

@@ -37,7 +37,13 @@ import {
   type TaskPolicy,
   type TaskType,
 } from '../providers/policy'
-import { sessionKeyPrefix, shouldUseHarness, type RuntimeName, type TaskTarget } from '../providers/resolve'
+import {
+  providerVisibleToRoom,
+  sessionKeyPrefix,
+  shouldUseHarness,
+  type RuntimeName,
+  type TaskTarget,
+} from '../providers/resolve'
 import type { StoredProvider } from '../providers/types'
 import type { ResolvedProvider } from './runtimes/types'
 
@@ -442,7 +448,7 @@ function buildReason(
  */
 export async function selectTarget(
   db: Db,
-  _roomId: string,
+  room: Room | null | undefined,
   classification: Pick<Classification, 'type' | 'difficulty'>,
 ): Promise<SelectResult | null> {
   const policy = getTaskPolicy(classification.type)
@@ -451,6 +457,11 @@ export async function selectTarget(
 
   for (const p of db.listProviders()) {
     if (!p.enabled) continue
+    // Team scope (2026-08-22): the butler must never auto-route a task onto
+    // another team's private provider — that would both leak the room's
+    // prompt to a vendor account this room has no business using and bill
+    // the wrong team. See providers/resolve.ts's providerVisibleToRoom.
+    if (!providerVisibleToRoom(p, room)) continue
     if (p.kind === 'api') {
       if (!p.apiKey) continue // configured but unusable — not a real candidate
       for (const model of p.models) {
@@ -528,7 +539,14 @@ export async function planTask(db: Db, roomId: string, prompt: string): Promise<
   // the pin is about which model, not about what the task may reach for.
   const room = db.getRoomById(roomId)
   const pinnedProvider = room?.providerId ? db.getProviderById(room.providerId) : null
-  const pinned = pinnedProvider?.enabled && room?.model ? { provider: pinnedProvider, model: room.model } : null
+  // Team scope (2026-08-22): a stale pin left visible to no team (its scope
+  // moved out from under it — team deleted, room re-teamed) is treated like
+  // any other missing pin and falls through to the butler's own candidate
+  // pool below, same as `pinnedProvider` being null.
+  const pinned =
+    pinnedProvider?.enabled && room?.model && providerVisibleToRoom(pinnedProvider, room)
+      ? { provider: pinnedProvider, model: room.model }
+      : null
 
   let classification: Classification
   try {
@@ -563,7 +581,7 @@ export async function planTask(db: Db, roomId: string, prompt: string): Promise<
     }
   }
 
-  const target = await selectTarget(db, roomId, classification)
+  const target = await selectTarget(db, room, classification)
   if (!target) return null
 
   const plan: TaskPlan = {
@@ -623,6 +641,12 @@ export function targetForProvider(
 ): TaskTarget | null {
   const stored = db.getProviderById(providerId)
   if (!stored || !stored.enabled) return null
+  // Team scope (2026-08-22): a provider pinned to another team than `room`'s
+  // is treated exactly like "missing" — every caller here already falls back
+  // to the room default and warns (agent/manager.ts's targetForAgent /
+  // applyPlanTarget), which is the correct behaviour for a colleague whose
+  // pinned provider just left its scope (team deleted, room re-teamed, …).
+  if (!providerVisibleToRoom(stored, room)) return null
 
   const runtimeName: RuntimeName = shouldUseHarness(room, stored)
     ? 'harness'

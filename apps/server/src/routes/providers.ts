@@ -10,6 +10,7 @@ import { authUserFromAuthHeader, userFromAuthHeader } from '../auth'
 import type { Db, NewProviderInput, ProviderPatch } from '../db'
 import { detectAllRuntimes, detectSubscriptionRuntime } from '../providers/detect'
 import { PROVIDER_PRESETS } from '../providers/presets'
+import { providerVisibleToRoom } from '../providers/resolve'
 import { seedProvidersIfEmpty } from '../providers/seed'
 import { testProvider } from '../providers/test'
 import { toPublicProvider, type StoredProvider } from '../providers/types'
@@ -251,12 +252,40 @@ export function registerProviderRoutes(app: FastifyInstance, deps: ProviderRoute
   })
 
   // --- GET /api/models ----------------------------------------------------
+  // ?roomId= scopes the list to what that room may actually select (its own
+  // team's providers + every global one) — caller must be a member of that
+  // room. No roomId at all is the management-console view (full, unscoped
+  // list, so an admin can see what to hand out), gated on isAdmin — see
+  // protocol.ts's Teams section "作用域解析规则".
   app.get('/api/models', async (request, reply) => {
-    if (!requireAuth(db, request, reply)) return
+    const user = requireAuth(db, request, reply)
+    if (!user) return
+
+    const query = (request.query ?? {}) as { roomId?: unknown }
+    const roomId = typeof query.roomId === 'string' && query.roomId ? query.roomId : undefined
+
+    let room: Room | null = null
+    if (roomId) {
+      room = db.getRoomById(roomId)
+      // Non-members get 404 rather than 403 — same "don't confirm a room id
+      // exists" reasoning as PATCH /api/rooms/:id/model below.
+      if (!room || !db.isRoomMember(roomId, user.id)) {
+        reply.code(404)
+        return { error: 'Room not found' }
+      }
+    } else {
+      const admin = authUserFromAuthHeader(db, request.headers.authorization)
+      if (!admin?.isAdmin) {
+        reply.code(403)
+        return { error: '需要管理员权限' }
+      }
+    }
+
     const availability = await detectAllRuntimes()
     const models: ModelChoice[] = []
     for (const p of db.listProviders()) {
       if (!p.enabled) continue
+      if (room && !providerVisibleToRoom(p, room)) continue
       // A subscription runtime that isn't installed/signed in on this machine
       // would only produce failing tasks, so keep it out of the picker.
       if (p.kind === 'subscription' && !availability[p.runtime ?? 'claude-code'].available) continue
@@ -299,6 +328,13 @@ export function registerProviderRoutes(app: FastifyInstance, deps: ProviderRoute
       reply.code(400)
       return { error: 'Unknown providerId' }
     }
+    // Team scope (2026-08-22): a provider scoped to another team is 400, same
+    // status as "unknown providerId" — from this room's point of view it
+    // might as well not exist. See providers/resolve.ts's providerVisibleToRoom.
+    if (!providerVisibleToRoom(provider, room)) {
+      reply.code(400)
+      return { error: `Provider "${provider.name}" is not in this room's team scope` }
+    }
     if (!provider.models.includes(model)) {
       reply.code(400)
       return { error: `Model "${model}" is not in provider "${provider.name}"'s model list` }
@@ -321,6 +357,7 @@ export function registerProviderRoutes(app: FastifyInstance, deps: ProviderRoute
     if (row.isPersonal) room.isPersonal = row.isPersonal
     if (row.providerId) room.providerId = row.providerId
     if (row.model) room.model = row.model
+    if (row.teamId) room.teamId = row.teamId
     return room
   }
 }
