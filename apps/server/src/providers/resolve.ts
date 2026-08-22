@@ -48,6 +48,28 @@ export function extractSessionId(stored: string | null, prefix: string): string 
   return stored.startsWith(prefix) ? stored.slice(prefix.length) : null
 }
 
+/**
+ * The single scoping rule for "can this room use this provider" (see
+ * protocol.ts's "作用域解析规则" under the Teams section). A provider with no
+ * `teamId` is global/shared — every room may use it, which is also the
+ * behaviour every provider had before teams existed. A team-scoped provider
+ * is reachable ONLY from a room in that exact team; a room with no team
+ * cannot see it either (there is nothing to match).
+ *
+ * Defined here so routes/teams.ts's PATCH /api/rooms/:id/team cascade (does
+ * the room's/its agents' pinned provider still belong to the new scope?) can
+ * use it immediately. resolveTaskTarget/targetForProvider/selectTarget below
+ * are wired to filter through it in a follow-up change — see their own doc
+ * comments for the "候选链逐个过滤" contract.
+ */
+export function providerVisibleToRoom(
+  provider: { teamId?: string },
+  room: { teamId?: string } | null | undefined,
+): boolean {
+  if (!provider.teamId) return true
+  return provider.teamId === room?.teamId
+}
+
 function runtimeForProvider(p: StoredProvider): RuntimeName {
   if (p.kind === 'subscription') return p.runtime === 'codex' ? 'codex' : 'claude'
   return p.wire === 'openai' ? 'openai' : 'claude'

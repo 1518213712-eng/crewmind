@@ -26,6 +26,7 @@ import { registerScheduleRoutes } from './routes/schedules'
 import { registerSearchRoutes } from './routes/search'
 import { registerSkillRoutes } from './routes/skills'
 import { registerProviderRoutes } from './routes/providers'
+import { registerTeamRoutes } from './routes/teams'
 import { registerUsageRoutes } from './routes/usage'
 import { createWsHub, type WsHub } from './wsHub'
 
@@ -116,6 +117,7 @@ async function main() {
   registerKnowledgeRoutes(app, { db, workspacesDir: config.workspacesDir })
   registerRoleRoutes(app, { db })
   registerAgentRoutes(app, { db, agents })
+  registerTeamRoutes(app, { db, agents })
   // `hub` doesn't exist yet here — same late-bound closure pattern as the
   // registerRoutes() call above; by the time this route actually runs, `hub`
   // is assigned (it's built after app.ready(), further down).

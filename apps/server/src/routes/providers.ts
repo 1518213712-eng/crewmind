@@ -73,6 +73,88 @@ async function publicOf(p: StoredProvider) {
 }
 
 /**
+ * Parses & validates a `POST /api/providers` body into `NewProviderInput`.
+ * Exported so routes/owner.ts's `POST /api/owner/providers` can reuse the
+ * EXACT same validation (`teamId` is the only field that door adds on top —
+ * see protocol.ts: "POST /api/owner/providers { teamId?, ...同 POST
+ * /api/providers }") rather than re-implementing (and inevitably drifting
+ * from) these rules a second time.
+ */
+export function parseNewProviderInput(
+  body: Record<string, unknown>,
+): { ok: true; input: NewProviderInput } | { ok: false; error: string } {
+  const name = typeof body.name === 'string' ? body.name.trim() : ''
+  if (!name) return { ok: false, error: 'name is required' }
+
+  const kind = body.kind as ProviderKind
+  if (!KINDS.includes(kind)) return { ok: false, error: `kind must be one of ${KINDS.join(' | ')}` }
+
+  const models = body.models === undefined ? [] : asStringArray(body.models)
+  if (models === null) return { ok: false, error: 'models must be an array of strings' }
+
+  const input: NewProviderInput = { name, kind, models }
+
+  if (kind === 'api') {
+    const wire = (body.wire ?? 'anthropic') as WireProtocol
+    if (!WIRES.includes(wire)) return { ok: false, error: `wire must be one of ${WIRES.join(' | ')}` }
+    input.wire = wire
+    if (typeof body.baseUrl === 'string') input.baseUrl = body.baseUrl.trim()
+    if (typeof body.apiKey === 'string') input.apiKey = body.apiKey.trim()
+  } else {
+    const runtime = body.runtime as SubscriptionRuntime
+    if (!RUNTIMES.includes(runtime)) return { ok: false, error: `runtime must be one of ${RUNTIMES.join(' | ')}` }
+    input.runtime = runtime
+  }
+
+  if (typeof body.enabled === 'boolean') input.enabled = body.enabled
+  return { ok: true, input }
+}
+
+/**
+ * Parses & validates a `PATCH /api/providers/:id` body into `ProviderPatch`.
+ * Exported for the same reuse-not-reimplement reason as
+ * `parseNewProviderInput` above — routes/owner.ts's `PATCH
+ * /api/owner/providers/:id` layers `teamId` (which only that door may set)
+ * on top of whatever this returns.
+ */
+export function parseProviderPatch(
+  body: Record<string, unknown>,
+): { ok: true; patch: ProviderPatch } | { ok: false; error: string } {
+  const patch: ProviderPatch = {}
+
+  if (body.name !== undefined) {
+    const name = typeof body.name === 'string' ? body.name.trim() : ''
+    if (!name) return { ok: false, error: 'name must be a non-empty string' }
+    patch.name = name
+  }
+  if (body.enabled !== undefined) {
+    if (typeof body.enabled !== 'boolean') return { ok: false, error: 'enabled must be a boolean' }
+    patch.enabled = body.enabled
+  }
+  if (body.models !== undefined) {
+    const models = asStringArray(body.models)
+    if (models === null) return { ok: false, error: 'models must be an array of strings' }
+    patch.models = models
+  }
+  if (body.baseUrl !== undefined) {
+    if (typeof body.baseUrl !== 'string') return { ok: false, error: 'baseUrl must be a string' }
+    patch.baseUrl = body.baseUrl.trim()
+  }
+  if (body.wire !== undefined) {
+    const wire = body.wire as WireProtocol
+    if (!WIRES.includes(wire)) return { ok: false, error: `wire must be one of ${WIRES.join(' | ')}` }
+    patch.wire = wire
+  }
+  if (body.apiKey !== undefined) {
+    if (typeof body.apiKey !== 'string') return { ok: false, error: 'apiKey must be a string' }
+    // '' is an explicit "forget the stored key".
+    patch.apiKey = body.apiKey.trim()
+  }
+
+  return { ok: true, patch }
+}
+
+/**
  * Provider & model management endpoints (see protocol.ts for the contract).
  *
  * SECURITY: every provider leaves this module through toPublicProvider(),
@@ -106,48 +188,13 @@ export function registerProviderRoutes(app: FastifyInstance, deps: ProviderRoute
   app.post('/api/providers', async (request, reply) => {
     if (!requireAdmin(db, request, reply)) return
     const body = (request.body ?? {}) as Record<string, unknown>
-
-    const name = typeof body.name === 'string' ? body.name.trim() : ''
-    if (!name) {
+    const parsed = parseNewProviderInput(body)
+    if (!parsed.ok) {
       reply.code(400)
-      return { error: 'name is required' }
+      return { error: parsed.error }
     }
 
-    const kind = body.kind as ProviderKind
-    if (!KINDS.includes(kind)) {
-      reply.code(400)
-      return { error: `kind must be one of ${KINDS.join(' | ')}` }
-    }
-
-    const models = body.models === undefined ? [] : asStringArray(body.models)
-    if (models === null) {
-      reply.code(400)
-      return { error: 'models must be an array of strings' }
-    }
-
-    const input: NewProviderInput = { name, kind, models }
-
-    if (kind === 'api') {
-      const wire = (body.wire ?? 'anthropic') as WireProtocol
-      if (!WIRES.includes(wire)) {
-        reply.code(400)
-        return { error: `wire must be one of ${WIRES.join(' | ')}` }
-      }
-      input.wire = wire
-      if (typeof body.baseUrl === 'string') input.baseUrl = body.baseUrl.trim()
-      if (typeof body.apiKey === 'string') input.apiKey = body.apiKey.trim()
-    } else {
-      const runtime = body.runtime as SubscriptionRuntime
-      if (!RUNTIMES.includes(runtime)) {
-        reply.code(400)
-        return { error: `runtime must be one of ${RUNTIMES.join(' | ')}` }
-      }
-      input.runtime = runtime
-    }
-
-    if (typeof body.enabled === 'boolean') input.enabled = body.enabled
-
-    const created = db.createProvider(input)
+    const created = db.createProvider(parsed.input)
     reply.code(201)
     return { provider: await publicOf(created) }
   })
@@ -163,56 +210,13 @@ export function registerProviderRoutes(app: FastifyInstance, deps: ProviderRoute
     }
 
     const body = (request.body ?? {}) as Record<string, unknown>
-    const patch: ProviderPatch = {}
-
-    if (body.name !== undefined) {
-      const name = typeof body.name === 'string' ? body.name.trim() : ''
-      if (!name) {
-        reply.code(400)
-        return { error: 'name must be a non-empty string' }
-      }
-      patch.name = name
-    }
-    if (body.enabled !== undefined) {
-      if (typeof body.enabled !== 'boolean') {
-        reply.code(400)
-        return { error: 'enabled must be a boolean' }
-      }
-      patch.enabled = body.enabled
-    }
-    if (body.models !== undefined) {
-      const models = asStringArray(body.models)
-      if (models === null) {
-        reply.code(400)
-        return { error: 'models must be an array of strings' }
-      }
-      patch.models = models
-    }
-    if (body.baseUrl !== undefined) {
-      if (typeof body.baseUrl !== 'string') {
-        reply.code(400)
-        return { error: 'baseUrl must be a string' }
-      }
-      patch.baseUrl = body.baseUrl.trim()
-    }
-    if (body.wire !== undefined) {
-      const wire = body.wire as WireProtocol
-      if (!WIRES.includes(wire)) {
-        reply.code(400)
-        return { error: `wire must be one of ${WIRES.join(' | ')}` }
-      }
-      patch.wire = wire
-    }
-    if (body.apiKey !== undefined) {
-      if (typeof body.apiKey !== 'string') {
-        reply.code(400)
-        return { error: 'apiKey must be a string' }
-      }
-      // '' is an explicit "forget the stored key".
-      patch.apiKey = body.apiKey.trim()
+    const parsed = parseProviderPatch(body)
+    if (!parsed.ok) {
+      reply.code(400)
+      return { error: parsed.error }
     }
 
-    const updated = db.updateProvider(id, patch)
+    const updated = db.updateProvider(id, parsed.patch)
     if (!updated) {
       reply.code(404)
       return { error: 'Provider not found' }

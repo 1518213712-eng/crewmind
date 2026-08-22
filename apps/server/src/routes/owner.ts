@@ -16,14 +16,14 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
-import type { Announcement } from '../../../../packages/shared/src/protocol'
+import type { Announcement, Provider, SubscriptionRuntime } from '../../../../packages/shared/src/protocol'
 import { listAccountsForAdmin } from '../accounts/adminQueries'
 import { deleteAccount, deleteInvite, issueInvite, resetPassword, setUserAdmin } from '../accounts/service'
 import { createBackup } from '../backup/create'
 import { dirSizeBytes } from '../backup/fsutil'
 import { backupDir, crewmindVersion, resolveBackupPath } from '../backup/paths'
 import { restoreBackup } from '../backup/restore'
-import type { Db } from '../db'
+import type { Db, ProviderPatch } from '../db'
 import { getServerHealth } from '../owner/health'
 import { requireOwner } from '../owner/auth'
 import { streamMigrationBundle } from '../owner/migrationBundle'
@@ -38,6 +38,9 @@ import {
   type VersionPolicyPatch,
 } from '../owner/store'
 import { userFromAuthHeader } from '../auth'
+import { detectAllRuntimes, detectSubscriptionRuntime } from '../providers/detect'
+import { parseNewProviderInput, parseProviderPatch } from './providers'
+import { toPublicProvider, type StoredProvider } from '../providers/types'
 import {
   buildMcpImportInput,
   CapabilityInputError,
@@ -48,6 +51,12 @@ import {
 } from '../skills'
 import { toPublicMcpServer, toPublicSkill } from '../skills/types'
 import { summarize } from '../usage/store'
+
+/** Serializes a provider for the wire, attaching availability for subscriptions — same shape routes/providers.ts's `publicOf` produces. */
+async function publicProviderView(p: StoredProvider) {
+  if (p.kind !== 'subscription') return toPublicProvider(p)
+  return toPublicProvider(p, await detectSubscriptionRuntime(p.runtime ?? 'claude-code'))
+}
 
 export interface OwnerRoutesDeps {
   db: Db
@@ -420,6 +429,251 @@ export function registerOwnerRoutes(app: FastifyInstance, deps: OwnerRoutesDeps)
     reply.header('Content-Type', backupContentType(resolved))
     reply.header('Content-Disposition', `attachment; filename="${path.basename(resolved)}"`)
     return reply.send(fs.createReadStream(resolved))
+  })
+
+  // ===========================================================================
+  // Teams — 团队空间 (2026-08-22, see protocol.ts "Teams — 团队空间" section)
+  // ===========================================================================
+  // Wraps the exact same db.ts CRUD routes/teams.ts's in-app door uses — the
+  // only difference here is the gate (requireOwner instead of requireAdmin)
+  // and that adminUserId is caller-supplied rather than always "本人" (the
+  // owner console is a machine credential, it has no "self" to default to).
+
+  app.get('/api/owner/teams', async (request, reply) => {
+    if (!requireOwner(request, reply)) return
+    return { teams: db.listTeams(), unassignedUserIds: db.listUnassignedUserIds() }
+  })
+
+  app.post('/api/owner/teams', async (request, reply) => {
+    if (!requireOwner(request, reply)) return
+    const body = (request.body ?? {}) as { name?: unknown; adminUserId?: unknown }
+    const name = typeof body.name === 'string' ? body.name.trim() : ''
+    if (!name) {
+      reply.code(400)
+      return { error: 'name is required' }
+    }
+    const adminUserId = typeof body.adminUserId === 'string' ? body.adminUserId.trim() : ''
+    if (!adminUserId) {
+      reply.code(400)
+      return { error: 'adminUserId is required' }
+    }
+    // 成员校验 (per the task brief): a team's adminUserId must actually be an
+    // administrator — otherwise the "谁负责这个空间" record on the team row
+    // would point at someone with no authority to act on it.
+    const account = db.getAccountById(adminUserId)
+    if (!account || !account.isAdmin) {
+      reply.code(400)
+      return { error: 'adminUserId must belong to an existing administrator' }
+    }
+    const team = db.createTeam(name, adminUserId)
+    reply.code(201)
+    return { team }
+  })
+
+  app.patch('/api/owner/teams/:id', async (request, reply) => {
+    if (!requireOwner(request, reply)) return
+    const { id } = request.params as { id: string }
+    if (!db.getTeam(id)) {
+      reply.code(404)
+      return { error: 'Team not found' }
+    }
+    const body = (request.body ?? {}) as { name?: unknown; adminUserId?: unknown }
+    const patch: { name?: string; adminUserId?: string } = {}
+    if (body.name !== undefined) {
+      const name = typeof body.name === 'string' ? body.name.trim() : ''
+      if (!name) {
+        reply.code(400)
+        return { error: 'name must be a non-empty string' }
+      }
+      patch.name = name
+    }
+    if (body.adminUserId !== undefined) {
+      const adminUserId = typeof body.adminUserId === 'string' ? body.adminUserId.trim() : ''
+      if (!adminUserId) {
+        reply.code(400)
+        return { error: 'adminUserId must be a non-empty string' }
+      }
+      const account = db.getAccountById(adminUserId)
+      if (!account || !account.isAdmin) {
+        reply.code(400)
+        return { error: 'adminUserId must belong to an existing administrator' }
+      }
+      patch.adminUserId = adminUserId
+    }
+    return { team: db.updateTeam(id, patch) }
+  })
+
+  // Cascade lives in db.deleteTeam — scoped providers are actually deleted
+  // (never promoted to global), member rooms' teamId is cleared. See its doc
+  // comment.
+  app.delete('/api/owner/teams/:id', async (request, reply) => {
+    if (!requireOwner(request, reply)) return
+    const { id } = request.params as { id: string }
+    const deleted = db.deleteTeam(id)
+    if (!deleted) {
+      reply.code(404)
+      return { error: 'Team not found' }
+    }
+    return { ok: true }
+  })
+
+  app.post('/api/owner/teams/:id/members', async (request, reply) => {
+    if (!requireOwner(request, reply)) return
+    const { id } = request.params as { id: string }
+    if (!db.getTeam(id)) {
+      reply.code(404)
+      return { error: 'Team not found' }
+    }
+    const body = (request.body ?? {}) as { userId?: unknown }
+    const userId = typeof body.userId === 'string' ? body.userId.trim() : ''
+    if (!userId) {
+      reply.code(400)
+      return { error: 'userId is required' }
+    }
+    // 成员校验: the userId must reference a real account.
+    if (!db.getUserById(userId)) {
+      reply.code(400)
+      return { error: 'Unknown userId' }
+    }
+    const team = db.addTeamMember(id, userId)
+    if (!team) {
+      reply.code(404)
+      return { error: 'Team not found' }
+    }
+    return { team }
+  })
+
+  app.delete('/api/owner/teams/:id/members/:userId', async (request, reply) => {
+    if (!requireOwner(request, reply)) return
+    const { id, userId } = request.params as { id: string; userId: string }
+    if (!db.getTeam(id)) {
+      reply.code(404)
+      return { error: 'Team not found' }
+    }
+    const team = db.removeTeamMember(id, userId)
+    if (!team) {
+      reply.code(404)
+      return { error: 'Team not found' }
+    }
+    return { team }
+  })
+
+  // --- providers (owner view: every team's + global, filterable) -------------
+  // Wraps the exact same db.ts CRUD + validation routes/providers.ts's
+  // in-app door uses (parseNewProviderInput/parseProviderPatch), with
+  // `teamId` layered on top — the one field only this door may set (see
+  // protocol.ts: in-app POST/PATCH /api/providers deliberately has no
+  // teamId, so a provider only ever becomes team-scoped through an explicit
+  // owner-console action).
+  app.get('/api/owner/providers', async (request, reply) => {
+    if (!requireOwner(request, reply)) return
+    const query = (request.query ?? {}) as { teamId?: unknown }
+    const all = db.listProviders()
+    let filtered = all
+    if (query.teamId === 'global') {
+      filtered = all.filter((p) => !p.teamId)
+    } else if (typeof query.teamId === 'string' && query.teamId) {
+      filtered = all.filter((p) => p.teamId === query.teamId)
+    }
+    const availability = await detectAllRuntimes()
+    const providers = filtered.map((p) =>
+      p.kind === 'subscription' ? toPublicProvider(p, availability[p.runtime ?? 'claude-code']) : toPublicProvider(p),
+    )
+    return { providers }
+  })
+
+  app.post('/api/owner/providers', async (request, reply) => {
+    if (!requireOwner(request, reply)) return
+    const body = (request.body ?? {}) as Record<string, unknown>
+    const parsed = parseNewProviderInput(body)
+    if (!parsed.ok) {
+      reply.code(400)
+      return { error: parsed.error }
+    }
+    const teamId = typeof body.teamId === 'string' && body.teamId ? body.teamId : undefined
+    if (teamId && !db.getTeam(teamId)) {
+      reply.code(400)
+      return { error: 'Unknown teamId' }
+    }
+    const created = db.createProvider({ ...parsed.input, ...(teamId ? { teamId } : {}) })
+    reply.code(201)
+    return { provider: await publicProviderView(created) }
+  })
+
+  app.patch('/api/owner/providers/:id', async (request, reply) => {
+    if (!requireOwner(request, reply)) return
+    const { id } = request.params as { id: string }
+    const existing = db.getProviderById(id)
+    if (!existing) {
+      reply.code(404)
+      return { error: 'Provider not found' }
+    }
+    const body = (request.body ?? {}) as Record<string, unknown>
+    const parsed = parseProviderPatch(body)
+    if (!parsed.ok) {
+      reply.code(400)
+      return { error: parsed.error }
+    }
+    const patch: ProviderPatch = { ...parsed.patch }
+    if (body.teamId !== undefined) {
+      if (body.teamId === null) {
+        patch.teamId = null
+      } else if (typeof body.teamId === 'string' && body.teamId) {
+        if (!db.getTeam(body.teamId)) {
+          reply.code(400)
+          return { error: 'Unknown teamId' }
+        }
+        patch.teamId = body.teamId
+      } else {
+        reply.code(400)
+        return { error: 'teamId must be a string or null' }
+      }
+    }
+    const updated = db.updateProvider(id, patch)
+    if (!updated) {
+      reply.code(404)
+      return { error: 'Provider not found' }
+    }
+    return { provider: await publicProviderView(updated) }
+  })
+
+  app.delete('/api/owner/providers/:id', async (request, reply) => {
+    if (!requireOwner(request, reply)) return
+    const { id } = request.params as { id: string }
+    const deleted = db.deleteProvider(id)
+    if (!deleted) {
+      reply.code(404)
+      return { error: 'Provider not found' }
+    }
+    return { ok: true }
+  })
+
+  // --- subscriptions (server-host login probe, for the "订阅" tab) -----------
+  // Wraps detect.ts's detectAllRuntimes — a READ-ONLY probe of what's
+  // actually logged in on this machine, not a query over provider rows (a
+  // subscription runtime may be available with zero provider rows pointing
+  // at it yet — that's exactly the "authorize this login for a team" gap
+  // this tab exists to show). Synthesizes Provider-shaped entries so the
+  // console can render them with the same component as a real provider row.
+  app.get('/api/owner/subscriptions', async (request, reply) => {
+    if (!requireOwner(request, reply)) return
+    const availability = await detectAllRuntimes()
+    const runtimes: Provider[] = (Object.keys(availability) as SubscriptionRuntime[]).map((runtime) => {
+      const avail = availability[runtime]
+      const entry: Provider = {
+        id: `runtime:${runtime}`,
+        name: runtime === 'codex' ? 'Codex (ChatGPT subscription)' : 'Claude Code (Claude subscription)',
+        kind: 'subscription',
+        enabled: true,
+        models: [],
+        createdAt: 0,
+        runtime,
+        available: avail.available,
+      }
+      if (!avail.available && avail.reason) entry.unavailableReason = avail.reason
+      return entry
+    })
+    return { runtimes }
   })
 
   // ===========================================================================

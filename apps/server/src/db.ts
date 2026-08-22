@@ -15,6 +15,7 @@ import type {
   RoomLastMessage,
   RoomListMeta,
   SubscriptionRuntime,
+  Team,
   User,
   WireProtocol,
 } from '../../../packages/shared/src/protocol'
@@ -48,6 +49,8 @@ export interface NewProviderInput {
   baseUrl?: string
   apiKey?: string
   runtime?: SubscriptionRuntime
+  /** Team scope (protocol.ts Provider.teamId). Unset = global/shared. */
+  teamId?: string
 }
 
 /**
@@ -97,6 +100,13 @@ export interface ProviderPatch {
   /** '' clears the stored key; undefined leaves it untouched. */
   apiKey?: string
   runtime?: SubscriptionRuntime
+  /**
+   * Team scope migration (owner API only — see protocol.ts "PATCH
+   * /api/owner/providers/:id (可改 teamId 迁移作用域)"). undefined = leave
+   * unchanged; null = clear back to global/shared; a string = scope to that
+   * team.
+   */
+  teamId?: string | null
 }
 
 /**
@@ -198,6 +208,29 @@ export function openDb(dbPath: string) {
       created_at INTEGER NOT NULL
     );
     CREATE INDEX IF NOT EXISTS idx_providers_created ON providers (created_at);
+
+    -- Teams — 团队空间 (2026-08-22, see protocol.ts Team). An admin-created
+    -- space that scopes which model sources (providers) a room may use;
+    -- never affects room VISIBILITY, which stays memberIds-only. A server may
+    -- host several teams; a user may belong to several teams at once.
+    CREATE TABLE IF NOT EXISTS teams (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      admin_user_id TEXT NOT NULL,
+      created_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_teams_created ON teams (created_at);
+
+    -- Team membership, many-to-many. The team's adminUserId is ALSO a row
+    -- here (createTeam adds it) — team_members is the single source of truth
+    -- for "who is in this team", adminUserId only records who is responsible.
+    CREATE TABLE IF NOT EXISTS team_members (
+      team_id TEXT NOT NULL,
+      user_id TEXT NOT NULL,
+      added_at INTEGER NOT NULL,
+      PRIMARY KEY (team_id, user_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_team_members_user ON team_members (user_id);
 
     -- Per-user read cursor for a room, used to derive unread counts. A
     -- missing row means "never read" (everything not sent by the user is
@@ -335,6 +368,19 @@ export function openDb(dbPath: string) {
   // exactly one agent for its whole life, so there is nothing to join against.
   ensureColumn('rooms', 'kind', 'TEXT')
   ensureColumn('rooms', 'bound_agent_member_id', 'TEXT')
+  // 团队空间归属 (2026-08-22, see protocol.ts Room.teamId). NULL on every
+  // pre-existing row = "not in any team", which reads back exactly as before
+  // this column existed (only global providers were ever selectable). Set
+  // going forward either automatically at createRoom() time (creator belongs
+  // to exactly one team) or by an admin via PATCH /api/rooms/:id/team.
+  ensureColumn('rooms', 'team_id', 'TEXT')
+  // 团队作用域 (2026-08-22, see protocol.ts Provider.teamId). NULL on every
+  // pre-existing row = global/shared (every room may use it) — the exact
+  // behaviour a provider had before this column existed, so nothing already
+  // configured loses reach. Set only when a provider is deliberately scoped
+  // to one team (POST/PATCH .../providers with teamId, or an owner-console
+  // "authorize this login for this team" action).
+  ensureColumn('providers', 'team_id', 'TEXT')
   // Task threads: a message with thread_id belongs to that task's agent rather
   // than the main chat flow. Without persisting it, threads collapse on reload.
   ensureColumn('messages', 'thread_id', 'TEXT')
@@ -622,12 +668,12 @@ export function openDb(dbPath: string) {
 
   // --- rooms ---
   const insertRoomStmt = sqlite.prepare(
-    `INSERT INTO rooms (id, name, session_id, is_personal, kind, bound_agent_member_id, created_at)
-     VALUES (@id, @name, @sessionId, @isPersonal, @kind, @boundAgentMemberId, @createdAt)`
+    `INSERT INTO rooms (id, name, session_id, is_personal, kind, bound_agent_member_id, team_id, created_at)
+     VALUES (@id, @name, @sessionId, @isPersonal, @kind, @boundAgentMemberId, @teamId, @createdAt)`
   )
   const listRoomsForUserStmt = sqlite.prepare(
     `SELECT r.id, r.name, r.session_id, r.provider_id, r.model, r.is_personal, r.archived_at,
-            r.kind, r.bound_agent_member_id, r.created_at
+            r.kind, r.bound_agent_member_id, r.team_id, r.created_at
      FROM rooms r
      JOIN room_members m ON m.room_id = r.id
      WHERE m.user_id = ? AND r.archived_at IS NULL
@@ -635,7 +681,7 @@ export function openDb(dbPath: string) {
   )
   const listArchivedRoomsForUserStmt = sqlite.prepare(
     `SELECT r.id, r.name, r.session_id, r.provider_id, r.model, r.is_personal, r.archived_at,
-            r.kind, r.bound_agent_member_id, r.created_at
+            r.kind, r.bound_agent_member_id, r.team_id, r.created_at
      FROM rooms r
      JOIN room_members m ON m.room_id = r.id
      WHERE m.user_id = ? AND r.archived_at IS NOT NULL
@@ -667,7 +713,7 @@ export function openDb(dbPath: string) {
   )
   const getRoomByIdStmt = sqlite.prepare(
     `SELECT id, name, session_id, provider_id, model, is_personal, archived_at,
-            kind, bound_agent_member_id, created_at
+            kind, bound_agent_member_id, team_id, created_at
      FROM rooms WHERE id = ?`
   )
   const archiveRoomStmt = sqlite.prepare(
@@ -681,6 +727,7 @@ export function openDb(dbPath: string) {
   const updateRoomBoundAgentStmt = sqlite.prepare(
     `UPDATE rooms SET bound_agent_member_id = ? WHERE id = ?`
   )
+  const updateRoomTeamStmt = sqlite.prepare(`UPDATE rooms SET team_id = ? WHERE id = ?`)
   const updateRoomModelStmt = sqlite.prepare(
     `UPDATE rooms SET provider_id = ?, model = ? WHERE id = ?`
   )
@@ -704,13 +751,40 @@ export function openDb(dbPath: string) {
 
   // --- providers ---
   const insertProviderStmt = sqlite.prepare(
-    `INSERT INTO providers (id, name, kind, enabled, models, wire, base_url, api_key, runtime, created_at)
-     VALUES (@id, @name, @kind, @enabled, @models, @wire, @baseUrl, @apiKey, @runtime, @createdAt)`
+    `INSERT INTO providers (id, name, kind, enabled, models, wire, base_url, api_key, runtime, team_id, created_at)
+     VALUES (@id, @name, @kind, @enabled, @models, @wire, @baseUrl, @apiKey, @runtime, @teamId, @createdAt)`
   )
   const listProvidersStmt = sqlite.prepare(`SELECT * FROM providers ORDER BY created_at ASC`)
   const getProviderByIdStmt = sqlite.prepare(`SELECT * FROM providers WHERE id = ?`)
   const deleteProviderStmt = sqlite.prepare(`DELETE FROM providers WHERE id = ?`)
   const countProvidersStmt = sqlite.prepare(`SELECT COUNT(*) AS n FROM providers`)
+  const listProviderIdsForTeamStmt = sqlite.prepare(`SELECT id FROM providers WHERE team_id = ?`)
+
+  // --- teams ---
+  const insertTeamStmt = sqlite.prepare(
+    `INSERT INTO teams (id, name, admin_user_id, created_at) VALUES (@id, @name, @adminUserId, @createdAt)`
+  )
+  const listTeamsStmt = sqlite.prepare(`SELECT * FROM teams ORDER BY created_at ASC`)
+  const getTeamByIdStmt = sqlite.prepare(`SELECT * FROM teams WHERE id = ?`)
+  const deleteTeamStmt = sqlite.prepare(`DELETE FROM teams WHERE id = ?`)
+  const listTeamsForUserStmt = sqlite.prepare(
+    `SELECT t.* FROM teams t
+     JOIN team_members m ON m.team_id = t.id
+     WHERE m.user_id = ?
+     ORDER BY t.created_at ASC`
+  )
+  const addTeamMemberStmt = sqlite.prepare(
+    `INSERT OR IGNORE INTO team_members (team_id, user_id, added_at) VALUES (?, ?, ?)`
+  )
+  const removeTeamMemberStmt = sqlite.prepare(
+    `DELETE FROM team_members WHERE team_id = ? AND user_id = ?`
+  )
+  const listTeamMemberIdsStmt = sqlite.prepare(
+    `SELECT user_id FROM team_members WHERE team_id = ? ORDER BY added_at ASC`
+  )
+  /** Used by createRoom's 建群自动归属 — see the doc comment there. */
+  const listTeamIdsForUserStmt = sqlite.prepare(`SELECT team_id FROM team_members WHERE user_id = ?`)
+  const clearRoomsTeamStmt = sqlite.prepare(`UPDATE rooms SET team_id = NULL WHERE team_id = ?`)
 
   // --- messages ---
   const insertMessageStmt = sqlite.prepare(
@@ -1016,6 +1090,13 @@ export function openDb(dbPath: string) {
     archived_at: number | null
     kind: string | null
     bound_agent_member_id: string | null
+    team_id: string | null
+    created_at: number
+  }
+  type TeamRow = {
+    id: string
+    name: string
+    admin_user_id: string
     created_at: number
   }
   type ApprovalRow = {
@@ -1048,6 +1129,7 @@ export function openDb(dbPath: string) {
     base_url: string | null
     api_key: string | null
     runtime: string | null
+    team_id: string | null
     created_at: number
   }
   type MessageRow = {
@@ -1264,7 +1346,24 @@ export function openDb(dbPath: string) {
     if (row.is_personal) room.isPersonal = true
     if (row.kind === 'workbench' || row.kind === 'dm') room.kind = row.kind
     if (row.bound_agent_member_id) room.boundAgentMemberId = row.bound_agent_member_id
+    if (row.team_id) room.teamId = row.team_id
     return room
+  }
+
+  /** Team membership, ordered by join time — see team_members' PK comment. */
+  function teamMemberIds(teamId: string): string[] {
+    const rows = listTeamMemberIdsStmt.all(teamId) as { user_id: string }[]
+    return rows.map((r) => r.user_id)
+  }
+
+  function teamRowToTeam(row: TeamRow): Team {
+    return {
+      id: row.id,
+      name: row.name,
+      adminUserId: row.admin_user_id,
+      createdAt: row.created_at,
+      memberIds: teamMemberIds(row.id),
+    }
   }
 
   function approvalRowToApproval(row: ApprovalRow): ApprovalRecord {
@@ -1285,6 +1384,18 @@ export function openDb(dbPath: string) {
 
   function roomPrefRowToPref(row: RoomPrefRow): RoomPref {
     return { roomId: row.room_id, pinned: row.pinned === 1, muted: row.muted === 1 }
+  }
+
+  /**
+   * Deletes one provider row and detaches any room that pointed straight at
+   * it (back to the server default). Shared by the public `deleteProvider`
+   * and `deleteTeam`'s cascade so there is exactly one place a provider row
+   * actually goes away — see deleteTeam's doc comment for why the cascade
+   * must NOT promote a team-scoped provider to global instead of deleting it.
+   */
+  function deleteProviderRow(providerId: string): boolean {
+    clearRoomProviderStmt.run(providerId)
+    return deleteProviderStmt.run(providerId).changes > 0
   }
 
   function providerRowToStored(row: ProviderRow): StoredProvider {
@@ -1317,6 +1428,7 @@ export function openDb(dbPath: string) {
       else stored.apiKey = plain
     }
     if (row.runtime === 'claude-code' || row.runtime === 'codex') stored.runtime = row.runtime
+    if (row.team_id) stored.teamId = row.team_id
     return stored
   }
 
@@ -1566,6 +1678,14 @@ export function openDb(dbPath: string) {
       const createdAt = Date.now()
       const kind = options?.kind ?? null
       const boundAgentMemberId = options?.boundAgentMemberId ?? null
+      // 建群自动归属 (2026-08-22, see protocol.ts Room.teamId): if the creator
+      // belongs to EXACTLY one team, the new room inherits it; 0 or >1 teams
+      // leaves it unassigned (an admin sorts it out later via PATCH
+      // /api/rooms/:id/team). Applies uniformly to every room kind — chat,
+      // workbench, dm and personal workspaces alike — since they all funnel
+      // through this one constructor.
+      const memberTeamIds = listTeamIdsForUserStmt.all(creatorId) as { team_id: string }[]
+      const teamId = memberTeamIds.length === 1 ? (memberTeamIds[0]?.team_id ?? null) : null
       const tx = sqlite.transaction(() => {
         insertRoomStmt.run({
           id,
@@ -1574,6 +1694,7 @@ export function openDb(dbPath: string) {
           isPersonal: isPersonal ? 1 : 0,
           kind,
           boundAgentMemberId,
+          teamId,
           createdAt,
         })
         addRoomMemberStmt.run(id, creatorId, createdAt)
@@ -1583,7 +1704,15 @@ export function openDb(dbPath: string) {
       if (isPersonal) room.isPersonal = true
       if (kind === 'workbench' || kind === 'dm') room.kind = kind
       if (boundAgentMemberId) room.boundAgentMemberId = boundAgentMemberId
+      if (teamId) room.teamId = teamId
       return room
+    },
+
+    /** Admin re-assignment of a room's team — see PATCH /api/rooms/:id/team. */
+    updateRoomTeam(id: string, teamId: string | null): Room | null {
+      updateRoomTeamStmt.run(teamId, id)
+      const row = getRoomByIdStmt.get(id) as RoomRow | undefined
+      return row ? roomRowToRoom(row) : null
     },
 
     /** Returns only LIVE rooms `userId` is a member of. Archived ones are excluded. */
@@ -2097,6 +2226,7 @@ export function openDb(dbPath: string) {
         // whatever it received — see encryptSecret's degradation note).
         apiKey: input.apiKey ? encryptSecret(input.apiKey) : null,
         runtime: input.runtime ?? null,
+        teamId: input.teamId ?? null,
         createdAt,
       })
       const created = getProviderByIdStmt.get(id) as ProviderRow
@@ -2155,6 +2285,12 @@ export function openDb(dbPath: string) {
         sets.push('runtime = ?')
         values.push(patch.runtime)
       }
+      if (patch.teamId !== undefined) {
+        // null clears back to global/shared; a string re-scopes to that team.
+        // See ProviderPatch.teamId's doc comment — owner-API only.
+        sets.push('team_id = ?')
+        values.push(patch.teamId)
+      }
 
       if (sets.length > 0) {
         sqlite.prepare(`UPDATE providers SET ${sets.join(', ')} WHERE id = ?`).run(...values, id)
@@ -2165,11 +2301,111 @@ export function openDb(dbPath: string) {
 
     /** Deletes a provider and detaches any room that pointed at it. */
     deleteProvider(id: string): boolean {
-      const tx = sqlite.transaction((providerId: string) => {
-        clearRoomProviderStmt.run(providerId)
-        return deleteProviderStmt.run(providerId).changes > 0
+      const tx = sqlite.transaction((providerId: string) => deleteProviderRow(providerId))
+      return tx(id) as boolean
+    },
+
+    // --- teams --------------------------------------------------------------
+    // See protocol.ts Team. Room visibility is untouched by any of this —
+    // team membership only scopes which providers a room's model picker and
+    // resolveTaskTarget/targetForAgent may see (providers/resolve.ts's
+    // providerVisibleToRoom).
+
+    /** `adminUserId` is added as a member too — team_members is the single source of truth for membership. */
+    createTeam(name: string, adminUserId: string): Team {
+      const id = nanoid()
+      const createdAt = Date.now()
+      const tx = sqlite.transaction(() => {
+        insertTeamStmt.run({ id, name, adminUserId, createdAt })
+        addTeamMemberStmt.run(id, adminUserId, createdAt)
+      })
+      tx()
+      return { id, name, adminUserId, createdAt, memberIds: [adminUserId] }
+    },
+
+    listTeams(): Team[] {
+      const rows = listTeamsStmt.all() as TeamRow[]
+      return rows.map(teamRowToTeam)
+    },
+
+    /** Teams `userId` belongs to (any role) — used for GET /api/teams as a non-admin. */
+    listTeamsForUser(userId: string): Team[] {
+      const rows = listTeamsForUserStmt.all(userId) as TeamRow[]
+      return rows.map(teamRowToTeam)
+    },
+
+    getTeam(id: string): Team | null {
+      const row = getTeamByIdStmt.get(id) as TeamRow | undefined
+      return row ? teamRowToTeam(row) : null
+    },
+
+    /** Applies only the keys present in `patch`; returns the updated row, or null if `id` doesn't exist. */
+    updateTeam(id: string, patch: { name?: string; adminUserId?: string }): Team | null {
+      const existing = getTeamByIdStmt.get(id) as TeamRow | undefined
+      if (!existing) return null
+      const sets: string[] = []
+      const values: unknown[] = []
+      if (patch.name !== undefined) {
+        sets.push('name = ?')
+        values.push(patch.name)
+      }
+      if (patch.adminUserId !== undefined) {
+        sets.push('admin_user_id = ?')
+        values.push(patch.adminUserId)
+      }
+      if (sets.length > 0) {
+        sqlite.prepare(`UPDATE teams SET ${sets.join(', ')} WHERE id = ?`).run(...values, id)
+      }
+      const row = getTeamByIdStmt.get(id) as TeamRow
+      return teamRowToTeam(row)
+    },
+
+    /**
+     * Deletes a team and its whole scope, atomically:
+     *   - every provider ROW scoped to this team is deleted outright (reusing
+     *     the exact same per-row deletion `deleteProvider` uses — including
+     *     detaching any room that pointed straight at one), NEVER promoted to
+     *     global. A team-private API key must not become every room's key
+     *     just because the team that owned it went away.
+     *   - every room that belonged to this team has its `teamId` cleared
+     *     (back to "unassigned"; the room and its history are untouched).
+     *   - membership rows are dropped, then the team row itself.
+     * Agent members pinned to one of the deleted providers are left as-is —
+     * same graceful-degradation contract `targetForAgent` already has for any
+     * missing/disabled provider (falls back to the room default, logs a
+     * warning, on that colleague's next task).
+     */
+    deleteTeam(id: string): boolean {
+      const tx = sqlite.transaction((teamId: string) => {
+        const providerIds = (listProviderIdsForTeamStmt.all(teamId) as { id: string }[]).map((r) => r.id)
+        for (const providerId of providerIds) deleteProviderRow(providerId)
+        clearRoomsTeamStmt.run(teamId)
+        sqlite.prepare(`DELETE FROM team_members WHERE team_id = ?`).run(teamId)
+        return deleteTeamStmt.run(teamId).changes > 0
       })
       return tx(id) as boolean
+    },
+
+    /** Returns the updated team, or null if `teamId` doesn't exist. Idempotent (INSERT OR IGNORE). */
+    addTeamMember(teamId: string, userId: string): Team | null {
+      if (!getTeamByIdStmt.get(teamId)) return null
+      addTeamMemberStmt.run(teamId, userId, Date.now())
+      return teamRowToTeam(getTeamByIdStmt.get(teamId) as TeamRow)
+    },
+
+    /** Returns the updated team, or null if `teamId` doesn't exist. Removing the last member (even the admin) is allowed — the team row itself is untouched. */
+    removeTeamMember(teamId: string, userId: string): Team | null {
+      if (!getTeamByIdStmt.get(teamId)) return null
+      removeTeamMemberStmt.run(teamId, userId)
+      return teamRowToTeam(getTeamByIdStmt.get(teamId) as TeamRow)
+    },
+
+    /** Real accounts that belong to no team at all — GET /api/owner/teams's `unassignedUserIds`. */
+    listUnassignedUserIds(): string[] {
+      const rows = sqlite
+        .prepare(`SELECT id FROM users WHERE id NOT IN (SELECT user_id FROM team_members)`)
+        .all() as { id: string }[]
+      return rows.map((r) => r.id)
     },
   }
 }

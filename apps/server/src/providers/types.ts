@@ -27,6 +27,13 @@ export interface StoredProvider {
   /** Models this provider offers, in display order. */
   models: string[]
   createdAt: number
+  /**
+   * 团队作用域 (2026-08-22, see protocol.ts Provider.teamId). Unset = global,
+   * every room may select it — the pre-existing behaviour, preserved for
+   * backward compatibility. providers/resolve.ts's `providerVisibleToRoom`
+   * is the single place that reads this to decide reachability.
+   */
+  teamId?: string
 
   // --- kind: 'api' ---
   wire?: WireProtocol
@@ -91,6 +98,7 @@ export function toPublicProvider(p: StoredProvider, availability?: RuntimeAvaila
     models: p.models,
     createdAt: p.createdAt,
   }
+  if (p.teamId) out.teamId = p.teamId
   if (p.kind === 'api') {
     out.wire = p.wire
     out.baseUrl = p.baseUrl
