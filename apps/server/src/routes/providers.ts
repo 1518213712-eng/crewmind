@@ -6,7 +6,7 @@ import type {
   SubscriptionRuntime,
   WireProtocol,
 } from '../../../../packages/shared/src/protocol'
-import { userFromAuthHeader } from '../auth'
+import { authUserFromAuthHeader, userFromAuthHeader } from '../auth'
 import type { Db, NewProviderInput, ProviderPatch } from '../db'
 import { detectAllRuntimes, detectSubscriptionRuntime } from '../providers/detect'
 import { PROVIDER_PRESETS } from '../providers/presets'
@@ -23,6 +23,29 @@ function requireAuth(db: Db, request: FastifyRequest, reply: FastifyReply) {
   if (!user) {
     reply.code(401)
     reply.send({ error: 'Unauthorized' })
+    return null
+  }
+  return user
+}
+
+/**
+ * Gates the provider CRUD surface on administrator rights (安全修复,
+ * 2026-08-22 — see protocol.ts's Teams section note: this endpoint set used
+ * to only check login, so any member could read/write every provider's
+ * config, including whether an API key was set). Same 401/403 shape as
+ * routes.ts's requireAdmin, which every other admin-gated module mirrors
+ * locally rather than importing (that function isn't exported).
+ */
+function requireAdmin(db: Db, request: FastifyRequest, reply: FastifyReply) {
+  const user = authUserFromAuthHeader(db, request.headers.authorization)
+  if (!user) {
+    reply.code(401)
+    reply.send({ error: 'Unauthorized' })
+    return null
+  }
+  if (!user.isAdmin) {
+    reply.code(403)
+    reply.send({ error: '需要管理员权限' })
     return null
   }
   return user
@@ -68,7 +91,7 @@ export function registerProviderRoutes(app: FastifyInstance, deps: ProviderRoute
 
   // --- GET /api/providers -------------------------------------------------
   app.get('/api/providers', async (request, reply) => {
-    if (!requireAuth(db, request, reply)) return
+    if (!requireAdmin(db, request, reply)) return
     const stored = db.listProviders()
     const availability = await detectAllRuntimes()
     const providers = stored.map((p) =>
@@ -81,7 +104,7 @@ export function registerProviderRoutes(app: FastifyInstance, deps: ProviderRoute
 
   // --- POST /api/providers ------------------------------------------------
   app.post('/api/providers', async (request, reply) => {
-    if (!requireAuth(db, request, reply)) return
+    if (!requireAdmin(db, request, reply)) return
     const body = (request.body ?? {}) as Record<string, unknown>
 
     const name = typeof body.name === 'string' ? body.name.trim() : ''
@@ -131,7 +154,7 @@ export function registerProviderRoutes(app: FastifyInstance, deps: ProviderRoute
 
   // --- PATCH /api/providers/:id -------------------------------------------
   app.patch('/api/providers/:id', async (request, reply) => {
-    if (!requireAuth(db, request, reply)) return
+    if (!requireAdmin(db, request, reply)) return
     const { id } = request.params as { id: string }
     const existing = db.getProviderById(id)
     if (!existing) {
@@ -199,7 +222,7 @@ export function registerProviderRoutes(app: FastifyInstance, deps: ProviderRoute
 
   // --- DELETE /api/providers/:id ------------------------------------------
   app.delete('/api/providers/:id', async (request, reply) => {
-    if (!requireAuth(db, request, reply)) return
+    if (!requireAdmin(db, request, reply)) return
     const { id } = request.params as { id: string }
     // Rooms pointing at this provider are detached back to the server default.
     const deleted = db.deleteProvider(id)
@@ -212,7 +235,7 @@ export function registerProviderRoutes(app: FastifyInstance, deps: ProviderRoute
 
   // --- POST /api/providers/:id/test ---------------------------------------
   app.post('/api/providers/:id/test', async (request, reply) => {
-    if (!requireAuth(db, request, reply)) return
+    if (!requireAdmin(db, request, reply)) return
     const { id } = request.params as { id: string }
     const provider = db.getProviderById(id)
     if (!provider) {
