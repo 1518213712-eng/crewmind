@@ -591,4 +591,24 @@
     width: 44px;
     height: 44px;
   }
+
+  /* 375px 实测漏网：只有关闭键补了 44px，行内的其余触摸目标手指点
+     常年落空——分区页签、下载键、溢出菜单按钮、菜单项，一并撑到
+     Apple HIG 的 44px，视觉尺寸（字号/内距语言）不动，只加高度/热区。 */
+  .files-panel-tab {
+    min-height: 44px;
+  }
+
+  .files-panel-item-primary {
+    min-height: 44px;
+  }
+
+  .files-panel-item-more {
+    width: 44px;
+    height: 44px;
+  }
+
+  .files-panel-item-menu-item {
+    min-height: 44px;
+  }
 }
