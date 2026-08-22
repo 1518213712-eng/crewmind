@@ -20,6 +20,14 @@ export interface Room {
   providerId?: string
   /** Model within that provider. Unset = provider default. */
   model?: string
+  /**
+   * 团队空间归属 (2026-08-22)。房间所属团队决定它能用哪些模型来源：
+   * resolveTaskTarget/模型选择器只允许「该团队的 provider + 全局 provider」。
+   * unset = 不属于任何团队（只能用全局 provider）。建群时若创建者恰好属于
+   * 一个团队则自动归入该团队，否则留空；管理员可 PATCH /api/rooms/:id/team
+   * 改归属。团队不改变房间可见性（仍由 memberIds 决定），只圈定模型来源。
+   */
+  teamId?: string
   /** Members who can see this room. A room is only ever returned to its members. */
   memberIds: string[]
   /**
@@ -693,6 +701,13 @@ export interface Provider {
   /** Models this provider offers, in display order. */
   models: string[]
   createdAt: number
+  /**
+   * 团队作用域 (2026-08-22)。set = 只有 teamId 相同的房间可选/可解析此来源；
+   * unset = 全局共享（所有房间可用，既有数据向后兼容即此形态）。
+   * kind 'subscription' 行同理：给某团队建一条 subscription provider =
+   * 把服务器主机上的那份 CLI 登录态授权给该团队使用。
+   */
+  teamId?: string
 
   // --- kind: 'api' ---
   wire?: WireProtocol
@@ -715,6 +730,75 @@ export interface ModelChoice {
   kind: ProviderKind
   model: string
 }
+
+// ===========================================================================
+// Teams — 团队空间 (2026-08-22)
+// ===========================================================================
+
+/**
+ * 一个管理员创建的空间，拉入若干成员，即「团队」（用户定版 2026-08-22）。
+ * 动机：模型订阅/API 配置按团队分区——总控台新「订阅」页签按团队分区管理
+ * 每个团队的订阅态与 API 来源，并以 团队→成员 树呈现归属。一台服务器可
+ * 承载多个团队；一个用户可同时属于多个团队。团队不改变任何房间可见性，
+ * 只圈定模型来源的作用域（见 Provider.teamId / Room.teamId）。
+ */
+export interface Team {
+  id: string
+  name: string
+  /** 创建并负责该空间的管理员（isAdmin 用户）。 */
+  adminUserId: string
+  createdAt: number
+  /** 空间成员（含 adminUserId 本人）。 */
+  memberIds: string[]
+}
+
+// -- teams: in-app（管理后台「团队空间」）--
+// GET    /api/teams                        -> { teams: Team[] }
+//        isAdmin 返回全部团队；普通成员返回自己所属的团队（只读，供建群
+//        归属提示等 UI 用）。
+// POST   /api/teams     { name }           -> { team }   (isAdmin；adminUserId=本人)
+// PATCH  /api/teams/:id { name? }          -> { team }   (isAdmin)
+// DELETE /api/teams/:id                    -> { ok: true }
+//        级联语义：该团队作用域的 provider 行一并删除（绝不升格为全局——
+//        那等于把团队私有 key 泄给全服务器）；归属房间 teamId 置空；指向
+//        被删 provider 的房间/agent 回落默认（复用 deleteProvider 既有事务
+//        模式）。
+// POST   /api/teams/:id/members  { userId }     -> { team }   (isAdmin)
+// DELETE /api/teams/:id/members/:userId         -> { team }   (isAdmin)
+// PATCH  /api/rooms/:id/team  { teamId: string | null } -> { room }  (isAdmin)
+//        改归属后，若房间/其 agent 钉的 providerId 不再在新作用域内，清回
+//        默认并使受影响 agent 会话按既有换 provider 语义处理。
+//
+// -- teams: owner API（总控台「订阅」页签 + 团队树，X-Owner-Key，仅回环）--
+// GET    /api/owner/teams                  -> { teams: Team[], unassignedUserIds: string[] }
+//        团队→成员 树的数据源；unassigned = 不属于任何团队的用户。
+// POST   /api/owner/teams   { name, adminUserId }     -> { team }
+// PATCH  /api/owner/teams/:id { name?, adminUserId? } -> { team }
+// DELETE /api/owner/teams/:id              -> { ok: true }   (级联同上)
+// POST   /api/owner/teams/:id/members { userId }        -> { team }
+// DELETE /api/owner/teams/:id/members/:userId           -> { team }
+// GET    /api/owner/providers?teamId=<id>|global        -> { providers: Provider[] }
+//        缺省=全量。任何 owner 端点永远只含 hasApiKey，明文 key 不出现
+//        （沿用 toPublicProvider 唯一出口）。
+// POST   /api/owner/providers  { teamId?, ...同 POST /api/providers } -> { provider }
+// PATCH  /api/owner/providers/:id   (可改 teamId 迁移作用域)          -> { provider }
+// DELETE /api/owner/providers/:id                                     -> { ok: true }
+// GET    /api/owner/subscriptions          -> { runtimes: Provider[] }
+//        服务器主机订阅登录态探测（detectAllRuntimes 的 owner 视图），供
+//        「订阅」页签展示哪些登录态可授权给团队（授权动作=建 subscription
+//        provider 行并挂 teamId）。
+//
+// 作用域解析规则（服务端唯一裁决点：resolveTaskTarget / targetForAgent /
+// GET /api/models?roomId=）：候选 provider 必须满足
+//   provider.teamId == null || provider.teamId === room.teamId
+// 违者视同不存在（选择器不出现、resolve 跳过、钉选 PATCH 返回 400）。
+// GET /api/models 增加可选 ?roomId=：带上=按该房作用域过滤（房间成员可调）；
+// 不带=仅 isAdmin 可调，返回全量（管理台用）。
+//
+// ⚠️ 同批安全修复（2026-08-22 勘察发现）：/api/providers 全部 CRUD 端点此前
+// 只查登录态不查 isAdmin，任何成员都能读写全服务器供应商配置。自本版起
+// providers 增删改查一律 requireAdmin；GET /api/models 保持全员可用（按上文
+// roomId 规则过滤）。
 
 // ===========================================================================
 // Agent roles — configurable specialties
