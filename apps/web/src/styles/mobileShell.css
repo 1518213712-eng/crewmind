@@ -614,10 +614,32 @@
 
   /* ---- 下拉刷新 ---- */
 
+  /*
+   * 2026-08-22 用户手机实测修复（"群聊页面能左右滑动"）：DOM 量测（375px
+   * 视口）实锤根因——这层只显式声明了 `overflow-y: auto`，没跟着给
+   * `overflow-x` 表态。CSS 溢出属性互相牵连的规则下（一轴非 visible 时，
+   * 另一轴的 'visible' 会被计算成 'auto'），浏览器悄悄把这层也变成了
+   * 横向可编程滚动的容器。行尾「群设置」「更多操作」两枚按钮为了达到
+   * ≥44px 触达热区，各自挂了一圈 `::after { inset: -10px }`（sidebar.css
+   * 的 .sidebar-room-members-btn/.sidebar-room-menu-btn），这圈看不见的
+   * 命中区贴着行的右边缘，多出的像素没被任何祖先裁掉，直接算进了这层的
+   * 可滚动溢出区——实测 `scrollWidth` 383 比 `clientWidth` 375 宽 8px，
+   * 手指在列表上稍带一点水平分量就能把整个列表向右拖出这 8px 的空当，
+   * 摸起来就是「群聊页面能左右滑动」。`.timeline`（聊天正文的滚动壳）
+   * 早就两轴都显式表态、不受这条牵连规则影响，这里补上同样的纪律：
+   * 显式收口横轴，`overflow-x: hidden` 直接堵死这条通路（不只是不让用
+   * 户拖动，连"能不能拖动"这个可能性本身都从 auto 改判成不存在）；
+   * `touch-action: pan-y` 是第二道保险——只声明"这里只吃纵向平移"，
+   * 避免 iOS Safari 在页面边界给出橡皮筋式的横向回弹观感（那种回弹不
+   * 依赖真实的可滚动内容，是系统手势层面的行为，光靠 overflow-x 锁死
+   * 内容层不一定能完全压住）。
+   */
   .mk-list-scroll {
     flex: 1;
     min-height: 0;
     overflow-y: auto;
+    overflow-x: hidden;
+    touch-action: pan-y;
     -webkit-overflow-scrolling: touch;
     overscroll-behavior-y: contain;
   }
