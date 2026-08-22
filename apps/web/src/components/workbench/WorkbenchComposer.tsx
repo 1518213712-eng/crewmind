@@ -481,6 +481,7 @@ export default function WorkbenchComposer({
             </div>
             <ModelPicker
               variant="embedded"
+              roomId={roomId}
               value={modelPickerValue}
               onChange={handleModelChange}
               defaultOptionLabel="跟随群默认"

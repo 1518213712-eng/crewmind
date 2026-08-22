@@ -249,6 +249,44 @@
 }
 
 /* ==========================================================================
+ * 团队空间：成员管理面板内的小节 + 成员行
+ * ========================================================================== */
+
+.ac-team-detail-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.ac-team-detail-section + .ac-team-detail-section {
+  margin-top: var(--space-2);
+}
+
+.ac-team-detail-title {
+  color: var(--ink-tertiary);
+}
+
+.ac-team-member-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-2) 0;
+  border-bottom: 1px solid var(--rule-hairline);
+}
+
+.ac-team-member-row:last-child {
+  border-bottom: none;
+}
+
+.ac-team-member-main {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+/* ==========================================================================
  * 工作习惯
  * ========================================================================== */
 

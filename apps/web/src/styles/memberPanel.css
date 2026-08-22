@@ -269,6 +269,14 @@
   color: var(--ink-secondary);
 }
 
+/* 「团队归属」非管理员只读展示——跟 mp-model-desc 同一档字号，但用主墨色，
+   这是一个值而不是一句说明。 */
+.mp-static-value {
+  font-family: var(--font-sans);
+  font-size: var(--text-body-sm);
+  color: var(--ink-primary);
+}
+
 /* ---- 「能力」页签：技能/MCP 行 + 开关 ---- */
 
 .mp-cap-group-label {

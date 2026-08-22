@@ -18,7 +18,7 @@
 import React, { useEffect } from 'react'
 import { useApp } from '../../store/AppContext'
 import { IconBook, IconGauge, IconLogout, IconMessage, IconSliders, IconUsers } from '../Icons'
-import { IconAdmin, IconArchive, IconPlug, IconPulse, IconRepeat, IconShield } from './icons'
+import { IconAdmin, IconArchive, IconPlug, IconPulse, IconRepeat, IconShield, IconTeamSpace } from './icons'
 import { adminHref, goToChat, sectionFromHash, useHash, type AdminSection } from './adminRoute'
 import AdminSystemPage from './AdminSystemPage'
 import AdminProvidersPage from './AdminProvidersPage'
@@ -27,6 +27,7 @@ import AdminCapabilitiesPage from './AdminCapabilitiesPage'
 import AdminPrinciplesPage from './AdminPrinciplesPage'
 import AdminHabitsPage from './AdminHabitsPage'
 import AdminMembersPage from './AdminMembersPage'
+import AdminTeamsPage from './AdminTeamsPage'
 import AdminBackupPage from './AdminBackupPage'
 import AdminLiteShell from './AdminLiteShell'
 import { artProps } from '../../avatars'
@@ -78,6 +79,7 @@ const NAV_GROUPS: NavGroup[] = [
     label: '账号与数据',
     entries: [
       { section: 'members', label: '成员与邀请', blurb: '邀请码、账号与密码重置', icon: IconUsers },
+      { section: 'teams', label: '团队空间', blurb: '模型来源的作用域分组', icon: IconTeamSpace },
       { section: 'backups', label: '备份与恢复', blurb: '整机快照与回滚', icon: IconArchive },
     ],
   },
@@ -91,6 +93,7 @@ const SECTION_TITLES: Record<AdminSection, string> = {
   principles: '工作准则',
   habits: '工作习惯',
   members: '成员与邀请',
+  teams: '团队空间',
   backups: '备份与恢复',
 }
 
@@ -108,6 +111,8 @@ function renderSection(section: AdminSection): React.ReactElement {
       return <AdminHabitsPage />
     case 'members':
       return <AdminMembersPage />
+    case 'teams':
+      return <AdminTeamsPage />
     case 'backups':
       return <AdminBackupPage />
     case 'overview':

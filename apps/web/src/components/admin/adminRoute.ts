@@ -21,6 +21,7 @@ export const ADMIN_SECTIONS = [
   'principles',
   'habits',
   'members',
+  'teams',
   'backups',
 ] as const
 

@@ -142,12 +142,13 @@ export default function AdminProvidersPage(): React.ReactElement {
   const [togglingId, setTogglingId] = useState<string | null>(null)
 
   // Always refresh on mount — subscription availability changes underneath us
-  // whenever someone logs the CLI in or out on the server.
+  // whenever someone logs the CLI in or out on the server. Teams come along
+  // for the ride purely to resolve a team-scoped provider's `teamId` into a
+  // display name (团队空间, 2026-08-22) — this page doesn't write that field.
   useEffect(() => {
     let cancelled = false
     setLoading(true)
-    actions
-      .loadProviders()
+    Promise.all([actions.loadProviders(), actions.loadTeams()])
       .catch((err: unknown) => {
         if (!cancelled) setLoadError(err instanceof Error ? err.message : String(err))
       })
@@ -298,6 +299,9 @@ export default function AdminProvidersPage(): React.ReactElement {
     () => (form.presetKey ? presets.find((p) => p.key === form.presetKey) : undefined),
     [form.presetKey, presets],
   )
+  // 团队空间 (2026-08-22)：仅用于把 Provider.teamId 解析成人话名字，展示用。
+  const teamNameById = useMemo(() => new Map(state.teams.map((t) => [t.id, t.name])), [state.teams])
+  const editingProvider = form.editingId ? providers.find((p) => p.id === form.editingId) : undefined
 
   return (
     <>
@@ -345,6 +349,10 @@ export default function AdminProvidersPage(): React.ReactElement {
                         </Badge>
                       )}
                       {!p.enabled && <Badge tone="muted">已停用</Badge>}
+                      {/* 作用域（团队空间, 2026-08-22）：只读展示，这道门不能改——见文件头注释。 */}
+                      <Badge tone={p.teamId ? 'feature' : 'neutral'}>
+                        {p.teamId ? (teamNameById.get(p.teamId) ?? '未知团队') : '全局共享'}
+                      </Badge>
                     </div>
                     <div className="ac-list-meta">
                       {p.models.length} 个模型
@@ -475,6 +483,27 @@ export default function AdminProvidersPage(): React.ReactElement {
                 placeholder="例如：DeepSeek"
                 maxLength={80}
               />
+            </Field>
+
+            {/*
+             * 作用域（团队空间, 2026-08-22）：只读展示，这道门写不了这个字段——
+             * POST/PATCH /api/providers 从不解析 teamId，只有总控台「订阅」页签
+             * 背后的 owner API 能设置或迁移它（见文件头注释、
+             * apps/server/src/routes/providers.ts 的 parseNewProviderInput /
+             * parseProviderPatch）。这里给下拉会是个不生效的假控件，所以只陈述
+             * 现状，不提供编辑入口。
+             */}
+            <Field
+              label="作用域"
+              hint="划给某个团队、或者从团队迁回全局共享，都在总控台「订阅」页签完成——这道管理后台看得到，改不了。"
+            >
+              <div className="ac-static-value">
+                {form.mode === 'create'
+                  ? '全局共享（新建的供应商默认所有房间可见）'
+                  : editingProvider?.teamId
+                    ? (teamNameById.get(editingProvider.teamId) ?? '未知团队')
+                    : '全局共享'}
+              </div>
             </Field>
 
             {form.kind === 'api' ? (

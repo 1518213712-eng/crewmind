@@ -120,13 +120,15 @@ export default function ColleagueProfile({
   useDismissable(onClose, !archiveOpen)
 
   useEffect(() => {
-    if (!state.modelsLoaded) {
-      actions.loadModels().catch(() => {
+    // 按这个房间的团队作用域过滤——见 protocol.ts「Teams — 团队空间」；
+    // 已加载但作用域对不上（上一次是给别的房间/管理台拉的）时要重拉一次。
+    if (!state.modelsLoaded || state.modelsRoomId !== roomId) {
+      actions.loadModels(roomId).catch(() => {
         // 模型列表拿不到时只是没法换模型，档案其余部分照常可读
       })
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  }, [roomId])
 
   // REST 兜底：实时帧只覆盖当前会话里发生过的任务，历史任务要从这里补。
   useEffect(() => {
@@ -333,6 +335,7 @@ export default function ColleagueProfile({
               <div className="cp-model-edit">
                 <ModelPicker
                   variant="embedded"
+                  roomId={roomId}
                   value={modelPickerValue}
                   onChange={handleModelChange}
                   defaultOptionLabel="跟随群默认"

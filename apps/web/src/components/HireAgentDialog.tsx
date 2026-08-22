@@ -52,13 +52,15 @@ export default function HireAgentDialog({ roomId, onClose, onHired }: HireAgentD
   }, [onClose])
 
   useEffect(() => {
-    if (!state.modelsLoaded) {
-      actions.loadModels().catch(() => {
+    // 按这个房间的团队作用域过滤——见 protocol.ts「Teams — 团队空间」；
+    // 已加载但作用域对不上（上一次是给别的房间/管理台拉的）时要重拉一次。
+    if (!state.modelsLoaded || state.modelsRoomId !== roomId) {
+      actions.loadModels(roomId).catch(() => {
         // 「跟随管家决定」在没有模型列表时照样能用
       })
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  }, [roomId])
 
   const modelGroups = useMemo(() => groupModelChoices(state.models), [state.models])
 

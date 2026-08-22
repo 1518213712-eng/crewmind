@@ -23,6 +23,7 @@ import * as adminApi from '../adminApi'
 import RoomMemoryPanel from './RoomMemoryPanel'
 import SchedulePanel from './SchedulePanel'
 import ModelPicker, { type ModelPickerValue } from './ModelPicker'
+import Dropdown from './Dropdown'
 import UserAvatar from './UserAvatar'
 import { OriginBadge } from './admin/AdminCapabilitiesPage'
 import { Toggle } from './panelKit'
@@ -268,6 +269,20 @@ export default function MemberPanel({ roomId, onClose, onSelfLeave, initialTab }
   const [modelSaving, setModelSaving] = useState(false)
   const [modelError, setModelError] = useState<string | null>(null)
 
+  // 团队归属 (2026-08-22, protocol.ts「Teams — 团队空间」PATCH /api/rooms/:id/team)。
+  // isAdmin 才有编辑权；GET /api/teams 拉一次做下拉候选/名字解析，非管理员
+  // 只是把结果当只读展示——服务端对非管理员那份本来就只含调用者自己所在的
+  // 团队，够不着的团队名字这里也解析不出来，展示会退化成兜底文案。
+  const [teamSaving, setTeamSaving] = useState(false)
+  const [teamError, setTeamError] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (tab !== 'model' || state.teamsLoaded) return
+    actions.loadTeams().catch(() => {
+      // 拉不到团队列表时，归属那一节退化成"看不到名字"，不挡默认模型那半。
+    })
+  }, [tab, state.teamsLoaded, actions])
+
   // 群名行内改名（体验补全 F1，PATCH /api/rooms/:id）——点标题进入编辑态，
   // Enter/失焦保存，Esc 取消。dm 房没有这条（早于此渲染的 isDm 分支已经
   // return 掉了，看不到下面这段）。
@@ -436,6 +451,26 @@ export default function MemberPanel({ roomId, onClose, onSelfLeave, initialTab }
       setModelError(err instanceof Error ? err.message : String(err))
     } finally {
       setModelSaving(false)
+    }
+  }
+
+  /**
+   * `teamId: ''` 是 Dropdown 的"未归属"档，映射成 PATCH 语义的 null（见
+   * api.ts updateRoomTeam）。服务端会把落到新作用域之外的钉选（房间默认
+   * 模型 / agent 钉选）清回默认——这是切团队的既有代价，不是这里额外做的
+   * 事，提示文案就点这一句，不复述服务端的完整级联逻辑。
+   */
+  async function handleTeamChange(next: string): Promise<void> {
+    if (!room) return
+    setTeamSaving(true)
+    setTeamError(null)
+    try {
+      const updated = await actions.updateRoomTeam(room.id, next || null)
+      setRoom(updated)
+    } catch (err) {
+      setTeamError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setTeamSaving(false)
     }
   }
 
@@ -732,21 +767,56 @@ export default function MemberPanel({ roomId, onClose, onSelfLeave, initialTab }
           )}
 
           {room && tab === 'model' && (
-            <div className="mp-section">
-              <div className="cm-label mp-section-title">默认模型</div>
-              <p className="mp-model-desc">
-                新任务如果没被指定该找哪个 agent、用哪个模型，就落到这份默认里；
-                同事各自的模型（同事栏 → 档案 → 模型）单独覆盖时，这里改的这份不影响它们。
-              </p>
-              <ModelPicker
-                variant="embedded"
-                value={{ providerId: room.providerId ?? null, model: room.model ?? null }}
-                onChange={handleModelChange}
-                defaultOptionLabel="使用服务器默认"
-                busy={modelSaving}
-                error={modelError}
-              />
-            </div>
+            <>
+              <div className="mp-section">
+                <div className="cm-label mp-section-title">默认模型</div>
+                <p className="mp-model-desc">
+                  新任务如果没被指定该找哪个 agent、用哪个模型，就落到这份默认里；
+                  同事各自的模型（同事栏 → 档案 → 模型）单独覆盖时，这里改的这份不影响它们。
+                </p>
+                <ModelPicker
+                  variant="embedded"
+                  roomId={room.id}
+                  value={{ providerId: room.providerId ?? null, model: room.model ?? null }}
+                  onChange={handleModelChange}
+                  defaultOptionLabel="使用服务器默认"
+                  busy={modelSaving}
+                  error={modelError}
+                />
+              </div>
+
+              <div className="mp-section">
+                <div className="cm-label mp-section-title">团队归属</div>
+                <p className="mp-model-desc">
+                  这个群属于哪个团队，决定它能从哪些团队专属供应商里选模型（全局共享的供应商始终可选，跟归属无关）。
+                  团队本身不改变谁能看见这个群——那仍然只由上面「成员」页签决定。
+                </p>
+                {state.isAdmin ? (
+                  <>
+                    <Dropdown
+                      value={room.teamId ?? ''}
+                      onChange={handleTeamChange}
+                      aria-label="选择团队归属"
+                      disabled={teamSaving}
+                      options={[{ value: '', label: '不归属任何团队' }]}
+                      groups={
+                        state.teams.length > 0
+                          ? [{ label: '团队', options: state.teams.map((t) => ({ value: t.id, label: t.name })) }]
+                          : []
+                      }
+                    />
+                    <p className="mp-model-desc">
+                      改归属之后，如果这个群当前钉的默认模型（或某位同事钉的模型）不在新团队的作用域里，会被清回默认——不是这里额外做的事，是团队作用域生效的既有代价。
+                    </p>
+                    {teamError && <div className="mp-error">{teamError}</div>}
+                  </>
+                ) : (
+                  <div className="mp-static-value">
+                    {room.teamId ? (state.teams.find((t) => t.id === room.teamId)?.name ?? '已设置团队归属') : '不归属任何团队'}
+                  </div>
+                )}
+              </div>
+            </>
           )}
 
           {room && tab === 'capabilities' && <CapabilitiesTab roomId={room.id} />}

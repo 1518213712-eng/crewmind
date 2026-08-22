@@ -65,10 +65,14 @@ export default function AdminHabitsPage(): React.ReactElement {
     if (!roomId && first) setRoomId(first.id)
   }, [rooms, roomId])
 
+  // 按选中房间的团队作用域过滤（见 protocol.ts「Teams — 团队空间」）：这里编辑
+  // 的是这个房间的派单习惯，模型列表理应只给它实际能选的那些，团队之间的
+  // provider 互不可见——换房间时如果作用域跟缓存对不上，得重拉一次。
   useEffect(() => {
-    if (!state.modelsLoaded) actions.loadModels().catch(() => undefined)
+    if (!roomId) return
+    if (!state.modelsLoaded || state.modelsRoomId !== roomId) actions.loadModels(roomId).catch(() => undefined)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  }, [roomId])
 
   const modelGroups = useMemo(() => adminApi.groupModelChoices(state.models), [state.models])
 

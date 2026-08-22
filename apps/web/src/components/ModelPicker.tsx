@@ -28,6 +28,15 @@ export interface ModelPickerValue {
 interface ModelPickerProps {
   value: ModelPickerValue
   onChange: (next: ModelPickerValue) => void | Promise<void>
+  /**
+   * 房间 id——选出来的模型最终要在哪个房间生效，就带哪个房间的 id。
+   * 团队空间 (2026-08-22) 上线后 GET /api/models 按房间的团队作用域过滤
+   * （见 protocol.ts「Teams — 团队空间」），带 roomId 才能拿到这个房间真正
+   * 能选的那份列表；不带 = 管理台无作用域全量视图，只有 isAdmin 能调（这个
+   * 组件目前所有调用方都挂在某个房间下，理论上不会出现不带的用法，留空只是
+   * 兜底不强制）。
+   */
+  roomId?: string
   /** 'header'（默认）= 独立触发器 + 浮层；'embedded' = 面板内嵌，常驻展开。 */
   variant?: 'header' | 'embedded'
   /** "使用默认" 那一档的文案，房间/同事两种场景说法不同。 */
@@ -42,6 +51,7 @@ interface ModelPickerProps {
 export default function ModelPicker({
   value,
   onChange,
+  roomId,
   variant = 'header',
   defaultOptionLabel = '使用服务器默认',
   disabled = false,
@@ -54,13 +64,15 @@ export default function ModelPicker({
   const containerRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
-    if (!state.modelsLoaded) {
-      actions.loadModels().catch(() => {
+    // 已加载过的那份如果不是这个房间的作用域，得重新拉——不同房间可能属于
+    // 不同团队，缓存的列表对另一个房间未必有效（见 modelsRoomId 的注释）。
+    if (!state.modelsLoaded || state.modelsRoomId !== (roomId ?? null)) {
+      actions.loadModels(roomId).catch(() => {
         // 拿不到列表时触发器/面板照常可交互，选项就是空的
       })
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  }, [roomId])
 
   useEffect(() => {
     if (variant !== 'header' || !open) return
