@@ -356,6 +356,12 @@
   .room-header-mobile {
     padding: var(--space-2) var(--space-2);
     gap: var(--space-1);
+    /* 页眉是纯 chrome（返回箭头 + 房间名 + 搜索），不是消息正文——长按
+       房间名不该弹 iOS 原生文字选择/分享 callout，跟 sidebar.css 的
+       .sidebar-room-row 同一条纪律。 */
+    -webkit-touch-callout: none;
+    -webkit-user-select: none;
+    user-select: none;
     /*
      * v6：真玻璃常驻（跟桌面页眉同一条纪律，DESIGN.md §15.7）——身后是
      * 常驻 app 背景视频，不再是"滚动才现玻璃"。滚动阈值（Timeline.tsx

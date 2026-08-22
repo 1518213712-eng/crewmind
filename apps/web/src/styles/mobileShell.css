@@ -138,6 +138,12 @@
     height: var(--layout-header-height);
     padding: 0 var(--space-2);
     border-bottom: 1px solid var(--rule-hairline);
+    /* 群详情页页眉是纯 chrome（返回箭头 + 群名 + 右侧动作），长按群名
+       不该弹 iOS 原生文字选择/分享 callout——跟聊天页页眉
+       （room.css .room-header-mobile）同一条纪律。 */
+    -webkit-touch-callout: none;
+    -webkit-user-select: none;
+    user-select: none;
   }
 
   .mk-page-back {
@@ -233,6 +239,12 @@
     color: var(--ink-primary);
     text-align: left;
     transition: background var(--transition-fast);
+    /* 群详情设置行是可点操作（跟侧栏群行同一套读法），不是可选正文——
+       长按标签文字不该弹系统选择 callout，跟 sidebar.css 的
+       .sidebar-room-row 同一条纪律。 */
+    -webkit-touch-callout: none;
+    -webkit-user-select: none;
+    user-select: none;
   }
 
   .mk-group-card .mk-row:last-child {
@@ -438,6 +450,11 @@
     -webkit-backdrop-filter: none;
     box-shadow: none;
     transition: background var(--dur-glass-edge) linear, box-shadow var(--dur-glass-edge) linear;
+    /* 列表页页眉是纯 chrome（品牌字样 + 新建 + 搜索入口），长按「Crewmind」
+       标题不该弹 iOS 原生文字选择/分享 callout。 */
+    -webkit-touch-callout: none;
+    -webkit-user-select: none;
+    user-select: none;
   }
 
   .mk-list-header-collapsed {

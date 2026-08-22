@@ -66,6 +66,11 @@
   font-size: var(--ui-sm);
   letter-spacing: var(--ui-tracking-wide);
   color: var(--ink-tertiary);
+  /* 日期分隔线是 chrome 不是消息正文——虽然 pointer-events: none 已经
+     把它排除在长按命中之外，这里再显式关掉选中，双保险。 */
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
   /*
    * 浅色下它就是一小块画布色，用来把两侧那两条发丝线断开；
    * 深色下翻成 white/6% 的光膜胶囊 + 一圈光边 —— 同一个角色，
@@ -173,6 +178,10 @@
   box-shadow: var(--shadow-overlay);
   animation: cm-lift-in var(--dur-normal) var(--ease-out) both;
   transition: background var(--transition-fast), color var(--transition-fast), transform var(--transition-fast);
+  /* 悬浮操作键，不是消息内容——未读数字徽标长按不该弹选择 callout。 */
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 .tl-scroll-bottom-fab:hover {
@@ -313,6 +322,9 @@
   border: 1px solid var(--rule-hairline);
   background: var(--surface-sunken);
   user-select: none;
+  /* 长按头像图片不该弹 iOS 原生「存储图片」callout——点头像是打开
+     ColleagueProfile，不是要保存这张小图。 */
+  -webkit-touch-callout: none;
 }
 
 /*
@@ -612,6 +624,11 @@
   padding-left: calc(36px + var(--space-4));
   color: var(--ink-tertiary);
   animation: cm-fade-in var(--dur-slow) var(--ease-out) both;
+  /* 「正在输入/运行中」是状态指示 + 停止按钮，不是消息正文——它不在
+     SelectableRow 里，不会继承 .tl-row 那条长按选择门禁，这里单独补上。 */
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 /* 空气泡：--surface-field 平底，和自己消息的卡片同一种材质，只是里面装的是三个点 */
