@@ -237,7 +237,13 @@ export default function WorkbenchComposer({
    * A15 · 本地 slash 命令
    * ------------------------------------------------------------------ */
   const slashOpen = focused && isSlashQuery(text)
-  const slashCtx = { canCancelTask, canRetryTask, hasAgent: !!agent }
+  const slashCtx = {
+    canCancelTask,
+    canRetryTask,
+    hasAgent: !!agent,
+    hasActiveTask: !!activeTask,
+    hasText: text.trim().length > 0,
+  }
   const slashCandidates = useMemo<SlashCommand[]>(
     () => (slashOpen ? matchSlashCommands(text) : []),
     [slashOpen, text],
@@ -299,6 +305,12 @@ export default function WorkbenchComposer({
         onOpenFiles()
         break
       case 'clear':
+        break
+      case 'force-new':
+        // 手机端没有 Cmd/Ctrl+Enter 可按，这条命令走的是同一个发送函数
+        // （见 378 行附近键盘分支），行为完全一致：不带 taskId，服务端
+        // 另起一轮而不是 steer 进正在跑的这一轮。
+        handleSend({ forceNew: true })
         break
     }
     setText('')

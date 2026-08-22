@@ -13,10 +13,14 @@ export interface SlashCommandContext {
   canCancelTask: boolean
   canRetryTask: boolean
   hasAgent: boolean
+  /** 有没有正在跑/排队的任务——「强制新任务」只在这时才有意义（没有活跃任务时，普通 Enter 本来就是开新的）。 */
+  hasActiveTask: boolean
+  /** 输入框里有没有内容——没内容就没什么可强制发的。 */
+  hasText: boolean
 }
 
 export interface SlashCommand {
-  id: 'new-session' | 'cancel' | 'retry' | 'model' | 'files' | 'clear'
+  id: 'new-session' | 'cancel' | 'retry' | 'model' | 'files' | 'clear' | 'force-new'
   /** 完整触发词，含前导 '/'——就是要输进去的那几个字。 */
   trigger: string
   hint: string
@@ -30,6 +34,12 @@ export const WORKBENCH_SLASH_COMMANDS: SlashCommand[] = [
   { id: 'model', trigger: '/模型', hint: '换这位同事用的模型', disabled: (ctx) => !ctx.hasAgent },
   { id: 'files', trigger: '/文件', hint: '打开本次会话的文件' },
   { id: 'clear', trigger: '/清空输入', hint: '清空输入框' },
+  {
+    id: 'force-new',
+    trigger: '/强制新任务',
+    hint: '不追加进正在跑的这一轮，另起一轮（同 Cmd/Ctrl+Enter）',
+    disabled: (ctx) => !ctx.hasActiveTask || !ctx.hasText,
+  },
 ]
 
 /** 输入框整体内容（含前导 '/'）才算在打 slash——一旦出现空格或非命令字符就不算，
