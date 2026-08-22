@@ -412,4 +412,12 @@
     width: 44px;
     height: 44px;
   }
+
+  /* 同一轮漏网：展开「版本历史」的整行开关、历史列表里每一个版本行，
+     手指点常年落空——撑到 44px，不改字号/内距语言，只加高度。这两个是
+     横向撑满的行，不是方形图标键，用 min-height 而不是 width/height。 */
+  .file-preview-history-toggle,
+  .file-preview-history-row {
+    min-height: 44px;
+  }
 }
