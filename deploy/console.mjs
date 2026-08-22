@@ -15,7 +15,7 @@ import { detectMigrationBundle, isFreshInstall } from './lib/migration.mjs'
 import { ENV_FIELDS } from './lib/envfields.mjs'
 import { readEnvKeys, upsertEnv } from './lib/envfile.mjs'
 import { openBrowser } from './lib/platform.mjs'
-import { detectAgentClis, buildPrompt, dispatchToAgent } from './lib/agents.mjs'
+import { detectAllAgents, buildPrompt, dispatchToAgent } from './lib/agents.mjs'
 import {
   versionInfo,
   gitInfo,
@@ -525,7 +525,7 @@ route('GET', '/api/release/state', async (req, res) => {
 })
 
 route('GET', '/api/release/agents', async (req, res) => {
-  const agents = await detectAgentClis()
+  const agents = await detectAllAgents()
   const prefs = readPrefs()
   sendJson(res, 200, { agents, lastChoice: prefs.agentCli || null })
 })
@@ -558,12 +558,19 @@ route('POST', '/api/release/agent-dispatch', async (req, res) => {
   try { parsed = JSON.parse((await readBody(req)) || '{}') } catch { /* keep defaults */ }
   const requirement = String(parsed.requirement || '').trim()
   if (!requirement) return sendJson(res, 400, { ok: false, error: '先写一句需求。' })
-  const agents = await detectAgentClis()
+  const agents = await detectAllAgents()
   const chosen = agents.find((a) => a.id === parsed.cli)
-  if (!chosen || !chosen.available) return sendJson(res, 400, { ok: false, error: '选中的 agent CLI 在本机不可用。' })
+  if (!chosen || !chosen.available) return sendJson(res, 400, { ok: false, error: '选中的 agent 在本机不可用。' })
   savePrefs({ agentCli: chosen.id })
   const dryRun = parsed.dryRun === true || process.env.CREWMIND_CONSOLE_DRY_RUN === '1'
-  const result = await dispatchToAgent({ cliBin: chosen.path || chosen.bin, requirement, dryRun })
+  const result = await dispatchToAgent({
+    kind: chosen.kind,
+    cliBin: chosen.path || chosen.bin,
+    appPath: chosen.path,
+    appLabel: chosen.label,
+    requirement,
+    dryRun,
+  })
   sendJson(res, result.ok ? 200 : 500, result)
 })
 

@@ -446,6 +446,8 @@ export function renderPage() {
   .agent-pick label.on { border-color: var(--accent); color: var(--accent); font-weight: 600; background: var(--accent-tint); }
   .agent-pick input { accent-color: var(--accent); margin: 0; }
   .agent-pick .where { font-family: var(--mono); font-size: 11px; color: var(--text-3); }
+  .agent-group-label { font-size: 11.5px; color: var(--text-3); font-weight: 600; margin: 10px 0 6px; }
+  .agent-group-label:first-child { margin-top: 0; }
   .verpick { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
   .verpick button.on { background: var(--accent); border-color: var(--accent); color: var(--accent-contrast); font-weight: 600; }
   .plan-box {
@@ -1980,13 +1982,14 @@ function renderAgentClis(data) {
   if (available.length === 0) {
     const box = emptyState({
       icon: 'alert',
-      title: '本机没有检测到 agent CLI',
-      line: '装一个就能用这一页派活，装完点「重新检测」。',
+      title: '本机没有检测到可用的 agent',
+      line: '装一个终端 CLI 或图形应用就能用这一页派活，装完点「重新检测」。',
       retry: () => loadAgentClis(),
       retryLabel: '重新检测',
     });
     for (const a of agentClis) {
-      box.insertBefore(el('div', { class: 'check-fix', text: a.label + '：' + a.install, style: 'text-align:left; width:100%' }), box.lastChild);
+      const hint = a.install || ('未安装 ' + a.label);
+      box.insertBefore(el('div', { class: 'check-fix', text: a.label + '：' + hint, style: 'text-align:left; width:100%' }), box.lastChild);
     }
     wrap.appendChild(box);
     document.getElementById('btnAgentDispatch').disabled = true;
@@ -1994,29 +1997,41 @@ function renderAgentClis(data) {
   }
 
   document.getElementById('btnAgentDispatch').disabled = false;
-  const pick = el('div', { class: 'agent-pick' });
-  // 上次选过的优先；否则第一个可用的。
+  // 上次选过的优先；否则第一个可用的（列表本身就是 CLI 在前、图形端在后）。
   const preferred = available.some((a) => a.id === data.lastChoice) ? data.lastChoice : available[0].id;
-  for (const a of agentClis) {
-    const label = el('label', { class: a.available ? (a.id === preferred ? 'on' : '') : 'off' });
-    const radio = el('input', { type: 'radio', name: 'agentCli', value: a.id });
-    if (!a.available) radio.disabled = true;
-    if (a.id === preferred) radio.checked = true;
-    radio.addEventListener('change', () => {
-      for (const l of pick.querySelectorAll('label')) l.classList.remove('on');
-      if (radio.checked) label.classList.add('on');
-      api('/api/release/prefs', {
-        method: 'POST', headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ agentCli: a.id }),
-      }).catch(() => {});
-    });
-    label.appendChild(radio);
-    label.appendChild(document.createTextNode(a.label));
-    if (a.available && a.path) label.appendChild(el('span', { class: 'where', text: a.path }));
-    if (!a.available) label.appendChild(el('span', { class: 'where', text: '未安装' }));
-    pick.appendChild(label);
+
+  // 同一个单选，按 kind 分两小组渲染，组标题只在该组有条目时才出现。
+  const groups = [
+    { kind: 'cli', title: '终端 CLI' },
+    { kind: 'app', title: '图形应用' },
+  ];
+  for (const group of groups) {
+    const items = agentClis.filter((a) => a.kind === group.kind);
+    if (items.length === 0) continue;
+    wrap.appendChild(el('div', { class: 'agent-group-label', text: group.title }));
+    const pick = el('div', { class: 'agent-pick' });
+    for (const a of items) {
+      const label = el('label', { class: a.available ? (a.id === preferred ? 'on' : '') : 'off' });
+      const radio = el('input', { type: 'radio', name: 'agentCli', value: a.id });
+      if (!a.available) radio.disabled = true;
+      if (a.id === preferred) radio.checked = true;
+      radio.addEventListener('change', () => {
+        // 两个小组共用一个 name="agentCli"，取消高亮要跨组扫，不能只扫这一个 pick。
+        for (const l of wrap.querySelectorAll('.agent-pick label')) l.classList.remove('on');
+        if (radio.checked) label.classList.add('on');
+        api('/api/release/prefs', {
+          method: 'POST', headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ agentCli: a.id }),
+        }).catch(() => {});
+      });
+      label.appendChild(radio);
+      label.appendChild(document.createTextNode(a.label));
+      if (a.available && a.path) label.appendChild(el('span', { class: 'where', text: a.path }));
+      if (!a.available) label.appendChild(el('span', { class: 'where', text: '未安装' }));
+      pick.appendChild(label);
+    }
+    wrap.appendChild(pick);
   }
-  wrap.appendChild(pick);
   const reload = iconBtn('small', 'refresh', '重新检测');
   reload.addEventListener('click', () => loadAgentClis());
   wrap.appendChild(reload);
@@ -2051,21 +2066,34 @@ document.getElementById('btnAgentDispatch').addEventListener('click', async () =
     });
     out.classList.remove('hidden');
     const lines = [];
+    let succeeded = false;
     if (!r.ok) {
       lines.push('派活失败：' + (r.error || '未知错误'));
+    } else if (r.appLabel !== undefined) {
+      // kind === 'app'：launchApp() 的返回形状，无论成败都带 appLabel/appPath。
+      lines.push('开场白已写入：' + r.briefFile + '（' + r.promptBytes + ' 字节）');
+      if (r.dryRun) {
+        lines.push(r.hint || '【预演】不会真的写剪贴板或打开应用。');
+        succeeded = true;
+      } else if (r.launched === 'app') {
+        lines.push('提示词已写入剪贴板，已打开 ' + r.appLabel + '——在输入框 ⌘V 粘贴后发送即可。');
+        succeeded = true;
+      } else {
+        lines.push(r.hint || ('打开 ' + r.appLabel + ' 失败。'));
+      }
     } else {
       lines.push('开场白已写入：' + r.briefFile + '（' + r.promptBytes + ' 字节）');
       lines.push('终端里执行的命令：');
       lines.push('  ' + r.shellCommand);
-      if (r.dryRun) lines.push('【预演】没有真的打开终端。要真开，取消勾选「只生成命令」再点一次。');
+      if (r.dryRun) { lines.push('【预演】没有真的打开终端。要真开，取消勾选「只生成命令」再点一次。'); succeeded = true; }
       else if (r.degraded) lines.push(r.hint);
-      else if (r.launched) lines.push('已打开终端窗口 —— 去那边看 agent 干活。');
+      else if (r.launched) { lines.push('已打开终端窗口 —— 去那边看 agent 干活。'); succeeded = true; }
       else lines.push(r.hint || '没能打开终端 —— 用「复制开场白」自己跑。');
       if (r.command) lines.push('（实际调用：' + r.command + '）');
     }
     out.textContent = lines.join('\\n');
     out.scrollTop = 0;
-    toast(r.ok ? (dryRun ? '已生成命令（预演）' : '已派活') : '派活失败');
+    toast(succeeded ? (dryRun ? '已生成命令（预演）' : '已派活') : '派活失败');
   } catch (e) {
     toast('派活失败：' + e.message);
   } finally {

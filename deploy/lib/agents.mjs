@@ -16,7 +16,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
-import { execFile } from 'node:child_process'
+import { execFile, spawn } from 'node:child_process'
 
 import { REPO_ROOT, AGENT_BRIEF_PATH, AGENT_BRIEF_RUN_DIR } from './paths.mjs'
 import { isMac, isLinux } from './platform.mjs'
@@ -96,15 +96,53 @@ function probe(bin, pathEnv) {
   })
 }
 
-/** [{ id, label, bin, available, path, install }] — never throws, never errors on "none installed". */
+/** [{ id, label, kind:'cli', bin, available, path, install }] — never throws, never errors on "none installed". */
 export async function detectAgentClis() {
   const pathEnv = widenedPath()
   const out = []
   for (const cli of AGENT_CLIS) {
     const found = await probe(cli.bin, pathEnv)
-    out.push({ id: cli.id, label: cli.label, bin: cli.bin, available: !!found, path: found, install: cli.install })
+    out.push({ id: cli.id, label: cli.label, kind: 'cli', bin: cli.bin, available: !!found, path: found, install: cli.install })
   }
   return out
+}
+
+// ---------------------------------------------------------------------------
+// 图形端 agent 应用（不是 CLI，是本机装的 GUI app）
+// ---------------------------------------------------------------------------
+
+/**
+ * The GUI agent apps the console knows how to hand work to by opening the app
+ * and putting the 开场白 on the system clipboard for the user to ⌘V themselves.
+ * macOS only for now — `install`-style guidance isn't needed here because
+ * there's nothing to auto-launch a terminal for, the user just installs the
+ * app from its own site.
+ *
+ * 风格与 platform.mjs 的 sofficeCandidates() 一致：固定路径表 + existsSync 探测，
+ * 想加新应用直接往数组里加一行。
+ */
+export const AGENT_APPS = [
+  { id: 'chatgpt-app', label: 'ChatGPT 桌面版', appPath: '/Applications/ChatGPT.app' },
+  { id: 'claude-code-app', label: 'Claude Code 图形端', appPath: '/Applications/Claude Code.app' },
+  { id: 'claude-app', label: 'Claude 桌面版', appPath: '/Applications/Claude.app' },
+]
+
+/** [{ id, label, kind:'app', available, path }] — never throws. Non-mac: all unavailable. */
+export function detectAgentApps() {
+  if (!isMac) {
+    return AGENT_APPS.map((a) => ({ id: a.id, label: a.label, kind: 'app', available: false, path: null }))
+  }
+  return AGENT_APPS.map((a) => {
+    const found = fs.existsSync(a.appPath)
+    return { id: a.id, label: a.label, kind: 'app', available: found, path: found ? a.appPath : null }
+  })
+}
+
+/** 统一列表：GET /api/release/agents 直接把这个发给前端。CLI 在前，图形端在后。 */
+export async function detectAllAgents() {
+  const clis = await detectAgentClis()
+  const apps = detectAgentApps()
+  return [...clis, ...apps]
 }
 
 // ---------------------------------------------------------------------------
@@ -283,18 +321,97 @@ export async function launchTerminal({ shellCommand }, { exec = realExec, dryRun
   }
 }
 
+// ---------------------------------------------------------------------------
+// 打开图形端应用（kind === 'app' 的分发方式）
+// ---------------------------------------------------------------------------
+
+/** Writes `text` to the system clipboard via pbcopy. mac only — callers gate on isMac. */
+function realWriteClipboard(text) {
+  return new Promise((resolve) => {
+    let child
+    try {
+      child = execFile('pbcopy', [], { timeout: 5000 }, (err, stdout, stderr) => {
+        resolve({ ok: !err, stderr: String(stderr || err?.message || '') })
+      })
+    } catch (e) {
+      resolve({ ok: false, stderr: String(e?.message || e) })
+      return
+    }
+    child.stdin.on('error', () => {
+      // pbcopy exiting before we finish writing shouldn't throw an unhandled
+      // EPIPE — the execFile callback above already reports the failure.
+    })
+    child.stdin.write(text, 'utf8')
+    child.stdin.end()
+  })
+}
+
+/** Opens (or focuses, if already running) a GUI app by path. detached: we don't wait on it. */
+function realOpenApp(appPath) {
+  return new Promise((resolve) => {
+    try {
+      const child = spawn('open', ['-a', appPath], { stdio: 'ignore', detached: true })
+      child.on('error', (e) => resolve({ ok: false, stderr: String(e?.message || e) }))
+      child.unref()
+      resolve({ ok: true, stderr: '' })
+    } catch (e) {
+      resolve({ ok: false, stderr: String(e?.message || e) })
+    }
+  })
+}
+
 /**
- * The whole 第一区 action in one call: 拼开场白 → 落盘 → （可选）开终端。
- * Always writes the file, even in dry-run — the file IS the deliverable, the
- * terminal window is just a convenience.
+ * Puts 开场白 on the system clipboard and opens the GUI app. Injectable
+ * `writeClipboard`/`openApp` so this can be verified without really touching
+ * the clipboard or launching an app — same dry-run shape as launchTerminal.
+ * Returns { launched, dryRun, appLabel, appPath, hint }.
  */
-export async function dispatchToAgent({ cliBin, requirement, dryRun = false }, deps = {}) {
+export async function launchApp(
+  { appPath, appLabel, prompt },
+  { writeClipboard = realWriteClipboard, openApp = realOpenApp, dryRun = false } = {},
+) {
+  if (dryRun) {
+    return {
+      launched: 'app',
+      dryRun: true,
+      appLabel,
+      appPath,
+      hint: `【预演】不会真的写剪贴板或打开应用。会执行：pbcopy 写入开场白 → open -a ${appPath}`,
+    }
+  }
+  const copy = await writeClipboard(prompt)
+  if (!copy.ok) {
+    return { launched: false, dryRun: false, appLabel, appPath, hint: `写入剪贴板失败：${copy.stderr || '未知错误'}` }
+  }
+  const opened = await openApp(appPath)
+  if (!opened.ok) {
+    return { launched: false, dryRun: false, appLabel, appPath, hint: `打开 ${appLabel} 失败：${opened.stderr || '未知错误'}` }
+  }
+  return { launched: 'app', dryRun: false, appLabel, appPath, hint: '' }
+}
+
+/**
+ * The whole 第一区 action in one call: 拼开场白 → 落盘 → （可选）开终端 / 打开图形端应用。
+ * Always writes the file, even in dry-run — the file IS the deliverable, the
+ * terminal window / GUI app is just a convenience.
+ *
+ * `target` carries whichever fields the chosen kind needs: `cliBin` for
+ * kind==='cli', `appPath`/`appLabel` for kind==='app'.
+ */
+export async function dispatchToAgent({ kind = 'cli', cliBin, appPath, appLabel, requirement, dryRun = false }, deps = {}) {
   const built = buildPrompt(requirement)
   if (!built.ok) {
     return { ok: false, briefMissing: true, error: `找不到 ${AGENT_BRIEF_PATH} —— 这份 brief 是开场白的主体，缺了就别派活。` }
   }
   const briefFile = writePromptFile(built.prompt)
+  const promptBytes = Buffer.byteLength(built.prompt, 'utf8')
+
+  if (kind === 'app') {
+    const launch = await launchApp({ appPath, appLabel, prompt: built.prompt }, { ...deps, dryRun })
+    return { ok: true, briefFile, promptBytes, ...launch }
+  }
+
   const shellCommand = buildShellCommand({ cliBin, briefFile })
   const launch = await launchTerminal({ shellCommand }, { ...deps, dryRun })
-  return { ok: true, briefFile, promptBytes: Buffer.byteLength(built.prompt, 'utf8'), ...launch }
+  return { ok: true, briefFile, promptBytes, ...launch }
 }
