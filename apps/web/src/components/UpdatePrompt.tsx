@@ -37,20 +37,44 @@ export function compareVersions(a: string, b: string): number {
 }
 
 /**
- * 刷新即更新：先叫醒 waiting 的新 SW（skipWaiting → 接管），再整页 reload。
- * 没有 SW（首次访问 / dev）时就是普通刷新，一样成立。
+ * 刷新即更新：叫醒 waiting 的新 SW（skipWaiting → 接管），等它真的接管
+ * 页面（`controllerchange`）之后再整页 reload，不是固定等一个猜出来的
+ * 时长——「要刷两次」就是原来那个 150ms 定时器猜早了：SKIP_WAITING 是
+ * 异步的，新 SW 真正 activate + claim 页面所需时间不固定，猜短了第一次
+ * reload 时新 SW 还没接管，页面拿到的还是旧 shell，得再刷一次才见到新版本。
+ *
+ * 没有 waiting worker（没有更新 / 没有 SW，比如首次访问、dev 环境）时，
+ * 没什么可等的，直接 reload。有 waiting worker 时才挂 `controllerchange`
+ * 监听等它接管；同时挂一个 3s 兜底超时，防 SW 注册在某些环境（比如自动化
+ * 浏览器）不可用、事件永远不触发时卡死在这里。两条路径谁先到用 `done`
+ * 标记只 reload 一次。
+ *
  * 设置页「关于与更新」的「立即更新」也走这一个函数 —— web 的更新机制只有一份。
  */
 export async function refreshToUpdate(): Promise<void> {
+  let reg: ServiceWorkerRegistration | undefined
   try {
-    const reg = await navigator.serviceWorker?.getRegistration()
-    reg?.waiting?.postMessage({ type: 'SKIP_WAITING' })
-    // 让 skipWaiting 有一拍时间生效；SW 不在也只是白等一瞬。
-    await new Promise((resolve) => setTimeout(resolve, 150))
+    reg = await navigator.serviceWorker?.getRegistration()
   } catch {
-    // ignore —— 反正下面必刷新
+    // 拿不到注册就当没有 SW，走下面的直接刷新
   }
-  window.location.reload()
+
+  const waiting = reg?.waiting
+  if (!waiting || !navigator.serviceWorker) {
+    window.location.reload()
+    return
+  }
+
+  let done = false
+  const finishOnce = (): void => {
+    if (done) return
+    done = true
+    window.location.reload()
+  }
+
+  navigator.serviceWorker.addEventListener('controllerchange', finishOnce, { once: true })
+  waiting.postMessage({ type: 'SKIP_WAITING' })
+  setTimeout(finishOnce, 3000)
 }
 
 export default function UpdatePrompt(): React.ReactElement | null {

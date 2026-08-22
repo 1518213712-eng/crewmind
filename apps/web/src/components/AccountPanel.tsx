@@ -144,6 +144,16 @@ function AboutSection(): React.ReactElement {
     if (!token) return
     setCheck({ phase: 'checking' })
     try {
+      // 先让 SW 去字节比对一下 sw.js 本身有没有新版本（触发它去下载、进
+      // waiting）——不这么做的话，「检查更新」只比较的是这次页面加载时
+      // 缓存住的版本号，SW 层面即使已经有新 shell 也不会被发现。失败
+      // （没有 SW / 离线）不影响下面按版本号比较，两件事互相独立。
+      try {
+        const reg = await navigator.serviceWorker?.getRegistration()
+        await reg?.update()
+      } catch {
+        // ignore
+      }
       const { policy } = await api.getVersionPolicy(token)
       const latest = policy?.latestVersions?.web
       if (!latest) {
