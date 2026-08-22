@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import { AGENT_SENDER_NAME } from '@shared/protocol'
 import { useApp } from '../store/AppContext'
 import ConflictDialog from './ConflictDialog'
@@ -216,6 +216,54 @@ export default function MainLayout(): React.ReactElement {
     if (state.currentRoomId) setMobileScreen('room')
   }, [state.currentRoomId])
 
+  /*
+   * Bug B 症状 1（用户实拍 + 主对话仲裁授权跨界修复此文件，其余边界不变）：
+   * 手机断点下点「已经是 currentRoomId」的会话行，RoomList.tsx /
+   * WorkbenchList.tsx 里的行 onClick 照常调 actions.selectRoom(roomId)，
+   * 但那只是把同一个字符串值再 dispatch 一遍（AppContext.tsx 的
+   * SELECT_ROOM：`{ ...state, currentRoomId: action.roomId, ... }`），
+   * `state.currentRoomId` 这个依赖值没变，上面那个 effect 就不会重新跑，
+   * `mobileScreen` 停在 'list'——DOM 复现过：连点同一行两次，第二次
+   * `.mstack-page-room-active` 仍是 false（进不去）。真根因在 selectRoom/
+   * SELECT_ROOM「同值不触发」，但那是 AppContext.tsx/protocol.ts 的共享
+   * 契约，仲裁只放开 MainLayout.tsx 这一个文件，不动那边——改用事件委托
+   * 兜底：不管 currentRoomId 变没变，点击命中了列表行的"选中"热区（群聊
+   * RoomList.tsx 的 `.sidebar-room-item` / 工作台 WorkbenchList.tsx 的
+   * `.wb-row-hit`——两边都是各自专职"点这行=选中"的按钮，跟旁边「更多
+   * 操作」「群设置」是兄弟节点不是祖先，`closest()` 精确命中不会误伤）
+   * 就直接把页面栈推到 'room'，不依赖 currentRoomId 是否真的变了。
+   *
+   * 但不能无差别拦截：两边列表都有长按 500ms 弹「重命名/删除」菜单这条
+   * 既有交互（RoomList.tsx 的 suppressNextTapRef / WorkbenchList.tsx 的
+   * suppressNextClick），长按松手后浏览器仍会在目标按钮上补一次 click——
+   * 两边都是靠这个 ref 在按钮自己的 onClick 里吞掉，没有
+   * stopPropagation/preventDefault，事件照常冒泡到这层祖先。如果无脑
+   * 拦截，会在长按弹菜单的同时把页面也推进会话页，这不是长按的本意。
+   * 用 pointerdown → click 的耗时做一个跟两边长按判定同款的 500ms 门槛：
+   * 命中选中热区时先记一次按下时间，click 触发时耗时 <500ms 才当正常
+   * 点击去推页；≥500ms（真实长按序列必然如此——菜单本身就是压满 500ms
+   * 才弹出的）或者没记到按下时间（比如键盘 Enter 触发的合成点击）一律
+   * 不强推，退回原有行为（不会更糟——原有效果依旧按 currentRoomId 变化
+   * 生效，只是那种情况下不再是本次要修的 bug）。
+   */
+  const roomRowPressStartRef = useRef<number | null>(null)
+  const ROOM_ROW_SELECT_CLASS = '.sidebar-room-item, .wb-row-hit'
+
+  function handleRoomRowPressStart(e: React.PointerEvent<HTMLDivElement>): void {
+    const target = e.target as HTMLElement
+    roomRowPressStartRef.current = target.closest(ROOM_ROW_SELECT_CLASS) ? Date.now() : null
+  }
+
+  function handleRoomRowActivate(e: React.MouseEvent<HTMLDivElement>): void {
+    const target = e.target as HTMLElement
+    if (!target.closest(ROOM_ROW_SELECT_CLASS)) return
+    const pressStart = roomRowPressStartRef.current
+    roomRowPressStartRef.current = null
+    if (pressStart !== null && Date.now() - pressStart < 500) {
+      setMobileScreen('room')
+    }
+  }
+
   useEffect(() => {
     // 路线 1：切模式时如果当前选中的房间不属于新模式（比如工作台切到
     // 群聊，选中的还是上次那个工作台会话），两边都是 false——退回列表页，
@@ -262,7 +310,11 @@ export default function MainLayout(): React.ReactElement {
             只负责列表页在前时的观感，聊天页盖上来时暂停解码。
           */}
           <AppBackdrop paused={mobileScreen === 'room'} />
-          <div className="mstack-page mstack-page-list">
+          <div
+            className="mstack-page mstack-page-list"
+            onPointerDownCapture={handleRoomRowPressStart}
+            onClickCapture={handleRoomRowActivate}
+          >
             {/* 手机端没有侧栏放切换器（design/layout-route1-modes.html 顶注
                 第 5 条的代价）：改成贴在顶部、只在列表页出现的常驻分段条——
                 切模式的动作本来就该在"看列表"这一屏做，不需要在会话详情
