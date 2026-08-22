@@ -313,6 +313,20 @@
   border-color: var(--rule-strong);
 }
 
+/*
+ * iOS 聚焦放大门禁：桌面走 --ui-md（13px），但这个输入框在手机上有两处
+ * 复用——列表页顶部「新建群聊」（.mk-new-room-form 包裹）和「彻底删除」
+ * 确认框的群名校验输入（.ra-purge-input，roomArchive.css）——两处都是
+ * 真实可聚焦的 <input>，13px 低于 iOS 免放大阈值，聚焦一瞬间会触发整页
+ * 自动放大。换成 --text-subtitle（16px）只在 ≤640px 生效，桌面创建群聊
+ * 表单视觉不变。
+ */
+@media (max-width: 640px) {
+  .sidebar-new-room-input {
+    font-size: var(--text-subtitle);
+  }
+}
+
 /* 填充按钮的签名圆角：只有下方两角是圆的 */
 .sidebar-new-room-submit {
   flex-shrink: 0;

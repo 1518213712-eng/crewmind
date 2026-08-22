@@ -398,10 +398,13 @@
     opacity: 0.55;
   }
 
-  /* 改名输入框——跟确认框同一张卡片里，风格照 mp-title-input（桌面群设置）。 */
+  /* 改名输入框——跟确认框同一张卡片里，风格照 mp-title-input（桌面群设置）。
+     字号用 --text-subtitle（16px）而不是桌面同类输入常见的 --ui-md
+     （13px）：这个框 autoFocus 打开就聚焦，13px 会让 iOS Safari 在弹窗
+     刚出现的那一瞬间就顺带把整页放大，体验比"聚焦时才放大"更突兀。 */
   .mk-confirm-input {
     font-family: var(--font-sans);
-    font-size: var(--ui-md);
+    font-size: var(--text-subtitle);
     color: var(--ink-primary);
     background: var(--surface-sunken);
     border: 1px solid var(--rule-hairline);

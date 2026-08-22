@@ -487,7 +487,15 @@
     font-size: 22px;
   }
 
+  /*
+   * iOS 聚焦放大门禁：桌面走 --text-body（14px），但 iOS Safari 对
+   * <16px 的可编辑元素聚焦时会自动放大整页来"看清楚你在输入什么"，
+   * 手机上表现为聚焦 composer 那一瞬间画面猛地放大又弹回、观感很糙。
+   * 换成 --text-subtitle（16px，站点既有令牌，不是魔法数字）刚好卡在
+   * iOS 免放大的阈值上，只在手机断点生效，桌面视觉不变。
+   */
   .composer-textarea {
+    font-size: var(--text-subtitle);
     color: var(--mglass-ink-primary);
   }
 

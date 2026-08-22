@@ -1039,3 +1039,15 @@
     max-width: 8rem;
   }
 }
+
+/*
+ * iOS 聚焦放大门禁：任务线程回复框（ThreadComposer.tsx）跟正文同一档
+ * --text-body-sm（13px），autoFocus 展开回复框时会立刻触发 iOS Safari
+ * 的聚焦放大。只在手机断点换成 --text-subtitle（16px），桌面鼠标操作
+ * 不受影响。
+ */
+@media (max-width: 640px) {
+  .task-thread-input {
+    font-size: var(--text-subtitle);
+  }
+}
