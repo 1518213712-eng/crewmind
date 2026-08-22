@@ -384,6 +384,7 @@ export function renderPage() {
   }
   .notice.accent button { background: var(--accent-contrast); color: var(--accent); border-color: transparent; font-weight: 700; flex-shrink: 0; }
   .danger-note { background: var(--fail-bg); color: var(--fail); border-radius: var(--r-ctl); padding: 10px 14px; font-size: 12.5px; margin: 12px 0; }
+  .warn-note { background: var(--warn-bg); color: var(--warn); border-radius: var(--r-ctl); padding: 10px 14px; font-size: 12.5px; margin: 12px 0; }
   .steps-guide { display: flex; flex-wrap: wrap; gap: 10px; margin: 12px 0 0; }
   .steps-guide .step-item {
     flex: 1 1 180px; background: var(--sunken); border: 1px solid var(--hairline);
@@ -653,6 +654,7 @@ export function renderPage() {
       </div>
       <p class="help" style="margin-top:6px">
         <b>quick tunnel 每次（重）启动地址都会变</b>——旧链接会永久失效，重启前记得通知拿着旧链接的人。
+        刚启动/刚重启时显示"不可达"不等于坏了，多半是本机 DNS 还没跟上新域名，通常几分钟内自愈，先别急着再重启。
       </p>
       <pre class="log" id="tunnelLog" style="margin-top:12px" hidden></pre>
     </section>
@@ -3074,7 +3076,13 @@ document.getElementById('btnOpenAdmin').addEventListener('click', () => openWork
 // 探测过 reachable，字段是 undefined）、以及 /api/tunnel/status 的完整探活
 // 结果（多了 reachable/zombie）。前者只用来更新"进程还在不在"，避免把后者
 // 探测到的可达性覆盖成一片空白。
+// 最近一次 renderTunnel 看到的状态，给"重启隧道"按钮的二次确认用——DNS
+// 传播中这个态下重启纯属帮倒忙（换新域名等于让滞后重新计时），所以那条
+// 路径要比平常多一层"真的要重启吗"的确认。
+let lastTunnelState = null;
+
 function renderTunnel(t) {
+  lastTunnelState = t;
   const wrap = document.getElementById('tunnelStatusLines');
   const badge = document.getElementById('tunnelUrlBadge');
   if (!wrap) return;
@@ -3082,7 +3090,13 @@ function renderTunnel(t) {
   badge.innerHTML = '';
 
   const pidNotes = [];
-  if (t.managedAlive && t.pid) pidNotes.push('总控台 pid ' + t.pid);
+  if (t.managedAlive && t.pid) {
+    let note = '总控台 pid ' + t.pid;
+    if (Array.isArray(t.managedChildPids) && t.managedChildPids.length) {
+      note += '（cloudflared 子进程 ' + t.managedChildPids.join('、') + '，同一条隧道）';
+    }
+    pidNotes.push(note);
+  }
   if (Array.isArray(t.strayPids) && t.strayPids.length) {
     pidNotes.push('游离 pid ' + t.strayPids.join('、') + '（不受总控台管理，比如在终端里手动跑的）');
   }
@@ -3093,6 +3107,11 @@ function renderTunnel(t) {
   } else if (t.reachable === undefined) {
     // 还没做过网络探测（常规心跳摘要），先给个链接，可达性交给下面的轮询。
     badge.appendChild(el('a', { class: 'link', href: t.url, target: '_blank', text: t.url }));
+  } else if (t.reachable && t.dnsPending) {
+    // 本机解析没跟上，但借 DoH 直连边缘证实隧道其实活着——不是僵尸态，
+    // 不该引导用户去重启。
+    statRow(wrap, '可达性', 'warn', 'DNS 传播中', '边缘已确认可达，本机解析还没跟上');
+    badge.appendChild(el('a', { class: 'link', href: t.url, target: '_blank', text: t.url }));
   } else if (t.reachable) {
     statRow(wrap, '可达性', 'ok', '可达', 'HTTP ' + t.reachStatus);
     badge.appendChild(el('a', { class: 'link', href: t.url, target: '_blank', text: t.url }));
@@ -3101,10 +3120,19 @@ function renderTunnel(t) {
     badge.appendChild(el('code', { class: 'inline mono', text: t.url }));
   }
 
-  if (t.zombie) {
+  if (t.reachable && t.dnsPending) {
+    const note = el('div', { class: 'warn-note' });
+    note.appendChild(el('b', { text: '隧道已经在 Cloudflare 全球边缘注册好了，只是本机 DNS 解析这个新域名还没跟上。' }));
+    note.appendChild(el('div', { text: '这通常几分钟内自己就好。先别点重启——重启会换一个新地址，滞后又要重新等一遍。' }));
+    wrap.appendChild(note);
+  } else if (t.zombie) {
     const warn = el('div', { class: 'danger-note', style: 'margin-top:8px' });
-    warn.appendChild(el('b', { text: '僵尸态：隧道进程还在跑，但这个地址探测不通。' }));
-    warn.appendChild(el('div', { text: '多半是隧道和 Cloudflare 边缘的连接掉了——点下面「重启隧道」换一条新地址（旧链接会失效）。' }));
+    if (t.reachStatus === 530) {
+      warn.appendChild(el('b', { text: '僵尸态（HTTP 530）：隧道进程与 Cloudflare 边缘断开了连接。' }));
+    } else {
+      warn.appendChild(el('b', { text: '僵尸态：隧道进程还在跑，但这个地址探测不通（本机和边缘都确认不通）。' }));
+    }
+    warn.appendChild(el('div', { text: '点下面「重启隧道」换一条新地址（旧链接会失效）。' }));
     wrap.appendChild(warn);
   }
 }
@@ -3119,16 +3147,25 @@ document.getElementById('btnTunnelStop').addEventListener('click', async () => {
   loadState();
 });
 document.getElementById('btnTunnelRestart').addEventListener('click', () => {
+  const dnsPending = !!(lastTunnelState && lastTunnelState.reachable && lastTunnelState.dnsPending);
   const body = el('div');
+  if (dnsPending) {
+    // 这个态下重启纯属帮倒忙：隧道其实活着，只是本机解析没跟上；重启会
+    // 换一个新域名，滞后从头计时——所以要比平常更用力地劝退。
+    const warn = el('div', { class: 'warn-note' });
+    warn.appendChild(el('b', { text: '现在这条隧道其实是活的（Cloudflare 边缘已经确认可达），只是本机 DNS 还没跟上新域名。' }));
+    warn.appendChild(el('div', { text: '重启只会换一个新地址，让"本机解析没跟上"的等待从头再来一遍——大概率越重启越等不到。真的确定要重启吗？' }));
+    body.appendChild(warn);
+  }
   body.appendChild(el('p', { text: '会杀掉当前的隧道进程——包括不是总控台启动的、你在终端里手动跑 scripts/tunnel.sh 起的那种——然后重新起一条新隧道。' }));
   body.appendChild(el('div', { class: 'danger-note', text: '重启后地址一定会变，现在这条公网链接会立刻失效。拿着旧链接的人需要重新问你要一份新地址。' }));
   showModal({
-    title: '重启隧道',
+    title: dnsPending ? '重启隧道（当前其实可达，不建议重启）' : '重启隧道',
     body,
     actions: [
       { label: '取消' },
       {
-        label: '重启（旧链接作废）', className: 'danger',
+        label: dnsPending ? '我知道风险，仍要重启' : '重启（旧链接作废）', className: 'danger',
         onClick: async () => {
           try {
             await api('/api/tunnel/restart', { method: 'POST' });

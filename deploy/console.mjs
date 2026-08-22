@@ -60,7 +60,7 @@ import {
   tunnelUrl,
   tunnelEnvUrl,
   tunnelStatus,
-  anyCloudflaredPids,
+  classifyCloudflaredPids,
   startTunnel,
   stopTunnel,
   restartTunnel,
@@ -225,14 +225,19 @@ async function buildState() {
   let tunnelSummary = { available: false }
   if (tunnelAvailable()) {
     const tPid = tunnelPidStatus()
-    const strayPids = (await anyCloudflaredPids()) || []
-    const anyProcessAlive = tPid.alive || strayPids.length > 0
+    // classifyCloudflaredPids 把 tunnel.sh 自己生出来的 cloudflared 子进程
+    // 合并回受管那条，不再当"游离"重复计一遍——见 runtime.mjs 里的注释。
+    const classified = await classifyCloudflaredPids(tPid.alive ? tPid.pid : null)
+    const strayPids = classified.strayPids || []
+    const managedChildPids = classified.managedChildPids || []
+    const anyProcessAlive = tPid.alive || strayPids.length > 0 || managedChildPids.length > 0
     tunnelSummary = {
       available: true,
       pid: tPid.pid,
       alive: anyProcessAlive, // "有隧道进程在跑"，不代表隧道真的可达——可达性看 /api/tunnel/status
       managedAlive: tPid.alive,
       strayPids,
+      managedChildPids,
       url: tunnelEnvUrl() || (anyProcessAlive ? tunnelUrl() : null),
     }
   }
@@ -428,10 +433,12 @@ route('GET', '/api/tunnel/status', async (req, res) => {
     pid: t.managedPid,
     managedAlive: t.managedAlive,
     strayPids: t.strayPids,
+    managedChildPids: t.managedChildPids,
     url: t.url,
     reachable: t.reachable,
     reachStatus: t.reachStatus,
     reachError: t.reachError,
+    dnsPending: t.dnsPending,
     zombie: t.zombie,
     logTail: t.logTail,
   })
