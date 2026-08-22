@@ -61,6 +61,8 @@
   color: inherit;
   text-align: left;
   cursor: pointer;
+  user-select: none;
+  -webkit-touch-callout: none;
 }
 
 .announcement-banner-expanded .announcement-banner-main {
@@ -101,8 +103,10 @@
   transition: transform var(--transition-fast), color var(--transition-crisp);
 }
 
-.announcement-banner-main:hover .announcement-banner-caret {
-  color: var(--ink-primary);
+@media (hover: hover) {
+  .announcement-banner-main:hover .announcement-banner-caret {
+    color: var(--ink-primary);
+  }
 }
 
 .announcement-banner-caret-open {
@@ -117,11 +121,15 @@
   border-radius: var(--radius-sm);
   color: var(--ink-tertiary);
   transition: color var(--transition-crisp), background var(--transition-crisp);
+  user-select: none;
+  -webkit-touch-callout: none;
 }
 
-.announcement-banner-close:hover {
-  color: var(--ink-primary);
-  background: var(--state-hover);
+@media (hover: hover) {
+  .announcement-banner-close:hover {
+    color: var(--ink-primary);
+    background: var(--state-hover);
+  }
 }
 
 /*
@@ -164,12 +172,16 @@
   letter-spacing: var(--ui-tracking);
   color: var(--ink-secondary);
   transition: background var(--transition-crisp), box-shadow var(--transition-crisp);
+  user-select: none;
+  -webkit-touch-callout: none;
 }
 
-.update-banner-refresh:hover {
-  background: var(--state-hover);
-  box-shadow: var(--shadow-raised);
-  color: var(--ink-primary);
+@media (hover: hover) {
+  .update-banner-refresh:hover {
+    background: var(--state-hover);
+    box-shadow: var(--shadow-raised);
+    color: var(--ink-primary);
+  }
 }
 
 .update-banner-refresh:active {
@@ -238,11 +250,15 @@
   font-size: var(--ui-lg);
   letter-spacing: var(--ui-tracking);
   transition: background var(--transition-crisp), box-shadow var(--transition-crisp);
+  user-select: none;
+  -webkit-touch-callout: none;
 }
 
-.update-gate-btn:hover {
-  background: var(--action-primary-hover);
-  box-shadow: var(--shadow-raised);
+@media (hover: hover) {
+  .update-gate-btn:hover {
+    background: var(--action-primary-hover);
+    box-shadow: var(--shadow-raised);
+  }
 }
 
 .update-gate-btn:active {
