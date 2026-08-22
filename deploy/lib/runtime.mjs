@@ -3,6 +3,9 @@
 // Every function here is safe to call repeatedly (idempotent) — the console
 // buttons can be clicked again without side effects piling up.
 import fs from 'node:fs'
+import http from 'node:http'
+import https from 'node:https'
+import { execFile } from 'node:child_process'
 import {
   REPO_ROOT,
   ENV_PATH,
@@ -291,6 +294,25 @@ export async function waitForWebReachable(webPort, { timeoutMs = 15000, interval
   return false
 }
 
+/** Generic "last N non-empty lines of a log file" — used to surface a real
+ * error (not just "看日志") straight into the UI when a start attempt fails. */
+function logTail(file, maxLines) {
+  try {
+    const text = fs.readFileSync(file, 'utf8')
+    return text.split('\n').filter(Boolean).slice(-maxLines)
+  } catch {
+    return []
+  }
+}
+
+export function serverLogTail(maxLines = 20) {
+  return logTail(SERVER_LOG, maxLines)
+}
+
+export function webLogTail(maxLines = 20) {
+  return logTail(WEB_LOG, maxLines)
+}
+
 export function tunnelAvailable() {
   return fs.existsSync(TUNNEL_SCRIPT)
 }
@@ -319,13 +341,7 @@ export async function stopTunnel() {
 }
 
 export function tunnelLogTail(maxLines = 40) {
-  try {
-    const text = fs.readFileSync(TUNNEL_LOG, 'utf8')
-    const lines = text.split('\n').filter(Boolean)
-    return lines.slice(-maxLines)
-  } catch {
-    return []
-  }
+  return logTail(TUNNEL_LOG, maxLines)
 }
 
 /** Pulls the https://*.trycloudflare.com URL out of the tunnel log, if present. */
@@ -333,6 +349,150 @@ export function tunnelUrl() {
   const text = tunnelLogTail(200).join('\n')
   const m = text.match(/https:\/\/[a-z0-9-]+\.trycloudflare\.com/)
   return m ? m[0] : null
+}
+
+// ---------------------------------------------------------------------------
+// 隧道实时探活 —— 根因：quick tunnel 每次重启域名都变，且进程一死 URL 就永久
+// 失效。console 原来只看"控制台自己起的那个 pid 还活不活"，这在两个地方会
+// 撒谎：
+//   1. 隧道是用户在终端里手动跑 `./scripts/tunnel.sh` 起的（不受这里的 pid
+//      文件管理），控制台会以为"没在跑"，即便它真的活着。
+//   2. 进程还在（cloudflared 没崩），但它和 Cloudflare 边缘的连接掉了 ——
+//      pid 存活 ≠ 域名可达（僵尸态：进程在、域名 000）。
+// 权威 URL 来源是 `.env` 的 CREWMIND_ALLOWED_ORIGINS —— scripts/tunnel.sh
+// 每次成功起隧道都会重写它，不管这次是控制台按钮起的还是用户手动跑的；
+// TUNNEL_LOG 只在"控制台按钮启动"这条路径下才有内容，仅用作兜底。
+// ---------------------------------------------------------------------------
+
+/** .env 里 tunnel.sh 写入的公网地址（权威源，见上）。 */
+export function tunnelEnvUrl() {
+  const values = readEnvKeys(ENV_PATH, ['CREWMIND_ALLOWED_ORIGINS'])
+  const raw = String(values.CREWMIND_ALLOWED_ORIGINS || '').trim()
+  return raw ? raw.split(',')[0].trim() : null
+}
+
+/** HEAD 探测一个 URL，判断是不是真的可达（超时/证书/5xx 一律算不可达）。 */
+export function probeUrl(url, { timeoutMs = 5000 } = {}) {
+  return new Promise((resolve) => {
+    let parsed
+    try {
+      parsed = new URL(url)
+    } catch {
+      resolve({ reachable: false, status: null, error: '不是合法 URL' })
+      return
+    }
+    const lib = parsed.protocol === 'https:' ? https : http
+    let settled = false
+    const done = (result) => {
+      if (settled) return
+      settled = true
+      resolve(result)
+    }
+    const req = lib.request(
+      parsed,
+      { method: 'HEAD', timeout: timeoutMs },
+      (res) => {
+        res.resume()
+        // trycloudflare 隧道死掉时，Cloudflare 边缘节点会返回 502/530 这类
+        // "上游连不上"错误——那也是不可达，不能只看"有没有响应"。
+        resolve({ reachable: res.statusCode < 500, status: res.statusCode, error: null })
+      },
+    )
+    req.on('timeout', () => {
+      req.destroy()
+      done({ reachable: false, status: null, error: '超时' })
+    })
+    req.on('error', (err) => done({ reachable: false, status: null, error: err.message }))
+    req.end()
+  })
+}
+
+/** 扫描系统里*任何*正在跑的 cloudflared 隧道进程，不限于控制台自己起的那个
+ * ——用户手动在终端跑的 `./scripts/tunnel.sh` 也要能被看见。pgrep 在极少数
+ * 精简 Linux 上可能没装，探测失败就当没找到，不影响其余状态判断。 */
+export function anyCloudflaredPids() {
+  return new Promise((resolve) => {
+    execFile('pgrep', ['-f', 'cloudflared tunnel'], { timeout: 3000 }, (err, stdout) => {
+      if (err && err.code !== 1) {
+        // code 1 = pgrep 正常运作但没匹配到任何进程；其它错误（如命令不存在）
+        // 就老实说“不知道”，不要谎报 0 个。
+        resolve(null)
+        return
+      }
+      const pids = String(stdout || '')
+        .trim()
+        .split('\n')
+        .filter(Boolean)
+        .map(Number)
+        .filter((n) => Number.isInteger(n) && n > 0)
+      resolve(pids)
+    })
+  })
+}
+
+/**
+ * 隧道的完整实时状态：进程 + 权威 URL + 真实可达性。给「服务器」页签用。
+ *   processAlive   — 控制台自己管的那个隧道进程是否还活着
+ *   strayPids      — 系统里其它 cloudflared 隧道进程（不受控制台 pid 文件管理）
+ *   url            — 当前应该有效的公网地址（.env 权威，兜底读 TUNNEL_LOG）
+ *   reachable      — 对 url 做的 HEAD 探测结果
+ *   zombie         — 进程（受管或游离）都在跑，但探测不通 —— 该重启了
+ */
+export async function tunnelStatus() {
+  if (!tunnelAvailable()) return { available: false }
+  const { pid, alive: managedAlive } = tunnelPidStatus()
+  const strayPids = (await anyCloudflaredPids()) || []
+  const anyProcessAlive = managedAlive || strayPids.length > 0
+  const url = tunnelEnvUrl() || tunnelUrl()
+  let reach = { reachable: false, status: null, error: url ? null : '没有已知地址' }
+  if (url) reach = await probeUrl(url)
+  return {
+    available: true,
+    managedPid: pid,
+    managedAlive,
+    strayPids,
+    anyProcessAlive,
+    url,
+    reachable: reach.reachable,
+    reachStatus: reach.status,
+    reachError: reach.error,
+    zombie: anyProcessAlive && !reach.reachable,
+    logTail: tunnelLogTail(60),
+  }
+}
+
+/**
+ * 重启隧道：杀掉旧的（受管的 + 任何游离的 cloudflared 隧道进程）→ 重新跑
+ * scripts/tunnel.sh → 新地址覆盖 .env。这就是为什么按钮必须在 UI 上明示
+ * "重启后地址会变，旧链接作废" —— 这是这个操作的本意，不是副作用。
+ *
+ * 依赖全部可注入（deps），方便在不真正杀队友隧道、不真正起新隧道的前提下
+ * 用桩函数验证编排顺序（详见 deploy 自测报告）。默认值就是真实实现。
+ */
+export async function restartTunnel({
+  findStray = anyCloudflaredPids,
+  killPid = (pid) => {
+    try {
+      process.kill(pid, 'SIGTERM')
+      return true
+    } catch {
+      return false
+    }
+  },
+  stopManaged = stopTunnel,
+  start = startTunnel,
+  waitMs = 500,
+  sleep = (ms) => new Promise((r) => setTimeout(r, ms)),
+} = {}) {
+  const before = (await findStray()) || []
+  await stopManaged()
+  const killed = []
+  for (const pid of before) {
+    if (killPid(pid)) killed.push(pid)
+  }
+  if (killed.length > 0) await sleep(waitMs)
+  const result = start()
+  return { ...result, killedPids: killed }
 }
 
 // --- the whole "一键部署" flow -----------------------------------------------

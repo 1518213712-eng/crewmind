@@ -20,6 +20,7 @@ import {
   versionInfo,
   gitInfo,
   readCandidates,
+  deleteCandidate,
   publishedHistory,
   buildTestVersion,
   startPreview,
@@ -33,6 +34,7 @@ import {
   readPrefs,
   savePrefs,
   isValidVersion,
+  commitAllChanges,
 } from './lib/release.mjs'
 import {
   ensureEnv,
@@ -42,9 +44,11 @@ import {
   dockerComposeStatus,
   serverPidStatus,
   serverHealth,
+  serverLogTail,
   webPidStatus,
   webBuildExists,
   webReachable,
+  webLogTail,
   startServer,
   startWeb,
   stopServer,
@@ -54,9 +58,12 @@ import {
   tunnelAvailable,
   tunnelPidStatus,
   tunnelUrl,
-  tunnelLogTail,
+  tunnelEnvUrl,
+  tunnelStatus,
+  anyCloudflaredPids,
   startTunnel,
   stopTunnel,
+  restartTunnel,
   docServiceStatus,
   startDocServices,
   stopDocServices,
@@ -212,7 +219,27 @@ async function buildState() {
   const docker = await dockerComposeStatus()
   const docService = await docServiceStatus()
 
-  const tPid = tunnelAvailable() ? tunnelPidStatus() : { pid: null, alive: false }
+  // 常规 8 秒轮询用的隧道摘要——只做本机进程检查（含"游离"的、不是控制台
+  // pid 文件管的那个），不带网络探测：网络 HEAD 请求放在下面独立的
+  // /api/tunnel/status 里，避免仪表盘的常规心跳被一次隧道请求的超时拖慢。
+  let tunnelSummary = { available: false }
+  if (tunnelAvailable()) {
+    const tPid = tunnelPidStatus()
+    const strayPids = (await anyCloudflaredPids()) || []
+    const anyProcessAlive = tPid.alive || strayPids.length > 0
+    tunnelSummary = {
+      available: true,
+      pid: tPid.pid,
+      alive: anyProcessAlive, // "有隧道进程在跑"，不代表隧道真的可达——可达性看 /api/tunnel/status
+      managedAlive: tPid.alive,
+      strayPids,
+      url: tunnelEnvUrl() || (anyProcessAlive ? tunnelUrl() : null),
+    }
+  }
+
+  // 服务端/Web 是不是被别人（多半是 dev 的 tsx watch / vite dev）占着端口——
+  // 点「启动」前先看这个，避免起了又因为 EADDRINUSE 立刻死掉。
+  const runMode = await detectRunMode({ apiPort, webPort })
 
   return {
     repoRoot: REPO_ROOT,
@@ -222,14 +249,10 @@ async function buildState() {
     env: { exists: fs.existsSync(ENV_PATH), values: envValues },
     server: { pid: sPid.pid, alive: sPid.alive, healthy: !!sHealth.healthy },
     web: { pid: wPid.pid, alive: wPid.alive, reachable: !!wReach, buildExists: webBuildExists() },
+    runMode,
     docker,
     docService,
-    tunnel: {
-      available: tunnelAvailable(),
-      pid: tPid.pid,
-      alive: tPid.alive,
-      url: tPid.alive ? tunnelUrl() : null,
-    },
+    tunnel: tunnelSummary,
   }
 }
 
@@ -296,6 +319,21 @@ route('GET', '/api/start/stream', async (req, res) => {
   const emit = startSse(res)
   try {
     const { apiPort, webPort } = getPorts()
+    // 根因复现过：:8787 被 dev 的 tsx watch 占着时，这里以前会照样 spawn 一个
+    // 托管实例，它绑不上端口，几乎立刻 EADDRINUSE 退出，pid 文件却已经写过
+    // 了——UI 体感就是"点启动，起来又停"。先问一句"这个端口现在是谁的"，
+    // 是 dev/其它进程占着就不启动，也不去动那个进程，只把情况说清楚。
+    const mode = await detectRunMode({ apiPort, webPort })
+
+    if (mode.api.kind === 'dev' || mode.api.kind === 'other') {
+      const who = mode.api.kind === 'dev' ? 'dev 模式进程（tsx watch，多半是 npm run dev:server）' : '一个不是总控台启动的进程'
+      emit('log', { line: `端口 ${apiPort} 已经被${who}占用（pid ${mode.api.pid}）—— 不会重复启动，也不会去关它。` })
+      emit('log', { line: '要用总控台管理生产实例，先停掉那个进程（比如关掉跑 dev:server 的终端），再回来点「启动」。' })
+      emit('done', { ok: false, failedAt: 'port-occupied', occupiedBy: mode.api })
+      res.end()
+      return
+    }
+
     const serverResult = startServer({ apiPort })
     emit('log', {
       line: serverResult.alreadyRunning
@@ -303,7 +341,22 @@ route('GET', '/api/start/stream', async (req, res) => {
         : `服务端已启动 (pid ${serverResult.pid})，端口 ${apiPort}，等待健康检查...`,
     })
     const healthy = await waitForServerHealth(apiPort, { timeoutMs: 30000 })
-    emit('log', { line: healthy ? '健康检查通过' : '健康检查超时，看 deploy/run/server.log' })
+    if (!healthy) {
+      emit('log', { line: '健康检查超时 —— deploy/run/server.log 最后几行：' })
+      const tail = serverLogTail(15)
+      if (tail.length === 0) emit('log', { line: '（日志是空的）' })
+      for (const line of tail) emit('log', { line })
+    } else {
+      emit('log', { line: '健康检查通过' })
+    }
+
+    if (mode.web.kind === 'dev' || mode.web.kind === 'other') {
+      const who = mode.web.kind === 'dev' ? 'dev 模式进程（vite dev，多半是 npm run dev:web）' : '一个不是总控台启动的进程'
+      emit('log', { line: `端口 ${webPort} 已经被${who}占用（pid ${mode.web.pid}）—— 跳过启动 Web，不去动它。` })
+      emit('done', { ok: healthy, apiPort, webPort, webSkipped: true, webOccupiedBy: mode.web })
+      res.end()
+      return
+    }
 
     if (webBuildExists()) {
       const webResult = startWeb({ webPort })
@@ -313,7 +366,14 @@ route('GET', '/api/start/stream', async (req, res) => {
           : `Web 已启动 (pid ${webResult.pid})，端口 ${webPort}，等待就绪...`,
       })
       const reachable = await waitForWebReachable(webPort, { timeoutMs: 15000 })
-      emit('log', { line: reachable ? 'Web 已就绪' : 'Web 还没响应，看 deploy/run/web.log' })
+      if (!reachable) {
+        emit('log', { line: 'Web 还没响应 —— deploy/run/web.log 最后几行：' })
+        const tail = webLogTail(15)
+        if (tail.length === 0) emit('log', { line: '（日志是空的）' })
+        for (const line of tail) emit('log', { line })
+      } else {
+        emit('log', { line: 'Web 已就绪' })
+      }
       emit('done', { ok: healthy && reachable, apiPort, webPort })
     } else {
       emit('log', { line: '还没有 apps/web/dist —— 先跑一次"一键部署"或 npm run build' })
@@ -338,20 +398,42 @@ route('POST', '/api/tunnel/start', async (req, res) => {
   sendJson(res, 200, { ok: true, ...result })
 })
 
+/**
+ * 重启隧道：杀掉旧的（受管 + 游离的 cloudflared）→ 重新跑 scripts/tunnel.sh
+ * → 新地址覆盖 .env。UI 必须在点击前明示"地址会变，旧链接作废" —— 这是
+ * runtime.mjs 里 restartTunnel() 的设计意图，不是这里加的免责声明。
+ */
+route('POST', '/api/tunnel/restart', async (req, res) => {
+  if (!tunnelAvailable()) return sendJson(res, 404, { ok: false, error: 'tunnel script not found' })
+  const result = await restartTunnel()
+  sendJson(res, 200, { ok: true, ...result })
+})
+
 route('POST', '/api/tunnel/stop', async (req, res) => {
   const result = await stopTunnel()
   sendJson(res, 200, { ok: true, ...result })
 })
 
+/**
+ * 隧道的完整实时状态，含真实网络探测——比 /api/state 里那份摘要贵（一次
+ * HEAD 请求，最多等 5 秒），所以只在打开「服务器」页签、点「刷新」、以及
+ * 隧道卡片自己的轮询里调用，不挂在常规 8 秒心跳上。
+ */
 route('GET', '/api/tunnel/status', async (req, res) => {
   if (!tunnelAvailable()) return sendJson(res, 200, { available: false, alive: false, pid: null, url: null, logTail: [] })
-  const t = tunnelPidStatus()
+  const t = await tunnelStatus()
   sendJson(res, 200, {
     available: true,
-    alive: t.alive,
-    pid: t.pid,
-    url: t.alive ? tunnelUrl() : null,
-    logTail: tunnelLogTail(60),
+    alive: t.anyProcessAlive,
+    pid: t.managedPid,
+    managedAlive: t.managedAlive,
+    strayPids: t.strayPids,
+    url: t.url,
+    reachable: t.reachable,
+    reachStatus: t.reachStatus,
+    reachError: t.reachError,
+    zombie: t.zombie,
+    logTail: t.logTail,
   })
 })
 
@@ -405,6 +487,19 @@ route('GET', '/api/migration-status', async (req, res) => {
 //                           一个 GET 就能触发发布，它分两步：先 POST /arm
 //                           拿一次性 token，再用 token 开 SSE 流。
 // ===========================================================================
+
+/**
+ * 「工作树状态」小节的一键提交——用户在总控台界面上亲手点的按钮，
+ * `git add -A && git commit`。会把并行施工的其它 agent 半成品一起打包进
+ * 去，这句话由 page.mjs 的确认弹窗负责说清楚，这里只管执行 + 回显结果。
+ */
+route('POST', '/api/worktree/commit', async (req, res) => {
+  let parsed = {}
+  try { parsed = JSON.parse((await readBody(req)) || '{}') } catch { /* keep defaults */ }
+  const message = typeof parsed.message === 'string' ? parsed.message : ''
+  const result = await commitAllChanges(message)
+  sendJson(res, result.ok ? 200 : 400, result)
+})
 
 route('GET', '/api/release/state', async (req, res) => {
   const ports = getPorts()
@@ -578,6 +673,20 @@ route('POST', '/api/release/rollback-latest', async (req, res) => {
   try { parsed = JSON.parse((await readBody(req)) || '{}') } catch { /* keep defaults */ }
   const result = await rollbackLatestVersion(parsed.version, { ownerRequest })
   sendJson(res, result.ok ? 200 : 400, result)
+})
+
+/**
+ * 删除一条候选版本记录。未发布的直接删；已发布的也能删——只删这条历史记
+ * 录，不碰 version-policy，线上用户端该看到的更新提示不受影响（确认文案由
+ * page.mjs 负责说清楚，这里只管落盘）。
+ */
+route('POST', '/api/release/candidate-delete', async (req, res) => {
+  let parsed = {}
+  try { parsed = JSON.parse((await readBody(req)) || '{}') } catch { /* keep defaults */ }
+  const id = typeof parsed.candidateId === 'string' ? parsed.candidateId : null
+  if (!id) return sendJson(res, 400, { ok: false, error: '缺少 candidateId' })
+  const result = deleteCandidate(id)
+  sendJson(res, result.ok ? 200 : 404, result)
 })
 
 const server = http.createServer(async (req, res) => {

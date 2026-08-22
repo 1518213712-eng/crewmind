@@ -102,9 +102,11 @@ function gitVersionDirty() {
   })
 }
 
-function gitRun(args) {
+// cwd 可注入（默认真仓库）——只为了让 commitAllChanges 能在自测时指向一个
+// 临时仓库，不然没有任何办法在不动真仓库历史的前提下验证"一键提交"的行为。
+function gitRun(args, cwd = REPO_ROOT) {
   return new Promise((resolve) => {
-    execFile('git', args, { cwd: REPO_ROOT, timeout: 8000 }, (err, stdout, stderr) => {
+    execFile('git', args, { cwd, timeout: 8000 }, (err, stdout, stderr) => {
       resolve({ ok: !err, out: String(stdout || '').trim(), err: String(stderr || err || '').trim() })
     })
   })
@@ -133,6 +135,31 @@ async function commitVersionBump(emit, version) {
   }
   emit({ type: 'log', line: `已自动提交：${message}` })
   return { ok: true }
+}
+
+/**
+ * 「工作树状态」小节的一键提交：`git add -A && git commit`，把当前工作树里
+ * 全部未提交改动打成一个提交。这是用户在总控台界面上亲手点的按钮 —— 与
+ * AGENT_BRIEF「不自动动别人半成品」的红线不冲突（那条红线管的是 agent/脚本
+ * 自作主张，不是人自己点的按钮），但正因为会把并行施工的其它 agent 半成品
+ * 一起打包进去，UI 确认文案必须把这句话说清楚，这里只负责执行。
+ *
+ * 文件数在 add 之前用 `git status --porcelain` 重新数一遍而不是信任调用方
+ * 传来的清单——页面上展示的清单为了不撑爆界面做过截断（见 gitInfo 的
+ * dirtyFiles 截 20 条），这里要的是准确数字。
+ */
+export async function commitAllChanges(message, { cwd = REPO_ROOT } = {}) {
+  const trimmed = String(message || '').trim() || 'chore: 总控台一键提交未跟踪改动'
+  const status = await gitRun(['status', '--porcelain'], cwd)
+  if (!status.ok) return { ok: false, error: `git status 失败：${status.err}` }
+  const files = status.out.split('\n').map((l) => l.trim()).filter(Boolean)
+  if (files.length === 0) return { ok: false, error: '工作树是干净的，没有可提交的改动' }
+  const add = await gitRun(['add', '-A'], cwd)
+  if (!add.ok) return { ok: false, error: `git add -A 失败：${add.err}` }
+  const commit = await gitRun(['commit', '-m', trimmed], cwd)
+  if (!commit.ok) return { ok: false, error: `git commit 失败：${commit.err}` }
+  const hash = await gitRun(['rev-parse', '--short', 'HEAD'], cwd)
+  return { ok: true, commit: hash.ok ? hash.out : null, filesCount: files.length, message: trimmed }
 }
 
 // ---------------------------------------------------------------------------
@@ -275,6 +302,20 @@ function patchCandidate(id, patch) {
   list[idx] = { ...list[idx], ...patch }
   writeCandidates(list)
   return list[idx]
+}
+
+/**
+ * 删除一条候选版本记录（未发布的直接删；已发布的只删这条历史记录本身 ——
+ * 不碰 version-policy，不影响线上用户端已经收到的更新提示，见 console.mjs
+ * 的路由注释和 page.mjs 的确认文案）。原子写，惯例照抄 writeCandidates。
+ */
+export function deleteCandidate(id) {
+  const list = readCandidates()
+  const idx = list.findIndex((c) => c.id === id)
+  if (idx === -1) return { ok: false, error: '找不到这条候选版本记录' }
+  const [removed] = list.splice(idx, 1)
+  writeCandidates(list)
+  return { ok: true, removed }
 }
 
 // ---------------------------------------------------------------------------

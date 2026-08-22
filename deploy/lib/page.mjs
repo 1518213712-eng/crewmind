@@ -644,11 +644,16 @@ export function renderPage() {
         ⑧ 外部访问（Cloudflare 隧道，可选）
       </h2>
       <p class="desc">起一条公开 HTTPS 隧道，方便异地队友临时访问。地址是公开的 —— 真正的门是邀请码和密码。</p>
-      <div class="row">
+      <div id="tunnelStatusLines"></div>
+      <div class="row" style="margin-top:10px">
         <button class="primary" id="btnTunnelStart">启动隧道</button>
+        <button id="btnTunnelRestart">重启隧道</button>
         <button class="danger" id="btnTunnelStop">停止隧道</button>
         <span id="tunnelUrlBadge"></span>
       </div>
+      <p class="help" style="margin-top:6px">
+        <b>quick tunnel 每次（重）启动地址都会变</b>——旧链接会永久失效，重启前记得通知拿着旧链接的人。
+      </p>
       <pre class="log" id="tunnelLog" style="margin-top:12px" hidden></pre>
     </section>
   </div>
@@ -711,7 +716,8 @@ export function renderPage() {
       </h2>
       <p class="desc">
         改代码、构建、发布都会碰它，脏了不代表出事——但你该知道现在脏不脏、脏在哪。
-        <b>这里只读，不做任何自动 commit / checkout</b>：并行 agent 半成品被自动清掉是真出过事故的教训。
+        <b>控制台自己绝不自动 commit / checkout</b>：并行 agent 半成品被自动清掉是真出过事故的教训。
+        脏的时候下面会出现「一键提交全部改动」——那是你自己点的，不是自动化。
       </p>
       <div id="worktreeStatus"></div>
       <div class="row" style="margin-top:10px">
@@ -2099,7 +2105,12 @@ function renderRunMode(state) {
   }
 }
 
-// --- 工作树状态（只读：clean / 脏文件清单，不做任何自动 commit / checkout） ---
+// --- 工作树状态 ---
+//
+// 展示是只读的（clean / 脏文件清单），控制台自己绝不自动 commit / checkout
+// ——但脏的时候提供一个「一键提交全部改动」按钮，这是用户在界面上亲手点
+// 出来的动作，不是自动化，跟"不自动动别人半成品"的红线不冲突；确认弹窗
+// 会把"并行施工的 agent 半成品也会被一并提交"这句话说在前面。
 
 function renderWorktreeStatus(state) {
   const wrap = document.getElementById('worktreeStatus');
@@ -2125,6 +2136,55 @@ function renderWorktreeStatus(state) {
   const list = el('pre', { class: 'log', style: 'margin-top:8px' });
   list.textContent = files.length ? files.join('\\n') : '（git status --porcelain 没有返回具体文件，只知道 dirty）';
   wrap.appendChild(list);
+  const btnCommit = el('button', { class: 'primary', style: 'margin-top:10px', text: '一键提交全部改动' });
+  btnCommit.addEventListener('click', () => commitAllFlow(files));
+  wrap.appendChild(btnCommit);
+}
+
+/** 「一键提交全部改动」的确认弹窗：git add -A && git commit。 */
+function commitAllFlow(files) {
+  const body = el('div');
+  body.appendChild(el('p', {
+    text: '会执行 git add -A && git commit，把工作树里全部未提交的改动打成一个提交' +
+      '（下面这份清单可能因为界面截断不全，实际提交时会重新统计准确的文件数）。',
+  }));
+  const warn = el('div', { class: 'danger-note' });
+  warn.appendChild(el('b', { text: '如果有别的 agent 正在并行施工、留了半成品文件在这里，也会被一并提交进去。' }));
+  warn.appendChild(el('div', { text: '提交前确认一下这份清单里没有不该现在提交的东西。' }));
+  body.appendChild(warn);
+  const list = el('pre', { class: 'log', style: 'margin-top:10px' });
+  list.textContent = files.length ? files.join('\\n') : '（未取到具体文件清单）';
+  body.appendChild(list);
+  const field = el('div', { class: 'field', style: 'margin-top:10px' });
+  field.appendChild(el('label', { text: '提交说明' }));
+  const input = el('textarea', { style: 'min-height:60px' });
+  input.value = 'chore: 总控台一键提交未跟踪改动';
+  field.appendChild(input);
+  body.appendChild(field);
+
+  showModal({
+    title: '一键提交全部改动',
+    body,
+    actions: [
+      { label: '取消' },
+      {
+        label: '提交', className: 'primary',
+        onClick: async () => {
+          try {
+            const r = await api('/api/worktree/commit', {
+              method: 'POST', headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({ message: input.value }),
+            });
+            if (r.ok) toast('已提交 ' + r.commit + '（' + r.filesCount + ' 个文件）');
+            else toast(r.error || '提交失败');
+            loadReleaseState();
+          } catch (e) {
+            toast('提交失败：' + e.message);
+          }
+        },
+      },
+    ],
+  });
 }
 
 document.getElementById('btnRefreshWorktree').addEventListener('click', () => loadReleaseState());
@@ -2191,6 +2251,9 @@ function renderCandidates(state) {
   }
   const preview = state.preview || {};
   const newestId = list[0].id;
+  // 「历史与回滚」里排第一的已发布记录，就是当前 version-policy latestVersions
+  // 指着的那次发布——回滚指引会用到它，删除前要格外提醒一句。
+  const currentPublishedId = (state.published && state.published[0]) ? state.published[0].id : null;
   const rows = list.map((c) => {
     const ops = el('span', { class: 'row' });
 
@@ -2209,6 +2272,10 @@ function renderCandidates(state) {
     btnPublish.addEventListener('click', () => publishFlow(c));
     ops.appendChild(btnPublish);
 
+    const btnDelete = iconBtn('small danger', 'trash', '删除');
+    btnDelete.addEventListener('click', () => deleteCandidateFlow(c, c.id === currentPublishedId));
+    ops.appendChild(btnDelete);
+
     return [candidateLabel(c), fmtTime(c.createdAt), el('code', { class: 'inline mono', text: c.gitCommit || '—' }), c.gitSubject || '—', ops];
   });
   wrap.appendChild(makeTable(['候选版本', '构建时间', 'commit', '提交说明', '操作'], rows));
@@ -2225,6 +2292,54 @@ function renderCandidates(state) {
       text: '独立端口、独立 pid、独立日志，与生产实例互不影响；API 走同一个生产服务端，所以看到的是真实数据。',
     }));
   }
+}
+
+/**
+ * 删除一条候选版本记录。未发布的直接删；已发布的也能删，但要说清楚：删的
+ * 只是总控台里的这条历史记录，不影响已经发布出去的版本策略和线上用户端
+ * ——不会把谁"降级"，也不会撤回已经发出的更新提示。
+ * isCurrentPublished：这条是不是当前 version-policy 指着的那次发布，是的
+ * 话「⑤ 历史与回滚」的回滚指引会用到它，多一句强提示。
+ */
+function deleteCandidateFlow(c, isCurrentPublished) {
+  const body = el('div');
+  if (c.published) {
+    body.appendChild(el('p', {
+      text: '这是一条已发布记录（v' + c.publishedVersion + '）。删除只会去掉总控台里的这条历史记录，' +
+        '不影响已经生效的版本策略，也不会给线上用户端撤回更新提示、不会把谁"降级"。',
+    }));
+    if (isCurrentPublished) {
+      const warn = el('div', { class: 'danger-note' });
+      warn.appendChild(el('b', { text: '这条正是当前版本策略（latestVersions）指着的那次发布。' }));
+      warn.appendChild(el('div', { text: '「⑤ 历史与回滚」的回滚指引要用它记的 commit 才能定位版本——删掉后，以后想回滚到这个版本会更麻烦，最好先记下 commit 再删。' }));
+      body.appendChild(warn);
+    }
+  } else {
+    body.appendChild(el('p', { text: '这是一条还没发布的候选记录，删除后改天可以重新构建。' }));
+  }
+  body.appendChild(el('p', { text: '确认删除候选版本 ' + c.id + '（commit ' + (c.gitCommit || '未知') + '）？', style: 'margin-top:10px' }));
+  showModal({
+    title: '删除候选版本',
+    body,
+    actions: [
+      { label: '取消' },
+      {
+        label: '删除', className: 'danger',
+        onClick: async () => {
+          try {
+            const r = await api('/api/release/candidate-delete', {
+              method: 'POST', headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({ candidateId: c.id }),
+            });
+            toast(r.ok ? '已删除' : (r.error || '删除失败'));
+            loadReleaseState();
+          } catch (e) {
+            toast('删除失败：' + e.message);
+          }
+        },
+      },
+    ],
+  });
 }
 
 async function startPreviewInstance(c, btn) {
@@ -2495,6 +2610,10 @@ function renderPublished(state) {
       btnLatest.addEventListener('click', () => rollbackLatestFlow(prev.publishedVersion));
       ops.appendChild(btnLatest);
     }
+    // 排第一（i === 0，最新发布）就是当前 version-policy 指着的那条记录。
+    const btnDelete = iconBtn('small danger', 'trash', '删除');
+    btnDelete.addEventListener('click', () => deleteCandidateFlow(c, i === 0));
+    ops.appendChild(btnDelete);
     const noteSummary = (c.notes || '').split('\\n').map((l) => l.trim()).filter(Boolean)[0] || '—';
     return [
       'v' + c.publishedVersion,
@@ -2626,7 +2745,10 @@ async function loadState() {
   renderStatus(state);
   renderDocService(state.docService);
   document.getElementById('tunnelCard').classList.toggle('hidden', !state.tunnel.available);
-  if (state.tunnel.available) renderTunnel(state.tunnel);
+  // tunnelPollTimer 跑着的时候它自己每 4 秒拿一份带真实探活的完整状态；这里
+  // 用的是常规心跳里的摘要（没有 reachable），渲染了反而会把探活结果盖成
+  // 一片空白，所以探活轮询在跑就让它继续管，这里只在没跑的时候兜底。
+  if (state.tunnel.available && !tunnelPollTimer) renderTunnel(state.tunnel);
   // 首次使用引导：数据库不存在或为空 = 这台机器从没部署过。
   document.getElementById('firstRunGuide').classList.toggle('hidden', !state.firstRun);
   return state;
@@ -2645,15 +2767,27 @@ function renderStatus(state) {
   const wrap = document.getElementById('statusLines');
   wrap.innerHTML = '';
   const s = state.server, w = state.web, d = state.docker;
+  const rm = state.runMode || {};
+  // 根因复现过：:8787 被 dev 的 tsx watch 占着时，点「启动」以前会照样起一个
+  // 托管实例，绑不上端口立刻死掉，界面上只看到"已停止"，跟压根没点过一样。
+  // 这里用 detectRunMode 的结果把"没人管"和"被别人占着"区分开。
+  const apiOccupied = !s.alive && rm.api && (rm.api.kind === 'dev' || rm.api.kind === 'other');
+  const webOccupied = !w.alive && rm.web && (rm.web.kind === 'dev' || rm.web.kind === 'other');
 
   if (s.alive && s.healthy) statRow(wrap, '服务端', 'ok', '运行中', '端口 ' + state.ports.apiPort + ' · pid ' + s.pid);
   else if (s.alive && !s.healthy) statRow(wrap, '服务端', 'warn', '未就绪', 'pid ' + s.pid + ' 在跑但健康检查没过，看 deploy/run/server.log');
-  else statRow(wrap, '服务端', 'fail', '已停止', null);
+  else if (apiOccupied) {
+    const who = rm.api.kind === 'dev' ? 'dev 模式进程（tsx watch，多半是 npm run dev:server）' : '别的进程';
+    statRow(wrap, '服务端', 'warn', '端口被占用', '端口 ' + state.ports.apiPort + ' 已经被' + who + '占着（pid ' + rm.api.pid + '）—— 点「启动」不会生效，也不会去关它');
+  } else statRow(wrap, '服务端', 'fail', '已停止', null);
 
   if (!w.buildExists) statRow(wrap, 'Web', 'warn', '未构建', '没有 apps/web/dist —— 跑一次「一键部署」');
   else if (w.alive && w.reachable) statRow(wrap, 'Web', 'ok', '运行中', '端口 ' + state.ports.webPort + ' · pid ' + w.pid);
   else if (w.alive && !w.reachable) statRow(wrap, 'Web', 'warn', '未就绪', 'pid ' + w.pid + ' 在跑但还没响应');
-  else statRow(wrap, 'Web', 'fail', '已停止', null);
+  else if (webOccupied) {
+    const who = rm.web.kind === 'dev' ? 'dev 模式进程（vite dev，多半是 npm run dev:web）' : '别的进程';
+    statRow(wrap, 'Web', 'warn', '端口被占用', '端口 ' + state.ports.webPort + ' 已经被' + who + '占着（pid ' + rm.web.pid + '）—— 点「启动」不会生效，也不会去关它');
+  } else statRow(wrap, 'Web', 'fail', '已停止', null);
 
   if (!d.available) {
     statRow(wrap, 'Docker', 'muted', '不可用', '文档在线编辑关闭，预览可能降级');
@@ -2667,8 +2801,8 @@ function renderStatus(state) {
 
   // 顶栏的状态 chip 跟着一起更新。
   const chip = document.getElementById('topbarChip');
-  chip.className = 'badge ' + (s.alive && s.healthy ? 'ok' : s.alive ? 'warn' : 'fail');
-  chip.textContent = s.alive && s.healthy ? '运行中' : s.alive ? '未就绪' : '已停止';
+  chip.className = 'badge ' + (s.alive && s.healthy ? 'ok' : s.alive ? 'warn' : apiOccupied ? 'warn' : 'fail');
+  chip.textContent = s.alive && s.healthy ? '运行中' : s.alive ? '未就绪' : apiOccupied ? '端口被占' : '已停止';
 }
 
 function renderDocService(ds) {
@@ -2871,7 +3005,9 @@ function runStart() {
     const d = JSON.parse(ev.data);
     es.close();
     btn.disabled = false;
-    toast(d.ok ? '已启动' : '启动没有完全成功，看日志');
+    if (d.ok) toast('已启动');
+    else if (d.failedAt === 'port-occupied') toast('端口已被别的进程占用，没有启动 —— 看上面的日志');
+    else toast('启动没有完全成功，看日志');
     loadState();
   });
   es.onerror = () => { es.close(); btn.disabled = false; };
@@ -2928,16 +3064,48 @@ document.getElementById('btnOpenWeb').addEventListener('click', () => openWorkbe
 document.getElementById('btnOpenAdmin').addEventListener('click', () => openWorkbenchUrl('#/admin'));
 
 // ---------- 隧道 ----------
-
+//
+// 根因：quick tunnel 每次（重）启动域名都变，且进程一死 URL 就永久失效。
+// 这里显示的是"实时探活"结果，不是"记得的上一次地址"：进程状态（含总控台
+// 自己没管到的、用户在终端里手动跑的那种）+ 权威地址（.env）+ 对该地址的
+// 真实 HEAD 探测，三者都可能互相矛盾（僵尸态：进程在、域名不通）。
+//
+// renderTunnel 吃两种形状的输入：常规 8 秒心跳里的摘要（只有进程信息，没
+// 探测过 reachable，字段是 undefined）、以及 /api/tunnel/status 的完整探活
+// 结果（多了 reachable/zombie）。前者只用来更新"进程还在不在"，避免把后者
+// 探测到的可达性覆盖成一片空白。
 function renderTunnel(t) {
+  const wrap = document.getElementById('tunnelStatusLines');
   const badge = document.getElementById('tunnelUrlBadge');
-  if (t.alive && t.url) {
-    badge.innerHTML = '';
+  if (!wrap) return;
+  wrap.innerHTML = '';
+  badge.innerHTML = '';
+
+  const pidNotes = [];
+  if (t.managedAlive && t.pid) pidNotes.push('总控台 pid ' + t.pid);
+  if (Array.isArray(t.strayPids) && t.strayPids.length) {
+    pidNotes.push('游离 pid ' + t.strayPids.join('、') + '（不受总控台管理，比如在终端里手动跑的）');
+  }
+  statRow(wrap, '隧道进程', t.alive ? 'ok' : 'fail', t.alive ? '运行中' : '未运行', pidNotes.join('；') || null);
+
+  if (!t.url) {
+    statRow(wrap, '公网地址', 'muted', '暂无', t.alive ? '刚启动，还没解析到地址' : null);
+  } else if (t.reachable === undefined) {
+    // 还没做过网络探测（常规心跳摘要），先给个链接，可达性交给下面的轮询。
     badge.appendChild(el('a', { class: 'link', href: t.url, target: '_blank', text: t.url }));
-  } else if (t.alive) {
-    badge.textContent = '隧道启动中，等待地址…';
+  } else if (t.reachable) {
+    statRow(wrap, '可达性', 'ok', '可达', 'HTTP ' + t.reachStatus);
+    badge.appendChild(el('a', { class: 'link', href: t.url, target: '_blank', text: t.url }));
   } else {
-    badge.textContent = '';
+    statRow(wrap, '可达性', 'fail', '不可达', t.reachError || ('HTTP ' + t.reachStatus));
+    badge.appendChild(el('code', { class: 'inline mono', text: t.url }));
+  }
+
+  if (t.zombie) {
+    const warn = el('div', { class: 'danger-note', style: 'margin-top:8px' });
+    warn.appendChild(el('b', { text: '僵尸态：隧道进程还在跑，但这个地址探测不通。' }));
+    warn.appendChild(el('div', { text: '多半是隧道和 Cloudflare 边缘的连接掉了——点下面「重启隧道」换一条新地址（旧链接会失效）。' }));
+    wrap.appendChild(warn);
   }
 }
 
@@ -2950,6 +3118,31 @@ document.getElementById('btnTunnelStop').addEventListener('click', async () => {
   await api('/api/tunnel/stop', { method: 'POST' });
   loadState();
 });
+document.getElementById('btnTunnelRestart').addEventListener('click', () => {
+  const body = el('div');
+  body.appendChild(el('p', { text: '会杀掉当前的隧道进程——包括不是总控台启动的、你在终端里手动跑 scripts/tunnel.sh 起的那种——然后重新起一条新隧道。' }));
+  body.appendChild(el('div', { class: 'danger-note', text: '重启后地址一定会变，现在这条公网链接会立刻失效。拿着旧链接的人需要重新问你要一份新地址。' }));
+  showModal({
+    title: '重启隧道',
+    body,
+    actions: [
+      { label: '取消' },
+      {
+        label: '重启（旧链接作废）', className: 'danger',
+        onClick: async () => {
+          try {
+            await api('/api/tunnel/restart', { method: 'POST' });
+            toast('隧道重启中，正在解析新地址…');
+            document.getElementById('tunnelLog').hidden = false;
+            pollTunnel();
+          } catch (e) {
+            toast('重启失败：' + e.message);
+          }
+        },
+      },
+    ],
+  });
+});
 
 let tunnelPollTimer = null;
 async function pollTunnel() {
@@ -2959,7 +3152,7 @@ async function pollTunnel() {
   const log = document.getElementById('tunnelLog');
   log.textContent = (t.logTail || []).join('\\n');
   log.scrollTop = log.scrollHeight;
-  if (t.alive) tunnelPollTimer = setTimeout(pollTunnel, 2000);
+  if (t.alive) tunnelPollTimer = setTimeout(pollTunnel, 4000);
 }
 
 // ---------- boot ----------
