@@ -26,10 +26,14 @@
     background var(--transition-crisp),
     color var(--transition-crisp),
     box-shadow var(--transition-crisp);
+  user-select: none;
+  -webkit-touch-callout: none;
 }
 
-.model-picker-trigger:hover:not(:disabled) {
-  background: var(--state-hover);
+@media (hover: hover) {
+  .model-picker-trigger:hover:not(:disabled) {
+    background: var(--state-hover);
+  }
 }
 
 .model-picker-trigger:disabled {
@@ -149,10 +153,14 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   transition: background var(--transition-crisp), color var(--transition-crisp);
+  user-select: none;
+  -webkit-touch-callout: none;
 }
 
-.model-picker-option:hover {
-  background: var(--state-hover);
+@media (hover: hover) {
+  .model-picker-option:hover {
+    background: var(--state-hover);
+  }
 }
 
 .model-picker-option-active {
@@ -171,6 +179,21 @@
   font-size: var(--ui-xs);
   color: var(--state-error);
   padding: var(--space-2);
+}
+
+/* 手机断点：触发按钮/展开选项在鼠标下够用，手指点常年落空——撑到
+   44px（Apple HIG），只在窄屏生效，桌面态密度不变。 */
+@media (max-width: 640px) {
+  .model-picker-trigger {
+    min-height: 44px;
+  }
+
+  .model-picker-option {
+    /* 保持 display:block 不动——ellipsis 截断依赖块级容器，flex 容器不保证
+       同样生效。用行高撑高度，不改 display。 */
+    min-height: 44px;
+    line-height: 28px;
+  }
 }
 
 /* ====================================================================
@@ -201,7 +224,7 @@
   background: var(--surface-sunken);
   color: var(--ink-primary);
   font-family: var(--font-sans);
-  font-size: var(--ui-sm);
+  font-size: var(--text-subtitle); /* iOS Safari <16px 会在聚焦时自动放大页面（缩放缺陷） */
   outline: none;
   z-index: 1;
 }
