@@ -98,6 +98,8 @@
   letter-spacing: var(--ui-tracking);
   color: var(--ink-tertiary);
   transition: color var(--transition-fast);
+  user-select: none;
+  -webkit-touch-callout: none;
 }
 
 .join-tab::after {
@@ -113,8 +115,22 @@
   transition: transform var(--transition-normal);
 }
 
-.join-tab:hover {
-  color: var(--ink-secondary);
+/* 375px 实测：可见文字只有 28x36，够不上 44px（Apple HIG）。用透明的
+   ::before 把命中区域撑到 44x44，字号/下划线视觉尺寸都不动——两个页签间距
+   还有 --space-5(20px)，撑开的命中区不会互相盖住。 */
+.join-tab::before {
+  content: '';
+  position: absolute;
+  inset: 50% auto auto 50%;
+  width: 44px;
+  height: 44px;
+  transform: translate(-50%, -50%);
+}
+
+@media (hover: hover) {
+  .join-tab:hover {
+    color: var(--ink-secondary);
+  }
 }
 
 .join-tab-active {
@@ -166,7 +182,7 @@
   background: var(--surface-field);
   box-shadow: var(--shadow-inset-field);
   font-family: var(--font-sans);
-  font-size: var(--ui-lg);
+  font-size: var(--text-subtitle); /* iOS Safari <16px 会在聚焦时自动放大页面（缩放缺陷） */
   color: var(--ink-primary);
   outline: none;
   transition:
@@ -209,12 +225,16 @@
     box-shadow var(--transition-fast),
     transform var(--transition-fast),
     opacity var(--transition-fast);
+  user-select: none;
+  -webkit-touch-callout: none;
 }
 
-.join-submit:hover:not(:disabled) {
-  background: var(--action-primary-hover);
-  box-shadow: var(--shadow-raised);
-  transform: translateY(-1px);
+@media (hover: hover) {
+  .join-submit:hover:not(:disabled) {
+    background: var(--action-primary-hover);
+    box-shadow: var(--shadow-raised);
+    transform: translateY(-1px);
+  }
 }
 
 .join-submit:active:not(:disabled) {
@@ -252,10 +272,14 @@
   text-underline-offset: 0.18em;
   text-decoration-color: var(--ink-tertiary);
   transition: text-decoration-color var(--transition-fast);
+  user-select: none;
+  -webkit-touch-callout: none;
 }
 
-.join-link:hover {
-  text-decoration-color: var(--ink-primary);
+@media (hover: hover) {
+  .join-link:hover {
+    text-decoration-color: var(--ink-primary);
+  }
 }
 
 /* ---- 窄窗口：卡片贴边距缩窄，不改变结构 ---- */
