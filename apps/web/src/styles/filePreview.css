@@ -375,3 +375,41 @@
     width: min(300px, 78vw);
   }
 }
+
+/*
+ * 手机断点（≤640px，仓库统一断点）：375px 实测发现的真 bug——这个抽屉
+ * 是桌面「聊天列 + 侧边窄栏」布局的产物，非全屏态在手机上仍然按
+ * clamp(300px,32vw,560px)/min(300px,78vw) 起算宽度，但整块面板被挤到视口
+ * 右侧，x 偏移 + 面板宽度远超 375px 视口，右边一大截（含关闭/全屏按钮）
+ * 直接被裁到屏幕外，够不着也看不见——不是「贴边太紧」，是真的点不到关闭键。
+ * 同类全屏面板（AccountPanel/MemberPanel）在这个断点都是自己在 CSS 里强制
+ * position:fixed+inset:0 铺满，不依赖外层布局收窄——这里补齐同一个套路：
+ * 不再等 `fullscreen` 状态切换，≤640px 恒定按全屏铺满，加 safe-area。
+ */
+@media (max-width: 640px) {
+  .file-preview-pane {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    z-index: var(--z-modal);
+    border-left: none;
+    padding-top: env(safe-area-inset-top);
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+
+  /* 恒定全屏之后，「全屏预览/还原」这颗按钮在手机上没有意义了（点了也没有
+     可见变化）——藏起来，别留一个看着能点、按下去却没反应的控件。 */
+  .file-preview-fullscreen {
+    display: none;
+  }
+
+  /* 头部关闭键、历史行下载键在鼠标下够用，手指点常年落空——撑到 Apple HIG
+     的 44px 触摸目标，图标视觉尺寸不变（IconClose/IconDownload 仍是各自的
+     size 属性）。 */
+  .file-preview-close,
+  .file-preview-history-download {
+    width: 44px;
+    height: 44px;
+  }
+}
