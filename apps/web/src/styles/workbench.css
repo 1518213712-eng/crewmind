@@ -730,6 +730,21 @@
   .wb-row-name { font-size: var(--ui-lg); }
 
   /*
+   * Bug B 现象 2（用户实拍）：长按会话行触发 iOS 默认的文字选择/分享
+   * callout，跟 WorkbenchList.tsx 自己那套 500ms 长按判定（唤出重命名/
+   * 删除菜单）抢手势——同 messageSelect.css `.tl-row` 在 ≤640px 断点的
+   * 同一条纪律（那边管群聊行，这里管工作台会话行，互不依赖、各自维护
+   * 一份，避免跨文件耦合）。只锁交互件（这一整个行外壳），不影响消息
+   * 正文——工作台会话行本身不包含可读的长文本内容，纯导航入口，锁掉
+   * 不损失什么。
+   */
+  .wb-row-wrap {
+    -webkit-touch-callout: none;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+
+  /*
    * z-index 21 > .wb-info-drawer 的 20：会话信息抽屉展开时（.wb-info-drawer.open，
    * 手机断点下宽度 100%、top:0 起）之前会整片盖过页眉，页眉左上角的「返回」
    * 键和右侧的信息开关跟着被盖住、点不到——这正是"抽屉一开、返回键点了
