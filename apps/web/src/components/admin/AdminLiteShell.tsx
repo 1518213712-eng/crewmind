@@ -11,7 +11,7 @@
  */
 
 import React, { useState } from 'react'
-import { IconArchive, IconPlug, IconPulse, IconRepeat, IconShield } from './icons'
+import { IconArchive, IconPlug, IconPulse, IconRepeat, IconShield, IconTeamSpace } from './icons'
 import { IconBook, IconGauge, IconSliders, IconUsers } from '../Icons'
 import AdminMembersPage from './AdminMembersPage'
 import AdminUsagePage from './AdminUsagePage'
@@ -29,6 +29,7 @@ const DESKTOP_ONLY_ROWS: { label: string; icon: (props: { size?: number }) => Re
   { label: '技能与 MCP', icon: IconPlug },
   { label: '工作准则', icon: IconBook },
   { label: '工作习惯', icon: IconRepeat },
+  { label: '团队空间', icon: IconTeamSpace },
   { label: '备份与恢复', icon: IconArchive },
 ]
 
