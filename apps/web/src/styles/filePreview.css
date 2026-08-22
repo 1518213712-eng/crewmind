@@ -46,11 +46,15 @@
   border-radius: var(--radius-sm);
   color: var(--ink-tertiary);
   transition: background var(--transition-fast), color var(--transition-fast);
+  user-select: none;
+  -webkit-touch-callout: none;
 }
 
-.file-preview-fullscreen:hover {
-  background: var(--surface-sunken);
-  color: var(--ink-primary);
+@media (hover: hover) {
+  .file-preview-fullscreen:hover {
+    background: var(--surface-sunken);
+    color: var(--ink-primary);
+  }
 }
 
 .file-preview-header {
@@ -97,12 +101,16 @@
   color: var(--ink-secondary);
   white-space: nowrap;
   transition: background var(--transition-fast), color var(--transition-fast), border-color var(--transition-fast);
+  user-select: none;
+  -webkit-touch-callout: none;
 }
 
-.file-preview-edit:hover {
-  background: var(--surface-sunken);
-  color: var(--ink-primary);
-  border-color: var(--ink-primary);
+@media (hover: hover) {
+  .file-preview-edit:hover {
+    background: var(--surface-sunken);
+    color: var(--ink-primary);
+    border-color: var(--ink-primary);
+  }
 }
 
 .file-preview-close {
@@ -115,11 +123,15 @@
   border-radius: var(--radius-sm);
   color: var(--ink-tertiary);
   transition: background var(--transition-fast), color var(--transition-fast);
+  user-select: none;
+  -webkit-touch-callout: none;
 }
 
-.file-preview-close:hover {
-  background: var(--surface-sunken);
-  color: var(--ink-primary);
+@media (hover: hover) {
+  .file-preview-close:hover {
+    background: var(--surface-sunken);
+    color: var(--ink-primary);
+  }
 }
 
 .file-preview-body {
@@ -217,12 +229,16 @@
   font-size: var(--ui-md);
   color: var(--ink-secondary);
   transition: background var(--transition-fast), color var(--transition-fast), border-color var(--transition-fast);
+  user-select: none;
+  -webkit-touch-callout: none;
 }
 
-.file-preview-download-btn:hover {
-  background: var(--surface-sunken);
-  color: var(--ink-primary);
-  border-color: var(--ink-primary);
+@media (hover: hover) {
+  .file-preview-download-btn:hover {
+    background: var(--surface-sunken);
+    color: var(--ink-primary);
+    border-color: var(--ink-primary);
+  }
 }
 
 .file-preview-download-btn:active {
@@ -247,10 +263,14 @@
   font-weight: var(--font-weight-medium);
   color: var(--ink-secondary);
   transition: color var(--transition-fast);
+  user-select: none;
+  -webkit-touch-callout: none;
 }
 
-.file-preview-history-toggle:hover {
-  color: var(--ink-primary);
+@media (hover: hover) {
+  .file-preview-history-toggle:hover {
+    color: var(--ink-primary);
+  }
 }
 
 .file-preview-history-count {
@@ -283,10 +303,14 @@
   border-radius: var(--radius-sm);
   cursor: pointer;
   transition: background var(--transition-fast);
+  user-select: none;
+  -webkit-touch-callout: none;
 }
 
-.file-preview-history-row:hover {
-  background: var(--surface-sunken);
+@media (hover: hover) {
+  .file-preview-history-row:hover {
+    background: var(--surface-sunken);
+  }
 }
 
 .file-preview-history-row-active {
@@ -328,11 +352,15 @@
   border-radius: var(--radius-sm);
   color: var(--ink-tertiary);
   transition: background var(--transition-fast), color var(--transition-fast);
+  user-select: none;
+  -webkit-touch-callout: none;
 }
 
-.file-preview-history-download:hover {
-  background: var(--surface-raised);
-  color: var(--ink-primary);
+@media (hover: hover) {
+  .file-preview-history-download:hover {
+    background: var(--surface-raised);
+    color: var(--ink-primary);
+  }
 }
 
 .file-preview-history-hint {
