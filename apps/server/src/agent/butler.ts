@@ -204,11 +204,22 @@ const CLASSIFY_SYSTEM_PROMPT = [
   '{"type":"<type>","difficulty":"<difficulty>","rationale":"<one short sentence, in Chinese>"}',
 ].join('\n')
 
-/** Cheapest enabled+keyed API provider/model pair, by local price-table average. */
-function pickCheapestApiProvider(db: Db): { provider: StoredProvider; model: string } | null {
+/**
+ * Cheapest enabled+keyed API provider/model pair, by local price-table
+ * average — restricted to providers visible to `room` (global providers plus
+ * any scoped to the room's own team, per `providerVisibleToRoom`). This is a
+ * classification-only LLM call, not the task's own provider, so it must
+ * never reach for another team's private key just because it happens to be
+ * cheap (see providers/resolve.ts's `providerVisibleToRoom` doc comment).
+ */
+function pickCheapestApiProvider(
+  db: Db,
+  room: { teamId?: string } | null | undefined,
+): { provider: StoredProvider; model: string } | null {
   let best: { provider: StoredProvider; model: string; avgPrice: number } | null = null
   for (const p of db.listProviders()) {
     if (!p.enabled || p.kind !== 'api' || !p.apiKey) continue
+    if (!providerVisibleToRoom(p, room)) continue
     // No trustworthy default endpoint to guess for an openai-wire provider
     // with an empty base URL (e.g. an unfinished "custom" preset row).
     if (p.wire === 'openai' && !p.baseUrl) continue
@@ -287,8 +298,9 @@ async function callAnthropicClassify(
 async function classifyWithCheapModel(
   db: Db,
   prompt: string,
+  room: { teamId?: string } | null | undefined,
 ): Promise<{ type: TaskType; difficulty: Difficulty; rationale: string } | null> {
-  const picked = pickCheapestApiProvider(db)
+  const picked = pickCheapestApiProvider(db, room)
   if (!picked) return null
   const { provider, model } = picked
 
@@ -330,8 +342,16 @@ async function classifyWithCheapModel(
  * was given to look up a cheap provider with. Any failure (timeout, no
  * candidate provider, malformed JSON) degrades silently back to the
  * heuristic result — classification must never throw or hang the queue.
+ *
+ * `room` scopes the cheap-provider search to what this room may use (team
+ * scope, see `providerVisibleToRoom`): a team's private API key must never
+ * be spent classifying another team's — or no team's — room prompt.
  */
-export async function classifyTask(prompt: string, db?: Db): Promise<Classification> {
+export async function classifyTask(
+  prompt: string,
+  db?: Db,
+  room?: { teamId?: string } | null,
+): Promise<Classification> {
   const heuristic = classifyHeuristic(prompt)
   const base: Classification = {
     type: heuristic.type,
@@ -345,7 +365,7 @@ export async function classifyTask(prompt: string, db?: Db): Promise<Classificat
   if (heuristic.confident || !llmEnabled || !db) return base
 
   try {
-    const llmResult = await classifyWithCheapModel(db, prompt)
+    const llmResult = await classifyWithCheapModel(db, prompt, room)
     // The LLM may override type/difficulty, but the KEYWORDS stay the
     // heuristic's. The habit signature is looked up before this call is ever
     // made (see `signatureFor`), so a signature that depended on the LLM's
@@ -550,7 +570,7 @@ export async function planTask(db: Db, roomId: string, prompt: string): Promise<
 
   let classification: Classification
   try {
-    classification = await classifyTask(prompt, db)
+    classification = await classifyTask(prompt, db, room)
   } catch (err) {
     console.error(`[butler] classification failed in room ${roomId}, falling back to defaults:`, err)
     classification = {

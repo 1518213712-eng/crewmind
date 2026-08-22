@@ -13,6 +13,10 @@
 //       resolveTaskTarget/targetForProvider skip it at the function level) —
 //       while a GLOBAL (teamId-less) provider stays visible everywhere
 //       (existing-data backward compatibility).
+//   [4b] The butler's own cheap-classification-model pick (classifyTask ->
+//        pickCheapestApiProvider) is scoped the same way: a team's private
+//        key is never spent classifying another team's — or a teamless —
+//        room's prompt, while a global provider stays selectable everywhere.
 //   [5] PATCH /api/rooms/:id/team's own cascade: a room/agent pin that falls
 //       outside the new scope is cleared back to unspecified.
 //   [6] Owner endpoints: auth (missing X-Owner-Key -> 401), and hasApiKey
@@ -34,7 +38,7 @@ import os from 'node:os'
 import path from 'node:path'
 import fastify from 'fastify'
 import type { AgentEvent, ChatMessage, Room } from '../../../../packages/shared/src/protocol'
-import { targetForProvider } from '../agent/butler'
+import { classifyTask, targetForProvider } from '../agent/butler'
 import { createAgentMemberService } from '../agents'
 import { openDb } from '../db'
 import { providerVisibleToRoom, resolveTaskTarget } from '../providers/resolve'
@@ -432,6 +436,64 @@ async function main() {
       payload: { name: '试图越权的同事', providerId: alphaProvider.id },
     })
     assert(hireForeign.statusCode === 400, "POST /api/rooms/:id/agents pinned to another team's provider -> 400")
+  }
+
+  // ===========================================================================
+  console.log('\n[4b] 管家分类调用 (classifyTask -> pickCheapestApiProvider) 遵守团队作用域')
+  // ===========================================================================
+  {
+    // Stub fetch so classifyTask's LLM classification path never leaves the
+    // process — this only asserts WHICH provider/key it reaches for, never
+    // actually spends a token. Reused fixtures: alphaProvider (teamAlpha-only,
+    // apiKey 'sk-alpha-secret') and globalProvider (teamId-less, apiKey
+    // 'sk-global') from section [4]; alphaRoom/betaRoom still carry the
+    // teamIds section [4] gave them (section [5] only untethers alphaRoom
+    // afterwards).
+    const originalFetch = global.fetch
+    const fetchCalls: { url: string; apiKey: string | null }[] = []
+    global.fetch = (async (url: string, init?: RequestInit) => {
+      const headers = (init?.headers ?? {}) as Record<string, string>
+      fetchCalls.push({ url: String(url), apiKey: headers['x-api-key'] ?? null })
+      return {
+        ok: true,
+        json: async () => ({
+          content: [{ type: 'text', text: JSON.stringify({ type: 'chat', difficulty: 'low', rationale: 'stub' }) }],
+        }),
+      } as Response
+    }) as typeof fetch
+    process.env.CREWMIND_BUTLER_LLM_CLASSIFY = '1'
+    // No keyword hits in any classifier bucket -> heuristic is unconfident ->
+    // classifyTask actually reaches for the cheap-model path below.
+    const ambiguousPrompt = '帮我看看这周的安排然后告诉我结果'
+
+    try {
+      fetchCalls.length = 0
+      const betaResult = await classifyTask(ambiguousPrompt, db, betaRoom)
+      assert(
+        fetchCalls.length === 1 && fetchCalls[0]?.apiKey === 'sk-global',
+        "classifyTask(betaRoom)：分类调用只碰全局 provider 的 key，绝不用 Alpha 团队私有 key",
+      )
+      assert(betaResult.source === 'llm', 'classifyTask(betaRoom)：全局 provider 仍然可用，分类走通了 LLM 路径')
+
+      fetchCalls.length = 0
+      const noTeamResult = await classifyTask(ambiguousPrompt, db, null)
+      assert(
+        fetchCalls.length === 1 && fetchCalls[0]?.apiKey === 'sk-global',
+        'classifyTask(无团队房间)：同样只碰全局 provider 的 key',
+      )
+      assert(noTeamResult.source === 'llm', 'classifyTask(无团队房间)：全局 provider 处处可选')
+
+      fetchCalls.length = 0
+      const alphaResult = await classifyTask(ambiguousPrompt, db, alphaRoom)
+      assert(
+        fetchCalls.length === 1 && fetchCalls[0]?.apiKey === 'sk-alpha-secret',
+        'classifyTask(alphaRoom)：本团队房间仍可用本团队私有 provider 做分类（作用域内，非全局也一样可选）',
+      )
+      assert(alphaResult.source === 'llm', 'classifyTask(alphaRoom)：分类走通了 LLM 路径')
+    } finally {
+      global.fetch = originalFetch
+      delete process.env.CREWMIND_BUTLER_LLM_CLASSIFY
+    }
   }
 
   // ===========================================================================
