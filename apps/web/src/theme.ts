@@ -92,6 +92,7 @@ function paint(): void {
   const root = document.documentElement
   if (root.dataset.theme !== resolved) root.dataset.theme = resolved
   if (root.dataset.themePref !== pref) root.dataset.themePref = pref
+  root.style.colorScheme = resolved
 }
 
 /**
