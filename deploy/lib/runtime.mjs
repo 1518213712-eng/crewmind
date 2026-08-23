@@ -30,6 +30,7 @@ import { ensureEnvFromExample, readEnvKeys, upsertEnv } from './envfile.mjs'
 import { spawnStream } from './exec.mjs'
 import { startDaemon, stopDaemon, isAlive, readPid, httpGetJson } from './proc.mjs'
 import { dockerRunning, commandExists, dockerInstallHint, dockerStartHint } from './platform.mjs'
+import { detectRunMode } from './release.mjs'
 
 /** The two containers docker-compose.yml defines for 文档服务 (see its own comments for what each does). */
 const DOC_SERVICES = ['gotenberg', 'onlyoffice']
@@ -295,6 +296,149 @@ export async function waitForWebReachable(webPort, { timeoutMs = 15000, interval
     await new Promise((r) => setTimeout(r, intervalMs))
   }
   return false
+}
+
+// ---------------------------------------------------------------------------
+// 端口占用自动清理 —— 「服务器」页签的「启动」按钮 / 「一键部署」的启动步骤
+//
+// 根因（c0bdbac 那次只做了一半）：8787/5173 被别的进程占着时，以前的做法是
+// 探测到占用就拒绝启动，把"清理端口"这件事扔给用户手动去做。这里把它接管
+// 过来——探测到占用（复用 release.mjs 的 detectRunMode，它已经会区分
+// none/managed/dev/other 四种情况）之后，除了两种情况都直接动手清理再启动：
+//   1. 占用者其实就是总控台自己（console.mjs 进程或它的父进程链）——理论上
+//      不可能发生（总控台监听的是 4321，不是 8787/5173），但做成显式护栏，
+//      绝不能杀自己。
+//   2. 占用者虽然不是"受管"（pid 文件对不上——比如 pid 文件丢了、或者是开发
+//      者手动 npm run dev:server / dev:web 起的），但命令特征像这个服务本身
+//      （server 命令行含 index.ts / tsx，web 命令行含 vite）且真的能通过健康
+//      检查 / 可达性探测——说明它已经在健康地提供这个服务了，不杀不重启，
+//      直接报告"已在运行"。
+// 除此之外，占用者被视为"该清理的垃圾"（残留的旧实例、被随便起来占了端口的
+// 别的程序……）：把它的完整命令行记进启动日志，SIGTERM，轮询到退出或 3 秒
+// 超时后 SIGKILL 兜底，再确认端口真的空出来了，才把控制权交还调用方去启动。
+// ---------------------------------------------------------------------------
+
+function psPpid(pid) {
+  return new Promise((resolve) => {
+    execFile('ps', ['-o', 'ppid=', '-p', String(pid)], { timeout: 2000 }, (err, stdout) => {
+      const n = Number(String(stdout || '').trim())
+      resolve(Number.isInteger(n) && n > 1 ? n : null)
+    })
+  })
+}
+
+/** 总控台自己（当前这个 Node 进程，即 console.mjs）+ 它的全部父进程链（终端 /
+ * login shell 等）。护栏①用：绝不杀这条链上的任何 pid。 */
+async function ownPidChain(maxDepth = 16) {
+  const chain = new Set([process.pid])
+  let current = process.pid
+  for (let i = 0; i < maxDepth; i++) {
+    const ppid = await psPpid(current)
+    if (!ppid || chain.has(ppid)) break
+    chain.add(ppid)
+    current = ppid
+  }
+  return chain
+}
+
+/** 占用者命令行长得像不像"这个服务本身"——不是精确匹配，只是给"健康实例"
+ * 护栏加一道命令特征门槛，避免仅凭健康检查一项就放行。 */
+const SERVICE_CMD_PATTERN = {
+  api: /index\.ts|\btsx\b/,
+  web: /\bvite\b/,
+}
+
+async function isOwnHealthyInstance(kind, port) {
+  if (kind === 'api') return !!(await serverHealth(port)).healthy
+  return await webReachable(port)
+}
+
+/** SIGTERM → 轮询到退出或 3 秒超时 → 仍活着就 SIGKILL 兜底，再等最多 2 秒确认
+ * 真的死了。返回 true 表示这个 pid 现在确实不在了。 */
+async function killOccupant(pid, emit, label) {
+  emit({ type: 'log', line: `$ kill -TERM ${pid}   （清理占用 ${label} 端口的进程）` })
+  try {
+    process.kill(pid, 'SIGTERM')
+  } catch {
+    return true // 已经不在了
+  }
+  const termDeadline = Date.now() + 3000
+  while (Date.now() < termDeadline) {
+    if (!isAlive(pid)) return true
+    await new Promise((r) => setTimeout(r, 150))
+  }
+  if (!isAlive(pid)) return true
+  emit({ type: 'log', line: `pid ${pid} 在 3 秒内没有响应 SIGTERM，SIGKILL 兜底` })
+  try {
+    process.kill(pid, 'SIGKILL')
+  } catch {
+    return true
+  }
+  const killDeadline = Date.now() + 2000
+  while (Date.now() < killDeadline) {
+    if (!isAlive(pid)) return true
+    await new Promise((r) => setTimeout(r, 100))
+  }
+  return !isAlive(pid)
+}
+
+/**
+ * 端口占用时自动清理，供 console.mjs 的「启动」路由和 deployAll() 的启动步骤
+ * 共用。`kind` 是 'api' 或 'web'，`port` 是它对应的端口，`apiPort`/`webPort`
+ * 传完整的一对是因为 detectRunMode() 本来就要两个都探测一遍。
+ *
+ * 返回 { status, occupant, killedPid?, killedCommand? }，status 是下面五种
+ * 之一：
+ *   'clear'           没人占用（或者占用者就是总控台自己受管的实例）—— 调用方
+ *                      照常走 startServer()/startWeb()
+ *   'already-healthy' 占用者是这个服务自己健康在跑的实例（pid 文件对不上而
+ *                      已）—— 不杀不重启，调用方应该跳过 start，直接当成功
+ *   'cleaned'          清理干净了，端口现在真的空出来了 —— 调用方照常 start
+ *   'guard-self'       占用者是总控台自己的进程链，拒绝清理，也别 start
+ *   'cleanup-failed'   杀不掉，或者杀完发现端口又被别的进程占了 —— 别 start
+ */
+export async function reclaimPortIfNeeded({ kind, port, apiPort, webPort, emit = () => {} }) {
+  const mode = await detectRunMode({ apiPort, webPort })
+  const occupant = kind === 'api' ? mode.api : mode.web
+  const label = kind === 'api' ? '服务端' : 'Web'
+
+  if (!occupant.occupied || occupant.kind === 'managed') {
+    return { status: 'clear', occupant }
+  }
+
+  const pid = occupant.pid
+  const command = occupant.command || '未知命令'
+
+  const chain = await ownPidChain()
+  if (chain.has(pid)) {
+    emit({ type: 'log', line: `[护栏] 端口 ${port} 的占用进程 pid ${pid} 是总控台自身进程链的一部分，拒绝清理，也不会启动${label}。` })
+    return { status: 'guard-self', occupant }
+  }
+
+  const looksLikeSelf = SERVICE_CMD_PATTERN[kind].test(command)
+  const healthy = looksLikeSelf && (await isOwnHealthyInstance(kind, port))
+  if (looksLikeSelf && healthy) {
+    emit({ type: 'log', line: `端口 ${port} 上已经是${label}的健康运行实例（pid ${pid}，命令：${command}）—— 已在运行，不清理、不重启。` })
+    return { status: 'already-healthy', occupant }
+  }
+
+  emit({ type: 'log', line: `端口 ${port} 被占用（pid ${pid}，命令：${command}）—— 自动清理占用进程后启动${label}。` })
+  const cleaned = await killOccupant(pid, emit, label)
+  if (!cleaned) {
+    emit({ type: 'log', line: `清理 pid ${pid} 失败（SIGKILL 后仍存活）—— 放弃启动${label}，请手动检查。` })
+    return { status: 'cleanup-failed', occupant }
+  }
+
+  // 确认端口真的空出来了（极小概率的竞态：清理期间被别的进程抢占）。
+  const after = await detectRunMode({ apiPort, webPort })
+  const afterOccupant = kind === 'api' ? after.api : after.web
+  if (afterOccupant.occupied) {
+    emit({ type: 'log', line: `端口 ${port} 清理后仍被占用（pid ${afterOccupant.pid}）—— 放弃启动${label}，请手动检查。` })
+    return { status: 'cleanup-failed', occupant: afterOccupant }
+  }
+
+  emit({ type: 'log', line: `已清理占用端口 ${port} 的进程 ${pid}（${command}）→ 正在启动${label}` })
+  return { status: 'cleaned', occupant, killedPid: pid, killedCommand: command }
 }
 
 /** Generic "last N non-empty lines of a log file" — used to surface a real
@@ -970,31 +1114,55 @@ export async function deployAll(emit) {
 
   step('start', 'running')
   const { apiPort, webPort } = getPorts()
-  const serverResult = startServer({ apiPort })
-  emit({
-    type: 'log',
-    line: serverResult.alreadyRunning
-      ? `服务端已在运行 (pid ${serverResult.pid})，跳过重启`
-      : `服务端已启动 (pid ${serverResult.pid})，端口 ${apiPort}，等待健康检查...`,
-  })
-  const healthy = await waitForServerHealth(apiPort, { timeoutMs: 30000 })
-  if (!healthy) {
-    step('start', 'fail')
-    emit({ type: 'log', line: `服务端在 30 秒内没有通过健康检查，看看日志：deploy/run/server.log` })
-    return { ok: false, failedAt: 'start', apiPort, webPort }
-  }
-  emit({ type: 'log', line: '服务端健康检查通过（数据库迁移在启动时自动完成）' })
 
-  if (webBuildExists()) {
-    const webResult = startWeb({ webPort })
+  // 端口被占用（残留旧实例、开发者手动起的 dev 进程……）时自动清理再启动，
+  // 不用手动 —— 见 reclaimPortIfNeeded() 顶部注释。护栏拦下或清理失败时中止
+  // 整个「一键部署」，不去 spawn 一个绑不上端口、秒退的托管实例。
+  const apiReclaim = await reclaimPortIfNeeded({ kind: 'api', port: apiPort, apiPort, webPort, emit })
+  if (apiReclaim.status === 'guard-self' || apiReclaim.status === 'cleanup-failed') {
+    step('start', 'fail')
+    return { ok: false, failedAt: 'port-guard', apiPort, webPort, occupiedBy: apiReclaim.occupant }
+  }
+
+  let healthy
+  if (apiReclaim.status === 'already-healthy') {
+    healthy = true
+  } else {
+    const serverResult = startServer({ apiPort })
     emit({
       type: 'log',
-      line: webResult.alreadyRunning
-        ? `Web 已在运行 (pid ${webResult.pid})，跳过重启`
-        : `Web 已启动 (pid ${webResult.pid})，端口 ${webPort}，等待就绪...`,
+      line: serverResult.alreadyRunning
+        ? `服务端已在运行 (pid ${serverResult.pid})，跳过重启`
+        : `服务端已启动 (pid ${serverResult.pid})，端口 ${apiPort}，等待健康检查...`,
     })
-    const reachable = await waitForWebReachable(webPort, { timeoutMs: 15000 })
-    emit({ type: 'log', line: reachable ? 'Web 已就绪' : 'Web 启动后仍未就绪，看看日志：deploy/run/web.log' })
+    healthy = await waitForServerHealth(apiPort, { timeoutMs: 30000 })
+    if (!healthy) {
+      step('start', 'fail')
+      emit({ type: 'log', line: `服务端在 30 秒内没有通过健康检查，看看日志：deploy/run/server.log` })
+      return { ok: false, failedAt: 'start', apiPort, webPort }
+    }
+    emit({ type: 'log', line: '服务端健康检查通过（数据库迁移在启动时自动完成）' })
+  }
+
+  if (webBuildExists()) {
+    const webReclaim = await reclaimPortIfNeeded({ kind: 'web', port: webPort, apiPort, webPort, emit })
+    if (webReclaim.status === 'guard-self' || webReclaim.status === 'cleanup-failed') {
+      step('start', 'fail')
+      return { ok: false, failedAt: 'port-guard', apiPort, webPort, occupiedBy: webReclaim.occupant }
+    }
+    if (webReclaim.status === 'already-healthy') {
+      emit({ type: 'log', line: `Web 已在运行（pid ${webReclaim.occupant.pid}），跳过重启` })
+    } else {
+      const webResult = startWeb({ webPort })
+      emit({
+        type: 'log',
+        line: webResult.alreadyRunning
+          ? `Web 已在运行 (pid ${webResult.pid})，跳过重启`
+          : `Web 已启动 (pid ${webResult.pid})，端口 ${webPort}，等待就绪...`,
+      })
+      const reachable = await waitForWebReachable(webPort, { timeoutMs: 15000 })
+      emit({ type: 'log', line: reachable ? 'Web 已就绪' : 'Web 启动后仍未就绪，看看日志：deploy/run/web.log' })
+    }
   } else {
     emit({ type: 'log', line: '未找到 apps/web/dist，构建似乎没有产出 —— 检查上面的构建日志' })
   }

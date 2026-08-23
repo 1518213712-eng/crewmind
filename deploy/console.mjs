@@ -55,6 +55,7 @@ import {
   stopWeb,
   waitForServerHealth,
   waitForWebReachable,
+  reclaimPortIfNeeded,
   tunnelAvailable,
   tunnelPidStatus,
   tunnelUrl,
@@ -349,39 +350,51 @@ route('GET', '/api/start/stream', async (req, res) => {
     const { apiPort, webPort } = getPorts()
     // 根因复现过：:8787 被 dev 的 tsx watch 占着时，这里以前会照样 spawn 一个
     // 托管实例，它绑不上端口，几乎立刻 EADDRINUSE 退出，pid 文件却已经写过
-    // 了——UI 体感就是"点启动，起来又停"。先问一句"这个端口现在是谁的"，
-    // 是 dev/其它进程占着就不启动，也不去动那个进程，只把情况说清楚。
-    const mode = await detectRunMode({ apiPort, webPort })
+    // 了——UI 体感就是"点启动，起来又停"。以前的做法是探测到占用就拒绝启
+    // 动，把清理甩给用户手动去做；现在改成自动清理占用进程再启动（见
+    // runtime.mjs 的 reclaimPortIfNeeded()），除非：①占用者是总控台自己的
+    // 进程链（护栏，绝不误杀），②占用者其实已经是这个服务自己的健康实例
+    // （命令特征像 + 响应健康检查/可达性探测）——这种直接算「已在运行」，
+    // 不杀不重启。
 
-    if (mode.api.kind === 'dev' || mode.api.kind === 'other') {
-      const who = mode.api.kind === 'dev' ? 'dev 模式进程（tsx watch，多半是 npm run dev:server）' : '一个不是总控台启动的进程'
-      emit('log', { line: `端口 ${apiPort} 已经被${who}占用（pid ${mode.api.pid}）—— 不会重复启动，也不会去关它。` })
-      emit('log', { line: '要用总控台管理生产实例，先停掉那个进程（比如关掉跑 dev:server 的终端），再回来点「启动」。' })
-      emit('done', { ok: false, failedAt: 'port-occupied', occupiedBy: mode.api })
+    const apiReclaim = await reclaimPortIfNeeded({ kind: 'api', port: apiPort, apiPort, webPort, emit })
+    if (apiReclaim.status === 'guard-self' || apiReclaim.status === 'cleanup-failed') {
+      emit('done', { ok: false, failedAt: 'port-guard', occupiedBy: apiReclaim.occupant })
       res.end()
       return
     }
 
-    const serverResult = startServer({ apiPort })
-    emit('log', {
-      line: serverResult.alreadyRunning
-        ? `服务端已在运行 (pid ${serverResult.pid})`
-        : `服务端已启动 (pid ${serverResult.pid})，端口 ${apiPort}，等待健康检查...`,
-    })
-    const healthy = await waitForServerHealth(apiPort, { timeoutMs: 30000 })
-    if (!healthy) {
-      emit('log', { line: '健康检查超时 —— deploy/run/server.log 最后几行：' })
-      const tail = serverLogTail(15)
-      if (tail.length === 0) emit('log', { line: '（日志是空的）' })
-      for (const line of tail) emit('log', { line })
+    let healthy
+    if (apiReclaim.status === 'already-healthy') {
+      healthy = true
+      emit('log', { line: `服务端已在运行（pid ${apiReclaim.occupant.pid}），跳过重启` })
     } else {
-      emit('log', { line: '健康检查通过' })
+      const serverResult = startServer({ apiPort })
+      emit('log', {
+        line: serverResult.alreadyRunning
+          ? `服务端已在运行 (pid ${serverResult.pid})`
+          : `服务端已启动 (pid ${serverResult.pid})，端口 ${apiPort}，等待健康检查...`,
+      })
+      healthy = await waitForServerHealth(apiPort, { timeoutMs: 30000 })
+      if (!healthy) {
+        emit('log', { line: '健康检查超时 —— deploy/run/server.log 最后几行：' })
+        const tail = serverLogTail(15)
+        if (tail.length === 0) emit('log', { line: '（日志是空的）' })
+        for (const line of tail) emit('log', { line })
+      } else {
+        emit('log', { line: '健康检查通过' })
+      }
     }
 
-    if (mode.web.kind === 'dev' || mode.web.kind === 'other') {
-      const who = mode.web.kind === 'dev' ? 'dev 模式进程（vite dev，多半是 npm run dev:web）' : '一个不是总控台启动的进程'
-      emit('log', { line: `端口 ${webPort} 已经被${who}占用（pid ${mode.web.pid}）—— 跳过启动 Web，不去动它。` })
-      emit('done', { ok: healthy, apiPort, webPort, webSkipped: true, webOccupiedBy: mode.web })
+    const webReclaim = await reclaimPortIfNeeded({ kind: 'web', port: webPort, apiPort, webPort, emit })
+    if (webReclaim.status === 'guard-self' || webReclaim.status === 'cleanup-failed') {
+      emit('done', { ok: false, apiPort, webPort, failedAt: 'port-guard', webOccupiedBy: webReclaim.occupant })
+      res.end()
+      return
+    }
+    if (webReclaim.status === 'already-healthy') {
+      emit('log', { line: `Web 已在运行（pid ${webReclaim.occupant.pid}），跳过重启` })
+      emit('done', { ok: healthy, apiPort, webPort })
       res.end()
       return
     }

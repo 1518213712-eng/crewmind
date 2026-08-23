@@ -3508,7 +3508,9 @@ function renderStatus(state) {
   const rm = state.runMode || {};
   // 根因复现过：:8787 被 dev 的 tsx watch 占着时，点「启动」以前会照样起一个
   // 托管实例，绑不上端口立刻死掉，界面上只看到"已停止"，跟压根没点过一样。
-  // 这里用 detectRunMode 的结果把"没人管"和"被别人占着"区分开。
+  // 现在点「启动」会自动清理占用进程再启动（除非占用者已经是这个服务自己
+  // 的健康实例，那种情况不动它）——这里的提示只是告诉你现在是谁占着，不是
+  // "不会生效"的警告了。
   const apiOccupied = !s.alive && rm.api && (rm.api.kind === 'dev' || rm.api.kind === 'other');
   const webOccupied = !w.alive && rm.web && (rm.web.kind === 'dev' || rm.web.kind === 'other');
 
@@ -3516,7 +3518,7 @@ function renderStatus(state) {
   else if (s.alive && !s.healthy) statRow(wrap, '服务端', 'warn', '未就绪', 'pid ' + s.pid + ' 在跑但健康检查没过，看 deploy/run/server.log');
   else if (apiOccupied) {
     const who = rm.api.kind === 'dev' ? 'dev 模式进程（tsx watch，多半是 npm run dev:server）' : '别的进程';
-    statRow(wrap, '服务端', 'warn', '端口被占用', '端口 ' + state.ports.apiPort + ' 已经被' + who + '占着（pid ' + rm.api.pid + '）—— 点「启动」不会生效，也不会去关它');
+    statRow(wrap, '服务端', 'warn', '端口被占用', '端口 ' + state.ports.apiPort + ' 被' + who + '占着（pid ' + rm.api.pid + '）—— 点「启动」会自动清理它再起服务端（如果它其实是健康的服务端实例，则不动它）');
   } else statRow(wrap, '服务端', 'fail', '已停止', null);
 
   if (!w.buildExists) statRow(wrap, 'Web', 'warn', '未构建', '没有 apps/web/dist —— 跑一次「一键部署」');
@@ -3524,7 +3526,7 @@ function renderStatus(state) {
   else if (w.alive && !w.reachable) statRow(wrap, 'Web', 'warn', '未就绪', 'pid ' + w.pid + ' 在跑但还没响应');
   else if (webOccupied) {
     const who = rm.web.kind === 'dev' ? 'dev 模式进程（vite dev，多半是 npm run dev:web）' : '别的进程';
-    statRow(wrap, 'Web', 'warn', '端口被占用', '端口 ' + state.ports.webPort + ' 已经被' + who + '占着（pid ' + rm.web.pid + '）—— 点「启动」不会生效，也不会去关它');
+    statRow(wrap, 'Web', 'warn', '端口被占用', '端口 ' + state.ports.webPort + ' 被' + who + '占着（pid ' + rm.web.pid + '）—— 点「启动」会自动清理它再起 Web（如果它其实是健康的 Web 实例，则不动它）');
   } else statRow(wrap, 'Web', 'fail', '已停止', null);
 
   if (!d.available) {
@@ -3744,7 +3746,7 @@ function runStart() {
     es.close();
     btn.disabled = false;
     if (d.ok) toast('已启动');
-    else if (d.failedAt === 'port-occupied') toast('端口已被别的进程占用，没有启动 —— 看上面的日志');
+    else if (d.failedAt === 'port-guard') toast('端口清理被护栏拦下或清理失败，没有启动 —— 看上面的日志');
     else toast('启动没有完全成功，看日志');
     loadState();
   });
