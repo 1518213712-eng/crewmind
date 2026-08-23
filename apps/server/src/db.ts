@@ -19,7 +19,7 @@ import type {
   User,
   WireProtocol,
 } from '../../../packages/shared/src/protocol'
-import type { AccountRecord, InviteCode } from './accounts/types'
+import type { AccountRecord, InviteCode, InviteRole } from './accounts/types'
 import { INVITE_TTL_MS, SESSION_TTL_MS } from './accounts/types'
 import {
   decryptSecret,
@@ -269,7 +269,13 @@ export function openDb(dbPath: string) {
       created_at INTEGER NOT NULL,
       used_by TEXT,
       used_at INTEGER,
-      expires_at INTEGER
+      expires_at INTEGER,
+      -- 邀请码分型 (2026-08-23, see protocol.ts). 'member' | 'admin' | NULL.
+      -- NULL only ever occurs on a row that predates this column (the
+      -- ensureColumn migration below adds it as NULL on every existing row,
+      -- since SQLite has no way to backfill a "correct" value) and is always
+      -- interpreted as 'member' by inviteRowToCode — see that function.
+      role TEXT
     );
     CREATE INDEX IF NOT EXISTS idx_invite_codes_created ON invite_codes (created_at);
 
@@ -353,6 +359,11 @@ export function openDb(dbPath: string) {
     if (columns.some((c) => c.name === column)) return
     sqlite.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`)
   }
+  // 邀请码分型 (2026-08-23): additive column on an already-existing
+  // invite_codes table. Every pre-existing row reads back as NULL, which
+  // inviteRowToCode treats as 'member' — the exact behaviour every invite
+  // code had before this column existed.
+  ensureColumn('invite_codes', 'role', 'TEXT')
   ensureColumn('rooms', 'provider_id', 'TEXT')
   ensureColumn('rooms', 'model', 'TEXT')
   ensureColumn('rooms', 'is_personal', 'INTEGER DEFAULT 0')
@@ -643,8 +654,8 @@ export function openDb(dbPath: string) {
 
   // --- invite codes ---
   const insertInviteStmt = sqlite.prepare(
-    `INSERT INTO invite_codes (code, created_by, created_at, used_by, used_at, expires_at)
-     VALUES (@code, @createdBy, @createdAt, NULL, NULL, @expiresAt)`
+    `INSERT INTO invite_codes (code, created_by, created_at, used_by, used_at, expires_at, role)
+     VALUES (@code, @createdBy, @createdAt, NULL, NULL, @expiresAt, @role)`
   )
   // Consuming is a single conditional UPDATE rather than SELECT-then-UPDATE:
   // `used_by IS NULL` in the WHERE clause is what makes redemption atomic, so
@@ -660,10 +671,14 @@ export function openDb(dbPath: string) {
     `UPDATE invite_codes SET used_by = ? WHERE code = ? AND used_by = 'pending'`
   )
   const listUnusedInvitesStmt = sqlite.prepare(
-    `SELECT code, created_by, created_at, used_by, used_at, expires_at
+    `SELECT code, created_by, created_at, used_by, used_at, expires_at, role
      FROM invite_codes
      WHERE used_by IS NULL AND (expires_at IS NULL OR expires_at > ?)
      ORDER BY created_at DESC`
+  )
+  const getInviteByCodeStmt = sqlite.prepare(
+    `SELECT code, created_by, created_at, used_by, used_at, expires_at, role
+     FROM invite_codes WHERE code = ?`
   )
 
   // --- rooms ---
@@ -1079,6 +1094,7 @@ export function openDb(dbPath: string) {
     used_by: string | null
     used_at: number | null
     expires_at: number | null
+    role: string | null
   }
   type RoomRow = {
     id: string
@@ -1326,6 +1342,9 @@ export function openDb(dbPath: string) {
       usedBy: row.used_by,
       usedAt: row.used_at,
       expiresAt: row.expires_at,
+      // NULL (pre-migration rows, or any unrecognized value) reads as
+      // 'member' — the behaviour every invite code had before role existed.
+      role: row.role === 'admin' ? 'admin' : 'member',
     }
   }
 
@@ -1600,11 +1619,16 @@ export function openDb(dbPath: string) {
 
     // --- invite codes -----------------------------------------------------
 
-    createInviteCode(code: string, createdBy: string, ttlMs: number = INVITE_TTL_MS): InviteCode {
+    createInviteCode(
+      code: string,
+      createdBy: string,
+      ttlMs: number = INVITE_TTL_MS,
+      role: InviteRole = 'member',
+    ): InviteCode {
       const createdAt = Date.now()
       const expiresAt = createdAt + ttlMs
-      insertInviteStmt.run({ code, createdBy, createdAt, expiresAt })
-      return { code, createdBy, createdAt, usedBy: null, usedAt: null, expiresAt }
+      insertInviteStmt.run({ code, createdBy, createdAt, expiresAt, role })
+      return { code, createdBy, createdAt, usedBy: null, usedAt: null, expiresAt, role }
     },
 
     /**
@@ -1625,6 +1649,16 @@ export function openDb(dbPath: string) {
     listUnusedInviteCodes(): InviteCode[] {
       const rows = listUnusedInvitesStmt.all(Date.now()) as InviteRow[]
       return rows.map(inviteRowToCode)
+    },
+
+    /**
+     * Looks up a code regardless of used/expired state — used right after
+     * {@link consumeInviteCode} to read back the `role` it was issued with,
+     * since consuming only sets `used_by` and never deletes the row.
+     */
+    getInviteCode(code: string): InviteCode | null {
+      const row = getInviteByCodeStmt.get(code) as InviteRow | undefined
+      return row ? inviteRowToCode(row) : null
     },
 
     getUserById(id: string): User | null {

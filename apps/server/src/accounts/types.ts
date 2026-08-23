@@ -29,6 +29,26 @@ export interface AccountRecord {
   claimable: boolean
 }
 
+/**
+ * What an invite code turns into on registration (2026-08-23, see
+ * protocol.ts's "邀请码分型" section). 'member' is the default and the only
+ * behaviour that existed before this type — a code that registers an
+ * ordinary member. 'admin' registers the redeemer as a product-in admin AND
+ * auto-creates their team space — see accounts/autoSpace.ts.
+ */
+export type InviteRole = 'member' | 'admin'
+
+/**
+ * Normalizes an untrusted `role` request field. Anything other than the
+ * literal string 'admin' — including undefined, null, or a typo — is
+ * 'member', the safe default (an attacker who can hit the invite-issuing
+ * endpoint is already an admin/owner, but a request body should never be
+ * able to silently escalate on a malformed value either).
+ */
+export function normalizeInviteRole(raw: unknown): InviteRole {
+  return raw === 'admin' ? 'admin' : 'member'
+}
+
 export interface InviteCode {
   code: string
   createdBy: string
@@ -36,6 +56,8 @@ export interface InviteCode {
   usedBy: string | null
   usedAt: number | null
   expiresAt: number | null
+  /** Stored as NULL on rows created before this field existed; always reads back as 'member'. */
+  role: InviteRole
 }
 
 export interface SessionRecord {
