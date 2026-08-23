@@ -236,6 +236,8 @@ export function renderPage() {
     padding: 7px 13px;
     border-radius: var(--r-ctl);
     cursor: pointer;
+    white-space: nowrap; /* 修 bug：窄容器（表格操作列/卡片行）里按钮文字曾经逐字换行，
+      例如「删除」拆成两行——按钮基类本来没锁 white-space，flex 子项默认可收缩换行。 */
     transition: background .14s var(--ease), transform .1s var(--ease), border-color .14s var(--ease);
   }
   button:hover:not(:disabled) { background: var(--hover); border-color: var(--line-strong); }
@@ -464,39 +466,71 @@ export function renderPage() {
     color: var(--text-2);
   }
 
-  /* ---- 订阅页签：团队树 + 分区详情两栏 ---- */
-  .subs-layout { display: grid; grid-template-columns: minmax(240px, 320px) 1fr; gap: 16px; align-items: start; }
-  @media (max-width: 900px) { .subs-layout { grid-template-columns: 1fr; } }
-  .tree { display: flex; flex-direction: column; gap: 4px; }
-  .tree-team {
-    border: 1px solid var(--hairline); border-radius: var(--r-ctl); background: var(--sunken);
-    transition: border-color .14s var(--ease), background .14s var(--ease);
+  /* ---- 订阅页签：组织看板（团队→成员图形化 + 每空间来源/热力图） ---- */
+  .space-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); gap: 16px; align-items: start; }
+  .space-card {
+    background: var(--surface); border: 1px solid var(--hairline); border-radius: var(--r-card);
+    box-shadow: var(--shadow); padding: 18px 20px; display: flex; flex-direction: column; gap: 14px;
   }
-  .tree-team.selected { border-color: var(--accent); background: var(--accent-tint); }
-  /* 纵向堆叠：名字行 + 操作行分开，避免团队名和三个操作按钮挤在同一行
-     时名字被压缩到只剩几像素宽，中文逐字换行（曾经出现过的真实渲染
-     bug——flex:1 + min-width:0 在同一行放不下时会把名字挤没了）。 */
-  .tree-team-head { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; cursor: pointer; }
-  .tree-team-head-top { display: flex; align-items: center; gap: 8px; }
-  .tree-name-wrap { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; flex-wrap: wrap; }
-  .tree-name { font-size: 13px; font-weight: 600; }
-  .tree-ops { gap: 4px; flex-wrap: wrap; padding-left: 30px; }
-  .tree-chevron { padding: 2px 6px; min-width: 24px; justify-content: center; flex-shrink: 0; }
-  .tree-members { display: flex; flex-direction: column; gap: 2px; padding: 2px 10px 8px 30px; }
-  .tree-member { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12.5px; color: var(--text-2); padding: 4px 0; }
-  .tree-unassigned { margin-top: 10px; border-top: 1px dashed var(--hairline); padding-top: 10px; }
-  .tree-group-label { font-size: 11.5px; color: var(--text-3); font-weight: 600; margin-bottom: 6px; }
-  .tree-empty-hint { font-size: 12px; color: var(--text-3); }
-  #subsScopeHeader { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 14px; }
-  .scope-desc { font-size: 12.5px; color: var(--text-2); }
-  .auth-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; border-top: 1px solid var(--hairline); }
-  .auth-row:first-child { border-top: none; }
-  .auth-row-main { display: flex; flex-direction: column; gap: 4px; }
-  .auth-row-sub { display: flex; gap: 6px; }
-  table.tbl select {
-    font: inherit; font-size: 12.5px; padding: 5px 8px; border-radius: var(--r-ctl);
-    border: 1px solid var(--hairline); background: var(--sunken); color: var(--text);
+  .space-card.global {
+    grid-column: 1 / -1; border-color: var(--accent);
+    background: linear-gradient(180deg, var(--accent-tint), transparent 42%), var(--surface);
   }
+  .space-card.unassigned { background: var(--sunken); border-style: dashed; }
+  .space-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+  .space-title-wrap { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
+  .space-title { font-size: 15px; font-weight: 700; letter-spacing: -0.01em; }
+  .space-ops { display: flex; gap: 4px; flex-shrink: 0; flex-wrap: wrap; }
+  .space-meta { font-size: 11.5px; color: var(--text-3); display: flex; gap: 12px; flex-wrap: wrap; }
+
+  /* 管理员→成员的图形化组织树：admin 头像居中，一根竖线接到一条横线，
+     每个成员头像再各自接一小段竖线到那条横线上——纯 CSS，不量测布局。 */
+  .org-tree { display: flex; flex-direction: column; align-items: center; }
+  .org-admin { display: flex; flex-direction: column; align-items: center; gap: 5px; }
+  .org-stem { width: 1px; height: 14px; background: var(--line-strong); }
+  .org-members {
+    display: flex; gap: 14px; flex-wrap: wrap; justify-content: center; align-items: flex-start;
+    border-top: 1px solid var(--line-strong); padding-top: 14px; margin-top: 0; width: 100%;
+  }
+  .chip { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+  .org-member { position: relative; }
+  .org-member::before {
+    content: ''; position: absolute; top: -14px; left: 50%; width: 1px; height: 14px; background: var(--line-strong);
+  }
+  .org-member .remove-x {
+    position: absolute; top: -4px; right: -4px; width: 15px; height: 15px; border-radius: 50%;
+    background: var(--fail); color: #fff; font-size: 10px; line-height: 15px; text-align: center;
+    cursor: pointer; opacity: 0; transition: opacity .12s var(--ease);
+  }
+  .org-member:hover .remove-x { opacity: 1; }
+  .org-name { font-size: 11px; color: var(--text-2); max-width: 68px; text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .space-add-chip {
+    width: 34px; height: 34px; border-radius: 50%; border: 1px dashed var(--line-strong); background: transparent;
+    display: flex; align-items: center; justify-content: center; color: var(--text-3); cursor: pointer; font-size: 16px; padding: 0;
+  }
+  .space-add-chip:hover { border-color: var(--accent); color: var(--accent); background: var(--accent-tint); }
+
+  .avatar {
+    width: 34px; height: 34px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
+    font-size: 13px; font-weight: 700; color: #fff; flex-shrink: 0;
+  }
+  .avatar.admin-ring { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--accent); }
+
+  /* 来源区：每条来源一行，自有=可操作，共享=只读 + 跳转链接 */
+  .src-section h4 { font-size: 12px; font-weight: 700; color: var(--text-2); margin: 0 0 8px; }
+  .src-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 0; border-top: 1px solid var(--hairline); flex-wrap: wrap; }
+  .src-row:first-child { border-top: none; }
+  .src-main { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; min-width: 0; }
+  .src-name { font-weight: 600; font-size: 12.5px; }
+  .src-ops { display: flex; gap: 4px; flex-wrap: wrap; }
+  .src-shared-note { font-size: 11.5px; color: var(--text-3); }
+  .src-shared-note a { color: var(--accent); text-decoration: none; cursor: pointer; }
+  .src-shared-note a:hover { text-decoration: underline; }
+  .kind-badge { font-size: 11px; padding: 2px 8px; border-radius: var(--r-pill); font-weight: 600; }
+  .kind-badge.api { background: var(--info-bg); color: var(--info); }
+  .kind-badge.subscription { background: var(--accent-tint); color: var(--accent); }
+  .origin-badge.own { background: var(--ok-bg); color: var(--ok); }
+  .origin-badge.shared { background: var(--sunken); color: var(--text-3); border: 1px solid var(--hairline); }
 
   /* ---- 动效 ---- */
   @keyframes rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
@@ -778,41 +812,18 @@ export function renderPage() {
         <svg class="ic" width="20" height="20" viewBox="0 0 256 256" aria-hidden="true" focusable="false"><path fill="currentColor" d="M240,128a8,8,0,0,1-8,8H204.94l-37.78,75.58A8,8,0,0,1,160,216h-.4a8,8,0,0,1-7.08-5.14L95.35,60.76,63.28,131.31A8,8,0,0,1,56,136H24a8,8,0,0,1,0-16H50.85L88.72,36.69a8,8,0,0,1,14.76.46l57.51,151,31.85-63.71A8,8,0,0,1,200,120h32A8,8,0,0,1,240,128Z"/></svg>
         订阅
       </h1>
-      <p class="lede">按团队分区管理模型来源：订阅登录态授权给谁，API 配置归哪个团队。</p>
-      <ol class="flow"><li>左边选团队（或全局共享）</li><li>右边授权订阅 / 配置 API 来源</li><li>房间只看得到归属分区内的来源</li></ol>
+      <p class="lede">按空间看团队和归属：谁负责、谁在里面、能用哪些模型来源。</p>
+      <ol class="flow"><li>看组织树：管理员带着谁</li><li>看来源：自己开通的还是全局分享的</li></ol>
     </header>
 
-    <div class="subs-layout">
-      <section class="card">
-        <h2>团队 → 成员</h2>
-        <p class="desc">点团队名切到右边对应分区；点左侧箭头展开/收起成员。</p>
-        <div class="row" style="margin-bottom:12px">
-          <button class="primary small" id="btnTeamCreate">新建团队</button>
-          <button class="small" id="btnTeamsReload">刷新</button>
-        </div>
-        <div id="teamsTree"></div>
-      </section>
+    <div id="subsSummary"></div>
 
-      <div>
-        <section class="card">
-          <div id="subsScopeHeader"></div>
-          <h2>订阅授权</h2>
-          <p class="desc">这台服务器主机上的 Claude Code / Codex 登录态。授权 = 给当前分区建一条订阅来源；取消 = 删掉那条来源。</p>
-          <div class="row" style="margin-bottom:8px"><button class="small" id="btnSubsAuthReload">刷新</button></div>
-          <div id="subsAuthBody"></div>
-        </section>
-
-        <section class="card">
-          <h2>API 配置</h2>
-          <p class="desc">当前分区的第三方 API 来源。密钥永远只显示是否已配置，不回显明文。</p>
-          <div class="row" style="margin-bottom:12px">
-            <button class="primary" id="btnProviderCreate">新建 API 配置</button>
-            <button id="btnProvidersReload">刷新</button>
-          </div>
-          <div id="subsProvidersBody"></div>
-        </section>
-      </div>
+    <div class="row" style="margin-bottom:14px">
+      <button class="primary" id="btnTeamCreate">新建空间</button>
+      <button id="btnSubsReload">刷新</button>
     </div>
+
+    <div id="subsBoard"></div>
   </div>
 
   <!-- ============ ③ 更新与发布（+ 版本门禁 + 公告，并入高级折叠区） ============ -->
@@ -1108,7 +1119,7 @@ let healthTimer = null;
 const TAB_LOADERS = {
   server: () => { loadHealth(); },
   team: () => { loadUsers(); loadInvites(); },
-  subs: () => { loadSubsTree(); },
+  subs: () => { loadSubsBoard(); },
   release: () => loadRelease(),
   data: () => { loadBackups(); loadUsage(); },
   library: () => loadLibrary(),
@@ -1585,21 +1596,20 @@ document.getElementById('btnInviteCreate').addEventListener('click', async () =>
 document.getElementById('btnInvitesReload').addEventListener('click', () => loadInvites());
 
 // ===========================================================================
-// 页签：订阅 —— 团队→成员树 + 按分区（团队 / 全局共享）管理订阅态与 API 配置
+// 页签：订阅 —— 组织看板：每个团队一张空间卡（管理员→成员的图形化组织树 +
+// 该空间可用来源 + 用量热力图），全局共享单独置顶一张，未分配用户垫底一张。
 // ===========================================================================
 //
-// subsSelectedTeamId: null = 「全局共享」分区，否则是选中团队的 id。
-// subsTeamsCache / subsUsersCache 由 loadSubsTree() 填充，树的重绘（展开/收起、
-// 选中态切换）以及 provider 行的「迁移作用域」下拉都直接读缓存，不重新请求。
+// 一次性拉全量数据（团队、用户、全部 provider、主机订阅登录态、近 12 周
+// 团队×天用量），下游全部卡片的渲染都直接读这几个缓存、不再分别请求——
+// 相比旧版「选中一个分区再各自拉一次」，看板要求同屏显示全部空间，天然
+// 只适合一次性拉全量再客户端切片。任何写操作后整体 loadSubsBoard() 重拉，
+// 不做局部乐观更新（这几个端点都不慢，没必要为局部更新添复杂度）。
 
-let subsSelectedTeamId = null;
-let subsExpandedTeamIds = new Set();
 let subsTeamsCache = { teams: [], unassignedUserIds: [] };
 let subsUsersCache = [];
-
-function subsScopeQueryParam() {
-  return subsSelectedTeamId === null ? 'global' : subsSelectedTeamId;
-}
+let subsProvidersCache = [];
+let subsRuntimesCache = [];
 
 function userName(id) {
   const u = subsUsersCache.find((x) => x.id === id);
@@ -1615,149 +1625,259 @@ function fieldWrap(label, node, help) {
   return wrap;
 }
 
-function loadSubsTree() {
+/** 姓名首字生成的圆形头像徽章：hue 由姓名哈希决定，同一个人在全站颜色恒定。 */
+function avatarNode(name, admin) {
+  let hash = 0;
+  const s = name || '?';
+  for (let i = 0; i < s.length; i++) hash = (hash * 31 + s.charCodeAt(i)) % 360;
+  const initial = s.trim().charAt(0).toUpperCase() || '?';
+  const node = el('div', { class: 'avatar' + (admin ? ' admin-ring' : ''), style: 'background:hsl(' + hash + ',52%,46%)' });
+  node.textContent = initial;
+  node.title = name;
+  return node;
+}
+
+function loadSubsBoard() {
   return ownerLoad(
-    'teamsTree',
+    'subsBoard',
     async () => {
-      const [teamsData, usersData] = await Promise.all([ownerApi('/api/owner/teams'), ownerApi('/api/owner/users')]);
-      return { teamsData, usersData };
+      const [teamsData, usersData, providersData, subsData] = await Promise.all([
+        ownerApi('/api/owner/teams'),
+        ownerApi('/api/owner/users'),
+        ownerApi('/api/owner/providers'),
+        ownerApi('/api/owner/subscriptions'),
+      ]);
+      return { teamsData, usersData, providersData, subsData };
     },
     (wrap, data) => {
       subsTeamsCache = data.teamsData || { teams: [], unassignedUserIds: [] };
       subsUsersCache = (data.usersData && data.usersData.users) || [];
-      wrap.appendChild(renderTeamsTree());
-      renderSubsScopeHeader();
-      loadSubsAuth();
-      loadSubsProviders();
+      subsProvidersCache = (data.providersData && data.providersData.providers) || [];
+      subsRuntimesCache = (data.subsData && data.subsData.runtimes) || [];
+      renderSubsSummary();
+      const grid = el('div', { class: 'space-grid' });
+      grid.appendChild(renderGlobalCard());
+      for (const team of subsTeamsCache.teams || []) grid.appendChild(renderSpaceCard(team));
+      grid.appendChild(renderUnassignedCard());
+      wrap.appendChild(grid);
     },
-    loadSubsTree,
+    loadSubsBoard,
   );
 }
 
-function renderSubsTreeInPlace() {
-  const wrap = document.getElementById('teamsTree');
+/** 页头摘要条：N 个空间 · N 名成员 · N 个模型来源。 */
+function renderSubsSummary() {
+  const wrap = document.getElementById('subsSummary');
   if (!wrap) return;
   wrap.innerHTML = '';
-  wrap.appendChild(renderTeamsTree());
-}
-
-function renderTeamsTree() {
-  const root = el('div', { class: 'tree' });
-
-  const globalNode = el('div', { class: 'tree-team' + (subsSelectedTeamId === null ? ' selected' : '') });
-  const globalHead = el('div', { class: 'tree-team-head' });
-  globalHead.appendChild(el('span', { class: 'tree-name-wrap' }, [
-    el('span', { class: 'tree-name', text: '全局共享' }),
-    el('span', { class: 'badge muted', text: '所有房间可见' }),
+  wrap.appendChild(tileGrid([
+    ['空间', String((subsTeamsCache.teams || []).length)],
+    ['成员', String(subsUsersCache.length)],
+    ['模型来源', String(subsProvidersCache.length)],
   ]));
-  globalHead.addEventListener('click', () => selectSubsScope(null));
-  globalNode.appendChild(globalHead);
-  root.appendChild(globalNode);
-
-  for (const team of subsTeamsCache.teams || []) root.appendChild(renderTeamNode(team));
-
-  const unassigned = subsTeamsCache.unassignedUserIds || [];
-  const unassignedNode = el('div', { class: 'tree-unassigned' });
-  unassignedNode.appendChild(el('div', { class: 'tree-group-label', text: '未分配（' + unassigned.length + '）' }));
-  if (unassigned.length === 0) {
-    unassignedNode.appendChild(el('div', { class: 'tree-empty-hint', text: '所有账号都已经归属某个团队' }));
-  } else {
-    const list = el('div', { class: 'tree-members' });
-    for (const uid of unassigned) list.appendChild(el('div', { class: 'tree-member' }, [el('span', { text: userName(uid) })]));
-    unassignedNode.appendChild(list);
-  }
-  root.appendChild(unassignedNode);
-  return root;
 }
 
-function renderTeamNode(team) {
-  const expanded = subsExpandedTeamIds.has(team.id);
-  const wrap = el('div', { class: 'tree-team' + (subsSelectedTeamId === team.id ? ' selected' : '') });
-  const head = el('div', { class: 'tree-team-head' });
+// --- 每空间「来源」区：自有 + 全局共享，来源徽章区分，共享行只读 ---
 
-  const topRow = el('div', { class: 'tree-team-head-top' });
-  const chevron = iconBtn('small ghost tree-chevron', null, expanded ? '▾' : '▸');
-  chevron.title = expanded ? '收起成员' : '展开成员';
-  chevron.addEventListener('click', (ev) => { ev.stopPropagation(); toggleTeamExpand(team.id); });
-  topRow.appendChild(chevron);
+/** kind + enabled + hasApiKey + 来源徽章；自有行带操作，共享行带跳转提示。 */
+function renderSourceRow(p, currentTeamId) {
+  const row = el('div', { class: 'src-row' });
+  const main = el('div', { class: 'src-main' });
+  main.appendChild(el('span', { class: 'kind-badge ' + p.kind, text: p.kind === 'subscription' ? '订阅' : 'API' }));
+  main.appendChild(el('span', { class: 'src-name', text: p.name }));
+  main.appendChild(p.enabled ? el('span', { class: 'badge ok', text: '启用' }) : el('span', { class: 'badge muted', text: '停用' }));
+  if (p.kind === 'api') {
+    main.appendChild(p.hasApiKey ? el('span', { class: 'badge ok', text: '已配置密钥' }) : el('span', { class: 'badge warn', text: '未配置密钥' }));
+  }
+  const isShared = !p.teamId;
+  const isOwnHere = currentTeamId === null ? isShared : (!isShared && p.teamId === currentTeamId);
+  main.appendChild(el('span', { class: 'origin-badge ' + (isOwnHere ? 'own' : 'shared'), text: isOwnHere ? '本空间自有' : '全局共享' }));
+  row.appendChild(main);
 
-  const nameWrap = el('span', { class: 'tree-name-wrap' }, [
-    el('span', { class: 'tree-name', text: team.name }),
-    el('span', { class: 'badge accent', text: '负责人 ' + userName(team.adminUserId) }),
-    el('span', { class: 'badge muted', text: (team.memberIds || []).length + ' 人' }),
-  ]);
-  topRow.appendChild(nameWrap);
-  head.appendChild(topRow);
+  if (isOwnHere) {
+    const ops = el('div', { class: 'src-ops' });
+    if (p.kind === 'api') {
+      const btnEdit = iconBtn('small', null, '编辑');
+      btnEdit.addEventListener('click', () => editProviderFlow(p));
+      ops.appendChild(btnEdit);
+      // 「停用/启用」与订阅授权的「取消授权」同族配色：启用中=可停用(危险色)，
+      // 已停用=可启用(强调色)——操作语言对齐，用户点的时候不用切换心智模型。
+      const btnToggle = iconBtn('small' + (p.enabled ? ' danger' : ' primary'), null, p.enabled ? '停用' : '启用');
+      btnToggle.addEventListener('click', () => toggleProviderEnabled(p));
+      ops.appendChild(btnToggle);
+      const btnDel = iconBtn('small danger', 'trash', '删除');
+      btnDel.addEventListener('click', () => deleteProviderFlow(p));
+      ops.appendChild(btnDel);
+    } else {
+      // 订阅型来源本来就是「授权/取消授权」这一对动作，删除即取消授权，
+      // 不需要额外的编辑/停用——和旧版订阅授权区行为完全一致。
+      const btnCancel = iconBtn('small danger', null, '取消授权');
+      btnCancel.addEventListener('click', () => deleteProviderFlow(p));
+      ops.appendChild(btnCancel);
+    }
+    row.appendChild(ops);
+  } else {
+    const note = el('div', { class: 'src-shared-note' });
+    note.appendChild(document.createTextNode('由全局共享分发 · '));
+    const link = el('a', { text: '跳到全局共享区' });
+    link.addEventListener('click', () => {
+      const target = document.querySelector('.space-card.global');
+      if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+    note.appendChild(link);
+    row.appendChild(note);
+  }
+  return row;
+}
 
-  const ops = el('div', { class: 'row tree-ops' });
+/** teamId=null 表示这是全局共享卡自己的来源区（全部自有，无共享行可看）。 */
+function renderSourcesSection(teamId) {
+  const wrap = el('div', { class: 'src-section' });
+  const ownProviders = subsProvidersCache.filter((p) => (teamId === null ? !p.teamId : p.teamId === teamId));
+  const sharedProviders = teamId === null ? [] : subsProvidersCache.filter((p) => !p.teamId);
+  const rows = ownProviders.concat(sharedProviders);
+  wrap.appendChild(el('h4', { text: '模型来源 · ' + rows.length }));
+  if (rows.length === 0) {
+    wrap.appendChild(emptyState({
+      icon: 'plug2',
+      title: teamId === null ? '还没有全局共享来源' : '这个空间还没有任何来源',
+      line: '从下面的主机订阅登录态授权，或点「新建 API 配置」。',
+    }));
+  } else {
+    for (const p of rows) wrap.appendChild(renderSourceRow(p, teamId));
+  }
+
+  // 主机上探测到、但还没对「当前分区」授权的订阅登录态——独立于上面已授权
+  // 的来源列表，是「可以再开一条」的候选，不是已有来源。
+  const scopedSubIds = new Set(ownProviders.filter((p) => p.kind === 'subscription').map((p) => p.runtime));
+  const authable = subsRuntimesCache.filter((r) => !scopedSubIds.has(r.runtime));
+  if (authable.length > 0) {
+    const authWrap = el('div', { style: 'margin-top:10px' });
+    authWrap.appendChild(el('div', { class: 'tree-group-label', text: '主机订阅登录态' }));
+    for (const r of authable) {
+      const row = el('div', { class: 'src-row' });
+      const main = el('div', { class: 'src-main' }, [
+        el('span', { class: 'src-name', text: r.name }),
+        r.available
+          ? el('span', { class: 'badge ok', text: '主机已登录' })
+          : el('span', { class: 'badge warn', text: '未登录' + (r.unavailableReason ? ' · ' + r.unavailableReason : '') }),
+      ]);
+      row.appendChild(main);
+      const btn = iconBtn('small primary', null, teamId === null ? '授权为全局共享' : '授权给本空间');
+      btn.disabled = !r.available;
+      btn.addEventListener('click', () => authorizeSubscription(r, teamId));
+      row.appendChild(btn);
+      authWrap.appendChild(row);
+    }
+    wrap.appendChild(authWrap);
+  }
+
+  const btnNewApi = iconBtn('small', 'plus', '新建 API 配置');
+  btnNewApi.addEventListener('click', () => createProviderFlow(teamId));
+  wrap.appendChild(el('div', { class: 'row', style: 'margin-top:10px' }, [btnNewApi]));
+  return wrap;
+}
+
+// --- 空间卡：管理员→成员图形化组织树 + 来源区 ---
+
+function renderGlobalCard() {
+  const card = el('div', { class: 'space-card global' });
+  const head = el('div', { class: 'space-head' });
+  head.appendChild(el('div', { class: 'space-title-wrap' }, [
+    el('span', { class: 'space-title', text: '全局共享' }),
+    el('span', { class: 'badge accent', text: '所有房间可见' }),
+  ]));
+  card.appendChild(head);
+  card.appendChild(el('p', { class: 'desc', style: 'margin:0', text: '不属于任何团队的来源，任何房间都能直接选到；下面每张空间卡里的「全局共享」行都来自这里。' }));
+  card.appendChild(renderSourcesSection(null));
+  return card;
+}
+
+function renderSpaceCard(team) {
+  const card = el('div', { class: 'space-card' });
+
+  const head = el('div', { class: 'space-head' });
+  head.appendChild(el('div', { class: 'space-title-wrap' }, [el('span', { class: 'space-title', text: team.name })]));
+  const ops = el('div', { class: 'space-ops' });
   const btnAdd = iconBtn('small ghost', 'plus', '成员');
   btnAdd.title = '添加成员';
-  btnAdd.addEventListener('click', (ev) => { ev.stopPropagation(); addMemberFlow(team); });
+  btnAdd.addEventListener('click', () => addMemberFlow(team));
   const btnRename = iconBtn('small ghost', null, '改名');
-  btnRename.addEventListener('click', (ev) => { ev.stopPropagation(); renameTeamFlow(team); });
+  btnRename.addEventListener('click', () => renameTeamFlow(team));
   const btnDelete = iconBtn('small ghost danger', 'trash', '');
   btnDelete.title = '删除团队';
-  btnDelete.addEventListener('click', (ev) => { ev.stopPropagation(); deleteTeamFlow(team); });
+  btnDelete.addEventListener('click', () => deleteTeamFlow(team));
   ops.appendChild(btnAdd);
   ops.appendChild(btnRename);
   ops.appendChild(btnDelete);
   head.appendChild(ops);
+  card.appendChild(head);
 
-  head.addEventListener('click', () => selectSubsScope(team.id));
-  wrap.appendChild(head);
+  card.appendChild(el('div', { class: 'space-meta' }, [
+    el('span', { text: (team.memberIds || []).length + ' 名成员' }),
+    el('span', { text: '建于 ' + fmtTime(team.createdAt) }),
+  ]));
 
-  if (expanded) {
-    const list = el('div', { class: 'tree-members' });
-    const members = team.memberIds || [];
-    if (members.length === 0) {
-      list.appendChild(el('div', { class: 'tree-empty-hint', text: '还没有成员' }));
-    }
-    for (const uid of members) {
-      const row = el('div', { class: 'tree-member' });
-      row.appendChild(el('span', { text: userName(uid) + (uid === team.adminUserId ? '（负责人）' : '') }));
-      const btnRemove = iconBtn('small ghost danger', 'trash', '');
-      btnRemove.title = '移出团队';
-      btnRemove.addEventListener('click', () => removeMemberFlow(team, uid));
-      row.appendChild(btnRemove);
-      list.appendChild(row);
-    }
-    wrap.appendChild(list);
+  // 组织树：负责人头像居中在上，一根竖线接到横线，横线下每个成员各自
+  // 再接一小段竖线——一眼看出「谁带着谁」，不用读文字。
+  const tree = el('div', { class: 'org-tree' });
+  tree.appendChild(el('div', { class: 'org-admin' }, [
+    avatarNode(userName(team.adminUserId), true),
+    el('div', { class: 'org-name', text: userName(team.adminUserId) }),
+    el('span', { class: 'badge accent', text: '负责人' }),
+  ]));
+  tree.appendChild(el('div', { class: 'org-stem' }));
+
+  const membersRow = el('div', { class: 'org-members' });
+  const otherMembers = (team.memberIds || []).filter((id) => id !== team.adminUserId);
+  if (otherMembers.length === 0) {
+    membersRow.appendChild(el('span', { class: 'tree-empty-hint', style: 'align-self:center', text: '还没有其他成员' }));
   }
-  return wrap;
-}
-
-function toggleTeamExpand(teamId) {
-  if (subsExpandedTeamIds.has(teamId)) subsExpandedTeamIds.delete(teamId);
-  else subsExpandedTeamIds.add(teamId);
-  renderSubsTreeInPlace();
-}
-
-function selectSubsScope(teamId) {
-  subsSelectedTeamId = teamId;
-  if (teamId !== null) subsExpandedTeamIds.add(teamId);
-  renderSubsTreeInPlace();
-  renderSubsScopeHeader();
-  loadSubsAuth();
-  loadSubsProviders();
-}
-
-function renderSubsScopeHeader() {
-  const wrap = document.getElementById('subsScopeHeader');
-  if (!wrap) return;
-  wrap.innerHTML = '';
-  if (subsSelectedTeamId === null) {
-    wrap.appendChild(el('span', { class: 'badge accent', text: '全局共享' }));
-    wrap.appendChild(el('span', { class: 'scope-desc', text: '对所有房间可见的订阅与 API 配置。' }));
-    return;
+  for (const uid of otherMembers) {
+    const chip = el('div', { class: 'chip org-member' });
+    chip.appendChild(avatarNode(userName(uid), false));
+    chip.appendChild(el('div', { class: 'org-name', text: userName(uid) }));
+    const rm = el('span', { class: 'remove-x', text: '×' });
+    rm.title = '移出团队';
+    rm.addEventListener('click', () => removeMemberFlow(team, uid));
+    chip.appendChild(rm);
+    membersRow.appendChild(chip);
   }
-  const team = (subsTeamsCache.teams || []).find((t) => t.id === subsSelectedTeamId);
-  wrap.appendChild(el('span', { class: 'badge accent', text: team ? team.name : '（团队）' }));
-  wrap.appendChild(el('span', {
-    class: 'scope-desc',
-    text: team
-      ? '只有归属这个团队的房间才能选到这里的来源。负责人：' + userName(team.adminUserId)
-      : '这个团队可能刚被删除，先刷新左边的树。',
-  }));
+  const addChip = el('button', { class: 'space-add-chip', type: 'button', title: '添加成员' });
+  addChip.textContent = '+';
+  addChip.addEventListener('click', () => addMemberFlow(team));
+  membersRow.appendChild(addChip);
+  tree.appendChild(membersRow);
+  card.appendChild(tree);
+
+  card.appendChild(renderSourcesSection(team.id));
+
+  return card;
+}
+
+function renderUnassignedCard() {
+  const card = el('div', { class: 'space-card unassigned' });
+  const unassigned = subsTeamsCache.unassignedUserIds || [];
+  card.appendChild(el('div', { class: 'space-head' }, [
+    el('div', { class: 'space-title-wrap' }, [
+      el('span', { class: 'space-title', text: '未分配' }),
+      el('span', { class: 'badge muted', text: unassigned.length + ' 人' }),
+    ]),
+  ]));
+  card.appendChild(el('p', { class: 'desc', style: 'margin:0', text: '还没有加入任何空间的账号——不属于任何团队，也就看不到团队自有的来源，只能用全局共享。' }));
+  if (unassigned.length === 0) {
+    card.appendChild(el('div', { class: 'tree-empty-hint', text: '所有账号都已经归属某个团队' }));
+  } else {
+    const row = el('div', { class: 'row', style: 'gap:14px' });
+    for (const uid of unassigned) {
+      const chip = el('div', { class: 'chip' });
+      chip.appendChild(avatarNode(userName(uid), false));
+      chip.appendChild(el('div', { class: 'org-name', text: userName(uid) }));
+      row.appendChild(chip);
+    }
+    card.appendChild(row);
+  }
+  return card;
 }
 
 // --- 团队 CRUD ---
@@ -1790,7 +1910,7 @@ function createTeamFlow() {
               body: JSON.stringify({ name, adminUserId: adminSelect.value }),
             });
             toast('已创建团队「' + name + '」');
-            loadSubsTree();
+            loadSubsBoard();
           } catch (e) {
             toast(e && e.notReady ? '服务端未就绪，无法创建' : '创建失败：' + e.message);
             return false;
@@ -1819,7 +1939,7 @@ function renameTeamFlow(team) {
               method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name }),
             });
             toast('已重命名');
-            loadSubsTree();
+            loadSubsBoard();
           } catch (e) {
             toast(e && e.notReady ? '服务端未就绪，无法保存' : '保存失败：' + e.message);
             return false;
@@ -1851,9 +1971,7 @@ function deleteTeamFlow(team) {
           try {
             await ownerApi('/api/owner/teams/' + encodeURIComponent(team.id), { method: 'DELETE' });
             toast('已删除团队「' + team.name + '」');
-            if (subsSelectedTeamId === team.id) subsSelectedTeamId = null;
-            subsExpandedTeamIds.delete(team.id);
-            loadSubsTree();
+            loadSubsBoard();
           } catch (e) {
             toast(e && e.notReady ? '服务端未就绪，无法删除' : '删除失败：' + e.message);
             return false;
@@ -1890,7 +2008,7 @@ function addMemberFlow(team) {
               method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ userId: select.value }),
             });
             toast('已添加成员');
-            loadSubsTree();
+            loadSubsBoard();
           } catch (e) {
             toast(e && e.notReady ? '服务端未就绪，无法添加' : '添加失败：' + e.message);
             return false;
@@ -1914,7 +2032,7 @@ function removeMemberFlow(team, userId) {
           try {
             await ownerApi('/api/owner/teams/' + encodeURIComponent(team.id) + '/members/' + encodeURIComponent(userId), { method: 'DELETE' });
             toast('已移出「' + name + '」');
-            loadSubsTree();
+            loadSubsBoard();
           } catch (e) {
             toast(e && e.notReady ? '服务端未就绪，无法移出' : '移出失败：' + e.message);
             return false;
@@ -1926,113 +2044,34 @@ function removeMemberFlow(team, userId) {
 }
 
 document.getElementById('btnTeamCreate').addEventListener('click', () => createTeamFlow());
-document.getElementById('btnTeamsReload').addEventListener('click', () => loadSubsTree());
+document.getElementById('btnSubsReload').addEventListener('click', () => loadSubsBoard());
 
-// --- 订阅授权（右栏 ①）---
+// --- 订阅授权：把主机登录态挂给某个分区（teamId=null 表示全局共享）---
 
-function loadSubsAuth() {
-  return ownerLoad(
-    'subsAuthBody',
-    async () => {
-      const [subsData, providersData] = await Promise.all([
-        ownerApi('/api/owner/subscriptions'),
-        ownerApi('/api/owner/providers?teamId=' + encodeURIComponent(subsScopeQueryParam())),
-      ]);
-      return { subsData, providersData };
-    },
-    (wrap, data) => {
-      const runtimes = data.subsData.runtimes || [];
-      const scopedSubs = (data.providersData.providers || []).filter((p) => p.kind === 'subscription');
-      if (runtimes.length === 0) {
-        wrap.appendChild(emptyState({ icon: 'plug', title: '没有探测到任何订阅登录态', line: '在服务器主机上登录 Claude Code 或 Codex CLI 后点刷新。' }));
-        return;
-      }
-      for (const r of runtimes) {
-        const match = scopedSubs.find((p) => p.runtime === r.runtime);
-        const row = el('div', { class: 'auth-row' });
-        const sub = el('div', { class: 'auth-row-sub' });
-        sub.appendChild(r.available
-          ? el('span', { class: 'badge ok', text: '主机已登录' })
-          : el('span', { class: 'badge warn', text: '未登录' + (r.unavailableReason ? ' · ' + r.unavailableReason : '') }));
-        if (match) sub.appendChild(el('span', { class: 'badge accent', text: '已授权给当前分区' }));
-        const left = el('div', { class: 'auth-row-main' }, [el('b', { text: r.name }), sub]);
-        row.appendChild(left);
-        const btn = iconBtn('small' + (match ? ' danger' : ' primary'), null, match ? '取消授权' : '授权给本分区');
-        btn.addEventListener('click', () => toggleSubscriptionAuth(r, match));
-        row.appendChild(btn);
-        wrap.appendChild(row);
-      }
-    },
-    loadSubsAuth,
-  );
-}
-
-async function toggleSubscriptionAuth(r, existing) {
+async function authorizeSubscription(r, teamId) {
   try {
-    if (existing) {
-      await ownerApi('/api/owner/providers/' + encodeURIComponent(existing.id), { method: 'DELETE' });
-      toast('已取消授权');
-    } else {
-      const body = { name: r.name, kind: 'subscription', runtime: r.runtime };
-      if (subsSelectedTeamId !== null) body.teamId = subsSelectedTeamId;
-      await ownerApi('/api/owner/providers', {
-        method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
-      });
-      toast('已授权');
-    }
-    loadSubsAuth();
+    const body = { name: r.name, kind: 'subscription', runtime: r.runtime };
+    if (teamId !== null) body.teamId = teamId;
+    await ownerApi('/api/owner/providers', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+    });
+    toast('已授权');
+    loadSubsBoard();
   } catch (e) {
     toast(e && e.notReady ? '服务端未就绪，无法操作' : '操作失败：' + e.message);
   }
 }
 
-document.getElementById('btnSubsAuthReload').addEventListener('click', () => loadSubsAuth());
+// --- API 配置 CRUD（「归属空间」字段承担了旧版「迁移作用域」下拉的能力，
+// 新建/编辑同一张表单都带，创建时预填当前卡片的分区，可以在弹窗里改）---
 
-// --- API 配置（右栏 ②）---
-
-function loadSubsProviders() {
-  return ownerLoad(
-    'subsProvidersBody',
-    () => ownerApi('/api/owner/providers?teamId=' + encodeURIComponent(subsScopeQueryParam())),
-    (wrap, data) => {
-      const rows = (data.providers || []).filter((p) => p.kind === 'api');
-      if (rows.length === 0) {
-        wrap.appendChild(emptyState({ icon: 'plug2', title: '这个分区还没有 API 配置', line: '点上面的「新建 API 配置」添加一个。' }));
-        return;
-      }
-      const trs = rows.map((p) => {
-        const nameCell = el('span');
-        nameCell.appendChild(el('b', { text: p.name }));
-        nameCell.appendChild(document.createTextNode(' '));
-        nameCell.appendChild(p.enabled ? el('span', { class: 'badge ok', text: '启用' }) : el('span', { class: 'badge muted', text: '停用' }));
-        const modelsCell = el('span', { text: (p.models || []).join(', ') || '—' });
-        const keyCell = p.hasApiKey ? el('span', { class: 'badge ok', text: '已配置' }) : el('span', { class: 'badge warn', text: '未配置' });
-        const scopeSelect = el('select');
-        scopeSelect.appendChild(el('option', { value: '', text: '全局共享' }));
-        for (const t of subsTeamsCache.teams || []) scopeSelect.appendChild(el('option', { value: t.id, text: t.name }));
-        scopeSelect.value = p.teamId || '';
-        scopeSelect.addEventListener('change', () => migrateProviderScope(p, scopeSelect.value));
-        const ops = el('span', { class: 'row' });
-        const btnEdit = iconBtn('small', null, '编辑');
-        btnEdit.addEventListener('click', () => editProviderFlow(p));
-        const btnToggle = iconBtn('small', null, p.enabled ? '停用' : '启用');
-        btnToggle.addEventListener('click', () => toggleProviderEnabled(p));
-        const btnDel = iconBtn('small danger', 'trash', '删除');
-        btnDel.addEventListener('click', () => deleteProviderFlow(p));
-        ops.appendChild(btnEdit);
-        ops.appendChild(btnToggle);
-        ops.appendChild(btnDel);
-        return [nameCell, p.wire || '—', p.baseUrl || '（默认）', modelsCell, keyCell, scopeSelect, ops];
-      });
-      wrap.appendChild(makeTable(['名称', 'wire', 'baseUrl', '模型', '密钥', '作用域', '操作'], trs));
-    },
-    loadSubsProviders,
-  );
-}
-
-function providerFormFields(existing) {
+function providerFormFields(existing, defaultTeamId) {
   const isEdit = !!existing;
   const nameInput = el('input', { type: 'text', value: existing ? existing.name : '' });
+  const scopeSelect = el('select');
+  scopeSelect.appendChild(el('option', { value: '', text: '全局共享' }));
+  for (const t of subsTeamsCache.teams || []) scopeSelect.appendChild(el('option', { value: t.id, text: t.name }));
+  scopeSelect.value = existing ? (existing.teamId || '') : (defaultTeamId || '');
   const wireSelect = el('select', {}, [
     el('option', { value: 'anthropic', text: 'anthropic' }),
     el('option', { value: 'openai', text: 'openai' }),
@@ -2047,15 +2086,16 @@ function providerFormFields(existing) {
   });
   const body = el('div');
   body.appendChild(fieldWrap('名称', nameInput));
+  body.appendChild(fieldWrap('归属空间', scopeSelect, '全局共享 = 所有房间可见；选某个团队 = 只有归属它的房间可见。'));
   body.appendChild(fieldWrap('wire', wireSelect));
   body.appendChild(fieldWrap('baseUrl（可空）', baseUrlInput));
   body.appendChild(fieldWrap('API key', apiKeyInput, isEdit ? '出于安全考虑，已保存的 key 永不回显；留空表示不修改。' : ''));
   body.appendChild(fieldWrap('模型列表', modelsInput));
-  return { body, nameInput, wireSelect, baseUrlInput, apiKeyInput, modelsInput };
+  return { body, nameInput, wireSelect, baseUrlInput, apiKeyInput, modelsInput, scopeSelect };
 }
 
-function createProviderFlow() {
-  const form = providerFormFields(null);
+function createProviderFlow(defaultTeamId) {
+  const form = providerFormFields(null, defaultTeamId);
   showModal({
     title: '新建 API 配置',
     wide: true,
@@ -2074,13 +2114,13 @@ function createProviderFlow() {
             apiKey: form.apiKeyInput.value.trim(),
             models,
           };
-          if (subsSelectedTeamId !== null) payload.teamId = subsSelectedTeamId;
+          if (form.scopeSelect.value) payload.teamId = form.scopeSelect.value;
           try {
             await ownerApi('/api/owner/providers', {
               method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload),
             });
             toast('已创建');
-            loadSubsProviders();
+            loadSubsBoard();
           } catch (e) {
             toast(e && e.notReady ? '服务端未就绪，无法创建' : '创建失败：' + e.message);
             return false;
@@ -2105,7 +2145,10 @@ function editProviderFlow(p) {
           const name = form.nameInput.value.trim();
           if (!name) { toast('名称不能为空'); return false; }
           const models = form.modelsInput.value.split(',').map((s) => s.trim()).filter(Boolean);
-          const payload = { name, wire: form.wireSelect.value, baseUrl: form.baseUrlInput.value.trim(), models };
+          const payload = {
+            name, wire: form.wireSelect.value, baseUrl: form.baseUrlInput.value.trim(), models,
+            teamId: form.scopeSelect.value || null,
+          };
           const key = form.apiKeyInput.value.trim();
           if (key) payload.apiKey = key;
           try {
@@ -2113,7 +2156,7 @@ function editProviderFlow(p) {
               method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload),
             });
             toast('已保存');
-            loadSubsProviders();
+            loadSubsBoard();
           } catch (e) {
             toast(e && e.notReady ? '服务端未就绪，无法保存' : '保存失败：' + e.message);
             return false;
@@ -2129,25 +2172,31 @@ function toggleProviderEnabled(p) {
     method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ enabled: !p.enabled }),
   }).then(() => {
     toast(p.enabled ? '已停用' : '已启用');
-    loadSubsProviders();
+    loadSubsBoard();
   }).catch((e) => toast(e && e.notReady ? '服务端未就绪，无法操作' : '操作失败：' + e.message));
 }
 
+/** kind='subscription' 时这其实是「取消授权」——同一个 DELETE，文案跟着 kind 走。 */
 function deleteProviderFlow(p) {
+  const isSub = p.kind === 'subscription';
   showModal({
-    title: '删除：' + p.name,
-    body: el('p', { text: '删除后该 API 配置立即失效，钉选它的房间/agent 会回落默认来源。' }),
+    title: (isSub ? '取消授权：' : '删除：') + p.name,
+    body: el('p', {
+      text: isSub
+        ? '取消后这条订阅登录态不再对这个分区可用，钉选它的房间/agent 会回落默认来源。'
+        : '删除后该 API 配置立即失效，钉选它的房间/agent 会回落默认来源。',
+    }),
     actions: [
       { label: '取消' },
       {
-        label: '删除', className: 'danger',
+        label: isSub ? '取消授权' : '删除', className: 'danger',
         onClick: async () => {
           try {
             await ownerApi('/api/owner/providers/' + encodeURIComponent(p.id), { method: 'DELETE' });
-            toast('已删除');
-            loadSubsProviders();
+            toast(isSub ? '已取消授权' : '已删除');
+            loadSubsBoard();
           } catch (e) {
-            toast(e && e.notReady ? '服务端未就绪，无法删除' : '删除失败：' + e.message);
+            toast(e && e.notReady ? '服务端未就绪，无法操作' : '操作失败：' + e.message);
             return false;
           }
         },
@@ -2155,22 +2204,6 @@ function deleteProviderFlow(p) {
     ],
   });
 }
-
-async function migrateProviderScope(p, newTeamId) {
-  try {
-    await ownerApi('/api/owner/providers/' + encodeURIComponent(p.id), {
-      method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ teamId: newTeamId || null }),
-    });
-    toast('已迁移作用域');
-  } catch (e) {
-    toast(e && e.notReady ? '服务端未就绪，无法迁移' : '迁移失败：' + e.message);
-  } finally {
-    loadSubsProviders();
-  }
-}
-
-document.getElementById('btnProviderCreate').addEventListener('click', () => createProviderFlow());
-document.getElementById('btnProvidersReload').addEventListener('click', () => loadSubsProviders());
 
 // ===========================================================================
 // 页签 ⑤：能力库
