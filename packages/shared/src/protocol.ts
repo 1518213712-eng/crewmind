@@ -807,6 +807,11 @@ export interface Team {
 // 只查登录态不查 isAdmin，任何成员都能读写全服务器供应商配置。自本版起
 // providers 增删改查一律 requireAdmin；GET /api/models 保持全员可用（按上文
 // roomId 规则过滤）。
+//
+// 自动建空间规则 (2026-08-23)：通过 role 'admin' 邀请码注册成功、或 owner
+// 直建 isAdmin 账号时，服务端**自动创建**团队空间「<用户名> 的空间」
+// （adminUserId=该用户，成员=本人）。升级既有成员为管理员不触发。名字
+// 冲突时追加序号。这保证"签发管理员→注册"后订阅/空间页自然长出新分区。
 
 // ===========================================================================
 // Agent roles — configurable specialties
@@ -1092,11 +1097,23 @@ export interface ClientVersionPolicy {
 // POST   /api/owner/users/:id/reset-password  { newPassword? } -> { ok, temporaryPassword? }
 // DELETE /api/owner/users/:id                   -> { ok: true }   (same semantics as admin member removal)
 // GET    /api/owner/invites                     -> { invites: Invite[] }
-// POST   /api/owner/invites                     -> { code, expiresAt }
+// POST   /api/owner/invites   { role? }         -> { code, expiresAt, role }
+//        邀请码分型 (2026-08-23)：role 'member'（缺省，注册即普通成员）|
+//        'admin'（注册即管理员，并**自动创建团队空间**「<名字> 的空间」、
+//        该用户任负责人——见 Teams 一节）。凡签发邀请码的端点（owner 与
+//        应用内管理员）都接受同一个 role 字段；Invite 记录与列表返回带
+//        role，UI 必须区分展示两种类型。存量无 role 的码按 'member' 解释。
+// POST   /api/owner/users  { name, password?, isAdmin? } -> { user, temporaryPassword? }
+//        直接新增账号 (2026-08-23)：总控台可绕过邀请码直建成员/管理员；
+//        不传 password 则生成临时密码随响应返回一次（不落库明文）。名字
+//        冲突 409。isAdmin=true 时同样触发自动建空间规则。
 // DELETE /api/owner/invites/:code               -> { ok: true }   (unused codes only; used ones are history, 400)
 // PATCH  /api/owner/users/:id      { isAdmin }  -> { user }
 //        升/降管理员。Demoting the LAST admin is rejected with 400 — a server
 //        with zero admins cannot issue invites or manage members.
+//        注意：升级既有成员为管理员**不**自动建空间（只有 admin 邀请码注册
+//        与 owner 直建两条"新管理员入场"路径触发；升级场景由操作者自行决定
+//        是否建空间，避免历史成员升级时凭空多出空壳分区）。
 // -- capability library (官方包分发 + 全站登记簿) --
 // GET    /api/owner/library                     -> { skills: SkillPack[], mcpServers: McpServer[] }
 //        Everything installed on this server regardless of origin — the
