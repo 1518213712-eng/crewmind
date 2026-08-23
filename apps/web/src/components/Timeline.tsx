@@ -1644,6 +1644,18 @@ export default function Timeline({
                         }
                       : undefined
                   }
+                  reply={
+                    row.msg.messageId && roomId
+                      ? {
+                          onReply: () =>
+                            setReplyTarget(roomId, {
+                              messageId: row.msg.messageId!,
+                              senderName: fmSender.name,
+                              digest: `[文件] ${row.msg.name}`,
+                            }),
+                        }
+                      : undefined
+                  }
                   selection={selection}
                   highlighted={!!row.msg.messageId && row.msg.messageId === locateHighlightId}
                 >
