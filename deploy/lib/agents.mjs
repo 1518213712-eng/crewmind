@@ -123,7 +123,6 @@ export async function detectAgentClis() {
  */
 export const AGENT_APPS = [
   { id: 'chatgpt-app', label: 'ChatGPT 桌面版', appPath: '/Applications/ChatGPT.app' },
-  { id: 'claude-code-app', label: 'Claude Code 图形端', appPath: '/Applications/Claude Code.app' },
   { id: 'claude-app', label: 'Claude 桌面版', appPath: '/Applications/Claude.app' },
 ]
 
