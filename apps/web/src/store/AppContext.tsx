@@ -729,6 +729,10 @@ function reducer(state: AppState, action: Action): AppState {
         providers: exists
           ? state.providers.map((p) => (p.id === action.provider.id ? action.provider : p))
           : [...state.providers, action.provider],
+        // 供应商增删改都可能改变某个房间能看到的模型清单（新增模型/改密钥可用性/停用等）。
+        // 就地标记缓存失效，下次 ModelPicker/HireAgentDialog/ColleagueProfile 打开时必重拉；
+        // 不清空 state.models 本身，避免选择器在重拉完成前闪一下空列表。
+        modelsLoaded: false,
       }
     }
     case 'REMOVE_PROVIDER':
@@ -739,6 +743,7 @@ function reducer(state: AppState, action: Action): AppState {
         rooms: state.rooms.map((r) =>
           r.providerId === action.id ? { ...r, providerId: undefined, model: undefined } : r,
         ),
+        modelsLoaded: false,
       }
     case 'UPDATE_ROOM':
       return { ...state, rooms: state.rooms.map((r) => (r.id === action.room.id ? action.room : r)) }
