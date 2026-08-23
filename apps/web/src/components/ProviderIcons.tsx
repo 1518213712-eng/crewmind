@@ -10,11 +10,18 @@
  * path 字符串，然后原样贴进这个文件；`apps/web/package.json` 没有新增依赖。
  * 每个官方标下面单独注了 simple-icons 里的 slug，方便日后核对/升级。
  *
- * simple-icons 库里**没有**收录的厂商（OpenAI、智谱 GLM——大概率是版权方
- * 要求下架，历史上 simple-icons 确实撤过几家的标），用极简自绘单色标顶上，
- * 是原创的抽象几何图形，不是对官方 logo 的临摹；下面每个自绘图标的注释里
- * 都写明"自绘"。第三方 / 自定义 / 中转 provider 统一走 IconProviderGeneric，
- * 不強猜成某个大厂。
+ * OpenAI 是例外：simple-icons **确实没有收录**（2026-08-23 核实，装 16.28.0
+ * 本地翻过 `icons/` 目录，只有一枚不相关的 `openaigym.svg`，OpenAI 本尊常年
+ * 缺席，大概率是同一类版权方下架历史）。它的官方"六瓣旋花"标改从 npm 包
+ * `@lobehub/icons-static-svg`（MIT，版本 1.94.0，`icons/openai.svg`）取 path——
+ * 这是 OpenAI 官方发布的品牌符号，`@lobehub/icons-static-svg` 只是原样收录，
+ * 不是临摹/再创作。同样**不是运行时依赖**，只临时装到本地提取。Codex（ChatGPT
+ * 订阅运行时）在 OpenAI 官方品牌体系里就是同一套标识，不单独找图，直接复用
+ * 这一枚。
+ *
+ * 智谱 GLM 是 simple-icons 里**也没有**收录的厂商，用极简自绘单色标顶上，
+ * 是原创的抽象几何图形，不是对官方 logo 的临摹（注释里写明"自绘"）。第三方 /
+ * 自定义 / 中转 provider 统一走 IconProviderGeneric，不強猜成某个大厂。
  *
  * ------------------------------------------------------------------------
  * 图标清单（写在这里，`providerIconFor` 的报告里照抄这份）
@@ -22,8 +29,10 @@
  *   官方（simple-icons，CC0-1.0）：
  *     Anthropic / Claude · DeepSeek · Moonshot AI（Kimi 同厂）· Qwen ·
  *     MiniMax · OpenRouter · Google Gemini
+ *   官方（@lobehub/icons-static-svg 收录的 OpenAI 官方标，MIT）：
+ *     OpenAI · Codex（同一套 ChatGPT 订阅运行时品牌，复用同一枚图标）
  *   自绘（本文件原创，非官方 logo 临摹）：
- *     OpenAI（含 Codex 订阅）· 智谱 GLM（Zhipu）
+ *     智谱 GLM（Zhipu）
  *   通用：
  *     第三方 / 自定义 / 中转 provider 一律 IconProviderGeneric（自绘的
  *     插头图形，不是任何厂商的标）
@@ -95,30 +104,48 @@ export const IconProviderGemini = makeIcon([
   'M11.04 19.32Q12 21.51 12 24q0-2.49.93-4.68.96-2.19 2.58-3.81t3.81-2.55Q21.51 12 24 12q-2.49 0-4.68-.93a12.3 12.3 0 0 1-3.81-2.58 12.3 12.3 0 0 1-2.58-3.81Q12 2.49 12 0q0 2.49-.96 4.68-.93 2.19-2.55 3.81a12.3 12.3 0 0 1-3.81 2.58Q2.49 12 0 12q2.49 0 4.68.96 2.19.93 3.81 2.55t2.55 3.81',
 ])
 
-/* ==========================================================================
- * 自绘（本文件原创的抽象几何图形，不是对官方 logo 的临摹——
- * OpenAI、智谱都没有被 simple-icons 收录）
- * ========================================================================== */
-
 /**
- * OpenAI（含用同一套 CLI/订阅体系的 Codex）自绘标：六个圆角短条绕中心
- * 排成一枚放射状"火花"，是"生成式 AI"的通行抽象读法，不是对官方六边形
- * 纽结标的临摹——那个图形本身的精确贝塞尔路径没有收进这个文件。
+ * OpenAI 官方"六瓣旋花"标。来源见文件头注释：simple-icons 不收录 OpenAI，
+ * path 取自 `@lobehub/icons-static-svg`（MIT）的 `icons/openai.svg`，是
+ * OpenAI 官方品牌符号本身，不是自绘/临摹。Codex（ChatGPT 订阅运行时）
+ * 在品牌上就是同一套标识，见下方 `IconProviderCodex`——同一份 path，
+ * 靠调用方传的 size 区分，不再另画一个不相关的图形。
+ *
+ * 这枚图形依赖 `fill-rule="evenodd"`（原始 svg 就带这个属性）来抠出四瓣
+ * 之间的负空间，不能像其他 makeIcon 图标一样用默认的 nonzero 填充规则，
+ * 所以没有走 makeIcon 这条复用路径。
  */
 export function IconProviderOpenAI({ size = 15, className }: ProviderIconProps): React.ReactElement {
-  const spokes = [0, 60, 120, 180, 240, 300]
   return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor" aria-hidden focusable={false} className={className}>
-      {spokes.map((deg) => (
-        <rect key={deg} x="10.6" y="2" width="2.8" height="8.4" rx="1.4" transform={`rotate(${deg} 12 12)`} />
-      ))}
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="currentColor"
+      fillRule="evenodd"
+      aria-hidden
+      focusable={false}
+      className={className}
+    >
+      <path d="M9.205 8.658v-2.26c0-.19.072-.333.238-.428l4.543-2.616c.619-.357 1.356-.523 2.117-.523 2.854 0 4.662 2.212 4.662 4.566 0 .167 0 .357-.024.547l-4.71-2.759a.797.797 0 00-.856 0l-5.97 3.473zm10.609 8.8V12.06c0-.333-.143-.57-.429-.737l-5.97-3.473 1.95-1.118a.433.433 0 01.476 0l4.543 2.617c1.309.76 2.189 2.378 2.189 3.948 0 1.808-1.07 3.473-2.76 4.163zM7.802 12.703l-1.95-1.142c-.167-.095-.239-.238-.239-.428V5.899c0-2.545 1.95-4.472 4.591-4.472 1 0 1.927.333 2.712.928L8.23 5.067c-.285.166-.428.404-.428.737v6.898zM12 15.128l-2.795-1.57v-3.33L12 8.658l2.795 1.57v3.33L12 15.128zm1.796 7.23c-1 0-1.927-.332-2.712-.927l4.686-2.712c.285-.166.428-.404.428-.737v-6.898l1.974 1.142c.167.095.238.238.238.428v5.233c0 2.545-1.974 4.472-4.614 4.472zm-5.637-5.303l-4.544-2.617c-1.308-.761-2.188-2.378-2.188-3.948A4.482 4.482 0 014.21 6.327v5.423c0 .333.143.571.428.738l5.947 3.449-1.95 1.118a.432.432 0 01-.476 0zm-.262 3.9c-2.688 0-4.662-2.021-4.662-4.519 0-.19.024-.38.047-.57l4.686 2.71c.286.167.571.167.856 0l5.97-3.448v2.26c0 .19-.07.333-.237.428l-4.543 2.616c-.619.357-1.356.523-2.117.523zm5.899 2.83a5.947 5.947 0 005.827-4.756C22.287 18.339 24 15.84 24 13.296c0-1.665-.713-3.282-1.998-4.448.119-.5.19-.999.19-1.498 0-3.401-2.759-5.947-5.946-5.947-.642 0-1.26.095-1.88.31A5.962 5.962 0 0010.205 0a5.947 5.947 0 00-5.827 4.757C1.713 5.447 0 7.945 0 10.49c0 1.666.713 3.283 1.998 4.448-.119.5-.19 1-.19 1.499 0 3.401 2.759 5.946 5.946 5.946.642 0 1.26-.095 1.88-.309a5.96 5.96 0 004.162 1.713z" />
     </svg>
   )
 }
 
 /**
+ * Codex（ChatGPT 订阅运行时）—— 品牌上与 OpenAI 是同一套标识，不另画图形。
+ * 复用 `IconProviderOpenAI` 的同一份官方 path，只是默认尺寸略小一点，
+ * 方便在并排出现的场景（比如同一份供应商列表里 OpenAI 的 API key 供应商
+ * 和 Codex 的订阅供应商挨在一起）用尺寸而不是形状区分两行。
+ */
+export function IconProviderCodex({ size = 14, className }: ProviderIconProps): React.ReactElement {
+  return <IconProviderOpenAI size={size} className={className} />
+}
+
+/**
  * 智谱 GLM（Zhipu）自绘标：一枚加粗的几何 "Z" 折线，取自厂牌名的首字母，
- * 是原创的极简 favicon 风格单色标，不是对官方图形的临摹。
+ * 是原创的极简 favicon 风格单色标，不是对官方图形的临摹。simple-icons
+ * 同样不收录这家，见文件头注释。
  */
 export function IconProviderZhipu({ size = 15, className }: ProviderIconProps): React.ReactElement {
   return (
@@ -171,7 +198,8 @@ interface IconRule {
  */
 const RULES: IconRule[] = [
   { test: /anthropic|claude/, Icon: IconProviderAnthropic },
-  { test: /openai|chatgpt|codex/, Icon: IconProviderOpenAI },
+  { test: /codex/, Icon: IconProviderCodex },
+  { test: /openai|chatgpt/, Icon: IconProviderOpenAI },
   { test: /deepseek/, Icon: IconProviderDeepSeek },
   { test: /zhipu|bigmodel|\bglm\b/, Icon: IconProviderZhipu },
   { test: /moonshot|kimi/, Icon: IconProviderMoonshot },
@@ -202,7 +230,7 @@ function pickProviderIcon(input: ProviderIconGuessInput): ProviderIconComponent 
   // 订阅型 runtime 是最硬的信号——就算用户把供应商昵称改成别的名字，
   // 「这是走 Claude Code CLI 登录」/「这是走 Codex CLI 登录」也不会变。
   if (input.runtime === 'claude-code') return IconProviderAnthropic
-  if (input.runtime === 'codex') return IconProviderOpenAI
+  if (input.runtime === 'codex') return IconProviderCodex
 
   // id/name 是用户自己起的，关键词命中就是命中；baseUrl 只测域名（见
   // hostnameOf 的注释），两段分开测，域名部分不会被路径污染。
