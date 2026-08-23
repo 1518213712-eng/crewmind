@@ -787,6 +787,14 @@ export interface Team {
 //        服务器主机订阅登录态探测（detectAllRuntimes 的 owner 视图），供
 //        「订阅」页签展示哪些登录态可授权给团队（授权动作=建 subscription
 //        provider 行并挂 teamId）。
+// GET    /api/owner/usage/teams?since=<ms>&until=<ms>
+//        -> { teams: [{ teamId: string|null, name, daily: [{ date: 'YYYY-MM-DD',
+//             tokens: number, costUsd: number|null }] }] }
+//        按团队×天聚合 token 用量（总控台「订阅」页签的每团队热力图数据源）。
+//        归属规则：用量记录 → 房间 → rooms.team_id 的**当前**归属（不是历史
+//        时点归属——房间改队后其全部历史用量随之改列，这是刻意取舍，避免
+//        存储历史归属快照）；房间已删/无归属的记录归入 teamId null（「未
+//        归属」行，含全局共享消耗）。costUsd 对订阅型记录为 null。
 //
 // 作用域解析规则（服务端唯一裁决点：resolveTaskTarget / targetForAgent /
 // GET /api/models?roomId=）：候选 provider 必须满足
