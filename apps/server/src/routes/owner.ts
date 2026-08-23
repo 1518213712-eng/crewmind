@@ -18,7 +18,8 @@ import path from 'node:path'
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import type { Announcement, Provider, SubscriptionRuntime } from '../../../../packages/shared/src/protocol'
 import { listAccountsForAdmin } from '../accounts/adminQueries'
-import { deleteAccount, deleteInvite, issueInvite, resetPassword, setUserAdmin } from '../accounts/service'
+import { createAccountDirect, deleteAccount, deleteInvite, issueInvite, resetPassword, setUserAdmin } from '../accounts/service'
+import { normalizeInviteRole } from '../accounts/types'
 import { createBackup } from '../backup/create'
 import { dirSizeBytes } from '../backup/fsutil'
 import { backupDir, crewmindVersion, resolveBackupPath } from '../backup/paths'
@@ -212,6 +213,29 @@ export function registerOwnerRoutes(app: FastifyInstance, deps: OwnerRoutesDeps)
     return { ok: true }
   })
 
+  // Wraps accounts/service.ts's createAccountDirect — bypasses the
+  // invite-code flow entirely (owner console only). No `password` => a
+  // temporary one is minted and echoed back exactly once (never stored in
+  // plaintext, never retrievable again). `isAdmin: true` triggers the same
+  // 自动建空间 rule an admin-role invite code does (see createAutoAdminSpace).
+  // Name collision -> 409.
+  app.post('/api/owner/users', async (request, reply) => {
+    if (!requireOwner(request, reply)) return
+    const body = (request.body ?? {}) as { name?: unknown; password?: unknown; isAdmin?: unknown }
+    const result = createAccountDirect(
+      { db, workspacesDir },
+      { name: body.name, password: body.password, isAdmin: body.isAdmin },
+    )
+    if (!result.ok) {
+      reply.code(result.status)
+      return { error: result.error }
+    }
+    return {
+      user: result.value.user,
+      ...(result.value.temporaryPassword ? { temporaryPassword: result.value.temporaryPassword } : {}),
+    }
+  })
+
   // --- invites --------------------------------------------------------------
   // Wraps accounts/service.ts's issueInvite and db.listUnusedInviteCodes —
   // the exact functions POST/GET /api/invites call.
@@ -220,10 +244,15 @@ export function registerOwnerRoutes(app: FastifyInstance, deps: OwnerRoutesDeps)
     return { invites: db.listUnusedInviteCodes() }
   })
 
+  // `role` (optional, default 'member') — same field, same issueInvite write
+  // path as the in-app admin's POST /api/invites; see accounts/types.ts's
+  // InviteRole.
   app.post('/api/owner/invites', async (request, reply) => {
     if (!requireOwner(request, reply)) return
-    const invite = issueInvite(db, OWNER_ACTOR_ID)
-    return { code: invite.code, expiresAt: invite.expiresAt }
+    const body = (request.body ?? {}) as { role?: unknown }
+    const role = normalizeInviteRole(body.role)
+    const invite = issueInvite(db, OWNER_ACTOR_ID, role)
+    return { code: invite.code, expiresAt: invite.expiresAt, role: invite.role }
   })
 
   // Wraps accounts/service.ts's deleteInvite — the exact function
@@ -244,7 +273,9 @@ export function registerOwnerRoutes(app: FastifyInstance, deps: OwnerRoutesDeps)
   // Wraps accounts/service.ts's setUserAdmin — see that function's doc comment
   // for the last-admin protection and the "why no separate session
   // invalidation step is needed" reasoning (isAdmin is read live from the db
-  // on every request, never cached on a session).
+  // on every request, never cached on a session). Promoting an EXISTING
+  // member here deliberately does NOT auto-create a team space — only
+  // admin-role invite registration and POST /api/owner/users (above) do.
   app.patch('/api/owner/users/:userId', async (request, reply) => {
     if (!requireOwner(request, reply)) return
     const { userId } = request.params as { userId: string }

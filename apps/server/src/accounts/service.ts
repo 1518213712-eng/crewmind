@@ -10,6 +10,7 @@ import type { ChatMessage } from '../../../../packages/shared/src/protocol'
 import { AGENT_SENDER_ID, AGENT_SENDER_NAME } from '../../../../packages/shared/src/protocol'
 import { ensureRoomWorkspace } from '../files'
 import type { Db } from '../db'
+import { createAutoAdminSpace } from './autoSpace'
 import {
   deleteAccountRow,
   personalRoomIdsForUser,
@@ -25,7 +26,14 @@ import {
   type AccountRecord,
   type AuthUser,
   type InviteCode,
+  type InviteRole,
 } from './types'
+
+/** Thrown-and-caught-locally sentinel for a "should never happen" DB read
+ *  failure inside a transaction, where `return fail(...)` isn't reachable
+ *  (returning from the transaction closure doesn't return from the outer
+ *  function). Never crosses a public function boundary. */
+class ClaimRefreshFailedError extends Error {}
 
 export interface AccountsDeps {
   db: Db
@@ -190,6 +198,11 @@ export function registerAccount(deps: AccountsDeps, input: RegisterInput): Servi
   }
 
   let consumedCode: string | null = null
+  // 'member' whenever there is no invite code to read a role off of
+  // (bootstrap, or — impossible by construction, but kept as the safe
+  // default — a code somehow missing its role). See accounts/types.ts's
+  // InviteRole and protocol.ts's "邀请码分型".
+  let inviteRole: InviteRole = 'member'
   if (!needsBootstrap) {
     if (!rawCode) return fail(400, '需要邀请码才能注册，请向管理员索取')
     const code = normalizeInviteCode(rawCode)
@@ -199,25 +212,52 @@ export function registerAccount(deps: AccountsDeps, input: RegisterInput): Servi
       return fail(400, '邀请码无效或已被使用')
     }
     consumedCode = code
+    // The row still exists post-consume (only used_by changed), so this read
+    // is safe and always finds a row.
+    inviteRole = db.getInviteCode(code)?.role ?? 'member'
   }
+  // Bootstrap already makes this account isAdmin unconditionally (see
+  // below); an admin-role invite code does the same for the ordinary,
+  // post-bootstrap path — AND auto-creates the redeemer's team space, same
+  // rule as owner-direct admin creation (createAccountDirect below). See
+  // protocol.ts's "自动建空间规则": bootstrap itself is deliberately
+  // excluded, since it has no invite code / role to read.
+  const grantsAdminViaInvite = !needsBootstrap && inviteRole === 'admin'
 
-  let account: AccountRecord
+  let account!: AccountRecord
   let claimed = false
   const { hash, salt } = hashPassword(password)
 
-  if (claimTarget) {
-    db.setPassword(claimTarget.id, hash, salt)
-    if (needsBootstrap) db.setAdmin(claimTarget.id, true)
-    const refreshed = db.getAccountById(claimTarget.id)
-    if (!refreshed) return fail(500, '账号认领失败，请重试')
-    account = refreshed
-    claimed = true
-  } else {
-    account = db.createAccount({ name, passwordHash: hash, salt, isAdmin: needsBootstrap })
-  }
+  try {
+    const tx = db.sqlite.transaction(() => {
+      if (claimTarget) {
+        db.setPassword(claimTarget.id, hash, salt)
+        if (needsBootstrap || grantsAdminViaInvite) db.setAdmin(claimTarget.id, true)
+        const refreshed = db.getAccountById(claimTarget.id)
+        if (!refreshed) throw new ClaimRefreshFailedError()
+        account = refreshed
+        claimed = true
+      } else {
+        account = db.createAccount({
+          name,
+          passwordHash: hash,
+          salt,
+          isAdmin: needsBootstrap || grantsAdminViaInvite,
+        })
+      }
 
-  // Rebind the invite to the account it actually created.
-  if (consumedCode) db.attributeInviteCode(consumedCode, account.id)
+      // Rebind the invite to the account it actually created.
+      if (consumedCode) db.attributeInviteCode(consumedCode, account.id)
+
+      // Same transaction as the account write above, so an admin never ends
+      // up without a space (or a space without an admin) if either half fails.
+      if (grantsAdminViaInvite) createAutoAdminSpace(db, account.id, account.name)
+    })
+    tx()
+  } catch (err) {
+    if (err instanceof ClaimRefreshFailedError) return fail(500, '账号认领失败，请重试')
+    throw err
+  }
 
   ensurePersonalRoom(deps, account.id, account.name)
 
@@ -260,9 +300,22 @@ export function loginAccount(db: Db, input: LoginInput): ServiceResult<AuthSucce
   return { ok: true, value: { token, user: toAuthUser(account) } }
 }
 
-/** Issues a one-shot invite code on behalf of an admin. */
-export function issueInvite(db: Db, adminId: string, ttlMs: number = INVITE_TTL_MS): InviteCode {
-  return db.createInviteCode(generateInviteCode(), adminId, ttlMs)
+/**
+ * Issues a one-shot invite code on behalf of an admin.
+ *
+ * `role` (default 'member') is what the redeemer becomes on registration —
+ * see accounts/types.ts's InviteRole. Both doors that mint codes (the
+ * in-app admin endpoint `POST /api/invites` and the owner console's
+ * `POST /api/owner/invites`) call this exact function with the exact same
+ * field, so they can never disagree about what a role means.
+ */
+export function issueInvite(
+  db: Db,
+  adminId: string,
+  role: InviteRole = 'member',
+  ttlMs: number = INVITE_TTL_MS,
+): InviteCode {
+  return db.createInviteCode(generateInviteCode(), adminId, ttlMs, role)
 }
 
 /**
@@ -476,6 +529,78 @@ export function deleteAccount(
   return { ok: true, value: { archivedPersonalRoomIds } }
 }
 
+export interface CreateAccountDirectInput {
+  name: unknown
+  /** Omitted (or explicitly undefined) => the server mints a temporary one. */
+  password?: unknown
+  isAdmin?: unknown
+}
+
+export interface CreateAccountDirectResult {
+  user: AuthUser
+  /** Present only when the caller didn't supply a password — the owner console must relay this. */
+  temporaryPassword?: string
+}
+
+/**
+ * Owner-console-only direct account creation (see protocol.ts,
+ * `POST /api/owner/users`) — bypasses the invite-code flow entirely, unlike
+ * {@link registerAccount}. There is no "claim a legacy row" path here: the
+ * owner is minting a brand-new identity, so ANY existing row with this name
+ * (real account or still-claimable legacy row) is a hard 409, never a claim.
+ *
+ * `isAdmin: true` triggers the exact same 自动建空间 rule an admin-role
+ * invite-code registration does — both routed through
+ * {@link createAutoAdminSpace}, in the SAME transaction as the account
+ * write, so the two "a new admin just entered" paths can never diverge on
+ * naming/collision behaviour and never leave an admin without a space.
+ */
+export function createAccountDirect(
+  deps: AccountsDeps,
+  input: CreateAccountDirectInput,
+): ServiceResult<CreateAccountDirectResult> {
+  const { db } = deps
+
+  const nameError = validateName(input.name)
+  if (nameError) return fail(400, nameError)
+  const name = (input.name as string).trim()
+
+  if (db.findAccountsByName(name).length > 0) {
+    return fail(409, '该昵称已被占用，请换一个')
+  }
+
+  let temporaryPassword: string | undefined
+  let password: string
+  if (input.password !== undefined) {
+    const passwordError = validatePassword(input.password)
+    if (passwordError) return fail(400, passwordError)
+    password = input.password as string
+  } else {
+    password = generateTemporaryPassword()
+    temporaryPassword = password
+  }
+
+  const isAdmin = input.isAdmin === true
+  const { hash, salt } = hashPassword(password)
+
+  let account!: AccountRecord
+  const tx = db.sqlite.transaction(() => {
+    account = db.createAccount({ name, passwordHash: hash, salt, isAdmin })
+    if (isAdmin) createAutoAdminSpace(db, account.id, account.name)
+  })
+  tx()
+
+  ensurePersonalRoom(deps, account.id, account.name)
+
+  return {
+    ok: true,
+    value: {
+      user: toAuthUser(account),
+      ...(temporaryPassword ? { temporaryPassword } : {}),
+    },
+  }
+}
+
 export interface SetUserAdminResult {
   user: AuthUser
 }
@@ -497,6 +622,12 @@ export interface SetUserAdminResult {
  * `db.getAccountByToken` -> a `sessions JOIN users` query run per call, never
  * cached on the token/session row — see db.ts's `getSessionAccountStmt`), so
  * the very next request this user makes already sees the new value.
+ *
+ * Deliberately does NOT call {@link createAutoAdminSpace} (or any team
+ * write) — see protocol.ts's "自动建空间规则". Only the two "a brand-new
+ * admin just entered" paths (admin-role invite-code registration and owner
+ * direct creation) do that; promoting an EXISTING member must not, or every
+ * historical promotion would spawn an orphan space nobody asked for.
  */
 export function setUserAdmin(db: Db, targetUserId: string, isAdmin: boolean): ServiceResult<SetUserAdminResult> {
   const target = db.getAccountById(targetUserId)

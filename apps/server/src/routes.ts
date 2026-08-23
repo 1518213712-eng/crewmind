@@ -24,7 +24,7 @@ import {
   registerAccount,
   type ServiceResult,
 } from './accounts/service'
-import { validateName } from './accounts/types'
+import { normalizeInviteRole, validateName } from './accounts/types'
 import { authUserFromAuthHeader, tokenFromAuthHeader, userFromAuthHeader } from './auth'
 import { config } from './config'
 import type { Db } from './db'
@@ -343,12 +343,19 @@ export function registerRoutes(app: FastifyInstance, deps: RouteDeps) {
     return { user, activeSessions: db.countActiveSessions(user.id) }
   })
 
-  /** Mints a one-shot invite code. Admin only. */
+  /**
+   * Mints a one-shot invite code. Admin only. `role` (optional, default
+   * 'member') decides what the redeemer becomes on registration — see
+   * accounts/types.ts's InviteRole and protocol.ts's "邀请码分型". Same
+   * `issueInvite` write path as `POST /api/owner/invites`.
+   */
   app.post('/api/invites', async (request, reply) => {
     const admin = requireAdmin(db, request, reply)
     if (!admin) return
-    const invite = issueInvite(db, admin.id)
-    return { code: invite.code, expiresAt: invite.expiresAt }
+    const body = (request.body ?? {}) as { role?: unknown }
+    const role = normalizeInviteRole(body.role)
+    const invite = issueInvite(db, admin.id, role)
+    return { code: invite.code, expiresAt: invite.expiresAt, role: invite.role }
   })
 
   /** Lists codes that are still redeemable. Admin only. */
