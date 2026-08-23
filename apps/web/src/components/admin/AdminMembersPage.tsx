@@ -11,10 +11,13 @@
 import React, { useCallback, useEffect, useState } from 'react'
 import { useApp } from '../../store/AppContext'
 import * as api from '../../api'
-import type { AdminUser, Invite } from '../../api'
+import type { AdminUser, Invite, InviteRole } from '../../api'
 import { errorText } from '../../adminApi'
 import { AdminCard, AdminPageHeader, Badge, EmptyState, Field, Note, SkeletonRows, formatDateTime } from '../panelKit'
 import { humanInitial } from '../../avatars'
+
+/** 邀请码类型的展示名 —— 列表徽章与签发表单共用同一份文案，避免两处说法不一致。 */
+const ROLE_LABEL: Record<InviteRole, string> = { member: '成员', admin: '管理员' }
 
 function CopyableSecret({ label, value }: { label: string; value: string }): React.ReactElement {
   const [copied, setCopied] = useState(false)
@@ -49,7 +52,8 @@ function InvitesCard(): React.ReactElement {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [issuing, setIssuing] = useState(false)
-  const [freshCode, setFreshCode] = useState<string | null>(null)
+  const [issueRole, setIssueRole] = useState<InviteRole>('member')
+  const [freshCode, setFreshCode] = useState<{ code: string; role: InviteRole } | null>(null)
   // 删除走两段确认（armed）：第一次点武装成「确认删除」，再点才真删。
   // 只有未用码给入口 —— 用过的码是审计历史，服务端也会 400。
   const [armedCode, setArmedCode] = useState<string | null>(null)
@@ -73,8 +77,8 @@ function InvitesCard(): React.ReactElement {
     setIssuing(true)
     setError(null)
     try {
-      const { code } = await api.createInvite(token)
-      setFreshCode(code)
+      const { code, role } = await api.createInvite(token, issueRole)
+      setFreshCode({ code, role })
       load()
     } catch (err) {
       setError(errorText(err, '只有管理员能签发邀请码。'))
@@ -96,7 +100,7 @@ function InvitesCard(): React.ReactElement {
       await api.deleteInvite(token, invite.code)
       setInvites((prev) => prev.filter((i) => i.code !== invite.code))
       // 刚签的码要是被删了，那张「新邀请码」的成功提示也不该再挂着。
-      if (freshCode === invite.code) setFreshCode(null)
+      if (freshCode?.code === invite.code) setFreshCode(null)
     } catch (err) {
       setError(errorText(err, '只有管理员能删除邀请码。'))
     } finally {
@@ -105,19 +109,44 @@ function InvitesCard(): React.ReactElement {
   }
 
   return (
-    <AdminCard
-      title="邀请码"
-      hint="注册页要一个邀请码才能建账号。一个码只能用一次，用掉之后从这个列表里消失。"
-      actions={
-        <button type="button" className="ac-btn ac-btn-primary" onClick={handleIssue} disabled={issuing}>
-          {issuing ? '签发中…' : '签发新邀请码'}
-        </button>
-      }
-    >
+    <AdminCard title="邀请码" hint="注册页要一个邀请码才能建账号。一个码只能用一次，用掉之后从这个列表里消失。">
+      <div className="ac-form">
+        <Field label="邀请码类型" htmlFor="ac-invite-role">
+          <div className="ac-segment" role="group" aria-label="邀请码类型" id="ac-invite-role">
+            <button
+              type="button"
+              className={`ac-segment-btn${issueRole === 'member' ? ' ac-segment-btn-active' : ''}`}
+              aria-pressed={issueRole === 'member'}
+              onClick={() => setIssueRole('member')}
+            >
+              成员邀请码
+            </button>
+            <button
+              type="button"
+              className={`ac-segment-btn${issueRole === 'admin' ? ' ac-segment-btn-active' : ''}`}
+              aria-pressed={issueRole === 'admin'}
+              onClick={() => setIssueRole('admin')}
+            >
+              管理员邀请码
+            </button>
+          </div>
+        </Field>
+        {issueRole === 'admin' && (
+          <Note tone="info">
+            持有人使用此邀请码完成注册后，将立即获得本产品的管理员权限，且系统会自动为其创建一个以其注册用户名命名的团队空间、并将其列为该空间负责人。请确认对方身份后再签发。
+          </Note>
+        )}
+        <div className="ac-form-actions">
+          <button type="button" className="ac-btn ac-btn-primary" onClick={handleIssue} disabled={issuing}>
+            {issuing ? '签发中…' : '签发新邀请码'}
+          </button>
+        </div>
+      </div>
+
       {error && <Note tone="error">{error}</Note>}
       {freshCode && (
         <Note tone="success">
-          <CopyableSecret label="新邀请码" value={freshCode} />
+          <CopyableSecret label={`新${ROLE_LABEL[freshCode.role]}邀请码`} value={freshCode.code} />
           把它私下发给对方 —— 服务器不会替你发出去。
         </Note>
       )}
@@ -133,6 +162,7 @@ function InvitesCard(): React.ReactElement {
               <div className="ac-list-main">
                 <div className="ac-list-title-line">
                   <code className="ac-secret-value">{invite.code}</code>
+                  <Badge tone={invite.role === 'admin' ? 'feature' : 'neutral'}>{ROLE_LABEL[invite.role]}</Badge>
                   {invite.usedBy && <Badge tone="muted">已使用</Badge>}
                 </div>
                 <div className="ac-list-meta">

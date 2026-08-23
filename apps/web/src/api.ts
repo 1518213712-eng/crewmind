@@ -181,6 +181,14 @@ export function getMe(token: string, timeoutMs?: number): Promise<{ user: AuthUs
   return request('/api/auth/me', {}, token, timeoutMs)
 }
 
+/**
+ * 'member' (default, unmarked) registers a regular teammate; 'admin' registers
+ * a product-admin who also gets an auto-created team space — see protocol.ts's
+ * "邀请码分型" (2026-08-23). A code with no role on record (issued before this
+ * split existed) is interpreted as 'member'.
+ */
+export type InviteRole = 'member' | 'admin'
+
 export interface Invite {
   code: string
   createdBy: string
@@ -188,11 +196,15 @@ export interface Invite {
   usedBy: string | null
   usedAt: number | null
   expiresAt: number | null
+  role: InviteRole
 }
 
-/** Admin only. */
-export function createInvite(token: string): Promise<{ code: string; expiresAt: number | null }> {
-  return request('/api/invites', { method: 'POST' }, token)
+/** Admin only. `role` defaults to 'member' when omitted. */
+export function createInvite(
+  token: string,
+  role?: InviteRole,
+): Promise<{ code: string; expiresAt: number | null; role: InviteRole }> {
+  return request('/api/invites', { method: 'POST', body: JSON.stringify({ role }) }, token)
 }
 
 /** Admin only. */
