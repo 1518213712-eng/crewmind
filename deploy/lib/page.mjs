@@ -456,10 +456,18 @@ export function renderPage() {
 
   /* ---- 更新与发布 ---- */
   .agent-pick { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
-  .agent-pick label {
+  /* .field label 的 display:block 是给纯文字表单标签用的；.agent-pick 单选
+     偶尔会嵌在 fieldWrap() 里（如「新增成员」的身份单选），这里用更高
+     特异度重新声明 inline-flex 抢回来，否则单选项会被拍成竖排的单字块。
+     white-space:nowrap 是另一处必要修复：label 文字是裸文本节点，在 flex
+     布局里会生成一个匿名 flex item——纯中文文案的 min-content 宽度只有
+     一个字（CJK 允许逐字断行），旁边 radio 的固有宽度又不肯让步，一旦
+     触发收缩就会把文字整段压成竖排单字（原版仅英文文案时从没触发过这个
+     坑，加了「管理员」这种纯中文标签才暴露出来）。 */
+  .agent-pick label, .field .agent-pick label {
     display: inline-flex; align-items: center; gap: 7px; font-size: 13px;
     border: 1px solid var(--hairline); background: var(--sunken);
-    border-radius: var(--r-ctl); padding: 7px 12px; cursor: pointer;
+    border-radius: var(--r-ctl); padding: 7px 12px; cursor: pointer; white-space: nowrap;
   }
   .agent-pick label.off { opacity: 0.45; cursor: not-allowed; }
   .agent-pick label.on { border-color: var(--accent); color: var(--accent); font-weight: 600; background: var(--accent-tint); }
@@ -805,6 +813,7 @@ export function renderPage() {
       <h2>成员</h2>
       <p class="desc">服务器上的全部账号。写操作走服务端 Owner API，与产品内管理后台共用同一套写路径。</p>
       <div class="row" style="margin-bottom:12px">
+        <button class="primary" id="btnUserCreate">新增成员</button>
         <button id="btnUsersReload">刷新</button>
         <span class="badge muted" id="usersCount" hidden></span>
       </div>
@@ -816,7 +825,11 @@ export function renderPage() {
         <svg class="ic" width="16" height="16" viewBox="0 0 256 256" aria-hidden="true" focusable="false"><path fill="currentColor" opacity=".2" d="M232,98.36C230.73,136.92,198.67,168,160.09,168a71.68,71.68,0,0,1-26.92-5.17h0L120,176H96v24H72v24H40a8,8,0,0,1-8-8V187.31a8,8,0,0,1,2.34-5.65l58.83-58.83h0A71.68,71.68,0,0,1,88,95.91c0-38.58,31.08-70.64,69.64-71.87A72,72,0,0,1,232,98.36Z"/><path fill="currentColor" d="M216.57,39.43A80,80,0,0,0,83.91,120.78L28.69,176A15.86,15.86,0,0,0,24,187.31V216a16,16,0,0,0,16,16H72a8,8,0,0,0,8-8V208H96a8,8,0,0,0,8-8V184h16a8,8,0,0,0,5.66-2.34l9.56-9.57A79.73,79.73,0,0,0,160,176h.1A80,80,0,0,0,216.57,39.43ZM224,98.1c-1.09,34.09-29.75,61.86-63.89,61.9H160a63.7,63.7,0,0,1-23.65-4.51,8,8,0,0,0-8.84,1.68L116.69,168H96a8,8,0,0,0-8,8v16H72a8,8,0,0,0-8,8v16H40V187.31l58.83-58.82a8,8,0,0,0,1.68-8.84A63.72,63.72,0,0,1,96,95.92c0-34.14,27.81-62.8,61.9-63.89A64,64,0,0,1,224,98.1ZM192,76a12,12,0,1,1-12-12A12,12,0,0,1,192,76Z"/></svg>
         邀请码
       </h2>
-      <p class="desc">新成员注册需要邀请码（一次性，自动过期）。签发后把 code 发给要加入的人。</p>
+      <p class="desc">新成员注册需要邀请码（一次性，自动过期）。签发后把 code 发给要加入的人。管理员邀请码注册后会自动获得一个团队空间。</p>
+      <div class="agent-pick" id="inviteRolePick" style="margin-bottom:10px">
+        <label class="on"><input type="radio" name="inviteRole" value="member" checked />成员邀请码</label>
+        <label><input type="radio" name="inviteRole" value="admin" />管理员邀请码<span class="where">注册后即管理员并自动获得团队空间</span></label>
+      </div>
       <div class="row" style="margin-bottom:12px">
         <button class="primary" id="btnInviteCreate">签发邀请码</button>
         <button id="btnInvitesReload">刷新</button>
@@ -1539,6 +1552,91 @@ function deleteUserFlow(u) {
 
 document.getElementById('btnUsersReload').addEventListener('click', () => loadUsers());
 
+// --- 新增成员（直建，绕过邀请码）---
+//
+// 身份单选复用「更新与发布」页签选 agent CLI 那套 .agent-pick 单选样式
+// （见下面 agentClis 渲染），保持全站单选控件视觉一致。
+
+function createUserFlow() {
+  const nameInput = el('input', { type: 'text', placeholder: '例如：李雷', autocomplete: 'off' });
+  const pwInput = el('input', { type: 'text', placeholder: '留空 = 自动生成临时密码', autocomplete: 'off' });
+
+  const pick = el('div', { class: 'agent-pick' });
+  const memberLabel = el('label', { class: 'on' });
+  const memberRadio = el('input', { type: 'radio', name: 'newUserRole', value: 'member' });
+  memberRadio.checked = true;
+  memberLabel.appendChild(memberRadio);
+  memberLabel.appendChild(document.createTextNode('成员'));
+  const adminLabel = el('label');
+  const adminRadio = el('input', { type: 'radio', name: 'newUserRole', value: 'admin' });
+  adminLabel.appendChild(adminRadio);
+  adminLabel.appendChild(document.createTextNode('管理员'));
+  pick.appendChild(memberLabel);
+  pick.appendChild(adminLabel);
+
+  const adminNote = el('div', { class: 'info-note hidden', style: 'margin:0' });
+  function updateAdminNote() {
+    const isAdmin = adminRadio.checked;
+    adminNote.classList.toggle('hidden', !isAdmin);
+    const name = nameInput.value.trim() || '（名字）';
+    adminNote.textContent = '管理员账号会自动创建团队空间「' + name + '的空间」，由本人负责。';
+  }
+  memberRadio.addEventListener('change', () => { memberLabel.classList.add('on'); adminLabel.classList.remove('on'); updateAdminNote(); });
+  adminRadio.addEventListener('change', () => { adminLabel.classList.add('on'); memberLabel.classList.remove('on'); updateAdminNote(); });
+  nameInput.addEventListener('input', updateAdminNote);
+
+  const body = el('div');
+  body.appendChild(fieldWrap('名字', nameInput));
+  body.appendChild(fieldWrap('身份', pick));
+  body.appendChild(fieldWrap('密码', pwInput, '不填则由服务端生成一个临时密码，创建成功后只显示这一次。'));
+  body.appendChild(adminNote);
+
+  showModal({
+    title: '新增成员',
+    body,
+    actions: [
+      { label: '取消' },
+      {
+        label: '创建', className: 'primary',
+        onClick: async () => {
+          const name = nameInput.value.trim();
+          if (!name) { toast('名字不能为空'); return false; }
+          const isAdmin = adminRadio.checked;
+          const password = pwInput.value;
+          try {
+            const payload = { name, isAdmin };
+            if (password) payload.password = password;
+            const r = await ownerApi('/api/owner/users', {
+              method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload),
+            });
+            loadUsers();
+            if (r.temporaryPassword) {
+              showModal({
+                title: '临时密码（只显示这一次）',
+                body: [
+                  el('p', { text: '「' + r.user.name + '」的临时密码已生成，关闭这个窗口后不会再显示——请立即复制并转告本人。' }),
+                  secretBox(r.temporaryPassword),
+                  isAdmin ? el('p', { class: 'help', text: '已自动创建团队空间「' + r.user.name + '的空间」，可以在「空间」页签看到。' }) : null,
+                ].filter(Boolean),
+                actions: [{ label: '我已复制，关闭' }],
+              });
+            } else {
+              toast('已创建「' + name + '」' + (isAdmin ? '（已自动创建空间）' : ''));
+            }
+            return false; // 已手动接管弹窗流转（可能还要展示临时密码面板）
+          } catch (e) {
+            toast(e && e.notReady ? '服务端未就绪，无法创建' : '创建失败：' + e.message);
+            return false;
+          }
+        },
+      },
+    ],
+  });
+  nameInput.focus();
+}
+
+document.getElementById('btnUserCreate').addEventListener('click', () => createUserFlow());
+
 // --- 邀请码 ---
 
 function inviteStatus(inv) {
@@ -1546,6 +1644,13 @@ function inviteStatus(inv) {
   if (inv.usedBy) return el('span', { class: 'badge muted', text: '已使用' + (inv.usedAt ? ' · ' + fmtTime(inv.usedAt) : '') });
   if (inv.expiresAt && inv.expiresAt < now) return el('span', { class: 'badge warn', text: '已过期' });
   return el('span', { class: 'badge ok', text: '可用' });
+}
+
+/** 邀请码类型徽章：管理员码用强调色区分，成员码（含存量无 role 字段的旧码）走中性色。 */
+function inviteRoleBadge(role) {
+  return role === 'admin'
+    ? el('span', { class: 'badge accent', text: '管理员' })
+    : el('span', { class: 'badge muted', text: '成员' });
 }
 
 function loadInvites() {
@@ -1567,9 +1672,9 @@ function loadInvites() {
         btnDel.addEventListener('click', () => deleteInviteFlow(inv));
         ops.appendChild(btnDel);
       }
-      return [codeCell, fmtTime(inv.createdAt), inv.expiresAt ? fmtTime(inv.expiresAt) : '不过期', inviteStatus(inv), ops];
+      return [codeCell, inviteRoleBadge(inv.role), fmtTime(inv.createdAt), inv.expiresAt ? fmtTime(inv.expiresAt) : '不过期', inviteStatus(inv), ops];
     });
-    wrap.appendChild(makeTable(['邀请码', '签发时间', '过期时间', '状态', '操作'], rows));
+    wrap.appendChild(makeTable(['邀请码', '类型', '签发时间', '过期时间', '状态', '操作'], rows));
   }, loadInvites);
 }
 
@@ -1595,15 +1700,31 @@ function deleteInviteFlow(inv) {
   });
 }
 
+// 类型单选高亮：跟「更新与发布」页签选 agent CLI 那套 .agent-pick 同一套交互。
+for (const label of document.querySelectorAll('#inviteRolePick label')) {
+  const radio = label.querySelector('input');
+  radio.addEventListener('change', () => {
+    for (const l of document.querySelectorAll('#inviteRolePick label')) l.classList.remove('on');
+    if (radio.checked) label.classList.add('on');
+  });
+}
+
 document.getElementById('btnInviteCreate').addEventListener('click', async () => {
   const btn = document.getElementById('btnInviteCreate');
+  const checked = document.querySelector('input[name="inviteRole"]:checked');
+  const role = checked ? checked.value : 'member';
   btn.disabled = true;
   try {
-    const r = await ownerApi('/api/owner/invites', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+    const r = await ownerApi('/api/owner/invites', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ role }),
+    });
     const fresh = document.getElementById('inviteFresh');
     fresh.innerHTML = '';
     const card = el('div', { style: 'margin-bottom:12px' });
-    card.appendChild(el('div', { class: 'check-detail', text: '新邀请码已签发' + (r.expiresAt ? '（有效期至 ' + fmtTime(r.expiresAt) + '）' : '') + '：' }));
+    const headline = el('div', { class: 'row', style: 'align-items:center' });
+    headline.appendChild(el('span', { class: 'check-detail', text: '新邀请码已签发' + (r.expiresAt ? '（有效期至 ' + fmtTime(r.expiresAt) + '）' : '') + '：' }));
+    headline.appendChild(inviteRoleBadge(r.role));
+    card.appendChild(headline);
     card.appendChild(secretBox(r.code));
     fresh.appendChild(card);
     loadInvites();
