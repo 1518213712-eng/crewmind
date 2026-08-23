@@ -165,6 +165,14 @@ export default function FilesPanel({
       setActivePartition(found.partition)
       onFocusHandled?.()
     } else if (!loading) {
+      /*
+       * 桌面体检实锤 #3：消息还在、磁盘上的文件已经没了（人工删过、或者
+       * 从来没落盘成功）——之前这里直接静默消费请求，点了卡片跟没点一样，
+       * 用户会以为自己没点中。改成跟其它操作失败（上传/移动/删除）共用
+       * 同一条 actionError 提示带，样式不用另起一份；文案不说"没找到"这种
+       * 内部视角的话，站在用户这边说清楚"东西不在了"。
+       */
+      setActionError('文件已不在共享文件夹中，可能已被删除')
       onFocusHandled?.()
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
