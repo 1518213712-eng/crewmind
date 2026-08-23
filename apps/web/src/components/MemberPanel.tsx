@@ -58,6 +58,20 @@ const TABS: { key: TabKey; label: string }[] = [
 ]
 
 /**
+ * 「请打开这个群的群记忆页签」广播事件——跟 ColleagueRail.tsx
+ * OPEN_ROOM_COLLEAGUES_EVENT 同一个手法：⌘K 搜索命中「知识」时要落到这个
+ * 面板的「群记忆」页签，但 MemberPanel 挂在 MainLayout 里，搜索面板
+ * （全局那份挂在 MainLayout，群内那份挂在 RoomView）够不着 MainLayout
+ * 内部的 openMemberSettings()，用广播事件带 roomId 跨过去。
+ */
+export const OPEN_ROOM_MEMORY_EVENT = 'crewmind:open-room-memory'
+
+/** 打开某个群的群记忆页签——供 ⌘K / 群内搜索的「知识」命中调用。 */
+export function openRoomMemory(roomId: string): void {
+  window.dispatchEvent(new CustomEvent(OPEN_ROOM_MEMORY_EVENT, { detail: { roomId } }))
+}
+
+/**
  * 「能力」页签（2026-08-16 能力包体系）—— 服务器上已安装的技能包与 MCP
  * 服务器，每项一枚开关 = 本群级启用（PUT /api/rooms/:id/capabilities）。
  * 启用后管家给本群每个任务自动挂上，不再逐次询问；没启用的、跟任务匹配

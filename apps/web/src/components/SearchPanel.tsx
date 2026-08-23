@@ -10,6 +10,9 @@ import { artProps, avatarUrlForId } from '../avatars'
 import UserAvatar from './UserAvatar'
 import { useResolvedTheme } from '../theme'
 import { locateMessage } from './Timeline'
+import { openFilePreview } from './FileMessage'
+import { openTaskProcess } from './TaskProcessPanel'
+import { openRoomMemory } from './MemberPanel'
 import '../styles/searchPanel.css'
 
 interface SearchPanelProps {
@@ -174,11 +177,54 @@ export default function SearchPanel({ onClose, roomId }: SearchPanelProps): Reac
        * 这一步定位不了，只能先把人带过去——等 B1 历史分页做完，跳房后
        * 自动定位才有地基可接。
        */
-      if (hit.kind === 'message' && hit.roomId === state.currentRoomId) {
-        locateMessage(hit.roomId, hit.refId)
+      if (hit.kind === 'message') {
+        if (hit.roomId === state.currentRoomId) {
+          locateMessage(hit.roomId, hit.refId)
+          onClose()
+          return
+        }
+        actions.selectRoom(hit.roomId)
         onClose()
         return
       }
+
+      /*
+       * 桌面体检实锤 #2：file/task/knowledge 命中原来落进下面这条
+       * "只切房"的兜底，点了跟没点一样。三者各自都有现成的跨组件事件
+       * 通道（同 A6 的 locateMessage 一个模子——发起方广播，落点自己
+       * 监听），这里补上"切房后再把事件带过去"这一步：
+       *   · file      → openFilePreview（FileMessage.tsx，RoomView 接住，
+       *                 转给 FilesPanel.focusRelPath）
+       *   · task      → openTaskProcess（TaskProcessPanel.tsx，RoomView
+       *                 接住，弹出这条任务的过程浮层——原任务中心拆掉后
+       *                 的替身，没有独立的"任务中心"可跳了）
+       *   · knowledge → openRoomMemory（MemberPanel.tsx 新增，MainLayout
+       *                 接住，落到「群记忆」页签）
+       * 同房时不必等 selectRoom（本来就在这个房间，RoomView/MainLayout
+       * 的监听器已经挂着）；跨房时先 await selectRoom 把新房间的组件树
+       * 换上去再发事件——目标组件按 roomId 挂载/过滤，发太早会被换场
+       * 前的旧监听器接住，或者根本还没人在听。
+       */
+      const sameRoom = hit.roomId === state.currentRoomId
+      if (hit.kind === 'file') {
+        if (sameRoom) openFilePreview(hit.roomId, hit.refId)
+        else void actions.selectRoom(hit.roomId).then(() => openFilePreview(hit.roomId, hit.refId))
+        onClose()
+        return
+      }
+      if (hit.kind === 'task') {
+        if (sameRoom) openTaskProcess(hit.refId)
+        else void actions.selectRoom(hit.roomId).then(() => openTaskProcess(hit.refId))
+        onClose()
+        return
+      }
+      if (hit.kind === 'knowledge') {
+        if (sameRoom) openRoomMemory(hit.roomId)
+        else void actions.selectRoom(hit.roomId).then(() => openRoomMemory(hit.roomId))
+        onClose()
+        return
+      }
+
       // 群命中直接切到那个群；成员命中切到"你们共同所在的那个群"，
       // 服务端已经把这件事编码在 roomId 上（见 searchApi.SearchHit）。
       actions.selectRoom(hit.roomId)

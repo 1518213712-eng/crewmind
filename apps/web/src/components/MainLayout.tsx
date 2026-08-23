@@ -14,7 +14,7 @@ import ErrorBanner from './ErrorBanner'
 import AnnouncementBanner from './AnnouncementBanner'
 import UpdatePrompt from './UpdatePrompt'
 import UsageDashboard from './UsageDashboard'
-import MemberPanel, { type TabKey } from './MemberPanel'
+import MemberPanel, { type TabKey, OPEN_ROOM_MEMORY_EVENT } from './MemberPanel'
 import AccountPanel from './AccountPanel'
 import AdminSudoGate, { hasRecentAdminSudo } from './AdminSudoGate'
 import SearchPanel from './SearchPanel'
@@ -78,6 +78,22 @@ export default function MainLayout(): React.ReactElement {
     setMemberPanelTab(tab)
     setMemberPanelRoomId(roomId)
   }
+
+  /**
+   * ⌘K / 群内搜索「知识」命中的落点（MemberPanel.tsx OPEN_ROOM_MEMORY_EVENT
+   * 广播）——SearchPanel 两处挂载点（这里、RoomView 里的群内搜索）都够不着
+   * openMemberSettings，只能靠事件跨过来，同 ColleagueRail openRoomColleagues
+   * 一个手法。
+   */
+  useEffect(() => {
+    function onOpenRoomMemory(e: Event): void {
+      const detail = (e as CustomEvent<{ roomId: string }>).detail
+      if (!detail?.roomId) return
+      openMemberSettings(detail.roomId, 'memory')
+    }
+    window.addEventListener(OPEN_ROOM_MEMORY_EVENT, onOpenRoomMemory)
+    return () => window.removeEventListener(OPEN_ROOM_MEMORY_EVENT, onOpenRoomMemory)
+  }, [])
 
   /**
    * 手机端列表页每行的「群设置」齿轮 / 「更多操作→群设置」的落点——
