@@ -561,6 +561,50 @@ export function renderPage() {
   .heat-cell.l3 { background: var(--heat-3); }
   .heat-cell.l4 { background: var(--heat-4); }
 
+  /* ---- 空间页签：目录（搜索/排序 + 密度自适应：≤6 卡片网格，>6 紧凑列表，
+     >30 再加分页——见 renderSpacesDirectory 里的取舍说明）。 ---- */
+  .spaces-toolbar { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-bottom: 14px; }
+  .spaces-toolbar input[type="text"], .spaces-toolbar select {
+    font: inherit; font-size: 13px; padding: 7px 10px; border-radius: var(--r-ctl);
+    border: 1px solid var(--hairline); background: var(--sunken); color: var(--text);
+    transition: border-color .14s var(--ease), box-shadow .14s var(--ease);
+  }
+  .spaces-toolbar input[type="text"] { flex: 1; min-width: 220px; }
+  .spaces-toolbar input[type="text"]:focus, .spaces-toolbar select:focus {
+    outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-tint);
+  }
+  .space-dir-card { cursor: pointer; transition: border-color .12s var(--ease), transform .12s var(--ease); }
+  .space-dir-card:hover, .space-dir-card:focus-visible { border-color: var(--accent); transform: translateY(-1px); }
+  .space-dir-card:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--accent-tint); }
+  .dir-admin-row { display: flex; align-items: center; gap: 8px; }
+  .dir-avatar-group { display: flex; align-items: center; }
+  .dir-avatar-group .avatar { margin-left: -8px; box-shadow: 0 0 0 2px var(--surface); }
+  .dir-avatar-group .avatar:first-child { margin-left: 0; }
+  .dir-avatar-more {
+    background: var(--sunken); color: var(--text-3); font-size: 11px; border: 1px solid var(--hairline);
+  }
+  .dir-chevron { color: var(--text-3); font-size: 15px; flex-shrink: 0; }
+
+  .dir-list { display: flex; flex-direction: column; gap: 6px; }
+  .dir-row {
+    display: flex; align-items: center; gap: 12px; padding: 9px 14px; cursor: pointer;
+    background: var(--surface); border: 1px solid var(--hairline); border-radius: var(--r-ctl);
+    transition: border-color .12s var(--ease);
+  }
+  .dir-row:hover, .dir-row:focus-visible { border-color: var(--accent); }
+  .dir-row:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--accent-tint); }
+  .dir-row-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+  .dir-row-name { font-weight: 600; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .dir-row-admin { font-size: 11.5px; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .dir-row-stat { font-size: 12px; color: var(--text-2); white-space: nowrap; flex-shrink: 0; }
+
+  /* 从「空间」目录跳到「订阅」对应卡片后短暂高亮，帮用户确认跳对了地方。 */
+  @keyframes flashHighlight {
+    0%, 100% { box-shadow: none; }
+    30% { box-shadow: 0 0 0 4px var(--accent-tint), 0 0 0 1px var(--accent); }
+  }
+  .flash-highlight { animation: flashHighlight 1.4s var(--ease); }
+
   /* ---- 动效 ---- */
   @keyframes rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
   .tab { animation: rise .16s var(--ease); }
@@ -583,6 +627,10 @@ export function renderPage() {
     <button class="nav-item" data-tab="team">
       <svg class="ic" width="17" height="17" viewBox="0 0 256 256" aria-hidden="true" focusable="false"><path fill="currentColor" opacity=".2" d="M136,108A52,52,0,1,1,84,56,52,52,0,0,1,136,108Z"/><path fill="currentColor" d="M117.25,157.92a60,60,0,1,0-66.5,0A95.83,95.83,0,0,0,3.53,195.63a8,8,0,1,0,13.4,8.74,80,80,0,0,1,134.14,0,8,8,0,0,0,13.4-8.74A95.83,95.83,0,0,0,117.25,157.92ZM40,108a44,44,0,1,1,44,44A44.05,44.05,0,0,1,40,108Zm210.14,98.7a8,8,0,0,1-11.07-2.33A79.83,79.83,0,0,0,172,168a8,8,0,0,1,0-16,44,44,0,1,0-16.34-84.87,8,8,0,1,1-5.94-14.85,60,60,0,0,1,55.53,105.64,95.83,95.83,0,0,1,47.22,37.71A8,8,0,0,1,250.14,206.7Z"/></svg>
       团队
+    </button>
+    <button class="nav-item" data-tab="spaces">
+      <svg class="ic" width="17" height="17" viewBox="0 0 256 256" aria-hidden="true" focusable="false"><path fill="currentColor" opacity=".2" d="M168,144a40,40,0,1,1-40-40A40,40,0,0,1,168,144ZM64,56A32,32,0,1,0,96,88,32,32,0,0,0,64,56Zm128,0a32,32,0,1,0,32,32A32,32,0,0,0,192,56Z"/><path fill="currentColor" d="M244.8,150.4a8,8,0,0,1-11.2-1.6A51.6,51.6,0,0,0,192,128a8,8,0,0,1,0-16,24,24,0,1,0-23.24-30,8,8,0,1,1-15.5-4A40,40,0,1,1,219,117.51a67.94,67.94,0,0,1,27.43,21.68A8,8,0,0,1,244.8,150.4ZM190.92,212a8,8,0,1,1-13.85,8,57,57,0,0,0-98.15,0,8,8,0,1,1-13.84-8,72.06,72.06,0,0,1,33.74-29.92,48,48,0,1,1,58.36,0A72.06,72.06,0,0,1,190.92,212ZM128,176a32,32,0,1,0-32-32A32,32,0,0,0,128,176ZM72,120a8,8,0,0,0-8-8A24,24,0,1,1,87.24,82a8,8,0,1,0,15.5-4A40,40,0,1,0,37,117.51,67.94,67.94,0,0,0,9.6,139.19a8,8,0,1,0,12.8,9.61A51.6,51.6,0,0,1,64,128,8,8,0,0,0,72,120Z"/></svg>
+      空间
     </button>
     <button class="nav-item" data-tab="subs">
       <svg class="ic" width="17" height="17" viewBox="0 0 256 256" aria-hidden="true" focusable="false"><path fill="currentColor" d="M240,128a8,8,0,0,1-8,8H204.94l-37.78,75.58A8,8,0,0,1,160,216h-.4a8,8,0,0,1-7.08-5.14L95.35,60.76,63.28,131.31A8,8,0,0,1,56,136H24a8,8,0,0,1,0-16H50.85L88.72,36.69a8,8,0,0,1,14.76.46l57.51,151,31.85-63.71A8,8,0,0,1,200,120h32A8,8,0,0,1,240,128Z"/></svg>
@@ -837,6 +885,30 @@ export function renderPage() {
       <div id="inviteFresh"></div>
       <div id="invitesBody"></div>
     </section>
+  </div>
+
+  <!-- =================== 空间（目录：搜索/排序 + 跳转到订阅对应卡） =================== -->
+  <div class="tab hidden" id="tab-spaces">
+    <header class="top">
+      <h1>
+        <svg class="ic" width="20" height="20" viewBox="0 0 256 256" aria-hidden="true" focusable="false"><path fill="currentColor" opacity=".2" d="M168,144a40,40,0,1,1-40-40A40,40,0,0,1,168,144ZM64,56A32,32,0,1,0,96,88,32,32,0,0,0,64,56Zm128,0a32,32,0,1,0,32,32A32,32,0,0,0,192,56Z"/><path fill="currentColor" d="M244.8,150.4a8,8,0,0,1-11.2-1.6A51.6,51.6,0,0,0,192,128a8,8,0,0,1,0-16,24,24,0,1,0-23.24-30,8,8,0,1,1-15.5-4A40,40,0,1,1,219,117.51a67.94,67.94,0,0,1,27.43,21.68A8,8,0,0,1,244.8,150.4ZM190.92,212a8,8,0,1,1-13.85,8,57,57,0,0,0-98.15,0,8,8,0,1,1-13.84-8,72.06,72.06,0,0,1,33.74-29.92,48,48,0,1,1,58.36,0A72.06,72.06,0,0,1,190.92,212ZM128,176a32,32,0,1,0-32-32A32,32,0,0,0,128,176ZM72,120a8,8,0,0,0-8-8A24,24,0,1,1,87.24,82a8,8,0,1,0,15.5-4A40,40,0,1,0,37,117.51,67.94,67.94,0,0,0,9.6,139.19a8,8,0,1,0,12.8,9.61A51.6,51.6,0,0,1,64,128,8,8,0,0,0,72,120Z"/></svg>
+        空间
+      </h1>
+      <p class="lede">服务器上的全部团队空间——按名字或负责人搜，按规模或用量排，点一下跳到「订阅」看详情。</p>
+      <ol class="flow"><li>搜索或排序定位</li><li>点卡片/行跳到「订阅」对应空间</li><li>没有空间就去「团队」签发管理员邀请码</li></ol>
+    </header>
+
+    <div class="spaces-toolbar">
+      <input type="text" id="spacesSearch" placeholder="搜空间名或负责人…" autocomplete="off" />
+      <select id="spacesSort">
+        <option value="name">按名称</option>
+        <option value="members">按成员数</option>
+        <option value="tokens">按近 30 天 tokens</option>
+      </select>
+      <button id="btnSpacesReload">刷新</button>
+    </div>
+
+    <div id="spacesBody"></div>
   </div>
 
   <!-- =================== 订阅（团队→成员树 + 按分区管理模型来源） =================== -->
@@ -1140,7 +1212,7 @@ function escapeHtml(s) {
 // release+versions+announcements → release，backups+usage → data，library 不变。
 // 老 hash 继续认，映射到新页签，收藏过的链接不会失效。
 
-const TAB_TITLES = { server: '服务器', team: '团队', subs: '订阅', release: '更新与发布', data: '数据', library: '能力库' };
+const TAB_TITLES = { server: '服务器', team: '团队', spaces: '空间', subs: '订阅', release: '更新与发布', data: '数据', library: '能力库' };
 const LEGACY_TABS = {
   ops: 'server', health: 'server',
   users: 'team', invites: 'team',
@@ -1153,6 +1225,7 @@ let healthTimer = null;
 const TAB_LOADERS = {
   server: () => { loadHealth(); },
   team: () => { loadUsers(); loadInvites(); },
+  spaces: () => { loadSpacesDirectory(); },
   subs: () => { loadSubsBoard(); },
   release: () => loadRelease(),
   data: () => { loadBackups(); loadUsage(); },
@@ -1738,6 +1811,261 @@ document.getElementById('btnInviteCreate').addEventListener('click', async () =>
 document.getElementById('btnInvitesReload').addEventListener('click', () => loadInvites());
 
 // ===========================================================================
+// 页签：空间 —— 目录（为规模化设计）：搜索/排序 + 密度自适应展示，点一个
+// 空间跳到「订阅」页签定位到它的卡片。数据独立拉取（不复用 subs* 缓存），
+// 避免耦合到「订阅」页签的加载时序——用户可能先开「空间」再开「订阅」。
+// ===========================================================================
+
+let spacesTeamsCache = { teams: [], unassignedUserIds: [] };
+let spacesUsersCache = [];
+let spacesProvidersCache = [];
+let spacesUsageCache = [];
+let spacesUsageOk = true;
+let spacesSearchQuery = '';
+let spacesSortKey = 'name';
+let spacesPage = 0;
+
+const SPACES_TOKENS_SINCE_MS = 30 * 24 * 60 * 60 * 1000; // 近 30 天
+const SPACES_PAGE_SIZE = 20;
+
+function spacesUserName(id) {
+  const u = spacesUsersCache.find((x) => x.id === id);
+  return u ? u.name : id;
+}
+
+/** 「来源数」只数该空间自有的 provider 行，不含全局共享——否则每张卡都会
+    被同一批全局来源撑到同一个数，起不到"一眼看规模差异"的浏览作用。 */
+function teamSourceCount(teamId) {
+  return spacesProvidersCache.filter((p) => p.teamId === teamId).length;
+}
+
+/** 近 30 天 tokens：复用「订阅」页签同一个 dayKeyOffset 助手（函数声明会
+    整个脚本范围提升，写在它下面一样能调用）。 */
+function teamTokens30(teamId) {
+  const row = spacesUsageCache.find((r) => r.teamId === teamId);
+  if (!row) return 0;
+  const cutoff = dayKeyOffset(-30);
+  let sum = 0;
+  for (const d of row.daily || []) if (d.date >= cutoff) sum += d.tokens;
+  return sum;
+}
+
+function loadSpacesDirectory() {
+  return ownerLoad(
+    'spacesBody',
+    async () => {
+      const [teamsData, usersData, providersData] = await Promise.all([
+        ownerApi('/api/owner/teams'),
+        ownerApi('/api/owner/users'),
+        ownerApi('/api/owner/providers'),
+      ]);
+      let usageData = { teams: [] };
+      try {
+        usageData = await ownerApi('/api/owner/usage/teams?since=' + (Date.now() - SPACES_TOKENS_SINCE_MS));
+        spacesUsageOk = true;
+      } catch (e) {
+        spacesUsageOk = false;
+      }
+      return { teamsData, usersData, providersData, usageData };
+    },
+    (wrap, data) => {
+      spacesTeamsCache = data.teamsData || { teams: [], unassignedUserIds: [] };
+      spacesUsersCache = (data.usersData && data.usersData.users) || [];
+      spacesProvidersCache = (data.providersData && data.providersData.providers) || [];
+      spacesUsageCache = (data.usageData && data.usageData.teams) || [];
+      spacesPage = 0;
+      renderSpacesDirectory();
+    },
+    loadSpacesDirectory,
+  );
+}
+
+function spacesStatsTiles(team) {
+  return tileGrid([
+    ['成员', String((team.memberIds || []).length)],
+    ['来源', String(teamSourceCount(team.id))],
+    ['近 30 天 tokens', spacesUsageOk ? fmtTokens(teamTokens30(team.id)) : '—'],
+  ]);
+}
+
+/** ≤6 个空间：舒展卡片——负责人 + 成员头像组 + 来源数/用量摘要，整卡可点。 */
+function renderSpaceDirCard(team) {
+  const card = el('div', { class: 'space-card space-dir-card', tabindex: '0', role: 'button' });
+  card.setAttribute('aria-label', '跳到订阅页签查看「' + team.name + '」');
+  card.addEventListener('click', () => jumpToSubsTeam(team.id));
+  card.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); jumpToSubsTeam(team.id); }
+  });
+
+  const head = el('div', { class: 'space-head' });
+  head.appendChild(el('div', { class: 'space-title-wrap' }, [el('span', { class: 'space-title', text: team.name })]));
+  head.appendChild(el('span', { class: 'dir-chevron', text: '→' }));
+  card.appendChild(head);
+
+  card.appendChild(el('div', { class: 'dir-admin-row' }, [
+    avatarNode(spacesUserName(team.adminUserId), true),
+    el('span', { class: 'org-name', style: 'max-width:none', text: spacesUserName(team.adminUserId) }),
+    el('span', { class: 'badge accent', text: '负责人' }),
+  ]));
+
+  const members = (team.memberIds || []).filter((id) => id !== team.adminUserId);
+  const memberWrap = el('div', { class: 'dir-avatar-group' });
+  const shown = members.slice(0, 6);
+  for (const uid of shown) memberWrap.appendChild(avatarNode(spacesUserName(uid), false));
+  if (members.length > shown.length) {
+    const more = el('div', { class: 'avatar dir-avatar-more', text: '+' + (members.length - shown.length) });
+    memberWrap.appendChild(more);
+  }
+  if (members.length === 0) memberWrap.appendChild(el('span', { class: 'tree-empty-hint', text: '暂无其他成员' }));
+  card.appendChild(memberWrap);
+
+  card.appendChild(spacesStatsTiles(team));
+  return card;
+}
+
+/** >6 个空间：紧凑单行——同样几项信息单行化，整行可点。 */
+function renderSpaceDirRow(team) {
+  const row = el('div', { class: 'dir-row', tabindex: '0', role: 'button' });
+  row.setAttribute('aria-label', '跳到订阅页签查看「' + team.name + '」');
+  row.addEventListener('click', () => jumpToSubsTeam(team.id));
+  row.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); jumpToSubsTeam(team.id); }
+  });
+
+  row.appendChild(avatarNode(spacesUserName(team.adminUserId), true));
+  row.appendChild(el('div', { class: 'dir-row-main' }, [
+    el('span', { class: 'dir-row-name', text: team.name }),
+    el('span', { class: 'dir-row-admin', text: '负责人 ' + spacesUserName(team.adminUserId) }),
+  ]));
+  row.appendChild(el('span', { class: 'dir-row-stat', text: (team.memberIds || []).length + ' 成员' }));
+  row.appendChild(el('span', { class: 'dir-row-stat', text: teamSourceCount(team.id) + ' 来源' }));
+  row.appendChild(el('span', { class: 'dir-row-stat mono', text: spacesUsageOk ? fmtTokens(teamTokens30(team.id)) + ' tokens/30天' : '—' }));
+  row.appendChild(el('span', { class: 'dir-chevron', text: '→' }));
+  return row;
+}
+
+function renderSpacesList(items) {
+  const wrap = el('div', { class: 'dir-list' });
+  for (const t of items) wrap.appendChild(renderSpaceDirRow(t));
+  return wrap;
+}
+
+/**
+ * >30 个空间：加分页而不是字母/拼音分组锚。
+ *
+ * 取舍说明：空间名固定是「<用户名>的空间」，用户名大概率是中文——要做
+ * 「拼音分组锚」得把每个汉字转成拼音首字母，这需要一张成千上万字的拼音
+ * 映射表，纯前端零依赖内联页面里硬编内置不现实（做不全会比没有更误导：
+ * 用户会以为"排在 Z 组"的空间不存在于别的分组）。分页不需要任何语言学
+ * 数据、行为可预测，同样解决"超过 30 条不要一次性塞爆 DOM"的问题，
+ * 所以这里选分页。真要精确的拼音分组，等以后引入 pinyin-pro 之类的库
+ * 再做（那样就不再是"零依赖"了，是另一个决策）。
+ */
+function renderSpacesPager(items) {
+  const totalPages = Math.max(1, Math.ceil(items.length / SPACES_PAGE_SIZE));
+  if (spacesPage >= totalPages) spacesPage = totalPages - 1;
+  if (spacesPage < 0) spacesPage = 0;
+  const start = spacesPage * SPACES_PAGE_SIZE;
+  const box = el('div');
+  box.appendChild(renderSpacesList(items.slice(start, start + SPACES_PAGE_SIZE)));
+
+  const pager = el('div', { class: 'row', style: 'justify-content:center; align-items:center; margin-top:14px' });
+  const btnPrev = el('button', { text: '上一页' });
+  btnPrev.disabled = spacesPage === 0;
+  btnPrev.addEventListener('click', () => { spacesPage--; renderSpacesDirectory(); });
+  const btnNext = el('button', { text: '下一页' });
+  btnNext.disabled = spacesPage >= totalPages - 1;
+  btnNext.addEventListener('click', () => { spacesPage++; renderSpacesDirectory(); });
+  pager.appendChild(btnPrev);
+  pager.appendChild(el('span', { class: 'badge muted', text: (spacesPage + 1) + ' / ' + totalPages + ' 页 · 共 ' + items.length + ' 个空间' }));
+  pager.appendChild(btnNext);
+  box.appendChild(pager);
+  return box;
+}
+
+/**
+ * 密度按「当前筛选后要显示多少条」取舍，而不是服务器上的空间总数：
+ * 搜索把 40 个空间收窄到 2 个时，用户看到的应该是宽松卡片而不是仍然按
+ * "总共 40 个"套用分页——密度服务于"眼前这屏怎么最好看/好点"，不是
+ * 服务于库存规模这件事本身。
+ */
+function renderSpacesDirectory() {
+  const wrap = document.getElementById('spacesBody');
+  if (!wrap) return;
+  wrap.innerHTML = '';
+
+  const teams = spacesTeamsCache.teams || [];
+  if (teams.length === 0) {
+    wrap.appendChild(emptyState({
+      icon: 'plus',
+      title: '还没有任何空间',
+      line: '空间由管理员账号自动创建——去「团队」页签签发一枚管理员邀请码，对方注册后会自动长出对应空间。',
+      retry: () => activateTab('team'),
+      retryLabel: '去团队页签签发',
+    }));
+    return;
+  }
+
+  const q = spacesSearchQuery.trim().toLowerCase();
+  const filtered = (q
+    ? teams.filter((t) => t.name.toLowerCase().includes(q) || spacesUserName(t.adminUserId).toLowerCase().includes(q))
+    : teams.slice()
+  ).sort((a, b) => {
+    if (spacesSortKey === 'members') return (b.memberIds || []).length - (a.memberIds || []).length;
+    if (spacesSortKey === 'tokens') return teamTokens30(b.id) - teamTokens30(a.id);
+    return a.name.localeCompare(b.name, 'zh');
+  });
+
+  if (filtered.length === 0) {
+    wrap.appendChild(emptyState({ icon: 'alert', title: '没有匹配的空间', line: '换个关键词，或者清空搜索框。' }));
+    return;
+  }
+
+  if (filtered.length > 30) {
+    wrap.appendChild(renderSpacesPager(filtered));
+  } else if (filtered.length > 6) {
+    wrap.appendChild(renderSpacesList(filtered));
+  } else {
+    const grid = el('div', { class: 'space-grid' });
+    for (const t of filtered) grid.appendChild(renderSpaceDirCard(t));
+    wrap.appendChild(grid);
+  }
+}
+
+/** 跳到「订阅」页签，定位并高亮对应空间卡。订阅页那边异步加载，卡片
+    在 loadSubsBoard() 渲染完之前不存在，所以短轮询等它出现（上限 3 秒），
+    而不是改 loadSubsBoard 的控制流——「订阅」页签的结构和时序都不该动。 */
+function jumpToSubsTeam(teamId) {
+  activateTab('subs');
+  let attemptsLeft = 20;
+  const tryScroll = () => {
+    const target = document.getElementById('team-card-' + teamId);
+    if (target) {
+      target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      target.classList.remove('flash-highlight');
+      void target.offsetWidth;
+      target.classList.add('flash-highlight');
+      return;
+    }
+    attemptsLeft--;
+    if (attemptsLeft > 0) setTimeout(tryScroll, 150);
+  };
+  setTimeout(tryScroll, 60);
+}
+
+document.getElementById('spacesSearch').addEventListener('input', (ev) => {
+  spacesSearchQuery = ev.target.value;
+  spacesPage = 0;
+  renderSpacesDirectory();
+});
+document.getElementById('spacesSort').addEventListener('change', (ev) => {
+  spacesSortKey = ev.target.value;
+  spacesPage = 0;
+  renderSpacesDirectory();
+});
+document.getElementById('btnSpacesReload').addEventListener('click', () => loadSpacesDirectory());
+
+// ===========================================================================
 // 页签：订阅 —— 组织看板：每个团队一张空间卡（管理员→成员的图形化组织树 +
 // 该空间可用来源 + 用量热力图），全局共享单独置顶一张，未分配用户垫底一张。
 // ===========================================================================
@@ -2039,7 +2367,8 @@ function renderGlobalCard() {
 }
 
 function renderSpaceCard(team) {
-  const card = el('div', { class: 'space-card' });
+  // id 锚点供「空间」目录页签跳转定位用（jumpToSubsTeam）——结构本身不动。
+  const card = el('div', { class: 'space-card', id: 'team-card-' + team.id });
 
   const head = el('div', { class: 'space-head' });
   head.appendChild(el('div', { class: 'space-title-wrap' }, [el('span', { class: 'space-title', text: team.name })]));
