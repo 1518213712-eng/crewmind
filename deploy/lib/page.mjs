@@ -60,6 +60,12 @@ export function renderPage() {
     --fail-bg: #fbe9e5;
     --info: #2f6fed;
     --info-bg: #eaf1ff;
+    /* 订阅页签热力图的紫色梯：0=空，4=当日最高——延续 app 端"强调色自身
+       渐变"的思路，但这是总控自己的四级取值，不是照搬 apps/web 的 token。 */
+    --heat-1: #ece3fc;
+    --heat-2: #cbb3f7;
+    --heat-3: #a480f0;
+    --heat-4: #7c3aed;
     --shadow: 0 1px 2px rgba(0, 0, 0, 0.06), 0 8px 24px rgba(0, 0, 0, 0.10);
     --r-card: 14px;
     --r-ctl: 8px;
@@ -93,6 +99,10 @@ export function renderPage() {
       --fail-bg: #35211d;
       --info: #7aa8ff;
       --info-bg: #1a2740;
+      --heat-1: #2b2438;
+      --heat-2: #4a3d68;
+      --heat-3: #7c6bab;
+      --heat-4: #a78bfa;
       --shadow: 0 1px 2px rgba(0, 0, 0, 0.30), 0 8px 24px rgba(0, 0, 0, 0.35);
     }
   }
@@ -532,6 +542,17 @@ export function renderPage() {
   .origin-badge.own { background: var(--ok-bg); color: var(--ok); }
   .origin-badge.shared { background: var(--sunken); color: var(--text-3); border: 1px solid var(--hairline); }
 
+  /* 每空间迷你热力图：GitHub 式格子，紫色四级梯（见 :root 的 --heat-1..4） */
+  .heat-wrap h4 { font-size: 12px; font-weight: 700; color: var(--text-2); margin: 0 0 8px; }
+  .heat-grid { display: flex; gap: 3px; width: fit-content; }
+  .heat-col { display: flex; flex-direction: column; gap: 3px; }
+  .heat-cell { width: 10px; height: 10px; border-radius: 2.5px; background: var(--sunken); }
+  .heat-cell.future { background: transparent; }
+  .heat-cell.l1 { background: var(--heat-1); }
+  .heat-cell.l2 { background: var(--heat-2); }
+  .heat-cell.l3 { background: var(--heat-3); }
+  .heat-cell.l4 { background: var(--heat-4); }
+
   /* ---- 动效 ---- */
   @keyframes rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
   .tab { animation: rise .16s var(--ease); }
@@ -812,8 +833,8 @@ export function renderPage() {
         <svg class="ic" width="20" height="20" viewBox="0 0 256 256" aria-hidden="true" focusable="false"><path fill="currentColor" d="M240,128a8,8,0,0,1-8,8H204.94l-37.78,75.58A8,8,0,0,1,160,216h-.4a8,8,0,0,1-7.08-5.14L95.35,60.76,63.28,131.31A8,8,0,0,1,56,136H24a8,8,0,0,1,0-16H50.85L88.72,36.69a8,8,0,0,1,14.76.46l57.51,151,31.85-63.71A8,8,0,0,1,200,120h32A8,8,0,0,1,240,128Z"/></svg>
         订阅
       </h1>
-      <p class="lede">按空间看团队和归属：谁负责、谁在里面、能用哪些模型来源。</p>
-      <ol class="flow"><li>看组织树：管理员带着谁</li><li>看来源：自己开通的还是全局分享的</li></ol>
+      <p class="lede">按空间看团队和归属：谁负责、谁在里面、能用哪些模型来源、这段时间烧了多少 token。</p>
+      <ol class="flow"><li>看组织树：管理员带着谁</li><li>看来源：自己开通的还是全局分享的</li><li>看热力图：这段时间用得怎么样</li></ol>
     </header>
 
     <div id="subsSummary"></div>
@@ -1610,6 +1631,10 @@ let subsTeamsCache = { teams: [], unassignedUserIds: [] };
 let subsUsersCache = [];
 let subsProvidersCache = [];
 let subsRuntimesCache = [];
+let subsUsageCache = [];
+
+const SUBS_HEATMAP_WEEKS = 10; // 用户要求 8-12 周，取中间值
+const SUBS_HEATMAP_SINCE_MS = SUBS_HEATMAP_WEEKS * 7 * 24 * 60 * 60 * 1000;
 
 function userName(id) {
   const u = subsUsersCache.find((x) => x.id === id);
@@ -1625,6 +1650,20 @@ function fieldWrap(label, node, help) {
   return wrap;
 }
 
+/** 本地日历日 key（YYYY-MM-DD），和 usage/store.ts 的 date 字段同一约定
+    （服务器所在时区的自然日）——总控与服务端同机运行，时区必然一致。 */
+function dayKeyLocal(d) {
+  const p = (n) => String(n).padStart(2, '0');
+  return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate());
+}
+
+function dayKeyOffset(deltaDays) {
+  const d = new Date();
+  d.setHours(0, 0, 0, 0);
+  d.setDate(d.getDate() + deltaDays);
+  return dayKeyLocal(d);
+}
+
 /** 姓名首字生成的圆形头像徽章：hue 由姓名哈希决定，同一个人在全站颜色恒定。 */
 function avatarNode(name, admin) {
   let hash = 0;
@@ -1637,6 +1676,11 @@ function avatarNode(name, admin) {
   return node;
 }
 
+// 用量热力图依赖一个较新的端点（usage/teams），单独 try/catch——万一它
+// 404（服务端还没重启到最新代码）或暂时连不上，不该拖垮整块看板：组织树
+// 和来源区跟它没有数据依赖，理应正常渲染，只有热力图区域退化成空态。
+let subsUsageEndpointOk = true;
+
 function loadSubsBoard() {
   return ownerLoad(
     'subsBoard',
@@ -1647,13 +1691,21 @@ function loadSubsBoard() {
         ownerApi('/api/owner/providers'),
         ownerApi('/api/owner/subscriptions'),
       ]);
-      return { teamsData, usersData, providersData, subsData };
+      let usageData = { teams: [] };
+      try {
+        usageData = await ownerApi('/api/owner/usage/teams?since=' + (Date.now() - SUBS_HEATMAP_SINCE_MS));
+        subsUsageEndpointOk = true;
+      } catch (e) {
+        subsUsageEndpointOk = false;
+      }
+      return { teamsData, usersData, providersData, subsData, usageData };
     },
     (wrap, data) => {
       subsTeamsCache = data.teamsData || { teams: [], unassignedUserIds: [] };
       subsUsersCache = (data.usersData && data.usersData.users) || [];
       subsProvidersCache = (data.providersData && data.providersData.providers) || [];
       subsRuntimesCache = (data.subsData && data.subsData.runtimes) || [];
+      subsUsageCache = (data.usageData && data.usageData.teams) || [];
       renderSubsSummary();
       const grid = el('div', { class: 'space-grid' });
       grid.appendChild(renderGlobalCard());
@@ -1665,15 +1717,19 @@ function loadSubsBoard() {
   );
 }
 
-/** 页头摘要条：N 个空间 · N 名成员 · N 个模型来源。 */
+/** 页头摘要条：N 个空间 · N 名成员 · N 个模型来源 · 近 30 天总 tokens。 */
 function renderSubsSummary() {
   const wrap = document.getElementById('subsSummary');
   if (!wrap) return;
   wrap.innerHTML = '';
+  const cutoff = dayKeyOffset(-30);
+  let tokens30 = 0;
+  for (const row of subsUsageCache) for (const d of row.daily || []) if (d.date >= cutoff) tokens30 += d.tokens;
   wrap.appendChild(tileGrid([
     ['空间', String((subsTeamsCache.teams || []).length)],
     ['成员', String(subsUsersCache.length)],
     ['模型来源', String(subsProvidersCache.length)],
+    ['近 30 天 tokens', subsUsageEndpointOk ? fmtTokens(tokens30) : '—'],
   ]));
 }
 
@@ -1778,7 +1834,72 @@ function renderSourcesSection(teamId) {
   return wrap;
 }
 
-// --- 空间卡：管理员→成员图形化组织树 + 来源区 ---
+// --- 每空间「用量热力图」区 ---
+
+function renderHeatmapSection(daily, title) {
+  const wrap = el('div', { class: 'heat-wrap' });
+  wrap.appendChild(el('h4', { text: title || ('近 ' + SUBS_HEATMAP_WEEKS + ' 周用量') }));
+  if (!subsUsageEndpointOk) {
+    wrap.appendChild(emptyState({
+      icon: 'alert', title: '用量数据暂不可用',
+      line: '服务端还没升级到带这个统计端点的版本，或者暂时连不上——刷新重试。',
+    }));
+    return wrap;
+  }
+  const hasUsage = daily && daily.some((d) => d.tokens);
+  if (!hasUsage) {
+    wrap.appendChild(emptyState({ icon: 'archive', title: '还没有用量', line: '这个分区还没有产生任何 token 消耗。' }));
+    return wrap;
+  }
+  wrap.appendChild(buildHeatmapGrid(daily));
+  return wrap;
+}
+
+function buildHeatmapGrid(daily) {
+  const dailyMap = new Map(daily.map((d) => [d.date, d]));
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const totalDays = SUBS_HEATMAP_WEEKS * 7;
+  const start = new Date(today);
+  start.setDate(start.getDate() - (totalDays - 1));
+  const startWd = (start.getDay() + 6) % 7; // 0=周一，对齐到整周开头
+  start.setDate(start.getDate() - startWd);
+  const numCols = Math.ceil((today.getTime() - start.getTime()) / (7 * 86400000)) + 1;
+
+  const maxTokens = Math.max(1, ...daily.map((d) => d.tokens || 0));
+  function levelFor(tokens) {
+    if (!tokens) return 0;
+    const r = tokens / maxTokens;
+    if (r > 0.66) return 4;
+    if (r > 0.33) return 3;
+    if (r > 0.08) return 2;
+    return 1;
+  }
+
+  const grid = el('div', { class: 'heat-grid' });
+  for (let w = 0; w < numCols; w++) {
+    const col = el('div', { class: 'heat-col' });
+    for (let row = 0; row < 7; row++) {
+      const day = new Date(start);
+      day.setDate(day.getDate() + w * 7 + row);
+      if (day.getTime() > today.getTime()) {
+        col.appendChild(el('div', { class: 'heat-cell future' }));
+        continue;
+      }
+      const key = dayKeyLocal(day);
+      const rec = dailyMap.get(key);
+      const tokens = rec ? rec.tokens : 0;
+      const cell = el('div', { class: 'heat-cell l' + levelFor(tokens) });
+      const costTxt = rec && rec.costUsd !== null && rec.costUsd !== undefined ? ('$' + rec.costUsd.toFixed(4)) : '订阅型 · 无单价';
+      cell.title = key + ' · ' + fmtTokens(tokens) + ' tokens · ' + costTxt;
+      col.appendChild(cell);
+    }
+    grid.appendChild(col);
+  }
+  return el('div', { class: 'tbl-scroll' }, [grid]);
+}
+
+// --- 空间卡：管理员→成员图形化组织树 + 来源区 + 热力图 ---
 
 function renderGlobalCard() {
   const card = el('div', { class: 'space-card global' });
@@ -1790,6 +1911,9 @@ function renderGlobalCard() {
   card.appendChild(head);
   card.appendChild(el('p', { class: 'desc', style: 'margin:0', text: '不属于任何团队的来源，任何房间都能直接选到；下面每张空间卡里的「全局共享」行都来自这里。' }));
   card.appendChild(renderSourcesSection(null));
+
+  const unassignedUsage = subsUsageCache.find((r) => r.teamId === null);
+  card.appendChild(renderHeatmapSection(unassignedUsage ? unassignedUsage.daily : [], '未归属用量（近 ' + SUBS_HEATMAP_WEEKS + ' 周，含全局共享消耗）'));
   return card;
 }
 
@@ -1851,6 +1975,9 @@ function renderSpaceCard(team) {
   card.appendChild(tree);
 
   card.appendChild(renderSourcesSection(team.id));
+
+  const usageRow = subsUsageCache.find((r) => r.teamId === team.id);
+  card.appendChild(renderHeatmapSection(usageRow ? usageRow.daily : []));
 
   return card;
 }
