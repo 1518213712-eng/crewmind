@@ -96,6 +96,7 @@ interface Statements {
   byModel: Database.Statement
   byAgent: Database.Statement
   daily: Database.Statement
+  byTeamDaily: Database.Statement
   upsertBudget: Database.Statement
   getBudget: Database.Statement
   listBudgets: Database.Statement
@@ -320,6 +321,31 @@ function statementsFor(sqlite: SqliteDb): Statements {
        GROUP BY date, provider_id, model
        ORDER BY date ASC`,
     ),
+    // Per (current team, day) aggregation for GET /api/owner/usage/teams — see
+    // protocol.ts's comment on that route for the full contract. LEFT JOIN
+    // rooms so a usage row whose room was hard-deleted (purge.ts's `DELETE
+    // FROM rooms`) still contributes: r.team_id reads as NULL in that case,
+    // which lands in the same "未归属" bucket as a room that was simply never
+    // assigned to a team — exactly the deliberate merge the protocol comment
+    // calls for. Grouping on r.team_id (the room's CURRENT column value, not
+    // a value captured at usage-write time) is what makes a team reassignment
+    // retroactively move a room's entire history to the new column — also
+    // deliberate, see the protocol comment.
+    // SUM(cost_usd) over an all-NULL group returns NULL in SQLite (standard
+    // SQL semantics), which is exactly "costUsd 对订阅型记录为 null" for a
+    // bucket with zero API-priced rows; a mixed bucket sums just the non-NULL
+    // (API) rows, matching "混合时 API 部分求和".
+    byTeamDaily: sqlite.prepare(
+      `SELECT r.team_id AS teamId,
+              date(u.created_at / 1000, 'unixepoch', 'localtime') AS date,
+              COALESCE(SUM(u.input_tokens + u.output_tokens + u.cached_input_tokens), 0) AS tokens,
+              SUM(u.cost_usd) AS costUsd
+       FROM usage_records u
+       LEFT JOIN rooms r ON r.id = u.room_id
+       WHERE u.created_at >= ? AND u.created_at < ?
+       GROUP BY r.team_id, date
+       ORDER BY date ASC`,
+    ),
     upsertBudget: sqlite.prepare(
       `INSERT INTO budgets (scope, scope_id, label, limit_usd, period_days, created_at)
        VALUES (@scope, @scopeId, @label, @limitUsd, @periodDays, @createdAt)
@@ -530,6 +556,67 @@ export function dailyUsage(db: Db, since: number, until: number): DailyUsageRow[
     costUsd: row.costUsd,
     costEstimated: row.costEstimated === 1,
   }))
+}
+
+/** One day's aggregate for GET /api/owner/usage/teams — see protocol.ts. */
+export interface TeamUsageDailyRow {
+  /** Calendar day in the server's timezone, YYYY-MM-DD — same convention as {@link DailyUsageRow}. */
+  date: string
+  /** inputTokens + outputTokens + cachedInputTokens, matching the existing usage page's totalTokens(). */
+  tokens: number
+  /** null when every record in this (team, day) bucket was subscription-priced. */
+  costUsd: number | null
+}
+
+/** One team's row for GET /api/owner/usage/teams. `teamId: null` is the "未归属" bucket. */
+export interface TeamUsageRow {
+  teamId: string | null
+  name: string
+  daily: TeamUsageDailyRow[]
+}
+
+interface TeamDailyDbRow {
+  teamId: string | null
+  date: string
+  tokens: number
+  costUsd: number | null
+}
+
+const UNASSIGNED_TEAM_LABEL = '未归属'
+
+/**
+ * Per-team, per-day token/cost aggregation for the owner console's "订阅"
+ * heatmap — see protocol.ts's comment on GET /api/owner/usage/teams for the
+ * full contract (attribution rule, the "未归属" bucket, costUsd semantics).
+ *
+ * Returns one row per team that EITHER has usage in range OR currently
+ * exists (db.listTeams()) — a zero-usage team still gets an empty `daily`
+ * array so the console can paint a blank heatmap row for it. The `teamId:
+ * null` row is only included when it actually has usage: it is not a real
+ * team, so there is no "always show it" obligation for it the way there is
+ * for listTeams() rows.
+ */
+export function teamUsage(db: Db, since: number, until: number): TeamUsageRow[] {
+  const stmts = statementsFor(db.sqlite)
+  const rows = stmts.byTeamDaily.all(since, until) as TeamDailyDbRow[]
+
+  const dailyByTeam = new Map<string | null, TeamUsageDailyRow[]>()
+  for (const row of rows) {
+    const key = row.teamId ?? null
+    const bucket = dailyByTeam.get(key)
+    const entry: TeamUsageDailyRow = { date: row.date, tokens: row.tokens, costUsd: row.costUsd }
+    if (bucket) bucket.push(entry)
+    else dailyByTeam.set(key, [entry])
+  }
+
+  const result: TeamUsageRow[] = db
+    .listTeams()
+    .map((team) => ({ teamId: team.id, name: team.name, daily: dailyByTeam.get(team.id) ?? [] }))
+
+  const unassigned = dailyByTeam.get(null)
+  if (unassigned) result.push({ teamId: null, name: UNASSIGNED_TEAM_LABEL, daily: unassigned })
+
+  return result
 }
 
 function rowToBudget(row: BudgetRow, spentUsd: number): Budget {

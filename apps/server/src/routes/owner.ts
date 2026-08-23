@@ -50,7 +50,7 @@ import {
   type CapabilityStore,
 } from '../skills'
 import { toPublicMcpServer, toPublicSkill } from '../skills/types'
-import { summarize } from '../usage/store'
+import { summarize, teamUsage } from '../usage/store'
 
 /** Serializes a provider for the wire, attaching availability for subscriptions — same shape routes/providers.ts's `publicOf` produces. */
 async function publicProviderView(p: StoredProvider) {
@@ -369,6 +369,17 @@ export function registerOwnerRoutes(app: FastifyInstance, deps: OwnerRoutesDeps)
     const { since, until } = parseTimeRange(request.query)
     const summary = summarize(db, since, until)
     return { summary }
+  })
+
+  // Wraps usage/store.ts's teamUsage — see protocol.ts's comment on this
+  // route for the attribution rule (current rooms.team_id, not a historical
+  // snapshot), the "未归属" bucket, and costUsd semantics. Source for the
+  // owner console's 订阅 tab per-team heatmap.
+  app.get('/api/owner/usage/teams', async (request, reply) => {
+    if (!requireOwner(request, reply)) return
+    const { since, until } = parseTimeRange(request.query)
+    const teams = teamUsage(db, since, until)
+    return { teams }
   })
 
   // --- backups ----------------------------------------------------------------
