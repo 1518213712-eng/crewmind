@@ -134,7 +134,7 @@
      混排中文相对时间（"昨天"/"前天"），点阵字体本身没有 CJK 字形，
      不接安全网会落到浏览器不受控的默认字体——接 --font-sans-dense
      同款黑体尾巴，跟中文密集小字例外用同一张安全网。 */
-  --font-pixel: 'BubbledotICG-FinePos', 'Geist Pixel Circle', ui-monospace,
+  --font-pixel: 'Geist Pixel Circle', ui-monospace,
     'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', monospace;
 
   /* ------------------------------------------------------------------

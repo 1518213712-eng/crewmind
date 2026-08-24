@@ -46,16 +46,17 @@
     -->
 
     <!--
-      主显示字体（点阵）：BubbledotICG-FinePos，自托管（见 landing.css 顶部的
-      @font-face），不再接 OnlineWebFonts CDN。族名必须精确是
-      "BubbledotICG-FinePos"。本地另放两份：fallback 的 Geist Pixel Circle，
-      以及中文点阵 Crewmind Pixel CN（Fusion Pixel 12px 的子集，见
-      landing.css 的 @font-face 与 LANDING.md）。Bubbledot **没有中文字形**，
-      中文大标题的汉字由 Crewmind Pixel CN 接住，字母数字仍然命中 Bubbledot。
+      主显示字体（点阵）：Geist Pixel Circle（Vercel，OFL，自托管，见
+      landing.css 顶部的 @font-face），以及中文点阵 Crewmind Pixel CN
+      （Fusion Pixel 12px 的子集，见 landing.css 的 @font-face 与
+      LANDING.md）。Geist Pixel Circle **没有中文字形**，中文大标题的
+      汉字由 Crewmind Pixel CN 接住。
 
-      注意：BubbledotICG-FinePos.woff2 的许可来源不明（OnlineWebFonts 转发，
-      非原作者授权文本），商用发布前必须解决——见
-      apps/web/public/landing/fonts/LICENSE-PENDING.md。
+      原本第一顺位是 BubbledotICG-FinePos，一份许可来源不明的第三方点阵
+      字体（OnlineWebFonts 转发页只给了一句 "licensed by CC BY 4.0"，不是
+      原作者的授权文本）。公开发布这个仓库时已把它整份从 git 历史中剔除
+      （文件与许可说明都不在了），--font-display / --font-pixel 直接以
+      Geist Pixel Circle 打头。
     -->
 
     <!--
